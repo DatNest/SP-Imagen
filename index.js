@@ -1,7 +1,7 @@
 import { startQuickGuide, stopQuickGuide, makeGuideSteps, addFieldHelp } from './onboarding.js';
 import { resolveImageStyle } from './image-style-selection.js';
 import { mountMovablePresetSwitch } from './movable-preset-switch.js';
-import { activeGenerationStyle, normalizeStylePresets, presetFromSettings, resolveGenerationPreset, publicGenerationSettings } from './generation-presets.js';
+import { activeGenerationStyle, normalizeStylePresets, presetFromSettings, resolveGenerationPreset, publicGenerationSettings, selectPresetRatio } from './generation-presets.js';
 import { PROFILE_KINDS, PROFILE_SWITCHES, normalizeProfile, normalizeExtraRule, normalizeProfileStore, profileById, generationFormats, baseKindFor, migrateLegacyProfiles, promoteBuiltInProfiles, primaryProfileId, isStructuredDirectorPrompt } from './profiles.js';
 import { CODE_PROMPT_LABELS, CODE_PROMPT_DEFAULTS, resolveCodePrompt } from './code-prompts.js';
 import { mountViewportOverlay } from './viewport-overlay.js';
@@ -15,16 +15,16 @@ import { createSpImagenLibraryRuntime } from './library-runtime.js';
 import { installSpImagenMediaSlots } from './media-slots.js';
 import { SP_IMAGEN_PROMPTS, SP_IMAGEN_RELEASE } from './official-prompts.js';
 import { pageTextEnabled } from './page-text-mode.js';
-import { experimentalProfileFor, experimentalDirectorPrompt } from './experimental-director.js';
+import { experimentalProfileFor, experimentalDirectorPrompt, scrapbookDirectorPrompt } from './experimental-director.js';
 import { decidePromptUpdate } from './update-policy.js';
 import { NAISTERA_MODELS, NAISTERA_ORIGIN, normalizeNaisteraSettings, validateNaisteraSettings, checkNaisteraConnection, generateNaistera, publicNaisteraSettings } from './naistera.js';
-import { NOVELAI_MODELS, NOVELAI_MODEL_CHOICES, V5_FULL_MODEL, MEDIUM_MODEL, novelAIModelControls, novelAIModelFromControls, NOVELAI_SAMPLERS, checkNovelAISubscription, defaultNovelAISettings, generateNovelAI, normalizeNovelAISettings, cfgValidationErrors } from './novelai.js';
+import { NOVELAI_MODELS, NOVELAI_MODEL_CHOICES, QUALITY_PRESETS, UC_PRESETS, ASPECT_POLICIES, V5_FULL_MODEL, MEDIUM_MODEL, novelAIModelControls, novelAIModelFromControls, NOVELAI_SAMPLERS, checkNovelAISubscription, defaultNovelAISettings, generateNovelAI, normalizeNovelAISettings, cfgValidationErrors } from './novelai.js';
 import { defaultTextApiSettings, generateTextCompletion, listSillyTavernProfiles, normalizeTextApiSettings, reasoningRequestOptions, testSillyTavernProfile, testTextApi } from './text-api.js';
 import { OFFICIAL_NOVELAI_ORIGIN, directTextOrigin, officialNovelAIEndpoint } from './security-network.js';
 
 const EXTENSION_KEY = 'spImagen';
 // Change with every extension build. Including packaged hashes also detects changed shipped instructions.
-const SP_IMAGEN_BUNDLE_VERSION = '2.9.82';
+const SP_IMAGEN_BUNDLE_VERSION = '2.9.83';
 const PROFILE_LABELS = {
     sp_ness_snapshot_director: 'Snapshot',
     sp_ness_comic_director: 'Comic',
@@ -497,6 +497,7 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
     const createActions=document.createElement('div');createActions.className='spi-dialog-actions';
     const profileCreate=button('＋ Создать свой профиль',createActions,()=>openCustomProfileEditor(null,renderCustom),true);
     profileCreate.classList.add('spi-create-custom-profile','spi-profile-add-button');
+    button('＋ Scrapbook',createActions,()=>openCustomProfileEditor(null,renderCustom,{name:'Scrapbook',kind:'snapshot',directorPrompt:scrapbookDirectorPrompt(),visible:true,parser:{posts:null,instructions:'',options:{useDialogueSettings:false}}}));
     const profileHelp=document.createElement('div');createActions.append(profileHelp);
     helpButton(profileHelp,'Создать собственный профиль',
         'Это отдельный режим генерации с собственным именем и полным промптом режиссёра. Можно начать с одного из встроенных шаблонов и переписать его целиком.\n\nВ «Настройке разбора» задаются число читаемых RP-постов, источники (сцена, библиотека, одежда, композиция) и дополнительные указания по разбору. Эти параметры используются только при выборе этого профиля. Галочка возле него показывает или скрывает профиль в меню ✧; сохранённые изображения не удаляются.');
@@ -906,127 +907,41 @@ function openNovelAISettings({back=false,tab='connection'}={}){
     show(tab,true);
     return window.closed;
 }
-function renderNovelAIConnection({dialog,close,closed,onSaved}) {
-    const state = settings();
-    const selected=activeGenerationStyle(state),effective=resolveGenerationPreset(state);
-    const draft = clone({...state.novelai,...(effective.provider==='novelai'?effective.settings:{})});
-    const proxy = normalizeNaisteraSettings({...state.naistera,...(effective.provider==='naistera'?effective.settings:{})});
-    const grid = document.createElement('div'); grid.className = 'spi-form-grid';
-    const status = document.createElement('p'); status.className = 'spi-status'; status.setAttribute('role', 'status');
-    const actions = document.createElement('div'); actions.className = 'spi-dialog-actions';
-    dialog.append(grid, status, actions);
-    try {
-    const provider = select({novelai:'NovelAI напрямую',naistera:'NAISTERA'},effective.provider);
-    formField(grid,'Способ подключения',provider);
-    const providerField=provider.parentElement;
-    const intro=document.createElement('p');intro.className='spi-status';intro.textContent='SP Imagen самостоятельно генерирует изображения через NovelAI. SillyImages не используется.';grid.append(intro);
-    const neverSpend = input('', 'checkbox'); neverSpend.checked = draft.neverSpendAnlas;
-    formField(grid, 'Ни в коем случае не тратить Anlas', neverSpend, 'Проверяет Opus и доступный лимит перед каждой отправкой.');
-    const token = input(draft.apiKey, 'password'); token.autocomplete = 'off';
-    const tokenWrap = document.createElement('div'); tokenWrap.className = 'spi-token-row'; tokenWrap.append(token);
-    button('Показать', tokenWrap, () => { token.type = token.type === 'password' ? 'text' : 'password'; tokenWrap.lastElementChild.textContent = token.type === 'password' ? 'Показать' : 'Скрыть'; });
-    formField(grid, 'Постоянный API-токен NovelAI', tokenWrap, 'Токен NovelAI, обычно начинается с pst-.');
-    const endpoint = input(OFFICIAL_NOVELAI_ORIGIN);
-    endpoint.readOnly = true;
-    formField(grid, 'Защищённый адрес NovelAI', endpoint, 'Фиксирован: ключ отправляется только на официальный сервер. Сторонние адреса запрещены.');
-    const initialModel=novelAIModelControls(draft.model);
-    const model = select(NOVELAI_MODEL_CHOICES, initialModel.model); formField(grid, 'Model', model);
-    const dataset=select({anime:'Anime',furry:'Furry'},draft.mode);formField(grid,'Mode',dataset);
-    const effort=select({medium:'Medium',high:'High'},initialModel.effort);const effortField=formField(grid,'Effort',effort,'Medium доступен только для V5 Full.');
-    const modelId=()=>novelAIModelFromControls(model.value,effort.value);
-    const note=document.createElement('p');note.className='spi-status';note.textContent=selected?'Параметры активного пресета: '+selected.name+'. Негатив — во вкладке «Стили».':'Базовые параметры без пресета. Негатив — во вкладке «Стили».';
-    grid.append(note);
-    const resolution = select({ small: 'Small', normal: 'Normal', big: 'Big' }, draft.resolution); formField(grid, 'Размер', resolution, 'При защите Anlas используется Normal.');
-    const steps = input(draft.steps, 'number'); steps.min = '1'; steps.max = '50'; formField(grid, 'Steps', steps);
-    const cfg = input(Number.isFinite(draft.cfgScale) ? draft.cfgScale : ''); cfg.inputMode = 'decimal'; formField(grid, 'CFG scale', cfg, 'От 0 до 10; дробные числа через точку или запятую.');
-    const rescale = input(Number.isFinite(draft.cfgRescale) ? draft.cfgRescale : ''); rescale.inputMode = 'decimal'; formField(grid, 'CFG rescale', rescale, 'От 0 до 1; дробные числа через точку или запятую.');
-    const sampler = select(NOVELAI_SAMPLERS, draft.sampler); formField(grid, 'Sampler', sampler);
-    const seed = input(draft.seed, 'number'); seed.min = '-1'; seed.max = '4294967295'; formField(grid, 'Seed', seed, '-1 создаёт новый вариант при каждом запуске.');
-    const updateModelFields=()=>{
-      effortField.parentElement.hidden=model.value!==V5_FULL_MODEL;
-      const medium=modelId()===MEDIUM_MODEL;
-      for(const field of [steps,rescale,sampler])field.disabled=medium;
+function renderNovelAIConnection({dialog,close,onSaved}) {
+    const state=settings();
+    const grid=document.createElement('div');grid.className='spi-form-grid';
+    const status=document.createElement('p');status.className='spi-status';status.setAttribute('role','status');
+    const actions=document.createElement('div');actions.className='spi-dialog-actions';
+    dialog.append(grid,status,actions);
+    const tokenField=(label,value,description)=>{
+        const token=input(value,'password');token.autocomplete='off';
+        const wrap=document.createElement('div');wrap.className='spi-token-row';wrap.append(token);
+        button('Показать',wrap,event=>{token.type=token.type==='password'?'text':'password';event.currentTarget.textContent=token.type==='password'?'Показать':'Скрыть';});
+        formField(grid,label,wrap,description);return token;
     };
-    const directFields=[...grid.children].filter(node=>node!==providerField);
-    const proxyIntro=document.createElement('p');proxyIntro.className='spi-status';proxyIntro.textContent='NAISTERA · генерация расходует квоту или кредиты сервиса. Защита Anlas не применяется.';grid.append(proxyIntro);
-    const proxyToken=input(proxy.apiKey,'password');proxyToken.autocomplete='off';
-    const proxyWrap=document.createElement('div');proxyWrap.className='spi-token-row';proxyWrap.append(proxyToken);
-    button('Показать',proxyWrap,()=>{proxyToken.type=proxyToken.type==='password'?'text':'password';proxyWrap.lastElementChild.textContent=proxyToken.type==='password'?'Показать':'Скрыть';});
-    formField(grid,'Токен NAISTERA',proxyWrap,'Токен из бота NAISTERA, не ключ NovelAI.');
-    const proxyEndpoint=input(NAISTERA_ORIGIN);proxyEndpoint.readOnly=true;formField(grid,'Адрес NAISTERA',proxyEndpoint);
-    const proxyModel=select(NAISTERA_MODELS,proxy.model);formField(grid,'Модель',proxyModel);
-    const proxySteps=input(Number.isFinite(proxy.steps)?proxy.steps:'','number');proxySteps.min='1';proxySteps.max='50';formField(grid,'Steps',proxySteps);
-    const proxyCfg=input(Number.isFinite(proxy.cfgScale)?proxy.cfgScale:'');proxyCfg.inputMode='decimal';formField(grid,'CFG scale',proxyCfg,'От 0 до 10; через точку или запятую.');
-    const proxyRescale=input(Number.isFinite(proxy.cfgRescale)?proxy.cfgRescale:'');proxyRescale.inputMode='decimal';formField(grid,'CFG rescale',proxyRescale,'От 0 до 1; через точку или запятую.');
-    const proxySampler=select(NOVELAI_SAMPLERS,proxy.sampler);formField(grid,'Sampler',proxySampler);
-    const proxyFields=[...grid.children].filter(node=>node!==providerField&&!directFields.includes(node));
-    const quick=input('', 'checkbox');quick.checked=state.quickStyleSwitch;formField(grid,'Плавающий переключатель пресетов',quick);
-    const show=(node,visible)=>{node.hidden=!visible;node.style.display=visible?'':'none';};
-    const updateProvider=()=>{
-        const isProxy=provider.value==='naistera', medium=proxyModel.value==='novelai-v5-medium';
-        directFields.forEach(node=>show(node,!isProxy));proxyFields.forEach(node=>show(node,isProxy));
-        if(!isProxy){show(effortField.parentElement,model.value===V5_FULL_MODEL);updateModelFields();}
-        else {
-            show(proxyRescale.parentElement,!medium);
-            show(proxySteps.parentElement,!medium);show(proxySampler.parentElement,!medium);
-            proxyIntro.textContent='NAISTERA · генерация расходует квоту или кредиты сервиса. Защита Anlas не применяется.'+(medium?' Medium: 14 Steps, Euler Ancestral.':'');
-        }
+    const token=tokenField('API-токен NovelAI',state.novelai.apiKey,'Постоянный токен pst-. Отправляется только на официальный сервер.');
+    const neverSpend=input('','checkbox');neverSpend.checked=state.novelai.neverSpendAnlas;
+    formField(grid,'Ни в коем случае не тратить Anlas',neverSpend,'Глобальная защита NovelAI, не зависит от пресета.');
+    const proxyToken=tokenField('Токен NAISTERA',state.naistera.apiKey,'Отдельное подключение; расходует квоту NAISTERA.');
+    const check=async(event,proxy)=>{
+        const control=event.currentTarget;control.disabled=true;status.textContent='Проверяю подключение…';
+        try{
+            if(proxy){const models=await checkNaisteraConnection({...state.naistera,apiKey:proxyToken.value.trim()});status.textContent='NAISTERA подключена. Модели: '+models.map(id=>NAISTERA_MODELS[id]||id).join(', ');}
+            else{const sub=await checkNovelAISubscription({...state.novelai,apiKey:token.value.trim()});status.textContent='NovelAI подключён: '+(sub?.tier===3?'Opus':'уровень '+(sub?.tier??'?'));}
+        }catch(error){status.textContent=String(error?.message||error);}finally{control.disabled=false;}
     };
-    model.addEventListener('change',updateProvider);effort.addEventListener('change',updateProvider);proxyModel.addEventListener('change',updateProvider);provider.addEventListener('change',()=>{status.textContent='';updateProvider();});updateProvider();
-    const readProxy=()=>normalizeNaisteraSettings({apiKey:proxyToken.value,model:proxyModel.value,steps:proxySteps.value,cfgScale:proxyCfg.value,cfgRescale:proxyRescale.value,sampler:proxySampler.value,negativePrompt:proxy.negativePrompt});
-    const readDraft = () => normalizeNovelAISettings({
-        ...draft, enabled: true, neverSpendAnlas: neverSpend.checked,
-        apiKey: token.value, endpoint: OFFICIAL_NOVELAI_ORIGIN, model: modelId(), mode:dataset.value, resolution: resolution.value,
-        steps: Number(steps.value), cfgScale: cfg.value, cfgRescale: rescale.value,
-        sampler: sampler.value, seed: Number(seed.value),
-    });
-    button('Проверить подключение', actions, async event => {
-        const control = event.currentTarget; control.disabled = true; status.textContent = 'Проверяю подписку NovelAI…';
-        try {
-            if(provider.value==='naistera'){
-                status.textContent='Проверяю NAISTERA…';
-                const selected=proxyModel.value;
-                const models=await checkNaisteraConnection(readProxy());
-                status.textContent=(models.includes(selected)?'Подключение работает. ':'Выбранная модель недоступна. ')+'Доступные модели: '+models.map(id=>NAISTERA_MODELS[id]).join(', ');return;
-            }
-            const subscription = await checkNovelAISubscription(readDraft());
-            const tier = subscription?.tier === 3 ? 'Opus' : `уровень ${subscription?.tier ?? '?'}`;
-            const usage = subscription?.usage;
-            status.textContent = `Подключение работает: ${tier}. Основной остаток: ${Number(usage?.percent ?? 0).toFixed(1)}%; дополнительный: ${Number(usage?.purchasedPercent ?? 0).toFixed(1)}%.`;
-        } catch (error) { status.textContent = String(error?.message || error); }
-        finally { control.disabled = false; }
-    });
-    const initial=JSON.stringify([readDraft(),readProxy(),provider.value,quick.checked]);
-    const dirty=()=>initial!==JSON.stringify([readDraft(),readProxy(),provider.value,quick.checked]);
-    button('Отмена', actions, close);
-    button('Сохранить', actions, () => {
-        if(provider.value==='naistera'){
-            const next=readProxy();
-            try{validateNaisteraSettings(next);}
-            catch(error){status.textContent=String(error?.message||error);return;}
-            const root=settings();const style=activeGenerationStyle(root);
-            if(style){root.naistera.apiKey=next.apiKey;style.preset=presetFromSettings(root,'naistera',{...next,negativePrompt:style.preset.settings.negativePrompt});}
-            else{root.naistera=next;root.imageProvider='naistera';}
-            root.novelai.apiKey=token.value.trim();root.novelai.neverSpendAnlas=neverSpend.checked;root.quickStyleSwitch=quick.checked;saveSettings();onSaved();return;
-        }
-        const next = readDraft();
-        const cfgErrors = cfgValidationErrors(next);
-        if (cfgErrors.length) { status.textContent = cfgErrors.join(' '); (cfgErrors[0].startsWith('CFG scale:') ? cfg : rescale).focus(); return; }
-        try { officialNovelAIEndpoint(next.endpoint); }
-        catch(error){status.textContent=String(error?.message||error);return;}
-        if (!next.apiKey) { status.textContent = 'Поле «API-токен NovelAI» пустое. Для автономной генерации требуется токен NovelAI.'; token.focus(); return; }
-        const root=settings();const style=activeGenerationStyle(root);
-        if(style){root.novelai.apiKey=next.apiKey;root.novelai.neverSpendAnlas=next.neverSpendAnlas;style.preset=presetFromSettings(root,'novelai',{...next,negativePrompt:style.preset.settings.negativePrompt});}
-        else{root.novelai={...next,styles:root.novelai.styles,activeStyleId:root.novelai.activeStyleId};root.imageProvider='novelai';}
-        root.naistera.apiKey=proxyToken.value.trim();root.quickStyleSwitch=quick.checked;saveSettings();onSaved();
-    }, true);
+    button('Проверить NovelAI',actions,e=>void check(e,false));
+    button('Проверить NAISTERA',actions,e=>void check(e,true));
+    const initial=JSON.stringify([token.value,proxyToken.value,neverSpend.checked]);
+    const dirty=()=>initial!==JSON.stringify([token.value,proxyToken.value,neverSpend.checked]);
+    button('Отмена',actions,close);
+    button('Сохранить',actions,()=>{
+        const root=settings();
+        root.novelai.apiKey=token.value.trim();root.naistera.apiKey=proxyToken.value.trim();
+        root.novelai.neverSpendAnlas=neverSpend.checked;
+        saveSettings();onSaved();
+    },true);
     return dirty;
-    } catch (error) {
-        status.textContent = 'Не удалось открыть настройки: ' + String(error?.message || error);
-        button('Закрыть', actions, close);
-        console.error('[SP Imagen] NovelAI settings', error);
-    }
-    return ()=>false;
 }
 
 function openStyleLibrary({ back = false, host = null } = {}) {
@@ -1043,7 +958,20 @@ function openStyleLibrary({ back = false, host = null } = {}) {
     const nameField = formField(editor, 'Название', name);
     const valueField = formField(editor, 'Стиль-префикс', value);
     nameField.parentElement.hidden = true; valueField.parentElement.hidden = true;
-    const presetGrid=document.createElement('div');presetGrid.className='spi-preset-grid';
+    const section=(title,open=false)=>{
+      const details=document.createElement('details');details.className='spi-preset-section';details.open=open;
+      const summary=document.createElement('summary');summary.textContent=title;
+      const body=document.createElement('div');body.className='spi-preset-grid';details.append(summary,body);editor.append(details);return body;
+    };
+    const promptGrid=section('Позитивный промпт',true);promptGrid.append(valueField.parentElement);
+    const quality=select(QUALITY_PRESETS,'none');const qualityField=formField(promptGrid,'Quality tags',quality,'Автоматические теги качества могут мешать тексту на картинке.');
+    const complexity=select({none:'Не задано',low:'Low',medium:'Medium',high:'High',ultra:'Ultra'},'none');const complexityField=formField(promptGrid,'Complexity',complexity);
+    const transparent=input('','checkbox');const transparentField=formField(promptGrid,'Transparent BG',transparent,'Добавляет тег прозрачного фона (V5).');
+    const negativeGrid=section('Негативный промпт');
+    const uc=select(UC_PRESETS,'none');const ucField=formField(negativeGrid,'Undesired Content',uc,'Heavy и Human Focus могут мешать панелям и коллажам.');
+    const presetGrid=section('Модель и формат');
+    const aspect=select(ASPECT_POLICIES,'legacy');formField(presetGrid,'Соотношение сторон',aspect,'Ротация: форматы по очереди перед запросом к режиссёру.');
+    const samplingGrid=section('Сэмплирование');
     const presetProvider=select({novelai:'NovelAI напрямую',naistera:'NAISTERA'},rootSettings.imageProvider);
     const providerField=formField(presetGrid,'Подключение',presetProvider);
     const presetModel=select(NOVELAI_MODEL_CHOICES,V5_FULL_MODEL);
@@ -1056,15 +984,17 @@ function openStyleLibrary({ back = false, host = null } = {}) {
     const proxyModelField=formField(presetGrid,'Model',proxyModel);
     const resolution=select({small:'Small',normal:'Normal',big:'Big'},'normal');
     const resolutionField=formField(presetGrid,'Размер',resolution);
-    const steps=input(23,'number');steps.min='1';steps.max='50';formField(presetGrid,'Steps',steps);
-    const cfg=input(7);cfg.inputMode='decimal';formField(presetGrid,'CFG scale',cfg);
-    const rescale=input(0);rescale.inputMode='decimal';formField(presetGrid,'CFG rescale',rescale);
-    const sampler=select(NOVELAI_SAMPLERS,'k_euler_ancestral');formField(presetGrid,'Sampler',sampler);
-    const seed=input(-1,'number');seed.min='-1';seed.max='4294967295';const seedField=formField(presetGrid,'Seed',seed);
+    const steps=input(23,'number');steps.min='1';steps.max='50';formField(samplingGrid,'Steps',steps);
+    const cfg=input(7);cfg.inputMode='decimal';formField(samplingGrid,'CFG scale',cfg);
+    const rescale=input(0);rescale.inputMode='decimal';formField(samplingGrid,'CFG rescale',rescale);
+    const sampler=select(NOVELAI_SAMPLERS,'k_euler_ancestral');formField(samplingGrid,'Sampler',sampler);
+    const seed=input(-1,'number');seed.min='-1';seed.max='4294967295';const seedField=formField(samplingGrid,'Seed',seed);
     const negative=document.createElement('textarea');negative.className='spi-style-negative';negative.placeholder='bad anatomy, low quality, ...';
-    const negativeField=formField(editor,'Негативный промпт',negative);
+    const negativeField=formField(editor,'Негативный промпт',negative);negativeGrid.append(negativeField.parentElement);
+    const noise=select({native:'Native',karras:'Karras',exponential:'Exponential',polyexponential:'Polyexponential'},'karras');const noiseField=formField(samplingGrid,'Noise schedule',noise);
+    const variety=input(0,'number');variety.min='0';variety.step='any';const varietyField=formField(samplingGrid,'Variety+ / Skip CFG sigma',variety,'V4.5: 0 — выключено.');
     const mediumNote=document.createElement('p');mediumNote.className='spi-status';mediumNote.textContent='Medium: 14 Steps, Euler Ancestral, фиксированный негатив NovelAI. Твой негатив сохранён, но не отправляется.';
-    editor.append(presetGrid,mediumNote);
+    editor.append(mediumNote);
     const quick=input('', 'checkbox');quick.checked=rootSettings.quickStyleSwitch;formField(editor,'Плавающий переключатель пресетов',quick);quick.parentElement.classList.add('spi-quick-style-setting');
     quick.onchange=()=>{rootSettings.quickStyleSwitch=quick.checked;saveSettings();};
     editor.prepend(editorTitle);
@@ -1076,14 +1006,17 @@ function openStyleLibrary({ back = false, host = null } = {}) {
       show(modelField,direct);show(modeField,direct);show(effortField,full);show(proxyModelField,!direct);
       show(resolutionField,direct);show(seedField,direct);
       for(const field of [steps,rescale,sampler])field.disabled=medium;
-      negative.disabled=medium;mediumNote.hidden=!medium;
+      negative.disabled=medium;uc.disabled=medium;mediumNote.hidden=!medium;
+      show(qualityField,direct);show(ucField,direct);show(complexityField,direct&&presetModel.value.startsWith('nai-diffusion-5-'));show(transparentField,direct&&presetModel.value.startsWith('nai-diffusion-5-'));show(noiseField,direct&&presetModel.value.startsWith('nai-diffusion-4-5'));show(varietyField,direct&&presetModel.value.startsWith('nai-diffusion-4-5'));
+      quality.querySelector?.('option[value="light"]') && (quality.querySelector('option[value="light"]').disabled=!presetModel.value.startsWith('nai-diffusion-5-'));
+      uc.querySelector?.('option[value="furry"]') && (uc.querySelector('option[value="furry"]').disabled=presetModel.value==='nai-diffusion-4-5-curated');
     }
     function loadPreset(preset){
       const p=preset||presetFromSettings(rootSettings),v=p.settings;
-      presetProvider.value=p.provider;
+      presetProvider.value=p.provider;aspect.value=v.aspectPolicy||'legacy';
       if(p.provider==='novelai'){
        const controls=novelAIModelControls(v.model);presetModel.value=controls.model;effort.value=controls.effort;
-       presetMode.value=v.mode||'anime';resolution.value=v.resolution||'normal';seed.value=v.seed??-1;
+       presetMode.value=v.mode||'anime';resolution.value=v.resolution||'normal';seed.value=v.seed??-1;quality.value=v.qualityPreset||'none';uc.value=v.ucPreset||'none';noise.value=v.noiseSchedule||'karras';variety.value=v.skipCfgAboveSigma||0;complexity.value=v.complexity||'none';transparent.checked=v.transparentBackground===true;
       }else proxyModel.value=v.model;
       steps.value=v.steps;cfg.value=v.cfgScale;rescale.value=v.cfgRescale;sampler.value=v.sampler;negative.value=v.negativePrompt||'';
       syncPresetFields();
@@ -1091,7 +1024,7 @@ function openStyleLibrary({ back = false, host = null } = {}) {
     function readPreset(previous){
       const direct=presetProvider.value==='novelai',provider=presetProvider.value;
       const model=direct?novelAIModelFromControls(presetModel.value,effort.value):proxyModel.value;
-      return presetFromSettings(rootSettings,provider,{...(previous?.provider===provider?previous.settings:{}),model,steps:Number(steps.value),cfgScale:cfg.value,cfgRescale:rescale.value,sampler:sampler.value,negativePrompt:negative.value,...(direct?{mode:presetMode.value,resolution:resolution.value,seed:Number(seed.value)}:{})});
+      return presetFromSettings(rootSettings,provider,{...(previous?.provider===provider?previous.settings:{}),model,steps:Number(steps.value),cfgScale:cfg.value,cfgRescale:rescale.value,sampler:sampler.value,negativePrompt:negative.value,aspectPolicy:aspect.value,...(direct?{mode:presetMode.value,resolution:resolution.value,seed:Number(seed.value),qualityPreset:quality.value,ucPreset:uc.value,noiseSchedule:noise.value,skipCfgAboveSigma:Number(variety.value),complexity:complexity.value,transparentBackground:transparent.checked}:{})});
     }
     let selectedId = novelai.activeStyleId || novelai.styles[0]?.id || '';
 
@@ -1213,6 +1146,7 @@ function openStyleLibrary({ back = false, host = null } = {}) {
       const next=readPreset(previous),v=next.settings;
       const errors=cfgValidationErrors(v);
       if(!Number.isInteger(v.steps)||v.steps<1||v.steps>50)errors.push('Steps: 1–50.');
+      if(next.provider==='novelai'&&(!Number.isFinite(v.skipCfgAboveSigma)||v.skipCfgAboveSigma<0))errors.push('Skip CFG sigma: неотрицательное число.');
       if(next.provider==='novelai'&&(!Number.isInteger(v.seed)||v.seed< -1||v.seed>4294967295))errors.push('Seed: -1 или до 4294967295.');
       if(errors.length){editorStatus.textContent=errors.join(' ');return;}
       if(style){style.preset=next;persist();}
@@ -1223,8 +1157,8 @@ function openStyleLibrary({ back = false, host = null } = {}) {
       }
       editorStatus.textContent='Настройки пресета сохранены.';
     };
-    presetProvider.onchange=()=>{const keepNegative=negative.value;loadPreset(presetFromSettings(rootSettings,presetProvider.value,{negativePrompt:keepNegative}));savePreset();};
-    for(const field of [presetModel,presetMode,effort,proxyModel,resolution,steps,cfg,rescale,sampler,seed]){
+    presetProvider.onchange=()=>{const keepNegative=negative.value,keepAspect=aspect.value;loadPreset(presetFromSettings(rootSettings,presetProvider.value,{negativePrompt:keepNegative,aspectPolicy:keepAspect}));savePreset();};
+    for(const field of [presetModel,presetMode,effort,proxyModel,resolution,steps,cfg,rescale,sampler,seed,aspect,quality,uc,noise,variety,complexity,transparent]){
       field.addEventListener('change',()=>{syncPresetFields();savePreset();});
     }
     negative.addEventListener('input',savePreset);
@@ -1505,7 +1439,7 @@ function snapshotGenerationConfig(config, kind='snapshot') {
     const {provider,settings:resolved}=resolveGenerationPreset(state);
     const publicSettings=publicGenerationSettings(provider,resolved);
     const profile=profileById(settings(),kind);
-    if(profile?.parser?.options?.useNegativePrompt===false)publicSettings.negativePrompt='';
+    if(profile?.parser?.options?.useNegativePrompt===false){publicSettings.negativePrompt='';publicSettings.ucPreset='none';}
     const style=profile?.parser?.options?.useArtStyle===false
         ? {id:'',name:'Без стиля',value:''}
         : clone(activeStyle(saved)||{id:'',name:'Без стиля',value:''});
@@ -1527,8 +1461,8 @@ async function generateImage(config, { reuseSnapshot = false, useActiveStyle = f
         const api=await getRuntime();
         if(context().chat!==origin.chat||context().chatId!==origin.chatId)throw Error('Чат изменился до отправки изображения.');
         const baseKind=baseKindFor(state,profileId);
-        const ratio=api.utilities.loadGen2Settings().aspectRatio?.[baseKind];
-        if(['1:1','2:3','3:2','9:16'].includes(ratio))config={...config,aspect_ratio:ratio};
+        const ratio=selectPresetRatio(state,api.utilities.loadGen2Settings().aspectRatio?.[baseKind]||'auto');
+        if(['1:1','2:3','3:2','9:16','16:9'].includes(ratio)&&resolveGenerationPreset(state).settings.aspectPolicy!=='rotation')config={...config,aspect_ratio:ratio};
     }
     const style = resolveImageStyle({
         activeStyle:activeStyle(saved),
@@ -1541,7 +1475,7 @@ async function generateImage(config, { reuseSnapshot = false, useActiveStyle = f
         const result=await generateNaistera({settings:requestSettings,prompt:config.prompt,style:style.value,aspectRatio:config.aspect_ratio||'2:3',signal});
         return {src:result.src,config:{...config,spImagenDirect:{version:1,provider,style:clone(style),settings:publicNaisteraSettings(result.settings),generatedSeed:result.seed}}};
     }
-    if (!snapshot && profile?.parser?.options?.useNegativePrompt === false) requestSettings.negativePrompt = '';
+    if (!snapshot && profile?.parser?.options?.useNegativePrompt === false){requestSettings.negativePrompt='';requestSettings.ucPreset='none';}
     const result = await generateNovelAI({
         settings: requestSettings,
         prompt: config.prompt,
@@ -1557,7 +1491,7 @@ async function generateImage(config, { reuseSnapshot = false, useActiveStyle = f
         cfgScale: result.settings.cfgScale, cfgRescale: result.settings.cfgRescale,
         sampler: result.settings.sampler, noiseSchedule: result.settings.noiseSchedule,
         seed: -1, skipCfgAboveSigma: result.settings.skipCfgAboveSigma,
-        negativePrompt: result.settings.negativePrompt,
+        negativePrompt: result.settings.negativePrompt,qualityPreset:result.settings.qualityPreset,ucPreset:result.settings.ucPreset,aspectPolicy:result.settings.aspectPolicy,complexity:result.settings.complexity,transparentBackground:result.settings.transparentBackground,
     };
     return {
         src: result.src,
@@ -1694,6 +1628,7 @@ const extensionApi = {
     directGenerationEnabled,
     generateImage,
     snapshotGenerationConfig,
+    chooseDirectorRatio: legacy=>{const state=settings();const ratio=selectPresetRatio(state,legacy,{advance:true});if(resolveGenerationPreset(state).settings.aspectPolicy==='rotation')saveSettings();return ratio;},
     listImageStyles,
     saveImageStyle,
     getDirector,

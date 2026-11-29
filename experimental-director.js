@@ -3,7 +3,7 @@ import { SP_IMAGEN_PROMPTS } from './official-prompts.js';
 export const EXPERIMENTAL_DIRECTOR_IDS=Object.freeze({custom_test_snapshot:'snapshot',custom_test_comic:'comic',custom_test_story_page:'story_page'});
 const TITLES={snapshot:'Snapshot',comic:'Comic',story_page:'Story Page'};
 const SUBJECTS=['boy','girl','cat','dog','other'];
-const RATIOS=new Set(['1:1','2:3','3:2','9:16']);
+const RATIOS=new Set(['1:1','2:3','3:2','9:16','16:9']);
 const fail=reason=>{throw new Error('Режиссёр: '+reason+'. NovelAI не запускался, ответ режиссёра сохранён.');};
 const check=(valid,reason)=>{if(!valid)fail(reason);};
 export const isExperimentalDirectorId=id=>Object.hasOwn(EXPERIMENTAL_DIRECTOR_IDS,String(id||''));
@@ -104,8 +104,8 @@ function pageSample(kind,includeText,maxLines,maxWords,ratio='2:3') {
 }
 export function directorRatioInstruction(kind,ratio){
  if(!RATIOS.has(ratio))return '';
- const shape=ratio==='1:1'?'square':ratio==='3:2'?'horizontal':'vertical';
- return '\n\nCURRENT IMAGE FORMAT: Set aspect_ratio to '+ratio+' and compose for a '+shape+' canvas. '+(kind==='snapshot'?'Keep all participants in one continuous scene, adapting camera distance, crop and spatial staging to fit the canvas; ordinary scenes must not split into separate views. Preserve existing intimacy exceptions.':'Adapt the page layout and panel framing to fit the canvas.');
+ const shape=ratio==='1:1'?'square':['3:2','16:9'].includes(ratio)?'horizontal':'vertical';
+ return '\n\nCURRENT IMAGE FORMAT: Set aspect_ratio to '+ratio+' and compose for a '+shape+' canvas. '+(kind==='scrapbook'?'Adapt the close crops and scrapbook arrangement to this canvas. Use one shared photo if together, two distinct photo panels if apart.':kind==='snapshot'?'Keep all participants in one continuous scene, adapting camera distance, crop and spatial staging to fit the canvas; ordinary scenes must not split into separate views. Preserve existing intimacy exceptions.':'Adapt the page layout and panel framing to fit the canvas.');
 }
 export function experimentalDirectorPrompt(kind,{includeText=true,postCount=2,maxLines=2,maxWords=10,aspectRatio='auto'}={}){
  check(Object.values(EXPERIMENTAL_DIRECTOR_IDS).includes(kind),'Неизвестный формат');
@@ -262,12 +262,14 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
  const {data}=normalized;
  check(data&&typeof data==='object'&&!Array.isArray(data)&&data.schema==='sp-imagen-slots-v1','Требуется JSON со schema sp-imagen-slots-v1');
  check(RATIOS.has(data.aspect_ratio),'Неверный aspect_ratio');
- const opening=stringField(data,'opening'),scene=normalizeExperimentalSceneLabels(stringField(data,'scene')),borders=stringField(data,'borders',{empty:true});
+ const rawOpening=stringField(data,'opening');
+ // Subject counts come only from the actual character entries.
+ const opening=rawOpening.split(/([,;])/u).filter((part,i,all)=>!/^\s*\d+\s*(?:boys?|girls?|cats?|dogs?|others?)\s*$/iu.test(part)&&!(i>0&&i%2===1&&/^\s*\d+\s*(?:boys?|girls?|cats?|dogs?|others?)\s*$/iu.test(all[i-1]))).join('').replace(/^[\s,;]+|[\s,;]+$/gu,'').trim()||'illustration',scene=normalizeExperimentalSceneLabels(stringField(data,'scene')),borders=stringField(data,'borders',{empty:true});
  // Page framing is part of the director contract, not an optional decoration.
  // Never silently compile a frameless Comic or Story Page, or invent missing artwork.
  check(base==='snapshot'||Boolean(boundary(borders)),'В поле borders отсутствует описание рамок и фона страницы');
  for(const [field,value] of [['opening',opening],['scene',scene],['borders',borders]])noSyntax(value,field);
- check(!/\b\d+\s*(?:boys?|girls?|cats?|dogs?|others?)\b/iu.test(opening),'Не пиши количество участников в opening: его посчитает расширение');
+ check(!/\b\d+\s*(?:boys?|girls?|cats?|dogs?|others?)\b/iu.test(opening),'Количество участников должно быть отдельным тегом');
  check(Array.isArray(data.characters)&&data.characters.length<=16,'characters должен быть массивом до 16 участников');
  const allowBubbles=base!=='snapshot'&&includeText;
  if(allowBubbles)check(Array.isArray(data.bubbles),'bubbles должен быть массивом');
@@ -357,4 +359,32 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
  const prompt=[baseText,...sections].filter(Boolean).join(' ')+(printed.length?'\n\nText: '+printed.join('\n\n'):'');
  check(prompt.length<=45000,'Собранный промпт длиннее 45 000 символов');
  return {config:{prompt,aspect_ratio:data.aspect_ratio,image_size:'1K'},repaired:normalized.repaired,experimental:true};
+}
+
+export const SCRAPBOOK_PROFILE_MARKER='SCRAPBOOK COMPOSITION';
+export function scrapbookDirectorPrompt(){
+ const source=experimentalDirectorPrompt('snapshot',{includeText:false});
+ const sample=(separate)=>JSON.stringify({
+  schema:'sp-imagen-slots-v1',aspect_ratio:separate?'3:2':'2:3',
+  opening:separate?'scrapbook photo collage; 2 panels: vertical panel, vertical panel;':'scrapbook photograph, chest-up two-shot',
+  scene:separate?'Panel 1: vertical panel, left photo, chest-up, Alex by office window; Panel 2: vertical panel, right photo, chest-up, Rita at cafe; a few marker star and mug doodles on paper margins':'Sunlit cafe, chest-up two-shot, Alex left, Rita right, smiling together; tiny marker hearts and coffee stickers at photo corners',
+  borders:separate?'two taped photographs, textured scrapbook paper, narrow margins':'taped photo corners, textured scrapbook paper',
+  bubbles:[],
+  characters:[
+   {subject:'boy',name:'Alex',appearance:'adult man, dark hair, brown eyes',wardrobe:'blue cable-knit wool sweater, ribbed cuffs, crew neck',action:separate?'Panel 1: vertical panel, holding mug, thoughtful, eyes on window':'left of Rita, gentle smile, eyes on Rita'},
+   {subject:'girl',name:'Rita',appearance:'adult woman, short brown hair, round glasses',wardrobe:'cream button-front cardigan, scalloped collar, pearl buttons',action:separate?'Panel 2: vertical panel, reading book, amused smile, eyes on book':'right of Alex, smiling, eyes on Alex'}
+  ],lettering:[]
+ },null,2);
+ const start=source.indexOf('Create one cinematic still near the latest established state');
+ const end=source.indexOf('\n\nFor established adult intimacy',start);
+ if(start<0||end<0)throw Error('Snapshot template boundaries missing');
+ let text=source.slice(0,start)+
+  'SCRAPBOOK COMPOSITION\nShow the latest established moment. Prioritize bust, chest-up or waist-up close framing and visible expressions. If participants share the same physical scene, compose one continuous photograph. If the two principal participants are apart, use two distinct photo panels, one per participant, each with their actual setting, action, expression and gaze. Never imply contact across locations. Adapt layout to the selected canvas. Use professional panel types; write page type; 2 panels: types; then Panel N: type, framing, position and key beat in scene. Repeat Panel N: type in relevant character actions. For one photo omit panel labels. Add sparse handwritten marker doodles or small scrapbook stickers that reflect the established event or mood; choose freely, keep faces and hands clear. Make decorations visibly attached to the photo or paper, not physical objects in the scene. Use compact tag sequences; no speech balloons or captions. Use borders for photo edges, tape, paper and ornaments. Keep appearance and wardrobe intact. Preserve existing intimacy exceptions.\n\n'+source.slice(end+2);
+ // Replace ordinary Snapshot-only constraints, leaving the inherited source block untouched.
+ text=text.replace('"opening":"single illustration, overall medium"','"opening":"scrapbook photograph or photo collage, panel count and types when separated"').replace('"scene":"continuous scene, camera, visible setting, participants’ relative positions and central shared interaction"','"scene":"one shared photo or two separate photo panels, close framing, setting, positions, scrapbook decorations"').replace('"borders":"empty unless a frame is explicitly requested"','"borders":"photo edges, paper, tape and decorative accents"').replace('opening: single illustration and relevant visual tags. The extension calculates subject counts.','opening: scrapbook photograph or scrapbook photo collage; panel count and types when separated. The extension calculates subject counts.')
+ .replace('scene: stage the complete visual composition. Establish one camera view, visible setting, participants’ relative positions, and the central action or interaction connecting them in the same physical space. Keep clear spatial anchors for the characters and their shared interaction.','scene: stage the composition according to SCRAPBOOK COMPOSITION, keeping locations and participant positions clear.')
+ .replace('borders: empty for an ordinary Snapshot.','borders: concise scrapbook photo edges, paper, tape and decorative accents.');
+ const sampleAt=text.indexOf('SAMPLE:\n'),finalAt=text.indexOf('\n\nFINAL:',sampleAt);
+ if(sampleAt<0||finalAt<0)throw Error('Snapshot sample missing');
+ return text.slice(0,sampleAt)+'SAMPLE (together):\n'+sample(false)+'\n\nSAMPLE (apart):\n'+sample(true)+text.slice(finalAt);
 }

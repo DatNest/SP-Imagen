@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {defaultNovelAISettings,normalizeNovelAISettings,novelAIModelControls,novelAIModelFromControls,generateNovelAI,applyNovelAIMode,MEDIUM_MODEL,V5_FULL_MODEL} from '../novelai.js';
 import {normalizeNaisteraSettings} from '../naistera.js';
-import {normalizeStylePresets,presetFromSettings,resolveGenerationPreset,publicGenerationSettings} from '../generation-presets.js';
+import {normalizeStylePresets,presetFromSettings,resolveGenerationPreset,publicGenerationSettings,selectPresetRatio} from '../generation-presets.js';
 import {readFileSync} from 'node:fs';
 
 const make=()=>normalizeStylePresets({imageProvider:'novelai',novelai:normalizeNovelAISettings({...defaultNovelAISettings(),apiKey:'TEST',negativePrompt:'old negative',model:MEDIUM_MODEL,styles:[{id:'one',name:'One',value:'watercolor'},{id:'two',name:'Two',value:'ink'}],activeStyleId:'one'}),naistera:normalizeNaisteraSettings({apiKey:'PROXY'})});
@@ -67,9 +67,40 @@ test('Unified settings has two real tabs, one menu entry and matching guide targ
  assert.match(src,/button\('Настройки NovelAI', body/);
  assert.doesNotMatch(src,/button\('Стили', body/);
  assert.match(src,/openStyleLibrary\(\{host:\{dialog:body,closed:window.closed\}\}\)/);
- assert.match(src,/style\.preset=presetFromSettings\(root,'novelai',\{\.\.\.next,negativePrompt:style\.preset\.settings\.negativePrompt\}\)/);
+ const connection=src.slice(src.indexOf('function renderNovelAIConnection'),src.indexOf('function openStyleLibrary'));
+ assert.doesNotMatch(connection,/presetFromSettings|CFG scale|Sampler|Effort|Model|negativePrompt/);
+ assert.match(connection,/root\.novelai\.apiKey=token\.value\.trim\(\)/);
  assert.doesNotMatch(guide,/data-spi-action="styles"/);
  assert.match(guide,/selector:'\.spi-novelai-tabbar'/);
  assert.match(guide,/selector:'\.spi-quick-style-setting'/);
  assert.match(src,/classList\.add\('spi-quick-style-setting'\)/);
+});
+
+test('Per-style aspect rotation advances only when choosing a director canvas; legacy and explicit auto differ',()=>{
+ const s=make();s.novelai.styles[0].preset.settings.aspectPolicy='rotation';
+ assert.equal(selectPresetRatio(s,'9:16'),'2:3');
+ assert.equal(selectPresetRatio(s,'9:16',{advance:true}),'2:3');
+ assert.equal(selectPresetRatio(s,'9:16',{advance:true}),'3:2');
+ s.novelai.activeStyleId='two';
+ assert.equal(selectPresetRatio(s,'9:16'),'9:16');
+ s.novelai.styles[1].preset.settings.aspectPolicy='auto';assert.equal(selectPresetRatio(s,'9:16'),'auto');
+ s.novelai.styles[1].preset.settings.aspectPolicy='16:9';assert.equal(selectPresetRatio(s,'9:16'),'16:9');
+ s.novelai.activeStyleId='one';assert.equal(selectPresetRatio(s,'auto'),'1:1');
+});
+test('Quality and UC settings affect real payload but leave character descriptions and terminal text untouched',async()=>{
+ const original=globalThis.fetch,calls=[];
+ globalThis.fetch=async(url,options)=>{calls.push(JSON.parse(options.body));return {ok:true,headers:{get:()=> 'application/json'},json:async()=>({images:[{image:'iVBORw0KGgo='}]})}};
+ try{
+  const s=make();s.novelai.neverSpendAnlas=false;
+  s.novelai.styles[0].preset=presetFromSettings(s,'novelai',{model:V5_FULL_MODEL,qualityPreset:'light',ucPreset:'light',complexity:'low',negativePrompt:'custom avoid'});
+  const request=resolveGenerationPreset(s).settings;
+  await generateNovelAI({settings:request,profileId:'comic',prompt:'comic page | boy, Alex, blue eyes, wool sweater\n\nText: Hello'});
+  const p=calls[0].parameters;
+  assert.match(p.v4_prompt.caption.base_caption,/amazing quality, no text, low complexity\n\nText: Hello$/);
+  assert.equal(p.v4_prompt.caption.char_captions[0].char_caption,'boy, Alex, blue eyes, wool sweater');
+  assert.match(p.negative_prompt,/bad hands.*custom avoid/);
+  request.model=MEDIUM_MODEL;
+  await generateNovelAI({settings:request,prompt:'reading'});
+  assert.equal(calls[1].parameters.negative_prompt,'');
+ }finally{globalThis.fetch=original;}
 });

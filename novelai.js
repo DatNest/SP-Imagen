@@ -32,7 +32,11 @@ export function applyNovelAIMode(prompt,mode){
     if(mode!=='furry')return prompt;
     return /^\s*fur dataset\s*,/i.test(prompt)?prompt:'fur dataset, '+prompt;
 }
-const PRESET_KEYS=['model','mode','resolution','steps','cfgScale','cfgRescale','sampler','noiseSchedule','seed','skipCfgAboveSigma','negativePrompt'];
+export const QUALITY_PRESETS={none:'Off',light:'Light',standard:'Standard'};
+export const UC_PRESETS={none:'None',light:'Light',heavy:'Heavy',human:'Human Focus',furry:'Furry Focus'};
+export const ASPECT_POLICIES={legacy:'Прежний формат чата',auto:'На выбор модели',rotation:'Ротация','1:1':'1:1 · квадрат','2:3':'2:3 · вертикальный','3:2':'3:2 · горизонтальный','9:16':'9:16 · высокий','16:9':'16:9 · широкий'};
+export const normalizeAspectPolicy=v=>Object.hasOwn(ASPECT_POLICIES,v)?v:'legacy';
+const PRESET_KEYS=['model','mode','resolution','steps','cfgScale','cfgRescale','sampler','noiseSchedule','seed','skipCfgAboveSigma','negativePrompt','qualityPreset','ucPreset','aspectPolicy','complexity','transparentBackground'];
 export function sanitizeStylePreset(value){
     if(!value||typeof value!=='object'||!value.settings||typeof value.settings!=='object')return undefined;
     const provider=value.provider==='naistera'?'naistera':'novelai';
@@ -62,6 +66,7 @@ export function defaultNovelAISettings() {
         seed: -1,
         skipCfgAboveSigma: 0,
         negativePrompt: '',
+        qualityPreset:'none',ucPreset:'none',aspectPolicy:'legacy',complexity:'none',transparentBackground:false,
         styles: [],
         activeStyleId: '',
     };
@@ -111,6 +116,11 @@ export function normalizeNovelAISettings(value) {
     settings.apiKey = String(settings.apiKey || '').trim();
     if (!Object.hasOwn(NOVELAI_MODELS, settings.model)) settings.model = defaults.model;
     settings.mode = normalizeNovelAIMode(settings.mode);
+    settings.qualityPreset=Object.hasOwn(QUALITY_PRESETS,settings.qualityPreset)?settings.qualityPreset:'none';
+    settings.ucPreset=Object.hasOwn(UC_PRESETS,settings.ucPreset)?settings.ucPreset:'none';
+    settings.aspectPolicy=normalizeAspectPolicy(settings.aspectPolicy);
+    settings.complexity=['none','low','medium','high','ultra'].includes(settings.complexity)?settings.complexity:'none';
+    settings.transparentBackground=settings.transparentBackground===true;
     if (!Object.hasOwn(DIMENSIONS, settings.resolution)) settings.resolution = defaults.resolution;
     if (!Object.hasOwn(NOVELAI_SAMPLERS, settings.sampler)) settings.sampler = defaults.sampler;
     for (const key of ['steps', 'seed', 'skipCfgAboveSigma']) settings[key] = Number(settings[key]);
@@ -165,13 +175,31 @@ function validate(settings, aspectRatio) {
     if (errors.length) throw new Error(errors.join(' '));
 }
 
+export function qualityTags(settings){
+ if(settings.qualityPreset==='none')return '';
+ if(settings.model.startsWith('nai-diffusion-5-'))return 'very aesthetic, '+(settings.qualityPreset==='light'?'amazing quality':'masterpiece')+', no text';
+ return settings.model.endsWith('curated')?'location, masterpiece, no text, -0.8::feet::, rating:general':'location, very aesthetic, masterpiece, no text';
+}
+export function undesiredPresetTags(settings){
+ const v5=settings.model.startsWith('nai-diffusion-5-'),curated=settings.model.endsWith('curated');
+ const heavy=(v5||!curated?'lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page':'blurry, lowres, upscaled, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, halftone, multiple views, logo, too many watermarks, negative space, blank page');
+ const light=v5?'lowres, bad hands, bad anatomy, artistic error, sepia, white haze, worst quality, very displeasing, jpeg artifacts, 0::ai-generated::':curated?'blurry, lowres, upscaled, artistic error, scan artifacts, jpeg artifacts, logo, too many watermarks, negative space, blank page':'lowres, artistic error, scan artifacts, worst quality, bad quality, jpeg artifacts, multiple views, very displeasing, too many watermarks, negative space, blank page';
+ const furry='{worst quality}, distracting watermark, unfinished, bad quality, {widescreen}, upscale, {sequence}, {{grandfathered content}}, blurred foreground, chromatic aberration, sketch, everyone, [sketch background], simple, [flat colors], ych (character), outline, multiple scenes, [[horror (theme)]], comic';
+ return settings.ucPreset==='heavy'?heavy:settings.ucPreset==='light'?light:settings.ucPreset==='human'?heavy+', @_@, mismatched pupils, glowing eyes, bad anatomy'+(!v5&&curated?', bad hands':''):settings.ucPreset==='furry'&&(v5||!curated)?furry:'';
+}
+function appendBaseQuality(base,tags){
+ if(!tags)return base;
+ const at=base.search(/\r?\n[ \t]*\r?\nText:/u);
+ return at<0?[base,tags].filter(Boolean).join(', '):[base.slice(0,at),tags].filter(Boolean).join(', ')+base.slice(at);
+}
 function buildParameters(settings, prompt, negativePrompt, aspectRatio, profileId, baseLettering) {
     validate(settings, aspectRatio);
     const positive = splitCharacterPrompts(prompt, baseLettering ?? ['snapshot','comic','story_page','custom_test_snapshot','custom_test_comic','custom_test_story_page'].includes(profileId));
     const medium = settings.model === MEDIUM_MODEL;
     // V5 Full Medium has fixed Undesired Content in NovelAI itself.
     // Do not inject custom/Heavy tags such as 'multiple views' in its payload.
-    const negative = splitCharacterPrompts(medium ? '' : negativePrompt);
+    positive.base=appendBaseQuality(positive.base,[qualityTags(settings),settings.model.startsWith('nai-diffusion-5-')&&settings.complexity!=='none'?settings.complexity+' complexity':'',settings.model.startsWith('nai-diffusion-5-')&&settings.transparentBackground?'transparent background':''].filter(Boolean).join(', '));
+    const negative = splitCharacterPrompts(medium ? '' : [undesiredPresetTags(settings),negativePrompt].filter(Boolean).join(', '));
     const maxCharacters = settings.model.startsWith('nai-diffusion-5-') ? 22 : 6;
     if (Math.max(positive.characters.length, negative.characters.length) > maxCharacters) throw new Error(`Эта модель поддерживает до ${maxCharacters} отдельных секций персонажей.`);
     const caption = (base, characters) => ({
@@ -184,7 +212,7 @@ function buildParameters(settings, prompt, negativePrompt, aspectRatio, profileI
         params_version: 4, width, height, steps: settings.steps, scale: settings.cfgScale,
         cfg_rescale: settings.cfgRescale, sampler: settings.sampler, noise_schedule: settings.noiseSchedule,
         seed, n_samples: 1, negative_prompt: negative.base, qualityToggle: false,
-        ucPreset: medium ? 0 : 3, deliberate_euler_ancestral_bug: false, prefer_brownian: true,
+        ucPreset: medium ? 0 : settings.model.startsWith('nai-diffusion-5-') ? 4 : 3, deliberate_euler_ancestral_bug: false, prefer_brownian: true,
         skip_cfg_above_sigma: settings.skipCfgAboveSigma || null,
         v4_prompt: { caption: caption(positive.base, positive.characters), use_coords: false, use_order: true },
         v4_negative_prompt: {

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {resolveImageStyle,NO_IMAGE_STYLE} from '../image-style-selection.js';
-import {defaultNovelAISettings,generateNovelAI,normalizeNovelAISettings,NOVELAI_MODEL_CHOICES,V5_FULL_MODEL,MEDIUM_MODEL,NOVELAI_SAMPLERS,novelAIModelControls,novelAIModelFromControls,cfgValidationErrors} from '../novelai.js';
+import {defaultNovelAISettings,generateNovelAI,normalizeNovelAISettings,NOVELAI_MODEL_CHOICES,QUALITY_PRESETS,UC_PRESETS,ASPECT_POLICIES,V5_FULL_MODEL,MEDIUM_MODEL,NOVELAI_SAMPLERS,novelAIModelControls,novelAIModelFromControls,cfgValidationErrors} from '../novelai.js';
 import {NAISTERA_MODELS,normalizeNaisteraSettings} from '../naistera.js';
 import {normalizeStylePresets,presetFromSettings} from '../generation-presets.js';
 import {makeGuideSteps} from '../onboarding.js';
@@ -398,7 +398,7 @@ test('Compact style actions retain rows, preserve input, duplicate current conte
  const field=(parent,label,node)=>{const wrap=create('label');wrap.append(node);parent.append(wrap);return node;};
  const select=(options,value)=>{const n=create('select');n.value=value;return n;};
  const activeStyle=nai=>nai.styles.find(x=>x.id===nai.activeStyleId);
- const open=new Function('document','settings','shell','input','formField','button','normalizeNovelAISettings','saveSettings','clone','confirm','select','NOVELAI_MODEL_CHOICES','V5_FULL_MODEL','MEDIUM_MODEL','NOVELAI_SAMPLERS','NAISTERA_MODELS','novelAIModelControls','novelAIModelFromControls','presetFromSettings','cfgValidationErrors','activeStyle',body+'\nreturn openStyleLibrary;')(doc,()=>root,()=>({dialog,closed:Promise.resolve()}),()=>create('input'),field,btn,normalizeNovelAISettings,()=>{},structuredClone,()=>true,select,NOVELAI_MODEL_CHOICES,V5_FULL_MODEL,MEDIUM_MODEL,NOVELAI_SAMPLERS,NAISTERA_MODELS,novelAIModelControls,novelAIModelFromControls,presetFromSettings,cfgValidationErrors,activeStyle);
+ const open=new Function('document','settings','shell','input','formField','button','normalizeNovelAISettings','saveSettings','clone','confirm','select','NOVELAI_MODEL_CHOICES','QUALITY_PRESETS','UC_PRESETS','ASPECT_POLICIES','V5_FULL_MODEL','MEDIUM_MODEL','NOVELAI_SAMPLERS','NAISTERA_MODELS','novelAIModelControls','novelAIModelFromControls','presetFromSettings','cfgValidationErrors','activeStyle',body+'\nreturn openStyleLibrary;')(doc,()=>root,()=>({dialog,closed:Promise.resolve()}),()=>create('input'),field,btn,normalizeNovelAISettings,()=>{},structuredClone,()=>true,select,NOVELAI_MODEL_CHOICES,QUALITY_PRESETS,UC_PRESETS,ASPECT_POLICIES,V5_FULL_MODEL,MEDIUM_MODEL,NOVELAI_SAMPLERS,NAISTERA_MODELS,novelAIModelControls,novelAIModelFromControls,presetFromSettings,cfgValidationErrors,activeStyle);
  open();
  const rows=dialog.querySelector('.spi-style-rows'),header=dialog.querySelector('.spi-style-controls'),first=rows.children[0],second=rows.children[1],name=dialog.querySelector('input'),value=dialog.querySelector('textarea');
  assert.equal(first.querySelector('strong').textContent,'A');

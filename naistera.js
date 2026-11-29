@@ -17,6 +17,7 @@ export function normalizeNaisteraSettings(input = {}) {
         cfgRescale: s.cfgRescale === undefined ? 0 : parseCfgNumber(s.cfgRescale),
         sampler: Object.hasOwn(NOVELAI_SAMPLERS,s.sampler) ? s.sampler : 'k_euler_ancestral',
         negativePrompt: String(s.negativePrompt || '').trim(),
+        aspectPolicy: ['legacy','auto','rotation','1:1','2:3','3:2','9:16','16:9'].includes(s.aspectPolicy)?s.aspectPolicy:'legacy',
     };
 }
 export function validateNaisteraSettings(s) {

@@ -1,8 +1,8 @@
-import {normalizeNovelAISettings,sanitizeStylePreset,resolveSnapshotCfg} from './novelai.js';
+import {normalizeNovelAISettings,sanitizeStylePreset,resolveSnapshotCfg,normalizeAspectPolicy} from './novelai.js';
 import {normalizeNaisteraSettings} from './naistera.js';
 
-const directKeys=['model','mode','resolution','steps','cfgScale','cfgRescale','sampler','noiseSchedule','seed','skipCfgAboveSigma','negativePrompt'];
-const proxyKeys=['model','steps','cfgScale','cfgRescale','sampler','negativePrompt'];
+const directKeys=['model','mode','resolution','steps','cfgScale','cfgRescale','sampler','noiseSchedule','seed','skipCfgAboveSigma','negativePrompt','qualityPreset','ucPreset','aspectPolicy','complexity','transparentBackground'];
+const proxyKeys=['model','steps','cfgScale','cfgRescale','sampler','negativePrompt','aspectPolicy'];
 const providerOf=value=>value==='naistera'?'naistera':'novelai';
 const publicFields=(provider,settings)=>Object.fromEntries((provider==='naistera'?proxyKeys:directKeys).map(k=>[k,settings[k]]));
 export const activeGenerationStyle=state=>state.novelai.styles.find(s=>s.id===state.novelai.activeStyleId)||null;
@@ -28,7 +28,7 @@ export function resolveGenerationPreset(state,config,{reuseSnapshot=false,useAct
  const selected=style?.preset;
  const provider=snapshot?providerOf(snapshot.provider):providerOf(selected?.provider||state.imageProvider);
  const current=state[provider];
- const override=snapshot?{...(snapshot.settings||{}),...(provider==='novelai'?{mode:snapshot.settings?.mode||'anime'}:{})}:selected?.settings||{};
+ const override=snapshot?{...(snapshot.settings||{}),...(provider==='novelai'?{mode:snapshot.settings?.mode||'anime',qualityPreset:snapshot.settings?.qualityPreset||'none',ucPreset:snapshot.settings?.ucPreset||'none',complexity:snapshot.settings?.complexity||'none',transparentBackground:snapshot.settings?.transparentBackground===true}:{})}:selected?.settings||{};
  const merged={...current,...resolveSnapshotCfg(current,override),apiKey:current.apiKey};
  if(provider==='novelai'){
   merged.endpoint=current.endpoint;merged.enabled=true;
@@ -41,4 +41,17 @@ export function resolveGenerationPreset(state,config,{reuseSnapshot=false,useAct
 }
 export function publicGenerationSettings(provider,settings){
  return {...publicFields(provider,settings),...(provider==='novelai'?{neverSpendAnlas:settings.neverSpendAnlas}:{})};
+}
+
+const ROTATION_RATIOS=['2:3','3:2','1:1','9:16','16:9'];
+export function selectPresetRatio(state,legacyRatio='auto',{advance=false}={}){
+ const style=activeGenerationStyle(state),{settings}=resolveGenerationPreset(state);
+ const policy=normalizeAspectPolicy(settings.aspectPolicy);
+ if(policy==='legacy')return legacyRatio;
+ if(policy!=='rotation')return policy;
+ const id=style?.id||'base:'+ (style?.preset?.provider||state.imageProvider);
+ const positions=state.ratioRotation??={};
+ const current=Number.isSafeInteger(positions[id])&&positions[id]>=0?positions[id]%ROTATION_RATIOS.length:0;
+ if(advance)positions[id]=(current+1)%ROTATION_RATIOS.length;
+ return ROTATION_RATIOS[current];
 }
