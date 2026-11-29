@@ -389,7 +389,7 @@ function scrapbookTemplate(legacy=false){
  return text.slice(0,sampleAt)+'SAMPLE (together):\n'+sample(false)+'\n\nSAMPLE (apart):\n'+sample(true)+text.slice(finalAt);
 }
 
-export function scrapbookDirectorPrompt(){return scrapbookTemplate();}
+export function scrapbookDirectorPrompt({legacy=false}={}){return scrapbookTemplate(legacy);}
 let scrapbookLegacyTemplate;
 export function migrateScrapbookTemplates(state){
  const profiles=state?.customProfiles;
