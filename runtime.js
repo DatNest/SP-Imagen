@@ -570,7 +570,7 @@ function readNessSettingsProfile(text){
  return validateGen2Settings(settings);
 }
 function nessSettingsSummary(settings){
- return 'Формат: Snapshot — '+settings.aspectRatio.snapshot+', Comic — '+settings.aspectRatio.comic+', Story Page — '+settings.aspectRatio.story_page+'.\nОдежда: '+settings.wardrobe.sources.length+' своих правил. Удаление вставок: '+settings.cleanup.customPatterns.length+'. Исключения: '+(settings.cleanup.exceptions?.length||0)+'.\nПостов: Snapshot — '+settings.posts.snapshot+', Comic — '+settings.posts.comic+', Story Page — '+settings.posts.story_page+'.\nПроверка задания перед генерацией: '+(settings.previewEnabled?'включена':'выключена')+'.';
+ return 'Формат: во вкладке «Стили» настроек NovelAI.\nОдежда: '+settings.wardrobe.sources.length+' своих правил. Удаление вставок: '+settings.cleanup.customPatterns.length+'. Исключения: '+(settings.cleanup.exceptions?.length||0)+'.\nПостов: Snapshot — '+settings.posts.snapshot+', Comic — '+settings.posts.comic+', Story Page — '+settings.posts.story_page+'.\nПроверка задания перед генерацией: '+(settings.previewEnabled?'включена':'выключена')+'.';
 }
 function makeNessSettingsAiInstruction(profile){
  return codePrompt('settings_export_assistant').replaceAll('{{currentProfile}}',JSON.stringify(profile,null,2));
@@ -889,7 +889,7 @@ function createGen2SettingsPanel(D,initial,skipPreview,onDirty=()=>{}){
  el('p','Сохранит текст между границами и уберёт сами метки. При желании добавь короткую подпись.',exceptionScope,'ness-settings-lead');
  (initial.cleanup.exceptions||[]).forEach(value=>addSimpleRule('preserve',value));
  ui.button('+ Добавить правило',exceptionScope,()=>{const item=addSimpleRule('preserve');if(item){advanced.open=true;onDirty();}},'quiet');
- el('p','Формат изображения: настройки NovelAI → Стили → Модель и формат.',left,'ness-settings-lead');
+ const ratioSection=el('p','Формат изображения: настройки NovelAI → Стили → Модель и формат.',left,'ness-settings-lead');
  const dialogue=section(left,'💬 Реплики на картинке','Текст на картинке'),dialogueFields={};
  for(const [mode,title]of [['comic','Комикс'],['story','Страница истории']]){
   const row=el('div',undefined,dialogue,'ness-dialogue-row');el('strong',title,row,'ness-dialogue-title');
@@ -2189,7 +2189,7 @@ const appearancePunctuation=codePrompt('appearance_punctuation');
 const npcLanguage=String(v.sp_imagen_tracker_npcs||'').trim()?(includeText?codePrompt('npc_language'):NPC_LANGUAGE_VISUAL_ONLY):'';
 const useDialogueSettings=includeText && profile?.parser?.options?.useDialogueSettings!==false;
 const ratioOverride=spImagenExtension().chooseDirectorRatio?.(runtimeSettings.aspectRatio?.[baseKind]||'auto')||runtimeSettings.aspectRatio?.[baseKind]||'auto';
-const ratioInstruction=directorRatioInstruction(scrapbook?'scrapbook':baseKind,ratioOverride);
+const ratioInstruction=directorRatioInstruction(scrapbook?'scrapbook':baseKind,ratioOverride)+(ratioOverride==='auto'?'\n\nCURRENT IMAGE FORMAT: Choose the best canvas for the actual composition from 1:1, 2:3, 3:2, 9:16 or 16:9. The example ratio is not a requirement.':'');
 const generationPreset=spImagenExtension().snapshotGenerationConfig?.({},kind)?.spImagenDirect;
 const sharedRules=getExtension?.()?.getGlobalDirectorRules?.()||[];
 const experimental=director.structured===true;
