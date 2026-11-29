@@ -965,6 +965,8 @@ function openStyleLibrary({ back = false, host = null } = {}) {
     };
     const promptGrid=section('Позитивный промпт',true);promptGrid.append(valueField.parentElement);
     const quality=select(QUALITY_PRESETS,'none');const qualityField=formField(promptGrid,'Quality tags',quality,'Автоматические теги качества могут мешать тексту на картинке.');
+    const complexity=select({none:'Не задано',low:'Low',medium:'Medium',high:'High',ultra:'Ultra'},'none');const complexityField=formField(promptGrid,'Complexity',complexity);
+    const transparent=input('','checkbox');const transparentField=formField(promptGrid,'Transparent BG',transparent,'Добавляет тег прозрачного фона (V5).');
     const negativeGrid=section('Негативный промпт');
     const uc=select(UC_PRESETS,'none');const ucField=formField(negativeGrid,'Undesired Content',uc,'Heavy и Human Focus могут мешать панелям и коллажам.');
     const presetGrid=section('Модель и формат');
@@ -990,7 +992,7 @@ function openStyleLibrary({ back = false, host = null } = {}) {
     const negative=document.createElement('textarea');negative.className='spi-style-negative';negative.placeholder='bad anatomy, low quality, ...';
     const negativeField=formField(editor,'Негативный промпт',negative);negativeGrid.append(negativeField.parentElement);
     const noise=select({native:'Native',karras:'Karras',exponential:'Exponential',polyexponential:'Polyexponential'},'karras');const noiseField=formField(samplingGrid,'Noise schedule',noise);
-    const variety=input('','checkbox');const varietyField=formField(samplingGrid,'Variety+',variety,'V4.5: повышает разнообразие генераций.');
+    const variety=input(0,'number');variety.min='0';variety.step='any';const varietyField=formField(samplingGrid,'Variety+ / Skip CFG sigma',variety,'V4.5: 0 — выключено.');
     const mediumNote=document.createElement('p');mediumNote.className='spi-status';mediumNote.textContent='Medium: 14 Steps, Euler Ancestral, фиксированный негатив NovelAI. Твой негатив сохранён, но не отправляется.';
     editor.append(mediumNote);
     const quick=input('', 'checkbox');quick.checked=rootSettings.quickStyleSwitch;formField(editor,'Плавающий переключатель пресетов',quick);quick.parentElement.classList.add('spi-quick-style-setting');
@@ -1005,7 +1007,7 @@ function openStyleLibrary({ back = false, host = null } = {}) {
       show(resolutionField,direct);show(seedField,direct);
       for(const field of [steps,rescale,sampler])field.disabled=medium;
       negative.disabled=medium;uc.disabled=medium;mediumNote.hidden=!medium;
-      show(qualityField,direct);show(ucField,direct);show(noiseField,direct&&presetModel.value.startsWith('nai-diffusion-4-5'));show(varietyField,direct&&presetModel.value.startsWith('nai-diffusion-4-5'));
+      show(qualityField,direct);show(ucField,direct);show(complexityField,direct&&presetModel.value.startsWith('nai-diffusion-5-'));show(transparentField,direct&&presetModel.value.startsWith('nai-diffusion-5-'));show(noiseField,direct&&presetModel.value.startsWith('nai-diffusion-4-5'));show(varietyField,direct&&presetModel.value.startsWith('nai-diffusion-4-5'));
       quality.querySelector?.('option[value="light"]') && (quality.querySelector('option[value="light"]').disabled=!presetModel.value.startsWith('nai-diffusion-5-'));
       uc.querySelector?.('option[value="furry"]') && (uc.querySelector('option[value="furry"]').disabled=presetModel.value==='nai-diffusion-4-5-curated');
     }
@@ -1014,7 +1016,7 @@ function openStyleLibrary({ back = false, host = null } = {}) {
       presetProvider.value=p.provider;aspect.value=v.aspectPolicy||'legacy';
       if(p.provider==='novelai'){
        const controls=novelAIModelControls(v.model);presetModel.value=controls.model;effort.value=controls.effort;
-       presetMode.value=v.mode||'anime';resolution.value=v.resolution||'normal';seed.value=v.seed??-1;quality.value=v.qualityPreset||'none';uc.value=v.ucPreset||'none';noise.value=v.noiseSchedule||'karras';variety.checked=Boolean(v.skipCfgAboveSigma);
+       presetMode.value=v.mode||'anime';resolution.value=v.resolution||'normal';seed.value=v.seed??-1;quality.value=v.qualityPreset||'none';uc.value=v.ucPreset||'none';noise.value=v.noiseSchedule||'karras';variety.value=v.skipCfgAboveSigma||0;complexity.value=v.complexity||'none';transparent.checked=v.transparentBackground===true;
       }else proxyModel.value=v.model;
       steps.value=v.steps;cfg.value=v.cfgScale;rescale.value=v.cfgRescale;sampler.value=v.sampler;negative.value=v.negativePrompt||'';
       syncPresetFields();
@@ -1022,7 +1024,7 @@ function openStyleLibrary({ back = false, host = null } = {}) {
     function readPreset(previous){
       const direct=presetProvider.value==='novelai',provider=presetProvider.value;
       const model=direct?novelAIModelFromControls(presetModel.value,effort.value):proxyModel.value;
-      return presetFromSettings(rootSettings,provider,{...(previous?.provider===provider?previous.settings:{}),model,steps:Number(steps.value),cfgScale:cfg.value,cfgRescale:rescale.value,sampler:sampler.value,negativePrompt:negative.value,aspectPolicy:aspect.value,...(direct?{mode:presetMode.value,resolution:resolution.value,seed:Number(seed.value),qualityPreset:quality.value,ucPreset:uc.value,noiseSchedule:noise.value,skipCfgAboveSigma:variety.checked?19:0}:{})});
+      return presetFromSettings(rootSettings,provider,{...(previous?.provider===provider?previous.settings:{}),model,steps:Number(steps.value),cfgScale:cfg.value,cfgRescale:rescale.value,sampler:sampler.value,negativePrompt:negative.value,aspectPolicy:aspect.value,...(direct?{mode:presetMode.value,resolution:resolution.value,seed:Number(seed.value),qualityPreset:quality.value,ucPreset:uc.value,noiseSchedule:noise.value,skipCfgAboveSigma:Number(variety.value),complexity:complexity.value,transparentBackground:transparent.checked}:{})});
     }
     let selectedId = novelai.activeStyleId || novelai.styles[0]?.id || '';
 
@@ -1144,6 +1146,7 @@ function openStyleLibrary({ back = false, host = null } = {}) {
       const next=readPreset(previous),v=next.settings;
       const errors=cfgValidationErrors(v);
       if(!Number.isInteger(v.steps)||v.steps<1||v.steps>50)errors.push('Steps: 1–50.');
+      if(next.provider==='novelai'&&(!Number.isFinite(v.skipCfgAboveSigma)||v.skipCfgAboveSigma<0))errors.push('Skip CFG sigma: неотрицательное число.');
       if(next.provider==='novelai'&&(!Number.isInteger(v.seed)||v.seed< -1||v.seed>4294967295))errors.push('Seed: -1 или до 4294967295.');
       if(errors.length){editorStatus.textContent=errors.join(' ');return;}
       if(style){style.preset=next;persist();}
@@ -1155,7 +1158,7 @@ function openStyleLibrary({ back = false, host = null } = {}) {
       editorStatus.textContent='Настройки пресета сохранены.';
     };
     presetProvider.onchange=()=>{const keepNegative=negative.value,keepAspect=aspect.value;loadPreset(presetFromSettings(rootSettings,presetProvider.value,{negativePrompt:keepNegative,aspectPolicy:keepAspect}));savePreset();};
-    for(const field of [presetModel,presetMode,effort,proxyModel,resolution,steps,cfg,rescale,sampler,seed,aspect,quality,uc,noise,variety]){
+    for(const field of [presetModel,presetMode,effort,proxyModel,resolution,steps,cfg,rescale,sampler,seed,aspect,quality,uc,noise,variety,complexity,transparent]){
       field.addEventListener('change',()=>{syncPresetFields();savePreset();});
     }
     negative.addEventListener('input',savePreset);
@@ -1488,7 +1491,7 @@ async function generateImage(config, { reuseSnapshot = false, useActiveStyle = f
         cfgScale: result.settings.cfgScale, cfgRescale: result.settings.cfgRescale,
         sampler: result.settings.sampler, noiseSchedule: result.settings.noiseSchedule,
         seed: -1, skipCfgAboveSigma: result.settings.skipCfgAboveSigma,
-        negativePrompt: result.settings.negativePrompt,qualityPreset:result.settings.qualityPreset,ucPreset:result.settings.ucPreset,aspectPolicy:result.settings.aspectPolicy,
+        negativePrompt: result.settings.negativePrompt,qualityPreset:result.settings.qualityPreset,ucPreset:result.settings.ucPreset,aspectPolicy:result.settings.aspectPolicy,complexity:result.settings.complexity,transparentBackground:result.settings.transparentBackground,
     };
     return {
         src: result.src,
