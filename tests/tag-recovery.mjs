@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {auditLostTags,recoverLostTags} from '../tag-recovery.js';
+import {auditLostTags,recoverLostTags,recoveryRowKey,recoveryChoices,normalizeRecoveryIgnored,changeRecoveryIgnored} from '../tag-recovery.js';
 import {normalizeAppearanceCatalog} from '../appearance-board.js';
 import {createLibraryStore,LIBRARY_FILE,BACKUP_FILE} from '../library-persistence.js';
 import {readFileSync} from 'node:fs';
@@ -97,4 +97,30 @@ test('Saving the recovery draft uses the preserving path instead of remigrating 
  const src=readFileSync(new URL('../library-runtime.js',import.meta.url),'utf8');
  assert.match(src,/draft=result.data;view.resetEditor\(\);recoveryPending=true/);
  assert.match(src,/saveMasterLibrary\(draft,baseline,\{preserveUserFields:recoveryPending\}\)/);
+});
+
+test('Selection without a destination remains selected and can be ignored without recovering',()=>{
+ const row={id:'a',identity:'old freckles'},k=recoveryRowKey(row);
+ const chosen=new Map([[k,{...row,mode:''}]]);
+ assert.deepEqual(recoveryChoices(chosen),{ready:[],pending:1});
+ assert.equal(chosen.size,1);
+ chosen.get(k).mode='base';
+ assert.deepEqual(recoveryChoices(chosen),{ready:[{...row,mode:'base'}],pending:0});
+ const previous=changeRecoveryIgnored([], [k],true);
+ assert.deepEqual(previous,[k]);
+ const other=recoveryRowKey({id:'b',identity:'old freckles'});
+ assert.deepEqual(changeRecoveryIgnored(previous,[other],true),[k,other]);
+ assert.deepEqual(changeRecoveryIgnored(previous,[k],false),[]);
+ assert.deepEqual(previous,[k]);
+ assert.deepEqual(normalizeRecoveryIgnored([k,k,'invalid',null]),[k]);
+});
+test('Recovery UI does not uncheck ambiguous tags and persists reversible exclusions outside the library',()=>{
+ const src=readFileSync(new URL('../library-runtime.js',import.meta.url),'utf8');
+ const open=src.slice(src.indexOf('async function openTagRecovery(){'),src.indexOf('const rulesButton='));
+ assert.doesNotMatch(open,/check\.checked=false/);
+ assert.match(open,/if\(check.checked\)chosen.set/);
+ assert.match(open,/settings.recoveryIgnored=next/);
+ assert.match(open,/Убрать выбранные/);
+ assert.match(open,/Вернуть в проверку/);
+ assert.match(open,/filter.value==='ignored'/);
 });
