@@ -15,7 +15,7 @@ import { createSpImagenLibraryRuntime } from './library-runtime.js';
 import { installSpImagenMediaSlots } from './media-slots.js';
 import { SP_IMAGEN_PROMPTS, SP_IMAGEN_RELEASE } from './official-prompts.js';
 import { pageTextEnabled } from './page-text-mode.js';
-import { experimentalProfileFor, experimentalDirectorPrompt, scrapbookDirectorPrompt } from './experimental-director.js';
+import { experimentalProfileFor, experimentalDirectorPrompt, scrapbookDirectorPrompt, migrateScrapbookTemplates, SCRAPBOOK_PROFILE_MARKER } from './experimental-director.js';
 import { decidePromptUpdate } from './update-policy.js';
 import { NAISTERA_MODELS, NAISTERA_ORIGIN, normalizeNaisteraSettings, validateNaisteraSettings, checkNaisteraConnection, generateNaistera, publicNaisteraSettings } from './naistera.js';
 import { NOVELAI_MODELS, NOVELAI_MODEL_CHOICES, QUALITY_PRESETS, UC_PRESETS, ASPECT_POLICIES, V5_FULL_MODEL, MEDIUM_MODEL, novelAIModelControls, novelAIModelFromControls, NOVELAI_SAMPLERS, checkNovelAISubscription, defaultNovelAISettings, generateNovelAI, normalizeNovelAISettings, cfgValidationErrors } from './novelai.js';
@@ -24,7 +24,7 @@ import { OFFICIAL_NOVELAI_ORIGIN, directTextOrigin, officialNovelAIEndpoint } fr
 
 const EXTENSION_KEY = 'spImagen';
 // Change with every extension build. Including packaged hashes also detects changed shipped instructions.
-const SP_IMAGEN_BUNDLE_VERSION = '2.9.83';
+const SP_IMAGEN_BUNDLE_VERSION = '2.9.84';
 const PROFILE_LABELS = {
     sp_ness_snapshot_director: 'Snapshot',
     sp_ness_comic_director: 'Comic',
@@ -110,7 +110,8 @@ function settings() {
     value.activeProfiles ??= {};
     const migrated=migrateLegacyProfiles(value);
     const promoted=promoteBuiltInProfiles(value);
-    if(migrated||promoted)context().saveSettingsDebounced?.();
+    const scrapbookUpdated=migrateScrapbookTemplates(value);
+    if(migrated||promoted||scrapbookUpdated)context().saveSettingsDebounced?.();
     return value;
 }
 
@@ -494,11 +495,12 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
     profileHint.textContent='Каждый профиль — отдельная кнопка в меню ✧, собственные инструкции режиссёра, разбор данных и галерея. Галочка определяет, виден ли он при генерации.';
     scroll.append(profileHint);
     const customList=document.createElement('div');customList.className='spi-custom-profile-list';scroll.append(customList);
-    const createActions=document.createElement('div');createActions.className='spi-dialog-actions';
+    const createActions=document.createElement('div');createActions.className='spi-dialog-actions spi-profile-create-actions';
     const profileCreate=button('＋ Создать свой профиль',createActions,()=>openCustomProfileEditor(null,renderCustom),true);
     profileCreate.classList.add('spi-create-custom-profile','spi-profile-add-button');
-    button('＋ Scrapbook',createActions,()=>openCustomProfileEditor(null,renderCustom,{name:'Scrapbook',kind:'snapshot',directorPrompt:scrapbookDirectorPrompt(),visible:true,parser:{posts:null,instructions:'',options:{useDialogueSettings:false}}}));
-    const profileHelp=document.createElement('div');createActions.append(profileHelp);
+    const scrapbookCreate=button('＋ Scrapbook',createActions,()=>openCustomProfileEditor(null,renderCustom,{name:'Scrapbook',kind:'snapshot',directorPrompt:scrapbookDirectorPrompt(),visible:true,parser:{posts:null,instructions:'',options:{useDialogueSettings:false}}}));
+    scrapbookCreate.classList.add('spi-profile-add-button','spi-scrapbook-create');
+    const profileHelp=document.createElement('div');profileHelp.className='spi-profile-create-help';createActions.append(profileHelp);
     helpButton(profileHelp,'Создать собственный профиль',
         'Это отдельный режим генерации с собственным именем и полным промптом режиссёра. Можно начать с одного из встроенных шаблонов и переписать его целиком.\n\nВ «Настройке разбора» задаются число читаемых RP-постов, источники (сцена, библиотека, одежда, композиция) и дополнительные указания по разбору. Эти параметры используются только при выборе этого профиля. Галочка возле него показывает или скрывает профиль в меню ✧; сохранённые изображения не удаляются.');
     scroll.append(createActions);
@@ -649,6 +651,7 @@ function openCustomProfileEditor(existing=null,refresh=()=>{},template=null){
     const templateActions=document.createElement('div');templateActions.className='spi-dialog-actions';
     button('Взять шаблон выбранного типа',templateActions,()=>{if(field.value.trim()&&!confirm('Заменить введённый текст промпта шаблоном '+PROFILE_KINDS[kind.value]+'?'))return;field.value=getTemplate();});
     button('Начать с чистого листа',templateActions,()=>{if(field.value.trim()&&!confirm('Очистить весь текст собственной инструкции режиссёра?'))return;field.value='';field.focus();});
+    if(seed.directorPrompt?.includes(SCRAPBOOK_PROFILE_MARKER))button('Обновить шаблон Scrapbook',templateActions,()=>{if(!confirm('Заменить инструкцию актуальным шаблоном Scrapbook?'))return;field.value=scrapbookDirectorPrompt();});
     form.append(templateActions);
     formField(form,'Полная инструкция собственного режиссёра',field,'Настрой инструкции своего режиссёра. Сохраняй структуру выбранного формата ответа.');
     const visible=document.createElement('input');visible.type='checkbox';visible.checked=seed.visible!==false;
