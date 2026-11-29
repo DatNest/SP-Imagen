@@ -1,7 +1,7 @@
 import {normalizeNovelAISettings,sanitizeStylePreset,resolveSnapshotCfg,normalizeAspectPolicy} from './novelai.js';
 import {normalizeNaisteraSettings} from './naistera.js';
 
-const directKeys=['model','mode','resolution','steps','cfgScale','cfgRescale','sampler','noiseSchedule','seed','skipCfgAboveSigma','negativePrompt','qualityPreset','ucPreset','aspectPolicy'];
+const directKeys=['model','mode','resolution','steps','cfgScale','cfgRescale','sampler','noiseSchedule','seed','skipCfgAboveSigma','negativePrompt','qualityPreset','ucPreset','aspectPolicy','complexity','transparentBackground'];
 const proxyKeys=['model','steps','cfgScale','cfgRescale','sampler','negativePrompt','aspectPolicy'];
 const providerOf=value=>value==='naistera'?'naistera':'novelai';
 const publicFields=(provider,settings)=>Object.fromEntries((provider==='naistera'?proxyKeys:directKeys).map(k=>[k,settings[k]]));
@@ -28,7 +28,7 @@ export function resolveGenerationPreset(state,config,{reuseSnapshot=false,useAct
  const selected=style?.preset;
  const provider=snapshot?providerOf(snapshot.provider):providerOf(selected?.provider||state.imageProvider);
  const current=state[provider];
- const override=snapshot?{...(snapshot.settings||{}),...(provider==='novelai'?{mode:snapshot.settings?.mode||'anime'}:{})}:selected?.settings||{};
+ const override=snapshot?{...(snapshot.settings||{}),...(provider==='novelai'?{mode:snapshot.settings?.mode||'anime',qualityPreset:snapshot.settings?.qualityPreset||'none',ucPreset:snapshot.settings?.ucPreset||'none',complexity:snapshot.settings?.complexity||'none',transparentBackground:snapshot.settings?.transparentBackground===true}:{})}:selected?.settings||{};
  const merged={...current,...resolveSnapshotCfg(current,override),apiKey:current.apiKey};
  if(provider==='novelai'){
   merged.endpoint=current.endpoint;merged.enabled=true;
