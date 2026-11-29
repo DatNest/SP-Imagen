@@ -2068,3 +2068,11 @@ body:has(.spi-overlay:not(.spi-collapsed),#sp-imagen-review-overlay:not([data-mi
 .spi-quick-style[data-dragging=true] .spi-quick-style-trigger{cursor:grabbing}
 .spi-quick-style .spi-quick-style-list{position:absolute;box-sizing:border-box;top:calc(100% + 4px);bottom:auto;overscroll-behavior:contain}
 .spi-quick-style[data-menu-above=true] .spi-quick-style-list{top:auto;bottom:calc(100% + 4px)}
+
+.spi-preset-section{border:1px solid var(--SmartThemeBorderColor,#666);border-radius:8px;min-width:0}
+.spi-preset-section>summary{cursor:pointer;font-size:13px;font-weight:600;padding:9px 10px;overflow-wrap:anywhere}
+.spi-preset-section[open]>summary{border-bottom:1px solid var(--SmartThemeBorderColor,#666)}
+.spi-preset-section>.spi-preset-grid{padding:8px}
+.spi-preset-section .spi-field:has(textarea){grid-column:1/-1}
+.spi-preset-section .spi-field[hidden]{display:none!important}
+@media(max-width:480px){.spi-preset-section>.spi-preset-grid{grid-template-columns:minmax(0,1fr)}}
