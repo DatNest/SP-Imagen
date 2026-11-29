@@ -124,3 +124,21 @@ export function recoverLostTags(data,report,choices){
  for(const [id,state] of byId)if(state.catalog)find(next,id).appearanceCatalog=state.catalog;
  return {data:next,added};
 }
+
+export const recoveryRowKey=row=>JSON.stringify([row.id,row.identity]);
+export const isRecoveryCandidate=row=>['missing','elsewhere'].includes(row.status);
+export function recoveryChoices(chosen){
+ const ready=[...chosen.values()].filter(item=>Object.hasOwn(RECOVERY_MODES,item.mode));
+ return {ready,pending:chosen.size-ready.length};
+}
+export function normalizeRecoveryIgnored(value){
+ return [...new Set((Array.isArray(value)?value:[]).filter(item=>{
+  if(typeof item!=='string')return false;
+  try{const pair=JSON.parse(item);return Array.isArray(pair)&&pair.length===2&&pair.every(s=>typeof s==='string'&&s.length>0)&&JSON.stringify(pair)===item;}catch{return false;}
+ }))];
+}
+export function changeRecoveryIgnored(value,keys,ignore){
+ const result=new Set(normalizeRecoveryIgnored(value));
+ for(const k of normalizeRecoveryIgnored(keys)){if(ignore)result.add(k);else result.delete(k);}
+ return [...result];
+}
