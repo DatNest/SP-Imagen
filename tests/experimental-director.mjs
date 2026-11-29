@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {experimentalProfileFor,experimentalDirectorPrompt,directorRatioInstruction,scrapbookDirectorPrompt,parseExperimentalDirector,normalizeExperimentalDirectorSlots,normalizeExperimentalSceneLabels,experimentalLegacyIntimacy,EXPERIMENTAL_DIRECTOR_IDS} from '../experimental-director.js';
+import {experimentalProfileFor,experimentalDirectorPrompt,directorRatioInstruction,scrapbookDirectorPrompt,migrateScrapbookTemplates,parseExperimentalDirector,normalizeExperimentalDirectorSlots,normalizeExperimentalSceneLabels,experimentalLegacyIntimacy,EXPERIMENTAL_DIRECTOR_IDS} from '../experimental-director.js';
 import {generationFormats,baseKindFor,promoteBuiltInProfiles,primaryProfileId,isStructuredDirectorPrompt} from '../profiles.js';
 import {pageTextEnabled} from '../page-text-mode.js';
 import {validateImagePromptLayout} from '../image-prompt.js';
@@ -630,12 +630,27 @@ test('Scrapbook is a separate editable template with two layout examples and exa
  const prompt=scrapbookDirectorPrompt();
  assert.ok(prompt.includes(experimentalLegacyIntimacy('snapshot')));
  assert.match(prompt,/SCRAPBOOK COMPOSITION/);
- assert.match(prompt,/two distinct photo panels/);
- assert.match(prompt,/sparse handwritten marker doodles/);
+ assert.match(prompt,/two distinct close-up panels/);
+ assert.match(prompt,/small hand-drawn marker doodles or sticker-like accents directly over the illustration/);
+ assert.match(prompt,/tight head-and-shoulders or face-focused chest-up framing/);
+ assert.match(prompt,/no album page, paper backdrop, photo mount, tape, ornamental frames or margins/);
  for(const part of prompt.matchAll(/SAMPLE \((?:together|apart)\):\n([\s\S]*?)\n\n/g)){
   const data=JSON.parse(part[1]);const result=parseExperimentalDirector(part[1],{kind:'snapshot',includeText:false});
   assert.equal(data.bubbles.length,0);assert.ok(result.config.prompt.includes(data.scene));
+  assert.match(data.scene,/head-and-shoulders/);
+  assert.equal(data.borders,data.opening.startsWith('diptych')?'simple panel division':'');
+  assert.doesNotMatch(result.config.prompt,/scrapbook paper|taped photo|paper margins|photo corners/);
   assert.ok(result.config.prompt.includes('blue cable-knit wool sweater, ribbed cuffs, crew neck'));
  }
- assert.match(directorRatioInstruction('scrapbook','16:9'),/horizontal canvas.*two distinct photo panels/);
+ assert.match(directorRatioInstruction('scrapbook','16:9'),/horizontal canvas.*two distinct close-up panels/);
+});
+
+test('Only untouched old Scrapbook prompts migrate; profile identities and edits survive',()=>{
+ const original=scrapbookDirectorPrompt({legacy:true}),fresh=scrapbookDirectorPrompt();
+ const state={customProfiles:[{id:'custom_original',name:'My renamed Scrapbook',directorPrompt:original,visible:false,parser:{posts:3}},{id:'custom_edited',name:'Scrapbook',directorPrompt:original+'\\nMy own rule'},{id:'custom_other',directorPrompt:experimentalDirectorPrompt('snapshot')}]};
+ const before=structuredClone(state);
+ assert.equal(migrateScrapbookTemplates(state),true);
+ assert.deepEqual(state.customProfiles[0],{...before.customProfiles[0],directorPrompt:fresh});
+ assert.deepEqual(state.customProfiles.slice(1),before.customProfiles.slice(1));
+ assert.equal(migrateScrapbookTemplates(state),false);
 });
