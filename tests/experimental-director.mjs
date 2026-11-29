@@ -149,7 +149,7 @@ test('Only primary profiles appear in the star menu; legacy personal HTML remain
  assert.match(index,/structured:isStructuredDirectorPrompt\(personal.directorPrompt\)/);
  assert.match(index,/createPromptJson\(builtInDirectorTemplates\(\)\)/);
  assert.match(index,/getTemplate=\(\)=>experimentalDirectorPrompt\(kind.value\)/);
- assert.match(runtime,/director.source==='custom'\?director.prompt/);
+ assert.match(runtime,/director.source==='custom'\?\(ratioOverride==='auto'\?director.prompt/);
  assert.match(runtime,/if\(experimental\)config.structuredDirector=true/);
  assert.match(runtime,/parseExperimentalDirector\(raw/);
  assert.match(runtime,/experimental\s*\?\s*parseExperimentalDirector/);
