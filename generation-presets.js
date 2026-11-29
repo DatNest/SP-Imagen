@@ -1,8 +1,8 @@
-import {normalizeNovelAISettings,sanitizeStylePreset,resolveSnapshotCfg} from './novelai.js';
+import {normalizeNovelAISettings,sanitizeStylePreset,resolveSnapshotCfg,normalizeAspectPolicy} from './novelai.js';
 import {normalizeNaisteraSettings} from './naistera.js';
 
-const directKeys=['model','mode','resolution','steps','cfgScale','cfgRescale','sampler','noiseSchedule','seed','skipCfgAboveSigma','negativePrompt'];
-const proxyKeys=['model','steps','cfgScale','cfgRescale','sampler','negativePrompt'];
+const directKeys=['model','mode','resolution','steps','cfgScale','cfgRescale','sampler','noiseSchedule','seed','skipCfgAboveSigma','negativePrompt','qualityPreset','ucPreset','aspectPolicy'];
+const proxyKeys=['model','steps','cfgScale','cfgRescale','sampler','negativePrompt','aspectPolicy'];
 const providerOf=value=>value==='naistera'?'naistera':'novelai';
 const publicFields=(provider,settings)=>Object.fromEntries((provider==='naistera'?proxyKeys:directKeys).map(k=>[k,settings[k]]));
 export const activeGenerationStyle=state=>state.novelai.styles.find(s=>s.id===state.novelai.activeStyleId)||null;
@@ -41,4 +41,17 @@ export function resolveGenerationPreset(state,config,{reuseSnapshot=false,useAct
 }
 export function publicGenerationSettings(provider,settings){
  return {...publicFields(provider,settings),...(provider==='novelai'?{neverSpendAnlas:settings.neverSpendAnlas}:{})};
+}
+
+const ROTATION_RATIOS=['2:3','3:2','1:1','9:16','16:9'];
+export function selectPresetRatio(state,legacyRatio='auto',{advance=false}={}){
+ const style=activeGenerationStyle(state),{settings}=resolveGenerationPreset(state);
+ const policy=normalizeAspectPolicy(settings.aspectPolicy);
+ if(policy==='legacy')return legacyRatio;
+ if(policy!=='rotation')return policy;
+ const id=style?.id||'base:'+ (style?.preset?.provider||state.imageProvider);
+ const positions=state.ratioRotation??={};
+ const current=Number.isSafeInteger(positions[id])&&positions[id]>=0?positions[id]%ROTATION_RATIOS.length:0;
+ if(advance)positions[id]=(current+1)%ROTATION_RATIOS.length;
+ return ROTATION_RATIOS[current];
 }
