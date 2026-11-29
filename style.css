@@ -2076,3 +2076,20 @@ body:has(.spi-overlay:not(.spi-collapsed),#sp-imagen-review-overlay:not([data-mi
 .spi-preset-section .spi-field:has(textarea){grid-column:1/-1}
 .spi-preset-section .spi-field[hidden]{display:none!important}
 @media(max-width:480px){.spi-preset-section>.spi-preset-grid{grid-template-columns:minmax(0,1fr)}}
+
+.spi-prompt-center .spi-profile-scroll>.spi-profile-create-actions{
+ display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;
+ align-items:center;gap:6px;min-width:0;
+}
+.spi-prompt-center .spi-profile-create-actions>.spi-profile-add-button.menu_button{
+ width:100%;min-width:0;white-space:normal;overflow-wrap:normal;word-break:normal;min-height:40px;
+}
+.spi-prompt-center .spi-profile-create-actions>.spi-profile-create-help{
+ display:flex;align-items:center;justify-content:center;min-width:0;
+}
+@media(max-width:620px){
+ .spi-prompt-center .spi-profile-scroll>.spi-profile-create-actions{grid-template-columns:minmax(0,1fr) auto;}
+ .spi-prompt-center .spi-profile-create-actions>.spi-create-custom-profile{grid-column:1;grid-row:1;}
+ .spi-prompt-center .spi-profile-create-actions>.spi-profile-create-help{grid-column:2;grid-row:1;}
+ .spi-prompt-center .spi-profile-create-actions>.spi-scrapbook-create{grid-column:1/-1;grid-row:2;}
+}
