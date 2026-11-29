@@ -97,7 +97,7 @@ test('Per-click star switch is local UI state; runtime freezes it into the post 
   assert.match(runtime,/await prepareRp\(request\.kind,request\.index,request\.includeText\)/);
   assert.match(runtime,/kind,includeText,stage:'parsed'/);
   assert.match(runtime,/v\.sp_imagen_page_text_enabled=pageTextEnabled\(draft\.kind,draft\.includeText\)/);
-  assert.match(runtime,/getNessDirector\(kind,includeText\)/);
+  assert.match(runtime,/getNessDirector\(kind,textAllowed\)/);
   assert.match(index,/experimentalDirectorPrompt\(builtin.kind,\{includeText\}\)/);
 });
 
