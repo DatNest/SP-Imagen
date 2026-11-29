@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {experimentalProfileFor,experimentalDirectorPrompt,directorRatioInstruction,parseExperimentalDirector,normalizeExperimentalDirectorSlots,normalizeExperimentalSceneLabels,experimentalLegacyIntimacy,EXPERIMENTAL_DIRECTOR_IDS} from '../experimental-director.js';
+import {experimentalProfileFor,experimentalDirectorPrompt,directorRatioInstruction,scrapbookDirectorPrompt,parseExperimentalDirector,normalizeExperimentalDirectorSlots,normalizeExperimentalSceneLabels,experimentalLegacyIntimacy,EXPERIMENTAL_DIRECTOR_IDS} from '../experimental-director.js';
 import {generationFormats,baseKindFor,promoteBuiltInProfiles,primaryProfileId,isStructuredDirectorPrompt} from '../profiles.js';
 import {pageTextEnabled} from '../page-text-mode.js';
 import {validateImagePromptLayout} from '../image-prompt.js';
@@ -115,7 +115,7 @@ test('Corrupted, invalid or incomplete model slot JSON is rejected without fabri
  let slots=sample();delete slots.characters;
  assert.throws(()=>parseExperimentalDirector(JSON.stringify(slots)),/characters/);
  slots=sample();slots.opening='1boy, 1girl, 3 panels';
- assert.throws(()=>parseExperimentalDirector(JSON.stringify(slots)),/opening/);
+ assert.match(parseExperimentalDirector(JSON.stringify(slots)).config.prompt,/^1boy, 1girl, 3 panels/);
  slots=sample();slots.bubbles[0].words='Длинная фраза для ограничения слов';
  assert.ok(!parseExperimentalDirector(JSON.stringify(slots),{maxWords:2}).config.prompt.includes(slots.bubbles[0].words));
  slots=sample();slots.scene+=' | boy, Fake';
@@ -600,7 +600,7 @@ test('Current fixed aspect ratio controls director examples, composition and ord
  assert.doesNotMatch(ordinary,/page type, number of panels|spatial staging of the panels|For each panel|panel-specific body poses|Reference each panel/);
  assert.match(ordinary,/one continuous illustration with a unified camera perspective/);
  const runtime=read('runtime.js'),client=read('index.js');
- assert.match(runtime,/directorRatioInstruction\(baseKind,ratioOverride\)/);
+ assert.match(runtime,/directorRatioInstruction\(scrapbook\?'scrapbook':baseKind,ratioOverride\)/);
  assert.match(runtime,/aspectRatio:ratioOverride/);
  assert.match(runtime,/if\(ratioOverride!=='auto'\)config.aspect_ratio=ratioOverride/);
  assert.match(client,/if\(reuseSnapshot&&useActiveStyle\)\{/);
@@ -624,4 +624,18 @@ test('Compact page sample preserves every source appearance and wardrobe and mer
  const actors=result.split(' | ').slice(1);for(const [i,actor] of sample.characters.entries()){assert.ok(actors[i].includes(actor.appearance));assert.ok(actors[i].includes(actor.wardrobe));}
  assert.equal((actors[0].match(/Panel 1:/g)||[]).length,1);assert.match(actors[0],/speaking, speech bubble/);assert.doesNotMatch(actors[0],/visible speech balloon beside/);
  }
+});
+
+test('Scrapbook is a separate editable template with two layout examples and exact inherited Snapshot guidance',()=>{
+ const prompt=scrapbookDirectorPrompt();
+ assert.ok(prompt.includes(experimentalLegacyIntimacy('snapshot')));
+ assert.match(prompt,/SCRAPBOOK COMPOSITION/);
+ assert.match(prompt,/two distinct photo panels/);
+ assert.match(prompt,/sparse handwritten marker doodles/);
+ for(const part of prompt.matchAll(/SAMPLE \((?:together|apart)\):\n([\s\S]*?)\n\n/g)){
+  const data=JSON.parse(part[1]);const result=parseExperimentalDirector(part[1],{kind:'snapshot',includeText:false});
+  assert.equal(data.bubbles.length,0);assert.ok(result.config.prompt.includes(data.scene));
+  assert.ok(result.config.prompt.includes('blue cable-knit wool sweater, ribbed cuffs, crew neck'));
+ }
+ assert.match(directorRatioInstruction('scrapbook','16:9'),/horizontal canvas.*two distinct photo panels/);
 });
