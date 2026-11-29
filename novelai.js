@@ -36,7 +36,7 @@ export const QUALITY_PRESETS={none:'Off',light:'Light',standard:'Standard'};
 export const UC_PRESETS={none:'None',light:'Light',heavy:'Heavy',human:'Human Focus',furry:'Furry Focus'};
 export const ASPECT_POLICIES={legacy:'Прежний формат чата',auto:'На выбор модели',rotation:'Ротация','1:1':'1:1 · квадрат','2:3':'2:3 · вертикальный','3:2':'3:2 · горизонтальный','9:16':'9:16 · высокий','16:9':'16:9 · широкий'};
 export const normalizeAspectPolicy=v=>Object.hasOwn(ASPECT_POLICIES,v)?v:'legacy';
-const PRESET_KEYS=['model','mode','resolution','steps','cfgScale','cfgRescale','sampler','noiseSchedule','seed','skipCfgAboveSigma','negativePrompt','qualityPreset','ucPreset','aspectPolicy'];
+const PRESET_KEYS=['model','mode','resolution','steps','cfgScale','cfgRescale','sampler','noiseSchedule','seed','skipCfgAboveSigma','negativePrompt','qualityPreset','ucPreset','aspectPolicy','complexity','transparentBackground'];
 export function sanitizeStylePreset(value){
     if(!value||typeof value!=='object'||!value.settings||typeof value.settings!=='object')return undefined;
     const provider=value.provider==='naistera'?'naistera':'novelai';
@@ -66,7 +66,7 @@ export function defaultNovelAISettings() {
         seed: -1,
         skipCfgAboveSigma: 0,
         negativePrompt: '',
-        qualityPreset:'none',ucPreset:'none',aspectPolicy:'legacy',
+        qualityPreset:'none',ucPreset:'none',aspectPolicy:'legacy',complexity:'none',transparentBackground:false,
         styles: [],
         activeStyleId: '',
     };
@@ -119,6 +119,8 @@ export function normalizeNovelAISettings(value) {
     settings.qualityPreset=Object.hasOwn(QUALITY_PRESETS,settings.qualityPreset)?settings.qualityPreset:'none';
     settings.ucPreset=Object.hasOwn(UC_PRESETS,settings.ucPreset)?settings.ucPreset:'none';
     settings.aspectPolicy=normalizeAspectPolicy(settings.aspectPolicy);
+    settings.complexity=['none','low','medium','high','ultra'].includes(settings.complexity)?settings.complexity:'none';
+    settings.transparentBackground=settings.transparentBackground===true;
     if (!Object.hasOwn(DIMENSIONS, settings.resolution)) settings.resolution = defaults.resolution;
     if (!Object.hasOwn(NOVELAI_SAMPLERS, settings.sampler)) settings.sampler = defaults.sampler;
     for (const key of ['steps', 'seed', 'skipCfgAboveSigma']) settings[key] = Number(settings[key]);
@@ -196,7 +198,7 @@ function buildParameters(settings, prompt, negativePrompt, aspectRatio, profileI
     const medium = settings.model === MEDIUM_MODEL;
     // V5 Full Medium has fixed Undesired Content in NovelAI itself.
     // Do not inject custom/Heavy tags such as 'multiple views' in its payload.
-    positive.base=appendBaseQuality(positive.base,qualityTags(settings));
+    positive.base=appendBaseQuality(positive.base,[qualityTags(settings),settings.model.startsWith('nai-diffusion-5-')&&settings.complexity!=='none'?settings.complexity+' complexity':'',settings.model.startsWith('nai-diffusion-5-')&&settings.transparentBackground?'transparent background':''].filter(Boolean).join(', '));
     const negative = splitCharacterPrompts(medium ? '' : [undesiredPresetTags(settings),negativePrompt].filter(Boolean).join(', '));
     const maxCharacters = settings.model.startsWith('nai-diffusion-5-') ? 22 : 6;
     if (Math.max(positive.characters.length, negative.characters.length) > maxCharacters) throw new Error(`Эта модель поддерживает до ${maxCharacters} отдельных секций персонажей.`);
