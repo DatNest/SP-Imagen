@@ -8,7 +8,7 @@ import { createAppearanceBoard, normalizeSkinTags, normalizeAppearanceSections, 
 import { openCharacterIconEditor } from './character-icon-editor.js';
 import { LEGACY_BODY_FIELDS, prepareBodyAppearance } from './legacy-body-migration.js';
 import { applyCommittedIcon } from './library-persistence.js';
-import { auditLostTags, recoverLostTags, RECOVERY_MODES } from './tag-recovery.js';
+import { auditLostTags, recoverLostTags, RECOVERY_MODES, recoveryRowKey, isRecoveryCandidate, recoveryChoices, normalizeRecoveryIgnored, changeRecoveryIgnored } from './tag-recovery.js';
 import { bulkTagState, setBulkTag, deleteLibraryRecords } from './library-bulk-actions.js';
 // Generated from NESS_GEN2_STUDIO/modules.
 export function createSpImagenLibraryRuntime({ getExtension, libraryStore } = {}){
@@ -755,21 +755,34 @@ async function openLibraryEditor(){
    setBusy(false);
    const dialog=createNessChildDialog(document,panel,{title:'Проверка потерянных тегов',marker:'data-tag-recovery',onClose:()=>{recoveryDialog=null;}});
    recoveryDialog=dialog;
-   const totals=Object.fromEntries(['missing','elsewhere','unassigned','assigned'].map(k=>[k,report.rows.filter(x=>x.status===k).length]));
-   el('p','Отсутствуют: '+totals.missing+' · В другом режиме: '+totals.elsewhere+' · Без назначения: '+totals.unassigned+' · Уже назначены: '+totals.assigned,dialog.body,'ness-note');
+   let ignored=new Set(normalizeRecoveryIgnored(origin.extensionSettings?.spImagen?.recoveryIgnored));
+   const summary=el('p','',dialog.body,'ness-note');
+   const isIgnored=row=>isRecoveryCandidate(row)&&ignored.has(recoveryRowKey(row));
+   const updateSummary=()=>{
+    const totals=Object.fromEntries(['missing','elsewhere','unassigned','assigned'].map(k=>[k,report.rows.filter(x=>x.status===k&&!isIgnored(x)).length]));
+    summary.textContent='Отсутствуют: '+totals.missing+' · В другом режиме: '+totals.elsewhere+' · Без назначения: '+totals.unassigned+' · Уже назначены: '+totals.assigned+' · Скрыты: '+report.rows.filter(isIgnored).length;
+   };
+   const writeIgnored=(keys,ignore)=>{
+    const st=SillyTavern.getContext();
+    if(!st?.extensionSettings||typeof st.saveSettingsDebounced!=='function')throw Error('Не удалось сохранить исключения.');
+    const settings=st.extensionSettings.spImagen??={};
+    const next=changeRecoveryIgnored(settings.recoveryIgnored,keys,ignore);
+    settings.recoveryIgnored=next;ignored=new Set(next);st.saveSettingsDebounced();
+   };
    el('p','Проверено копий: '+report.backupCount+(report.skipped?' · Не прочитано: '+report.skipped:'')+'. Старые удалённые теги тоже могут попасть в список. Ничего не выбрано автоматически.',dialog.body,'ness-note');
    const controls=el('div',undefined,dialog.body,'ness-recovery-controls');
    const query=input('');query.placeholder='Имя или тег';query.setAttribute('aria-label','Поиск потерянных тегов');controls.appendChild(query);
-   const filter=choice([['missing','Отсутствующие'],['elsewhere','В другом режиме'],['unassigned','Без назначения'],['assigned','Уже назначенные'],['all','Все результаты']],'missing');filter.setAttribute('aria-label','Состояние тегов');controls.appendChild(filter);
+   const filter=choice([['missing','Отсутствующие'],['elsewhere','В другом режиме'],['unassigned','Без назначения'],['assigned','Уже назначенные'],['all','Все результаты'],['ignored','Скрытые']],'missing');filter.setAttribute('aria-label','Состояние тегов');controls.appendChild(filter);
    const list=el('div',undefined,dialog.body,'ness-recovery-list');
    const chosen=new Map(),modeByRow=new Map();let page=0;
-   const rowKey=row=>JSON.stringify([row.id,row.identity]);
+   const rowKey=recoveryRowKey;
    const labels={missing:'Отсутствует',elsewhere:'В другом режиме',unassigned:'Без назначения',assigned:'Уже назначен'};
    const apply=button('Восстановить (0)',dialog.actions,()=>{
-    if(!chosen.size||busy||done)return;
+    const {ready,pending}=recoveryChoices(chosen);
+    if(!ready.length||pending||busy||done)return;
     try{
      if(masterLibraryRaw()!==baseline)throw Error('Библиотека изменилась. Открой редактор заново.');
-     const result=recoverLostTags(draft,report,[...chosen.values()]);
+     const result=recoverLostTags(draft,report,ready);
      if(!result.added){dialog.finish();status('Новые теги не добавлены.');return;}
      editor?.visibility?.closeBoard?.();editor=null;draft=result.data;view.resetEditor();recoveryPending=true;
      changed(true);renderTags();renderList();dialog.finish();
@@ -777,32 +790,55 @@ async function openLibraryEditor(){
     }catch(e){error.textContent=e.message;error.hidden=false;}
    },'primary');
    const error=el('p','',dialog.body,'ness-note');error.hidden=true;error.setAttribute('role','alert');
-   const update=()=>{apply.disabled=!chosen.size;apply.textContent='Восстановить ('+chosen.size+')';};
+   const selectionNote=el('p','',dialog.body,'ness-note');
+   selectionNote.setAttribute('role','status');
+   const hideSelected=button('Убрать выбранные',dialog.actions,()=>changeVisibility([...chosen.keys()],true),'quiet');
+   const resetIgnored=button('Вернуть все скрытые',dialog.actions,()=>{
+    if(ignored.size&&window.confirm('Снова показывать все ранее скрытые результаты?'))changeVisibility([...ignored],false);
+   },'quiet');
+   function changeVisibility(keys,hide){
+    if(!keys.length)return;
+    try{writeIgnored(keys,hide);for(const k of keys)chosen.delete(k);error.hidden=true;draw();}
+    catch(e){error.textContent=e.message;error.hidden=false;}
+   }
+   const update=()=>{
+    const {ready,pending}=recoveryChoices(chosen);
+    apply.disabled=!ready.length||pending>0;apply.textContent='Восстановить ('+ready.length+')';
+    hideSelected.disabled=!chosen.size;hideSelected.textContent='Убрать выбранные ('+chosen.size+')';
+    resetIgnored.hidden=filter.value!=='ignored'||!ignored.size;
+    selectionNote.textContent=pending?'Выбери режим для '+pending+' выбранных тегов. Для скрытия режим не нужен.':'«Убрать» скрывает результат проверки, не удаляя тег из библиотеки или копий.';
+    updateSummary();
+   };
    function draw(){
-    clear(list);const q=query.value.trim().toLowerCase(),rows=report.rows.filter(row=>(filter.value==='all'||row.status===filter.value)&&(!q||(row.name+' '+row.text).toLowerCase().includes(q)));
+    clear(list);const q=query.value.trim().toLowerCase(),rows=report.rows.filter(row=>(filter.value==='ignored'?isIgnored(row):!isIgnored(row)&&(filter.value==='all'||row.status===filter.value))&&(!q||(row.name+' '+row.text).toLowerCase().includes(q)));
     const size=60,max=Math.max(0,Math.ceil(rows.length/size)-1);page=Math.max(0,Math.min(page,max));
     if(!rows.length)el('p','Ничего не найдено.',list,'ness-note');
     let previous='';
     for(const row of rows.slice(page*size,(page+1)*size)){
      if(previous!==row.id){el('strong',row.name,list,'ness-recovery-person');previous=row.id;}
-     const item=el('div',undefined,list,'ness-recovery-item'),k=rowKey(row),selectable=['missing','elsewhere'].includes(row.status);
+     const item=el('div',undefined,list,'ness-recovery-item'),k=rowKey(row),selectable=isRecoveryCandidate(row)&&!isIgnored(row);
      const heading=el('div',undefined,item,'ness-recovery-item-head');
      const label=el('label',undefined,heading,'ness-tag-warning-setting');
      let check=null,modeSelect=null;
      if(selectable){check=el('input',undefined,label);check.type='checkbox';check.checked=chosen.has(k);}
      el('span',row.text,label);
-     el('small',labels[row.status],heading,'ness-note');
+     el('small',isIgnored(row)?'Скрыт':labels[row.status],heading,'ness-note');
      if(selectable){
       const initial=modeByRow.has(k)?modeByRow.get(k):row.needsMode?'':row.mode;
       modeSelect=choice([['','Выбрать режим'],...Object.entries(RECOVERY_MODES).filter(([mode])=>!row.locations.some(l=>l.mode===mode))],initial);
       modeSelect.setAttribute('aria-label','Режим восстановления: '+row.text);item.appendChild(modeSelect);
       const sync=()=>{
        modeByRow.set(k,modeSelect.value);
-       if(check.checked&&modeSelect.value)chosen.set(k,{id:row.id,identity:row.identity,mode:modeSelect.value});else chosen.delete(k);
-       if(check.checked&&!modeSelect.value)check.checked=false;
+       if(check.checked)chosen.set(k,{id:row.id,identity:row.identity,mode:modeSelect.value});else chosen.delete(k);
+       modeSelect.setAttribute('aria-invalid',String(check.checked&&!modeSelect.value));
        update();
       };
       check.onchange=sync;modeSelect.onchange=sync;
+      modeSelect.setAttribute('aria-invalid',String(check.checked&&!modeSelect.value));
+     }
+     if(isRecoveryCandidate(row)){
+      const actions=el('div',undefined,item,'ness-recovery-row-actions');
+      button(isIgnored(row)?'Вернуть в проверку':'Убрать из результатов',actions,()=>changeVisibility([k],!isIgnored(row)),'quiet');
      }
      if(row.locations.length)el('small','Сейчас: '+row.locations.map(l=>RECOVERY_MODES[l.mode]+(l.assigned?' · назначен':' · без назначения')).join('; '),item,'ness-note');
      const source=el('details',undefined,item);el('summary','Источники ('+row.sources.length+')',source);
