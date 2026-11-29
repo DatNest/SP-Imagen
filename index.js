@@ -15,7 +15,7 @@ import { createSpImagenLibraryRuntime } from './library-runtime.js';
 import { installSpImagenMediaSlots } from './media-slots.js';
 import { SP_IMAGEN_PROMPTS, SP_IMAGEN_RELEASE } from './official-prompts.js';
 import { pageTextEnabled } from './page-text-mode.js';
-import { experimentalProfileFor, experimentalDirectorPrompt } from './experimental-director.js';
+import { experimentalProfileFor, experimentalDirectorPrompt, scrapbookDirectorPrompt } from './experimental-director.js';
 import { decidePromptUpdate } from './update-policy.js';
 import { NAISTERA_MODELS, NAISTERA_ORIGIN, normalizeNaisteraSettings, validateNaisteraSettings, checkNaisteraConnection, generateNaistera, publicNaisteraSettings } from './naistera.js';
 import { NOVELAI_MODELS, NOVELAI_MODEL_CHOICES, QUALITY_PRESETS, UC_PRESETS, ASPECT_POLICIES, V5_FULL_MODEL, MEDIUM_MODEL, novelAIModelControls, novelAIModelFromControls, NOVELAI_SAMPLERS, checkNovelAISubscription, defaultNovelAISettings, generateNovelAI, normalizeNovelAISettings, cfgValidationErrors } from './novelai.js';
@@ -497,6 +497,7 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
     const createActions=document.createElement('div');createActions.className='spi-dialog-actions';
     const profileCreate=button('＋ Создать свой профиль',createActions,()=>openCustomProfileEditor(null,renderCustom),true);
     profileCreate.classList.add('spi-create-custom-profile','spi-profile-add-button');
+    button('＋ Scrapbook',createActions,()=>openCustomProfileEditor(null,renderCustom,{name:'Scrapbook',kind:'snapshot',directorPrompt:scrapbookDirectorPrompt(),visible:true,parser:{posts:null,instructions:'',options:{useDialogueSettings:false}}}));
     const profileHelp=document.createElement('div');createActions.append(profileHelp);
     helpButton(profileHelp,'Создать собственный профиль',
         'Это отдельный режим генерации с собственным именем и полным промптом режиссёра. Можно начать с одного из встроенных шаблонов и переписать его целиком.\n\nВ «Настройке разбора» задаются число читаемых RP-постов, источники (сцена, библиотека, одежда, композиция) и дополнительные указания по разбору. Эти параметры используются только при выборе этого профиля. Галочка возле него показывает или скрывает профиль в меню ✧; сохранённые изображения не удаляются.');
@@ -1435,7 +1436,7 @@ function snapshotGenerationConfig(config, kind='snapshot') {
     const {provider,settings:resolved}=resolveGenerationPreset(state);
     const publicSettings=publicGenerationSettings(provider,resolved);
     const profile=profileById(settings(),kind);
-    if(profile?.parser?.options?.useNegativePrompt===false)publicSettings.negativePrompt='';
+    if(profile?.parser?.options?.useNegativePrompt===false){publicSettings.negativePrompt='';publicSettings.ucPreset='none';}
     const style=profile?.parser?.options?.useArtStyle===false
         ? {id:'',name:'Без стиля',value:''}
         : clone(activeStyle(saved)||{id:'',name:'Без стиля',value:''});
@@ -1471,7 +1472,7 @@ async function generateImage(config, { reuseSnapshot = false, useActiveStyle = f
         const result=await generateNaistera({settings:requestSettings,prompt:config.prompt,style:style.value,aspectRatio:config.aspect_ratio||'2:3',signal});
         return {src:result.src,config:{...config,spImagenDirect:{version:1,provider,style:clone(style),settings:publicNaisteraSettings(result.settings),generatedSeed:result.seed}}};
     }
-    if (!snapshot && profile?.parser?.options?.useNegativePrompt === false) requestSettings.negativePrompt = '';
+    if (!snapshot && profile?.parser?.options?.useNegativePrompt === false){requestSettings.negativePrompt='';requestSettings.ucPreset='none';}
     const result = await generateNovelAI({
         settings: requestSettings,
         prompt: config.prompt,
