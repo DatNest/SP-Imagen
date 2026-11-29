@@ -416,3 +416,12 @@ test('Compact style actions retain rows, preserve input, duplicate current conte
  first.children[0].click();assert.equal(root.novelai.activeStyleId,'a');
  first.children[3].click();assert.equal(root.novelai.activeStyleId,'');assert.strictEqual(rows.children[0],second);assert.equal(root.novelai.apiKey,'unchanged');
 });
+
+test('Scrapbook creation has a dedicated full-width mobile row rather than squeezed flex text',()=>{
+ const src=readFileSync(new URL('../index.js',import.meta.url),'utf8'),css=readFileSync(new URL('../style.css',import.meta.url),'utf8');
+ assert.match(src,/createActions\.className='spi-dialog-actions spi-profile-create-actions'/);
+ assert.match(src,/scrapbookCreate\.classList\.add\('spi-profile-add-button','spi-scrapbook-create'\)/);
+ assert.match(css,/\.spi-profile-create-actions\{\s*display:grid/);
+ assert.match(css,/\.spi-profile-create-actions>\.spi-scrapbook-create\{grid-column:1\/-1;grid-row:2;/);
+ assert.match(css,/\.spi-profile-create-actions>\.spi-profile-add-button\.menu_button\{[^}]*overflow-wrap:normal;word-break:normal/);
+});
