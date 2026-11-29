@@ -2093,3 +2093,9 @@ body:has(.spi-overlay:not(.spi-collapsed),#sp-imagen-review-overlay:not([data-mi
  .spi-prompt-center .spi-profile-create-actions>.spi-profile-create-help{grid-column:2;grid-row:1;}
  .spi-prompt-center .spi-profile-create-actions>.spi-scrapbook-create{grid-column:1/-1;grid-row:2;}
 }
+
+#sp-imagen-review-panel .ness-recovery-item select[aria-invalid=true]{outline:1px solid var(--ness-text);outline-offset:1px}
+#sp-imagen-review-panel .ness-recovery-row-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:4px}
+#sp-imagen-review-panel .ness-recovery-row-actions .ness-button{min-width:0;max-width:100%;font-size:11px;white-space:normal}
+#sp-imagen-review-panel [data-tag-recovery] .ness-child-actions{flex-wrap:wrap}
+#sp-imagen-review-panel [data-tag-recovery] .ness-child-actions>[hidden]{display:none!important}
