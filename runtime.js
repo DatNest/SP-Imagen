@@ -9,7 +9,7 @@ import { createDialogHeader, createOwnedDialogShell, mountOwnedDialog } from './
 import { NESS_FIELD_HELP, NESS_HELP_LABELS, NESS_THEME_LABELS, MASTER_LIBRARY_KEY, MASTER_SNAPSHOT_KEY, MASTER_BACKUP_KEY, cloneLibrary, safeLibraryId } from './shared-data.js';
 import { parseImageHtml } from './image-transport.js';
 import { normalizeImagePrompt, limitComicDialogue, validateImagePromptLayout } from './image-prompt.js';
-import { experimentalDirectorPrompt, parseExperimentalDirector, directorRatioInstruction } from './experimental-director.js';
+import { experimentalDirectorPrompt, parseExperimentalDirector, directorRatioInstruction, SCRAPBOOK_PROFILE_MARKER } from './experimental-director.js';
 import { pageTextEnabled, verifyTextlessImagePrompt } from './page-text-mode.js';
 import { createSpImagenProgress } from './progress-ui.js';
 import { savePostDraft, readPostDraft, discardPostDraft, clearDraftsForOtherPost, postFingerprint } from './post-drafts.js';
@@ -889,15 +889,7 @@ function createGen2SettingsPanel(D,initial,skipPreview,onDirty=()=>{}){
  el('p','Сохранит текст между границами и уберёт сами метки. При желании добавь короткую подпись.',exceptionScope,'ness-settings-lead');
  (initial.cleanup.exceptions||[]).forEach(value=>addSimpleRule('preserve',value));
  ui.button('+ Добавить правило',exceptionScope,()=>{const item=addSimpleRule('preserve');if(item){advanced.open=true;onDirty();}},'quiet');
- const ratioSection=section(left,'▣ Формат изображения','Формат изображения'),aspectFields={};
- el('p','Авто: режиссёр выбирает соотношение, как раньше. Фиксированный формат применяется к итоговому запросу NovelAI.',ratioSection,'ness-settings-lead');
- for(const [kind,title] of [['snapshot','Snapshot'],['comic','Comic'],['story_page','Story Page']]){
-   const row=el('div',undefined,ratioSection,'ness-dialogue-row');
-   el('strong',title,row,'ness-dialogue-title');
-   const control=choice([['auto','Авто · выбор режиссёра'],['1:1','1:1 · квадрат'],['2:3','2:3 · вертикальный'],['3:2','3:2 · горизонтальный'],['9:16','9:16 · высокий вертикальный']],initial.aspectRatio?.[kind]||'auto');
-   control.setAttribute('data-setting','aspectRatio.'+kind);
-   aspectFields[kind]=field(row,'Соотношение сторон',control);
- }
+ el('p','Формат изображения: настройки NovelAI → Стили → Модель и формат.',left,'ness-settings-lead');
  const dialogue=section(left,'💬 Реплики на картинке','Текст на картинке'),dialogueFields={};
  for(const [mode,title]of [['comic','Комикс'],['story','Страница истории']]){
   const row=el('div',undefined,dialogue,'ness-dialogue-row');el('strong',title,row,'ness-dialogue-title');
@@ -913,7 +905,7 @@ function createGen2SettingsPanel(D,initial,skipPreview,onDirty=()=>{}){
  grid.replaceChildren(posts,ratioSection,wardrobe,dialogue,previewSection,cleanup);
  root.appendChild(advanced);
  const number=e=>e.value.trim()?Number(e.value):NaN;
- function getValue(){return {version:1,wardrobe:{version:1,keepDefault:['default','both'].includes(chatMode.value),chatTags:{mode:chatMode.value,...Object.fromEntries(Object.entries(chatTagFields).map(([k,e])=>[k,e.value]))},sources:sourceRows.map(r=>r.getRule()),card:Object.fromEntries(['enabled','start','end'].map(k=>[k,k==='enabled'?cardControls.card[k].checked:cardControls.card[k].value])),persona:Object.fromEntries(['enabled','start','end'].map(k=>[k,k==='enabled'?cardControls.persona[k].checked:cardControls.persona[k].value]))},posts:Object.fromEntries(Object.entries(postFields).map(([k,e])=>[k,number(e)])),cleanup:{...Object.fromEntries(Object.entries(cleanFields).map(([k,e])=>[k,e.checked])),customPatterns:filterRows.map(r=>r.getRule()),exceptions:exceptionRows.map(r=>r.getRule())},dialogue:Object.fromEntries(Object.entries(dialogueFields).map(([k,e])=>[k,number(e)])),aspectRatio:Object.fromEntries(Object.entries(aspectFields).map(([k,e])=>[k,e.value])),previewEnabled:previewToggle.checked};}
+ function getValue(){return {version:1,wardrobe:{version:1,keepDefault:['default','both'].includes(chatMode.value),chatTags:{mode:chatMode.value,...Object.fromEntries(Object.entries(chatTagFields).map(([k,e])=>[k,e.value]))},sources:sourceRows.map(r=>r.getRule()),card:Object.fromEntries(['enabled','start','end'].map(k=>[k,k==='enabled'?cardControls.card[k].checked:cardControls.card[k].value])),persona:Object.fromEntries(['enabled','start','end'].map(k=>[k,k==='enabled'?cardControls.persona[k].checked:cardControls.persona[k].value]))},posts:Object.fromEntries(Object.entries(postFields).map(([k,e])=>[k,number(e)])),cleanup:{...Object.fromEntries(Object.entries(cleanFields).map(([k,e])=>[k,e.checked])),customPatterns:filterRows.map(r=>r.getRule()),exceptions:exceptionRows.map(r=>r.getRule())},dialogue:Object.fromEntries(Object.entries(dialogueFields).map(([k,e])=>[k,number(e)])),aspectRatio:{...initial.aspectRatio},previewEnabled:previewToggle.checked};}
  return {element:root,getValue,scope,dispose:()=>{}};
 }
 
@@ -2194,8 +2186,10 @@ const identityInstruction=/^(?:Prompt name|Subject):/m.test(filteredSource['FIXE
 const appearancePunctuation=codePrompt('appearance_punctuation');
 const npcLanguage=String(v.sp_imagen_tracker_npcs||'').trim()?(includeText?codePrompt('npc_language'):NPC_LANGUAGE_VISUAL_ONLY):'';
 const useDialogueSettings=includeText && profile?.parser?.options?.useDialogueSettings!==false;
-const ratioOverride=runtimeSettings.aspectRatio?.[baseKind]||'auto';
-const ratioInstruction=directorRatioInstruction(baseKind,ratioOverride);
+const ratioOverride=spImagenExtension().chooseDirectorRatio?.(runtimeSettings.aspectRatio?.[baseKind]||'auto')||runtimeSettings.aspectRatio?.[baseKind]||'auto';
+const scrapbook=director.source==='custom'&&director.prompt.includes(SCRAPBOOK_PROFILE_MARKER);
+const ratioInstruction=directorRatioInstruction(scrapbook?'scrapbook':baseKind,ratioOverride);
+const generationPreset=spImagenExtension().snapshotGenerationConfig?.({},kind)?.spImagenDirect;
 const sharedRules=getExtension?.()?.getGlobalDirectorRules?.()||[];
 const experimental=director.structured===true;
 const maxLines=baseKind==='comic'?runtimeSettings.dialogue.comicLines:runtimeSettings.dialogue.storyLines;
@@ -2203,7 +2197,7 @@ const maxWords=baseKind==='comic'?runtimeSettings.dialogue.comicWords:runtimeSet
 const experimentalRules=sharedRules.filter(rule=>rule?.enabled!==false&&String(rule?.prompt||'').trim())
  .map(rule=>String(rule.prompt)).join('\n\n');
 const systemPrompt=experimental
- ? (director.source==='custom'?director.prompt+'\n\nCURRENT GENERATION SETTINGS (override any example/default limits): Use the last '+directorSettings.posts[baseKind]+' RP posts. '+(includeText?'Maximum '+(useDialogueSettings?maxLines:8)+' speech lines, '+(useDialogueSettings?maxWords:40)+' words per line.':'bubbles and lettering must both be empty arrays.')+(profile?.parser?.instructions?.trim()?'\n\nCUSTOM PROFILE — SCENE PARSING INSTRUCTIONS\n'+profile.parser.instructions:''):experimentalDirectorPrompt(baseKind,{includeText,postCount:directorSettings.posts[baseKind],maxLines:useDialogueSettings?maxLines:8,maxWords:useDialogueSettings?maxWords:40,aspectRatio:ratioOverride}))
+ ? (director.source==='custom'?(ratioOverride==='auto'?director.prompt:director.prompt.replace(/("aspect_ratio"\s*:\s*")[^"]+("\s*[,}])/gu,'$1'+ratioOverride+'$2'))+'\n\nCURRENT GENERATION SETTINGS (override any example/default limits): Use the last '+directorSettings.posts[baseKind]+' RP posts. '+(includeText?'Maximum '+(useDialogueSettings?maxLines:8)+' speech lines, '+(useDialogueSettings?maxWords:40)+' words per line.':'bubbles and lettering must both be empty arrays.')+(profile?.parser?.instructions?.trim()?'\n\nCUSTOM PROFILE — SCENE PARSING INSTRUCTIONS\n'+profile.parser.instructions:''):experimentalDirectorPrompt(baseKind,{includeText,postCount:directorSettings.posts[baseKind],maxLines:useDialogueSettings?maxLines:8,maxWords:useDialogueSettings?maxWords:40,aspectRatio:ratioOverride}))
    +appearanceVisibilityInstruction(visibility,prepared?.rules,codePrompt('visibility_markers'))
    +skinAppearanceInstruction(visibility)
    +(npcLanguage?'\n\nNPC DESCRIPTIONS: keep names, bodies, and outfits in descriptive JSON fields in English.'+(includeText?' Keep in-image words in the source language.':''):'')
@@ -2265,8 +2259,7 @@ verifyTextlessImagePrompt(config.prompt,baseKind,includeText);
 config.kind=kind;
 if(experimental)config.structuredDirector=true;
 config.profileName=getExtension?.()?.getGenerationProfileLabel?.(kind)||kind;
-const snapshot=spImagenExtension().snapshotGenerationConfig?.(config,kind);
-if(snapshot?.spImagenDirect)config.spImagenDirect=snapshot.spImagenDirect;
+if(generationPreset)config.spImagenDirect=generationPreset;
 requireOrigin();
 const selected=nessGenerationTargets.get(beforeChat);
 if(selected&&(selected.chatId!==beforeId||beforeChat[selected.index]!==selected.message||selected.message.mes!==selected.text))throw Error('Выбранный пост изменился. Подготовь картинку заново.');
@@ -2297,12 +2290,12 @@ const live = SillyTavern.getContext();
   if(live.chat[targetIndex]!==target)throw Error('Выбранный RP-пост изменился.');
   // SP Imagen owns the complete image request and publishes to its own gallery.
   const directExtension=spImagenExtension();
-  if(!directExtension.directGenerationEnabled?.(config)){
+  if(!directExtension.directGenerationEnabled?.(config,true)){
     throw new Error('SP Imagen генерирует самостоятельно. Проверь подключение в настройках.');
   }
   requireOrigin();
   progress.submitted(); // The paid request might have reached NovelAI; never promise cancellation.
-  const generated=await directExtension.generateImage(config,{signal:imageController.signal});
+  const generated=await directExtension.generateImage(config,{reuseSnapshot:true,signal:imageController.signal});
   requireOrigin();
   if(live.chat[targetIndex]!==target)throw new Error('Целевой RP-пост изменился за время генерации.');
   progress.set('Сохранение изображения', 'Добавляю результат в галерею и жду подтверждения сохранения.', {stoppable:false});
