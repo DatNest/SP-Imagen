@@ -5,6 +5,7 @@ import { activeGenerationStyle, normalizeStylePresets, presetFromSettings, resol
 import { PROFILE_KINDS, PROFILE_SWITCHES, normalizeProfile, normalizeExtraRule, normalizeProfileStore, profileById, generationFormats, baseKindFor, migrateLegacyProfiles, promoteBuiltInProfiles, primaryProfileId, isStructuredDirectorPrompt, createCustomProfileExport, parseCustomProfileImport } from './profiles.js';
 import { CODE_PROMPT_LABELS, CODE_PROMPT_DEFAULTS, resolveCodePrompt } from './code-prompts.js';
 import { mountViewportOverlay } from './viewport-overlay.js';
+import { applyNessTheme, loadNessTheme, activeNessThemeForEditor } from './theme-runtime.js';
 import { eventSource, event_types, getRequestHeaders } from '../../../../script.js';
 import { createLibraryStore, createLibraryFileTransport } from './library-persistence.js';
 import { MASTER_LIBRARY_KEY, MASTER_BACKUP_KEY } from './shared-data.js';
@@ -1215,6 +1216,44 @@ async function openLibrary() {
     return (await getLibraryRuntime()).openLibraryEditor();
 }
 
+
+const HUB_ICONS = Object.freeze({
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="8"/>',
+    profiles: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    library: '<path d="M4 4h5v16H4zm5 0h5v16H9zm5 1 4-1 4 15-4 1zM4 8h5m0 0h5"/>',
+    prompts: '<path d="M6 3h9l5 5v13H6zM15 3v6h5M9 13h8m-8 4h6"/>',
+    last: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
+    generation: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="2"/><path d="m3 17 5-5 4 4 4-6 5 7"/>',
+    text: '<path d="M4 5h16M4 10h12M4 15h16M4 20h10"/>',
+    novelai: '<path d="m12 2 2.8 7.2L22 12l-7.2 2.8L12 22l-2.8-7.2L2 12l7.2-2.8z"/>',
+    guide: '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3h.01"/>',
+    arrow: '<path d="m9 6 6 6-6 6"/>',
+});
+function hubIcon(name) {
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    for(const [key,value] of Object.entries({viewBox:'0 0 24 24',width:'22',height:'22',fill:'none',stroke:'currentColor','stroke-width':'1.65','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))svg.setAttribute(key,value);
+    svg.innerHTML=HUB_ICONS[name];
+    return svg;
+}
+function hubMenuAction(parent,{id,title,description,icon,featured=false,fresh=false},action){
+    const node=button('',parent,action);
+    node.classList.add('spi-hub-action');
+    if(featured)node.classList.add('spi-hub-featured');
+    node.dataset.spiAction=id;
+    const glyph=document.createElement('span');glyph.className='spi-hub-icon';glyph.append(hubIcon(icon));
+    const copy=document.createElement('span');copy.className='spi-hub-copy';
+    const name=document.createElement('strong');name.textContent=title;
+    if(fresh){const badge=document.createElement('span');badge.className='spi-hub-new';badge.textContent='NEW';name.append(badge);}
+    const detail=document.createElement('small');detail.textContent=description;
+    copy.append(name,detail);node.append(glyph,copy,hubIcon('arrow'));
+    return node;
+}
+function hubMenuGroup(parent,label,featured=false){
+    const section=document.createElement('section');section.className='spi-hub-group'+(featured?' spi-hub-grid':'');
+    const heading=document.createElement('h3');heading.textContent=label;section.append(heading);parent.append(section);
+    return section;
+}
+
 function openHub(page = 'home') {
     migratePreviousChatData();
     if (activeHub?.dialog.isConnected) {
@@ -1230,24 +1269,25 @@ function openHub(page = 'home') {
         backButton.hidden = currentPage === 'home';
         heading.textContent = currentPage === 'home' ? 'SP Imagen' : 'SP Imagen · Настройки';
         if (currentPage === 'home') {
-            button('⚙ Настройки', body, () => render('settings')).dataset.spiAction = 'settings';
-            const prompts = button(`✎ Профили${hasNew() ? '  NEW!' : ''}`, body, () => void openPromptCenter({ backToHub: true }));
-            prompts.dataset.spiPrompts = ''; prompts.dataset.spiAction = 'prompts';
-            button('▤ Все промпты', body, openAllCodePrompts).dataset.spiAction='all-prompts';
-            button('▤ Посмотреть последний промпт', body, openLastPrompt).dataset.spiAction = 'last-prompt';
-            button('📚 Библиотека', body, () => void openRuntimeChild(openLibrary)).dataset.spiAction = 'library';
+            const main=hubMenuGroup(body,'Творческая студия',true);
+            const prompts=hubMenuAction(main,{id:'prompts',title:'Профили',description:'Режиссёры и форматы',icon:'profiles',featured:true,fresh:hasNew()},()=>void openPromptCenter({backToHub:true}));
+            prompts.dataset.spiPrompts='';
+            hubMenuAction(main,{id:'library',title:'Библиотека',description:'Внешность персонажей',icon:'library',featured:true},()=>void openRuntimeChild(openLibrary));
+            const tools=hubMenuGroup(body,'Управление');
+            hubMenuAction(tools,{id:'settings',title:'Настройки',description:'Модели и генерация',icon:'settings'},()=>render('settings'));
+            hubMenuAction(tools,{id:'all-prompts',title:'Все промпты',description:'Системные инструкции',icon:'prompts'},openAllCodePrompts);
+            hubMenuAction(tools,{id:'last-prompt',title:'Последний промпт',description:'Просмотр результата режиссёра',icon:'last'},openLastPrompt);
         } else {
-            button('Генерация', body, () => void openRuntimeChild(() => getRuntime().then(api => api.openSettings()))).dataset.spiAction = 'generation';
-            button('Текстовая модель', body, () => void openTextApiSettings({ back: true })).dataset.spiAction = 'text-api';
-            button('Настройки NovelAI', body, () => void openNovelAISettings({ back: true })).dataset.spiAction = 'novelai';
+            const tools=hubMenuGroup(body,'Настройки студии');
+            hubMenuAction(tools,{id:'generation',title:'Генерация',description:'Контекст и подготовка сцены',icon:'generation'},()=>void openRuntimeChild(()=>getRuntime().then(api=>api.openSettings())));
+            hubMenuAction(tools,{id:'text-api',title:'Текстовая модель',description:'Подключение режиссёра',icon:'text'},()=>void openTextApiSettings({back:true}));
+            hubMenuAction(tools,{id:'novelai',title:'Настройки NovelAI',description:'Художник и стили',icon:'novelai'},()=>void openNovelAISettings({back:true}));
         }
-        // A quiet, always-accessible entry, not another large menu button.
-        const quick = document.createElement('button');
-        quick.type = 'button';
-        quick.className = 'spi-guide-link';
-        quick.textContent = '💡 Быстрый гайд';
-        quick.title = 'Небольшая экскурсия для первого знакомства с SP Imagen';
-        quick.addEventListener('click', () => void launchQuickGuide());
+        const quick=document.createElement('button');
+        quick.type='button';quick.className='spi-guide-link spi-hub-guide';
+        quick.append(hubIcon('guide'),document.createTextNode('Быстрый гайд'));
+        quick.title='Небольшая экскурсия для первого знакомства с SP Imagen';
+        quick.addEventListener('click',()=>void launchQuickGuide());
         body.append(quick);
         body.querySelector('button')?.focus();
     };
@@ -1255,6 +1295,8 @@ function openHub(page = 'home') {
         back: () => render('home'),
         onClose: () => { activeHub = null; },
     });
+    // Resolve the current chat palette to opaque colors, including custom SP Imagen colors.
+    applyNessTheme(dialog,loadNessTheme()||activeNessThemeForEditor());
     activeHub = { dialog, close, setCollapsed, render };
     const body = document.createElement('nav');
     body.className = 'spi-hub-menu';
