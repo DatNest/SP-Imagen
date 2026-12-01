@@ -626,21 +626,23 @@ test('Compact page sample preserves every source appearance and wardrobe and mer
  }
 });
 
-test('Scrapbook is a separate editable template with two layout examples and exact inherited Snapshot guidance',()=>{
+test('Scrapbook is a separate strict close-crop template with two layout examples',()=>{
  const prompt=scrapbookDirectorPrompt();
- assert.ok(prompt.includes(experimentalLegacyIntimacy('snapshot')));
+ assert.doesNotMatch(prompt,/Preserve existing intimacy exceptions/);
  assert.match(prompt,/SCRAPBOOK COMPOSITION/);
+ assert.match(prompt,/\[\[NESS_VIS:ACTUAL_ID:head\]\]/);
+ assert.match(prompt,/The waist is the absolute lower limit/);
  assert.match(prompt,/two distinct close-up panels/);
  assert.match(prompt,/small hand-drawn marker doodles or sticker-like accents directly over the illustration/);
  assert.match(prompt,/tight head-and-shoulders or face-focused chest-up framing/);
  assert.match(prompt,/no album page, paper backdrop, photo mount, tape, ornamental frames or margins/);
  for(const part of prompt.matchAll(/SAMPLE \((?:together|apart)\):\n([\s\S]*?)\n\n/g)){
-  const data=JSON.parse(part[1]);const result=parseExperimentalDirector(part[1],{kind:'snapshot',includeText:false});
+  const data=JSON.parse(part[1]);const result=parseExperimentalDirector(part[1],{kind:'snapshot',includeText:false,resolveAppearance:(name,appearance)=>appearance});
   assert.equal(data.bubbles.length,0);assert.ok(result.config.prompt.includes(data.scene));
   assert.match(data.scene,/head-and-shoulders/);
   assert.equal(data.borders,data.opening.startsWith('diptych')?'simple panel division':'');
   assert.doesNotMatch(result.config.prompt,/scrapbook paper|taped photo|paper margins|photo corners/);
-  assert.ok(result.config.prompt.includes('blue cable-knit wool sweater, ribbed cuffs, crew neck'));
+  assert.ok(result.config.prompt.includes('blue cable-knit wool sweater, crew neck'));
  }
  assert.match(directorRatioInstruction('scrapbook','16:9'),/horizontal canvas.*two distinct close-up panels/);
 });
