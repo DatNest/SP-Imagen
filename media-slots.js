@@ -1534,7 +1534,7 @@ export async function installSpImagenMediaSlots(options) {
     installed: true,
     version: 65,
     controlsRevision: 28,
-    bundleVersion: '2.9.87',
+    bundleVersion: '2.9.88',
     guideStep,
     endGuideDemo,
     get supportedKinds(){return availableKinds();},
