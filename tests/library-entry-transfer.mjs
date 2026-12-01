@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createEntryExport,parseEntryImport,applyEntryImport,ENTRY_FORMAT,ENTRY_MAX_BYTES} from '../library-entry-transfer.js';
+import {createSpImagenLibraryRuntime} from '../library-runtime.js';
+import {MASTER_LIBRARY_KEY,MASTER_BACKUP_KEY} from '../shared-data.js';
+const card={name:'Example',base:'black hair, blue eyes',aliases:['Alias'],promptName:'Example',subject:'girl',appearanceFormat:'tags',libraryIconData:'data:image/png;base64,iVBORw0KGgo=',appearanceSelections:{head:[{start:0,end:10,text:'black hair'}]},appearanceCatalog:{tags:[{id:'b1',text:'black hair'}],sections:[{id:'s1',title:'Head',before:0}],modes:{base:{tags:[{id:'b1',text:'black hair'}],sections:[]},skin:{tags:[],sections:[]},nsfw:{tags:[],sections:[]}}},appearanceSkin:{tags:[{id:'skin1',text:'freckles'}],sections:[],selections:{arms:['skin1']}},customField:{keep:true}};
+const original=()=>({version:1,personas:{ness:{...structuredClone(card),name:'Ness',aliases:['Ness']}},characters:{clark:{name:'Clark',base:'dark hair',aliases:['Clark'],appearanceCatalog:{tags:[],sections:[]}},other:{name:'Other',base:'brown hair',shoulderMark:'legacy value'}},organizer:{version:3,tags:[{id:'t1',name:'Group',color:'#112233'}],characters:{clark:{tagIds:['t1'],custom:'local'}},filterTagId:'t1'},appearanceRules:{head:'Local rule'},catalogRevision:9,privateLibraryField:true});
+const payload=()=>JSON.stringify(createEntryExport('personas',card));
+test('Single-card export preserves complete record and no external IDs or library fields',()=>{
+ const data=JSON.parse(payload());
+ assert.deepEqual(data,{format:ENTRY_FORMAT,version:1,entryType:'persona',entry:card});
+ const parsed=parseEntryImport('\uFEFF'+payload());assert.equal(parsed.group,'personas');assert.deepEqual(parsed.entry,card);
+ parsed.entry.aliases.push('Changed');assert.deepEqual(card.aliases,['Alias']);
+});
+test('Add creates only a new record in source group, preserving inner tag IDs',()=>{
+ const draft=original(),before=structuredClone(draft);
+ const parsed=parseEntryImport(payload());
+ assert.deepEqual(applyEntryImport(draft,parsed,{newId:'character_new'}),{group:'personas',id:'character_new'});
+ assert.deepEqual(draft.personas.character_new,card);delete draft.personas.character_new;
+ assert.deepEqual(draft,before);
+});
+test('Replace across types retains target ID, group, organizer, unrelated records and settings',()=>{
+ const draft=original(),before=structuredClone(draft);
+ const parsed=parseEntryImport(payload());
+ assert.deepEqual(applyEntryImport(draft,parsed,{targetId:'clark'}),{group:'characters',id:'clark'});
+ assert.deepEqual(draft.characters.clark,card);
+ before.characters.clark=structuredClone(card);assert.deepEqual(draft,before);
+ parsed.entry.name='Changed';assert.equal(draft.characters.clark.name,'Example');
+});
+test('Invalid imports and colliding or missing targets never change the draft',()=>{
+ const draft=original(),before=structuredClone(draft);
+ const parsed=parseEntryImport(payload());
+ for(const opts of [{newId:'ness'},{newId:'clark'},{newId:'constructor'},{targetId:'missing'},{targetId:'__proto__'},{}])assert.throws(()=>applyEntryImport(draft,parsed,opts));
+ for(const raw of ['{',JSON.stringify(draft),JSON.stringify({format:ENTRY_FORMAT,version:2,entryType:'persona',entry:card}),JSON.stringify({format:ENTRY_FORMAT,version:1,entryType:'unknown',entry:card}),JSON.stringify({format:ENTRY_FORMAT,version:1,entryType:'persona',entry:{...card,base:''}}),JSON.stringify({format:ENTRY_FORMAT,version:1,entryType:'persona',entry:{...card,appearanceSkin:{selections:{arms:7}}}}),payload().replace('"keep":true','"__proto__":{"bad":true}'), ' '.repeat(ENTRY_MAX_BYTES+1)])assert.throws(()=>parseEntryImport(raw));
+ assert.deepEqual(draft,before);
+});
+test('Explicit single-card save preserves unrelated legacy records and makes exact backup',async()=>{
+ const helpers=createSpImagenLibraryRuntime({}).utilities;
+ const before=original(),raw=JSON.stringify(before),draft=structuredClone(before);
+ const global={[MASTER_LIBRARY_KEY]:raw};let saves=0;
+ const previous=globalThis.SillyTavern;globalThis.SillyTavern={getContext:()=>({extensionSettings:{variables:{global}},saveSettingsDebounced:async()=>{saves++;}})};
+ try{
+  applyEntryImport(draft,parseEntryImport(payload()),{targetId:'clark'});
+  assert.equal(global[MASTER_LIBRARY_KEY],raw);
+  const saved=await helpers.saveMasterLibrary(draft,raw,{preserveUserFields:true});
+  assert.equal(saves,1);assert.equal(global[MASTER_BACKUP_KEY],raw);
+  const result=JSON.parse(saved.raw);assert.deepEqual(result.characters.clark,card);
+  assert.deepEqual(result.characters.other,before.characters.other);assert.deepEqual(result.personas,before.personas);assert.deepEqual(result.organizer,before.organizer);assert.deepEqual(result.appearanceRules,before.appearanceRules);
+ }finally{globalThis.SillyTavern=previous;}
+});
+test('Card transfer is separate from master import and pending transfer requires explicit save',()=>{
+ const source=readFileSync(new URL('../library-runtime.js',import.meta.url),'utf8');
+ assert.match(source,/view\.entryImport\.onclick=\(\)=>openEntryImport/);
+ assert.match(source,/applyEntryImport\(draft,parsed,replacing\?\{targetId:target\.value\}/);
+ assert.match(source,/preserveUserFields:recoveryPending\|\|pendingEntryTransfer/);
+ assert.match(source,/if\(dirty&&!pendingEntryTransfer&&!document\.querySelector/);
+ assert.match(source,/if\(dirty&&pendingEntryTransfer\)\{if\(!window\.confirm/);
+});
