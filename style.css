@@ -88,9 +88,7 @@
 .spi-style-editor .spi-field input:not([type="checkbox"]) { min-height:34px; padding:5px 8px; }
 .spi-style-editor .spi-field textarea { min-height:260px; padding:7px 8px; }
 .spi-style-editor .spi-status { margin:0; font-size:12px; min-height:0; }
-.spi-hub { width: min(430px, 100%); }
-.spi-hub-menu { display: grid; gap: 8px; }
-.spi-hub-menu .menu_button { width: 100%; min-height: 46px; justify-content: flex-start; padding-inline: 14px; font-size: 14px; }
+
 .spi-dialog :is(button,input,select,textarea):focus-visible, .spi-settings :is(button,.inline-drawer-toggle):focus-visible { outline: 2px solid var(--SmartThemeQuoteColor, #8b5cf6); outline-offset: 2px; }
 
 .spi-dialog-head .spi-minimize, .spi-dialog-head .spi-close { flex:none; width:38px; min-width:38px; padding:0; font-size:21px; }
@@ -2093,3 +2091,83 @@ body:has(.spi-overlay:not(.spi-collapsed),#sp-imagen-review-overlay:not([data-mi
  .spi-prompt-center .spi-profile-create-actions>.spi-profile-create-help{grid-column:2;grid-row:1;}
  .spi-prompt-center .spi-profile-create-actions>.spi-scrapbook-create{grid-column:1/-1;grid-row:2;}
 }
+
+
+/* Studio hub only: keep the current palette, but use opaque surfaces and a
+   compact editorial hierarchy. No gradients, external icon fonts or effects. */
+.spi-dialog.spi-hub {
+  --spi-hub-surface: color-mix(in srgb,var(--ness-bg,#24242c) 94%,var(--ness-text,#eee) 6%);
+  --spi-hub-line: color-mix(in srgb,var(--ness-bg,#24242c) 76%,var(--ness-text,#eee) 24%);
+  --spi-hub-accent: color-mix(in srgb,var(--ness-bg,#24242c) 76%,var(--ness-accent,#bba7d9) 24%);
+  width:min(440px,100%); padding:18px;
+  background:var(--ness-bg,#24242c)!important;
+  color:var(--ness-text,#eee)!important;
+  border:1px solid var(--spi-hub-line); border-radius:20px;
+  font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  text-shadow:none!important;
+  box-shadow:0 12px 36px #0004;
+}
+.spi-hub .spi-dialog-head {
+  position:static; margin:0 0 16px; gap:7px; padding:0 0 12px;
+  border-bottom:1px solid var(--spi-hub-line);
+}
+.spi-hub .spi-dialog-head h2 {
+  font-size:21px; font-weight:750; letter-spacing:-.04em;
+  color:inherit!important; text-shadow:none!important;
+}
+.spi-hub .spi-dialog-head .menu_button {
+  width:36px;min-width:36px;min-height:36px;height:36px;padding:0;
+  background:var(--spi-hub-surface)!important;color:inherit!important;
+  border:1px solid var(--spi-hub-line)!important;border-radius:10px;
+  box-shadow:none!important;text-shadow:none!important;
+}
+.spi-hub .spi-hub-menu {display:grid;gap:15px;}
+.spi-hub .spi-hub-group {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;}
+.spi-hub .spi-hub-group.spi-hub-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;}
+.spi-hub .spi-hub-group>h3 {
+  grid-column:1/-1;margin:0 0 2px;padding:0 2px;font:650 11px/1.35 system-ui,sans-serif;
+  letter-spacing:.075em;text-transform:uppercase;
+  color:var(--ness-muted,var(--ness-text))!important;
+}
+.spi-dialog.spi-hub .menu_button.spi-hub-action {
+  display:flex!important;align-items:center;justify-content:flex-start;gap:10px;
+  width:100%;min-width:0;min-height:54px;padding:8px 10px;margin:0;
+  border:1px solid var(--spi-hub-line)!important;border-radius:12px;
+  background:var(--spi-hub-surface)!important;color:var(--ness-text,#eee)!important;
+  box-shadow:none!important;text-shadow:none!important;white-space:normal;
+  text-align:start!important;text-indent:0!important;
+}
+.spi-hub .spi-hub-icon {
+  display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:9px;
+  background:var(--spi-hub-accent);color:var(--ness-text,#eee);
+}
+.spi-hub .spi-hub-copy {display:grid;gap:3px;flex:1;min-width:0;}
+.spi-hub .spi-hub-copy>strong {display:flex;align-items:center;flex-wrap:wrap;gap:5px;font:650 14px/1.25 system-ui,sans-serif;}
+.spi-hub .spi-hub-copy>small {display:block;font:400 11px/1.35 system-ui,sans-serif;opacity:.82;overflow-wrap:anywhere;}
+.spi-hub .spi-hub-action>svg {flex:none;width:16px;height:16px;opacity:.65;}
+.spi-dialog.spi-hub .menu_button.spi-hub-featured {
+  align-items:flex-start;flex-direction:column;justify-content:flex-start;position:relative;
+  gap:9px;min-height:112px;padding:12px;
+}
+.spi-hub .spi-hub-featured .spi-hub-icon {width:39px;height:39px;}
+.spi-hub .spi-hub-featured>svg {position:absolute;top:15px;right:10px;}
+.spi-hub .spi-hub-new {font:700 9px/1.2 system-ui,sans-serif;letter-spacing:.03em;padding:3px 5px;border-radius:5px;background:var(--spi-hub-accent);color:inherit;}
+.spi-dialog.spi-hub .spi-hub-action:focus-visible,
+.spi-dialog.spi-hub .spi-dialog-head .menu_button:focus-visible,
+.spi-dialog.spi-hub .spi-hub-guide:focus-visible {outline:2px solid currentColor;outline-offset:2px;}
+@media (hover:hover) {
+  .spi-dialog.spi-hub .menu_button.spi-hub-action:hover {background:var(--spi-hub-accent)!important;}
+}
+.spi-dialog.spi-hub .spi-hub-action:active {background:var(--spi-hub-accent)!important;}
+.spi-hub .spi-hub-guide {display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;width:100%;margin:0;padding:7px;border:0;border-top:1px solid var(--spi-hub-line);border-radius:0;color:inherit!important;opacity:.82;text-shadow:none!important;}
+.spi-hub .spi-hub-guide svg {width:17px;height:17px;}
+@media(max-width:620px){
+  .spi-dialog.spi-hub {width:100%;padding:14px 14px max(14px,env(safe-area-inset-bottom,0px));border-radius:20px 20px 0 0;max-height:100%;}
+  .spi-hub .spi-dialog-head .menu_button {min-height:44px;width:44px;min-width:44px;height:44px;}
+}
+@media(max-width:330px){
+  .spi-hub .spi-hub-group.spi-hub-grid {grid-template-columns:minmax(0,1fr);}
+  .spi-dialog.spi-hub .menu_button.spi-hub-featured {flex-direction:row;align-items:center;min-height:54px;padding:8px 10px;}
+  .spi-hub .spi-hub-featured>svg {position:static;}
+}
+.spi-overlay.spi-collapsed>.spi-dialog.spi-hub .spi-dialog-head {border:0;padding:0;margin:0;}

@@ -428,3 +428,36 @@ test('Scrapbook creation has a dedicated full-width mobile row rather than squee
  assert.match(css,/\.spi-profile-create-actions>\.spi-scrapbook-create\{grid-column:1\/-1;grid-row:2;/);
  assert.match(css,/\.spi-profile-create-actions>\.spi-profile-add-button\.menu_button\{[^}]*overflow-wrap:normal;word-break:normal/);
 });
+
+test('Hub redesign retains real navigation actions, guide anchors and all settings',()=>{
+ const source=readFileSync(new URL('../index.js',import.meta.url),'utf8');
+ const start=source.indexOf('const HUB_ICONS ='),end=source.indexOf('// Navigation is part of',start);
+ assert.ok(start>=0&&end>start);
+ const body=source.slice(start,end);
+ const nodes=[];
+ class Node{
+  constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.hidden=false;this.classList={add:(name)=>{this.className=(this.className||'')+' '+name;}};}
+  append(...children){this.children.push(...children);}
+  replaceChildren(){this.children=[];}
+  get childElementCount(){return this.children.length;}
+  setAttribute(){}
+  addEventListener(type,fn){this[type]=fn;}
+  querySelector(){return this.children[0]||null;}
+  focus(){}
+ }
+ const document={createElement:tag=>new Node(tag),createElementNS:(ns,tag)=>new Node(tag),createTextNode:text=>({textContent:text})};
+ const events=[],dialog=new Node('dialog'),overlay=new Node('overlay'),heading=new Node('h2'),backButton=new Node('button');
+ const run= new Function('document','events','dialog','overlay','heading','backButton',
+ 'let activeHub=null,hubChildOpen=false;const migratePreviousChatData=()=>{},shell=()=>({overlay,dialog,heading,backButton,close(){},setCollapsed(){}}),button=(label,parent,action)=>{const n=document.createElement("button");n.click=action;parent.append(n);return n;},hasNew=()=>true,applyNessTheme=()=>events.push("theme"),loadNessTheme=()=>null,activeNessThemeForEditor=()=>({}),openPromptCenter=()=>events.push("profiles"),openAllCodePrompts=()=>events.push("all"),openLastPrompt=()=>events.push("last"),openLibrary=()=>events.push("library"),getRuntime=()=>Promise.resolve({openSettings:()=>events.push("generation")}),openTextApiSettings=()=>events.push("text"),openNovelAISettings=()=>events.push("novelai"),launchQuickGuide=()=>events.push("guide");'+body+';openHub();');
+ run(document,events,dialog,overlay,heading,backButton);
+ const walk=n=>[n,...(n.children||[]).flatMap(walk)],find=id=>walk(dialog).find(n=>n.dataset?.spiAction===id);
+ assert.deepEqual(['prompts','library','settings','all-prompts','last-prompt'].map(id=>!!find(id)),[true,true,true,true,true]);
+ assert.equal(find('prompts').dataset.spiPrompts,'');
+ find('prompts').click();find('all-prompts').click();find('last-prompt').click();find('settings').click();
+ assert.deepEqual(['generation','text-api','novelai'].map(id=>!!find(id)),[true,true,true]);
+ find('text-api').click();find('novelai').click();
+ assert.deepEqual(events,['theme','profiles','all','last','text','novelai']);
+ const css=readFileSync(new URL('../style.css',import.meta.url),'utf8');
+ assert.match(css,/\.spi-dialog\.spi-hub\s*\{[^}]*background:var\(--ness-bg/);
+ assert.match(css,/\.spi-hub-group\.spi-hub-grid\s*\{grid-template-columns:repeat\(2/);
+});

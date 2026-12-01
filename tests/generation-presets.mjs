@@ -64,7 +64,8 @@ test('Quick style selector only changes the selected id, with a persistent visib
 test('Unified settings has two real tabs, one menu entry and matching guide targets',()=>{
  const src=readFileSync(new URL('../index.js',import.meta.url),'utf8'),guide=readFileSync(new URL('../onboarding.js',import.meta.url),'utf8');
  assert.match(src,/\['connection','Подключение'\],\['styles','Стили'\]/);
- assert.match(src,/button\('Настройки NovelAI', body/);
+ assert.equal((src.match(/hubMenuAction\(tools,\{id:'novelai',title:'Настройки NovelAI'/g)||[]).length,1);
+ assert.doesNotMatch(src,/hubMenuAction\([^,]+,\{id:'styles'/);
  assert.doesNotMatch(src,/button\('Стили', body/);
  assert.match(src,/openStyleLibrary\(\{host:\{dialog:body,closed:window.closed\}\}\)/);
  const connection=src.slice(src.indexOf('function renderNovelAIConnection'),src.indexOf('function openStyleLibrary'));
