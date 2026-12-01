@@ -2220,7 +2220,9 @@ if(directorPostIndex>=0){
 let parsedTransport;
 try{
  parsedTransport=experimental
-  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,resolveAppearance:scrapbook?(name,appearance)=>resolveScrapbookAppearance(name,appearance,visibility):null})
+  ?(scrapbook
+    ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,visibility)})
+    :parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null}))
   :parseImageHtml(raw);
  delete v.sp_imagen_last_director_error;
 }catch(error){
