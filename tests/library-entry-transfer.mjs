@@ -57,3 +57,48 @@ test('Card transfer is separate from master import and pending transfer requires
  assert.match(source,/if\(dirty&&!pendingEntryTransfer&&!document\.querySelector/);
  assert.match(source,/if\(dirty&&pendingEntryTransfer\)\{if\(!window\.confirm/);
 });
+
+test('The same footer icons route to the current card or the full library, without duplicate editor buttons',()=>{
+ const source=readFileSync(new URL('../library-runtime.js',import.meta.url),'utf8');
+ const lines=source.split('\n');
+ const handlers=['view.importButton.onclick=','view.exportButton.onclick='].map(prefix=>lines.find(l=>l.trim().startsWith(prefix)).trim()).join('\n');
+ const events=[],view={importButton:{},exportButton:{}},upload={click(){events.push('library-import');}};
+ const create=new Function('view','upload','events', 'let busy=false,done=false,editor=null;const openEntryImport=id=>events.push("card-import:"+id),exportOneEntry=id=>events.push("card-export:"+id),tryFlush=()=>{events.push("library-export");return false;};'+handlers+'return {setEditor(value){editor=value;},setBusy(value){busy=value;}};');
+ const state=create(view,upload,events);
+ view.importButton.onclick();view.exportButton.onclick();
+ state.setEditor({id:'clark'});view.importButton.onclick();view.exportButton.onclick();
+ state.setEditor({id:'ness'});view.importButton.onclick();view.exportButton.onclick();
+ state.setEditor(null);view.importButton.onclick();view.exportButton.onclick();
+ state.setBusy(true);view.importButton.onclick();view.exportButton.onclick();
+ assert.deepEqual(events,['library-import','library-export','card-import:clark','card-export:clark','card-import:ness','card-export:ness','library-import','library-export']);
+ assert.match(source,/control\.dataset\.transferScope=scope/);
+ assert.match(source,/const cardScope=\(\)=>panel\.getAttribute\('data-view'\)==='editor'/);
+ assert.match(source,/function mountActions\(\)\{\s*syncTransferScope\(\)/);
+ assert.match(source,/upload\.onchange=async\(\)=>\{if\(editor\)\{upload\.value='';status/);
+ assert.doesNotMatch(source,/const entryActions=el\('div',undefined,promptTab/);
+});
+test('Import from a character locks the destination, never offers adding, and preserves the other records',()=>{
+ const src=readFileSync(new URL('../library-runtime.js',import.meta.url),'utf8');
+ const fn=src.slice(src.indexOf(' function openEntryImport('),src.indexOf(' const upload=view.upload;'));
+ function harness(draft){
+  const events=[],nodes=[],dialog={body:{},actions:{},closed:false,finish(){this.closed=true;}};
+  const make=(label='')=>{const node={label,value:'',disabled:false,appendChild(){},setAttribute(){},click(){this.onclick?.();}};nodes.push(node);return node;};
+  dialog.body=make('body');
+  const create=new Function('draft','dialog','make','events','parseEntryImport','applyEntryImport','ENTRY_MAX_BYTES',
+   'let busy=false,done=false,editor=null,entryTransferDialog=null,pendingEntryTransfer=false;const panel={querySelector:()=>null},document={},tryFlush=()=>true,status=text=>events.push(text),libraryEntries=d=>["personas","characters"].flatMap(group=>Object.entries(d[group]).map(([id,entry])=>({id,group,entry}))),createNessChildDialog=(doc,p,opts)=>{events.push(opts.title);return dialog;},el=(tag,text)=>{const n=make(tag);n.textContent=text;return n;},input=()=>make("file"),area=()=>make("textarea"),field=(p,label,n)=>{n.label=label;return n;},choice=(opts,value)=>{const n=make("select");n.value=value;return n;},button=(label,p,onclick)=>{const n=make(label);n.onclick=onclick;return n;},newLibraryId=()=>"character_new",closeTagPicker=()=>{},selected={clear(){}},view={resetEditor(){}},changed=()=>{},renderList=()=>{},editCharacter=(id,group)=>events.push("opened:"+id+":"+group);'+fn+'return openEntryImport;');
+  return {events,nodes,open:create(draft,dialog,make,events,parseEntryImport,applyEntryImport,ENTRY_MAX_BYTES)};
+ }
+ let draft=original(),before=structuredClone(draft),h=harness(draft);
+ h.open('clark');
+ assert.ok(h.events.includes('Замена карточки · Clark'));
+ assert.equal(h.nodes.some(n=>n.label==='Добавить как новую'),false);
+ assert.equal(h.nodes.some(n=>n.label==='Заменить существующую карточку'),false);
+ const srcNode=h.nodes.find(n=>n.label==='JSON карточки'),replace=h.nodes.find(n=>n.label==='Заменить карточку');
+ assert.equal(replace.disabled,true);
+ srcNode.value=payload();srcNode.oninput();assert.equal(replace.disabled,false);
+ replace.click();before.characters.clark=structuredClone(card);assert.deepEqual(draft,before);
+ assert.ok(h.events.includes('opened:clark:characters'));
+ draft=original();h=harness(draft);h.open('');
+ assert.ok(h.nodes.some(n=>n.label==='Добавить как новую'));
+ assert.ok(h.nodes.some(n=>n.label==='Заменить существующую карточку'));
+});
