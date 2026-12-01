@@ -2,7 +2,7 @@ import { startQuickGuide, stopQuickGuide, makeGuideSteps, addFieldHelp } from '.
 import { resolveImageStyle } from './image-style-selection.js';
 import { mountMovablePresetSwitch } from './movable-preset-switch.js';
 import { activeGenerationStyle, normalizeStylePresets, presetFromSettings, resolveGenerationPreset, publicGenerationSettings, selectPresetRatio } from './generation-presets.js';
-import { PROFILE_KINDS, PROFILE_SWITCHES, normalizeProfile, normalizeExtraRule, normalizeProfileStore, profileById, generationFormats, baseKindFor, migrateLegacyProfiles, promoteBuiltInProfiles, primaryProfileId, isStructuredDirectorPrompt } from './profiles.js';
+import { PROFILE_KINDS, PROFILE_SWITCHES, normalizeProfile, normalizeExtraRule, normalizeProfileStore, profileById, generationFormats, baseKindFor, migrateLegacyProfiles, promoteBuiltInProfiles, primaryProfileId, isStructuredDirectorPrompt, createCustomProfileExport, parseCustomProfileImport } from './profiles.js';
 import { CODE_PROMPT_LABELS, CODE_PROMPT_DEFAULTS, resolveCodePrompt } from './code-prompts.js';
 import { mountViewportOverlay } from './viewport-overlay.js';
 import { eventSource, event_types, getRequestHeaders } from '../../../../script.js';
@@ -353,6 +353,41 @@ function downloadPromptJson(filename, data) {
     }
 }
 
+
+function openCustomProfileTransfer(refresh=()=>{}){
+    const {dialog,close}=shell('SP Imagen · Импорт своих профилей','spi-prompt-json');
+    const intro=document.createElement('p');
+    intro.textContent='Импорт добавляет независимые пользовательские профили с новыми ID. Встроенные режимы, существующие профили и галереи не меняются.';
+    const upload=document.createElement('input');upload.type='file';upload.accept='.json,application/json';upload.hidden=true;
+    const toolbar=document.createElement('div');toolbar.className='spi-dialog-actions spi-transfer-toolbar';
+    const pick=button('Выбрать файл JSON',toolbar,()=>upload.click());
+    const label=document.createElement('label');label.className='spi-json-label';
+    const caption=document.createElement('span');caption.textContent='Или вставь JSON текстом';
+    const area=document.createElement('textarea');area.className='spi-json-text';area.spellcheck=false;label.append(caption,area);
+    const status=document.createElement('p');status.className='spi-status';status.setAttribute('role','status');
+    const actions=document.createElement('div');actions.className='spi-dialog-actions';
+    button('Отмена',actions,close);
+    button('Проверить и импортировать',actions,()=>{
+        try{
+            if(area.value.length>1048576)throw Error('JSON больше 1 МБ.');
+            const state=settings(),profiles=parseCustomProfileImport(area.value,state.customProfiles);
+            if(!confirm('Добавить '+profiles.length+' профиль(ей)? Существующие не будут заменены.'))return;
+            state.customProfiles.push(...profiles);saveSettings();mediaSlots?.refresh?.();refresh();close();
+        }catch(error){status.textContent=String(error?.message||error);}
+    },true);
+    upload.onchange=async()=>{
+        const file=upload.files?.[0];if(!file)return;pick.disabled=true;
+        try{if(file.size>1048576)throw Error('Файл больше 1 МБ.');area.value=await file.text();status.textContent='Файл загружен. Проверь и импортируй.';}
+        catch(error){status.textContent=String(error?.message||error);}
+        finally{pick.disabled=false;upload.value='';}
+    };
+    dialog.append(intro,upload,toolbar,label,status,actions);
+}
+function downloadCustomProfiles(profiles,filename='SP_IMAGEN_custom_profiles.json'){
+    try{downloadPromptJson(filename,createCustomProfileExport(profiles));}
+    catch(error){window.alert(String(error?.message||error));}
+}
+
 function openPromptJsonTransfer() {
     const { dialog, close } = shell('SP Imagen · JSON промптов', 'spi-prompt-json');
     const intro = document.createElement('p');
@@ -500,6 +535,8 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
     profileCreate.classList.add('spi-create-custom-profile','spi-profile-add-button');
     const scrapbookCreate=button('＋ Scrapbook',createActions,()=>openCustomProfileEditor(null,renderCustom,{name:'Scrapbook',kind:'snapshot',directorPrompt:scrapbookDirectorPrompt(),visible:true,parser:{posts:null,instructions:'',options:{useDialogueSettings:false}}}));
     scrapbookCreate.classList.add('spi-profile-add-button','spi-scrapbook-create');
+    button('Импорт JSON',createActions,()=>openCustomProfileTransfer(renderCustom)).classList.add('spi-profile-add-button');
+    button('Экспорт своих профилей',createActions,()=>downloadCustomProfiles(normalizeProfileStore(settings()).profiles)).classList.add('spi-profile-add-button');
     const profileHelp=document.createElement('div');profileHelp.className='spi-profile-create-help';createActions.append(profileHelp);
     helpButton(profileHelp,'Создать собственный профиль',
         'Это отдельный режим генерации с собственным именем и полным промптом режиссёра. Можно начать с одного из встроенных шаблонов и переписать его целиком.\n\nВ «Настройке разбора» задаются число читаемых RP-постов, источники (сцена, библиотека, одежда, композиция) и дополнительные указания по разбору. Эти параметры используются только при выборе этого профиля. Галочка возле него показывает или скрывает профиль в меню ✧; сохранённые изображения не удаляются.');
@@ -536,6 +573,7 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
             head.append(info,toggle);
             const actions=document.createElement('div');actions.className='spi-dialog-actions spi-profile-card-actions';
             button('Изменить',actions,()=>openCustomProfileEditor(profile,renderCustom)).classList.add('spi-profile-action');
+            button('Экспорт JSON',actions,()=>downloadCustomProfiles([profile],'SP_IMAGEN_'+(profile.name.replace(/[^\p{L}\p{N}_-]+/gu,'_').slice(0,80)||'profile')+'.json')).classList.add('spi-profile-action');
             const dup=document.createElement('div');actions.append(dup);
             button('Создать копию',dup,()=>openCustomProfileEditor(null,renderCustom,{...profile,id:'',name:'Копия · '+profile.name})).classList.add('spi-profile-action','spi-profile-action-copy');
             helpButton(dup,'Копия личного профиля','Создаёт НОВЫЙ независимый профиль на основе этой инструкции. Его можно изменить и показывать отдельно в меню ✧. Исходный профиль не изменяется, галереи у них раздельные.');
