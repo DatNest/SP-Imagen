@@ -316,7 +316,7 @@ test('Mobile drawers reuse controls and the guide reveals their targets',()=>{
  assert.match(lib,/else\{form\.insertBefore\(tabs\.bar,tabs\.viewport\)/);
  assert.match(board,/search\.dataset\.open=String\(tagSearchOpen\)/);
  assert.match(guide,/new CustomEvent\('spi-guide-reveal'/);
- assert.match(lib,/if\(dirty&&!document\.querySelector\('\[data-spi-tour\]'\)\)return await publishDraft\(false\)/);
+ assert.match(lib,/if\(dirty&&!pendingEntryTransfer&&!document\.querySelector\('\[data-spi-tour\]'\)\)return await publishDraft\(false\)/);
  assert.match(lib,/if\(dirty&&!\(await publishDraft\(true\)\)\)return;\s*finish\(\)/);
  assert.match(lib,/if\(editor\.visibility\.flushPending\?\.\(\)===false\)throw Error/);
 });
@@ -325,18 +325,18 @@ test('Exit handlers preserve the draft on a failed or invalid save, and skip wri
  const lib=read('library-runtime.js');
  const backSource=lib.slice(lib.indexOf('async function leaveEditor(){'),lib.indexOf('async function publishDraft('));
  const closeSource=lib.slice(lib.indexOf('async function closeLibrary(){'),lib.indexOf('close.onclick=()=>void closeLibrary()'));
- function harness({valid=true,success=true,dirty=true,guide=false}={}){
+ function harness({valid=true,success=true,dirty=true,guide=false,pendingEntryTransfer=false,confirmDiscard=false}={}){
   const events=[];
-  const create=new Function('events','valid','success','dirty','guide',
+  const create=new Function('events','valid','success','dirty','guide','pendingEntryTransfer','confirmDiscard',
    'let busy=false,done=false,discardAsked=false,editor={visibility:{closeBoard(){}}};'+
-   'const document={querySelector:()=>guide?{}:null},view={revealActions(){events.push("error")},resetEditor(){events.push("list")}},status=()=>{};'+
+   'const window={confirm:()=>{events.push("confirm-discard");return confirmDiscard;}},document={querySelector:()=>guide?{}:null},view={revealActions(){events.push("error")},resetEditor(){events.push("list")}},status=()=>{};'+
    backSource+'\n'+closeSource+
    '\nfunction tryFlush(){events.push("flush");return valid;}'+
    'async function publishDraft(keep){events.push(keep?"save-close":"save-back");if(success&&!keep)events.push("list");return success;}'+
    'function finish(){events.push("closed");}'+
    'function closeTagPicker(){}function closeNessTooltip(){}function renderList(){}'+
    'return {leaveEditor,closeLibrary};');
-  return {events,...create(events,valid,success,dirty,guide)};
+  return {events,...create(events,valid,success,dirty,guide,pendingEntryTransfer,confirmDiscard)};
  }
  let h=harness();await h.leaveEditor();assert.deepEqual(h.events,['flush','save-back','list']);
  h=harness();await h.closeLibrary();assert.deepEqual(h.events,['flush','save-close','closed']);
@@ -346,6 +346,9 @@ test('Exit handlers preserve the draft on a failed or invalid save, and skip wri
  h=harness({valid:false});await h.closeLibrary();assert.deepEqual(h.events,['flush','error']);
  h=harness({dirty:false});await h.closeLibrary();assert.deepEqual(h.events,['flush','closed']);
  h=harness({guide:true});await h.leaveEditor();assert.deepEqual(h.events,['flush','list']);
+ h=harness({pendingEntryTransfer:true});await h.leaveEditor();assert.deepEqual(h.events,['flush','list']);
+ h=harness({pendingEntryTransfer:true});await h.closeLibrary();assert.deepEqual(h.events,['flush','confirm-discard']);
+ h=harness({pendingEntryTransfer:true,confirmDiscard:true});await h.closeLibrary();assert.deepEqual(h.events,['flush','confirm-discard','closed']);
 });
 
 test('Mobile disclosures fold after click dispatch rather than moving the tapped target on pointerdown',()=>{
