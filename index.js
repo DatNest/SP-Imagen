@@ -558,7 +558,7 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
         const top=scroll.scrollTop,left=scroll.scrollLeft;
         const priorProfiles=new Map([...customList.children].map(row=>[row.dataset.profileId,row])),priorRules=new Map([...rulesList.children].map(row=>[row.dataset.ruleId,row]));let profilePosition=0,rulePosition=0;
         if(!store.profiles.length){const p=priorProfiles.get(undefined)||document.createElement('p');priorProfiles.delete(undefined);p.className='spi-status';p.textContent='Пока нет личных режимов генерации.';if(!p.parentNode)customList.append(p);}
-        for(const profile of store.profiles){
+        for(const profile of store.profiles.filter(p=>!experimentalProfileFor(p.id))){
             const previous=priorProfiles.get(profile.id),signature=JSON.stringify(profile);if(previous?.dataset.signature===signature){priorProfiles.delete(profile.id);if(customList.children[profilePosition]!==previous)customList.insertBefore(previous,customList.children[profilePosition]||null);profilePosition++;continue;}
             const row=document.createElement('div');row.className='spi-prompt-row spi-profile-card';row.dataset.profileId=profile.id;row.dataset.signature=signature;
             const head=document.createElement('div');head.className='spi-profile-card-head';
@@ -574,6 +574,7 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
             const actions=document.createElement('div');actions.className='spi-dialog-actions spi-profile-card-actions';
             button('Изменить',actions,()=>openCustomProfileEditor(profile,renderCustom)).classList.add('spi-profile-action');
             button('Экспорт JSON',actions,()=>downloadCustomProfiles([profile],'SP_IMAGEN_'+(profile.name.replace(/[^\p{L}\p{N}_-]+/gu,'_').slice(0,80)||'profile')+'.json')).classList.add('spi-profile-action');
+            button('Удалить',actions,()=>{if(!confirm('Удалить профиль «'+profile.name+'»? Его старые изображения останутся в галерее.'))return;settings().customProfiles=settings().customProfiles.filter(p=>p.id!==profile.id);saveSettings();mediaSlots?.refresh?.();renderCustom();}).classList.add('spi-profile-action');
             const dup=document.createElement('div');actions.append(dup);
             button('Создать копию',dup,()=>openCustomProfileEditor(null,renderCustom,{...profile,id:'',name:'Копия · '+profile.name})).classList.add('spi-profile-action','spi-profile-action-copy');
             helpButton(dup,'Копия личного профиля','Создаёт НОВЫЙ независимый профиль на основе этой инструкции. Его можно изменить и показывать отдельно в меню ✧. Исходный профиль не изменяется, галереи у них раздельные.');
