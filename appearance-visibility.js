@@ -1,4 +1,5 @@
 import { BASE_INHERITANCE } from './appearance-overlap.js';
+import { findCharacter } from './character-identity.js';
 import { NESS_APPEARANCE_REGIONS, NESS_APPEARANCE_VIEWS, NESS_APPEARANCE_ALWAYS, NESS_UPPER_REGIONS, NESS_APPEARANCE_PRESETS, NESS_APPEARANCE_RULES } from './shared-data.js';
 // One appearance implementation for both the library editor and image generation.
 // The director's existing instruction text is carried over unchanged.
@@ -111,13 +112,22 @@ function validateVisibilityMarkers(prompt,records){
  }
 }
 
-export function insertVisibleAppearance(prompt,records){
+/** Scrapbook is a strict, opt-in head-only mode. Resolve known actors by
+ * unique identity; never use full-base fallback or hidden body tags. */
+export function resolveScrapbookAppearance(name,appearance,records){
+ const record=findCharacter(records,{name,id:name});
+ if(record)return '[[NESS_VIS:'+record.id+':head]]';
+ if(/NESS_VIS\s*:/i.test(appearance))throw Error('Scrapbook: не удалось однозначно определить персонажа «'+name+'» по библиотеке.');
+ return String(appearance||'').replace(/\[\[NESS_SKIN:[^\]\r\n]*\]\]/g,'').trim();
+}
+export function insertVisibleAppearance(prompt,records,{headOnly=false}={}){
  const missingPreset=new Set();
  // The director sometimes emits [[NESS_VIS:known_id]] without its view.
  // Recover only this unambiguous omission. Never guess that a full-body,
  // front, back, or face-specific view was actually visible.
  const repaired=String(prompt||'').replace(/\[\[NESS_VIS:([a-z][a-z0-9_]*):?[ \t]*\]\]/g,(marker,id)=>{
   if(!records.has(id))throw Error('Метка БАЗОВОЙ внешности с неизвестным ID «'+id+'»: персонаж не найден в подготовленной библиотеке.');
+  if(headOnly)return '[[NESS_VIS:'+id+':head]]';
   missingPreset.add(id);
   return '[[NESS_VIS:'+id+':full_front]]'; // Canonical syntax for validation only.
  });
@@ -128,6 +138,12 @@ export function insertVisibleAppearance(prompt,records){
   seen.add(id);
   if(spec!=='none'&&!Object.hasOwn(NESS_APPEARANCE_PRESETS,spec))throw Error('Режиссёр должен выбрать один ракурс для «'+id+'». Запусти генерацию заново.');
   const {base,ranges=[],selections={},appearanceFormat='tags'}=records.get(id);
+  if(headOnly){
+   const head=visibleAppearanceRanges(ranges,'head',{...selections,[NESS_APPEARANCE_ALWAYS]:[]},true);
+   if(!head.length)throw Error('Scrapbook: у персонажа «'+(records.get(id).name||id)+'» не настроен ракурс «Голова целиком». Отметь теги головы в библиотеке.');
+   const text=head.map(r=>r.text.trim()).filter(Boolean).map(x=>x.replace(/[,;]+$/,'')).join(appearanceFormat==='prose'?' ':', ');
+   return text?(before||'')+text+';':after||'';
+  }
   if(spec==='none')return after||'';
   const prose=appearanceFormat==='prose';
   const useBase=missingPreset.has(id);
@@ -152,6 +168,7 @@ export function insertVisibleAppearance(prompt,records){
  // A director can accidentally omit a visibility marker. If a known library character
  // is explicitly named at the start of its own section, use the base as a safe fallback
  // rather than silently generating a generic look-alike. Never create a new character.
+ if(headOnly)return result;
  const ids=[...records].filter(([id,record])=>!seen.has(id)&&String(record.base||'').trim());
  if(!ids.length)return result;
  const escapeRegex=value=>String(value).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');

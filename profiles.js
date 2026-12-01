@@ -126,3 +126,36 @@ export function migrateLegacyProfiles(state){
   if(changed)state.customProfiles=retained;
   return changed;
 }
+
+/** Portable, custom-only director profiles. Never transfer local IDs, credentials,
+ * chat state, galleries, libraries, global rules or built-in directors. */
+export const CUSTOM_PROFILE_TRANSFER_FORMAT='sp-imagen-custom-profiles';
+export function createCustomProfileExport(profiles){
+ const items=(Array.isArray(profiles)?profiles:[]).map(normalizeProfile)
+  .filter(p=>p&&!Object.hasOwn(EXPERIMENTAL_DIRECTOR_IDS,p.id))
+  .map(({id,...profile})=>profile);
+ if(!items.length)throw Error('Нет пользовательских профилей для экспорта.');
+ return {format:CUSTOM_PROFILE_TRANSFER_FORMAT,version:1,profiles:items};
+}
+export function parseCustomProfileImport(raw,existing=[],makeId=()=> 'custom_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10)){
+ const input=typeof raw==='string'?JSON.parse(raw.replace(/^\uFEFF/,'')):raw;
+ if(!input||input.format!==CUSTOM_PROFILE_TRANSFER_FORMAT||input.version!==1||!Array.isArray(input.profiles)||!input.profiles.length||input.profiles.length>50)throw Error('Нужен JSON пользовательских профилей SP Imagen (1–50 записей).');
+ const used=new Set([...Object.keys(EXPERIMENTAL_DIRECTOR_IDS),...(Array.isArray(existing)?existing:[]).map(p=>p?.id)]);
+ // Validate the entire transfer before any state is changed.
+ const validated=input.profiles.map((item,i)=>{
+  if(!item||typeof item!=='object'||Array.isArray(item)||Object.hasOwn(EXPERIMENTAL_DIRECTOR_IDS,item.id)||!Object.hasOwn(PROFILE_KINDS,item.kind)||typeof item.name!=='string'||typeof item.directorPrompt!=='string')throw Error('Некорректный пользовательский профиль № '+(i+1));
+  const parser=item.parser;
+  if(parser!=null&&(typeof parser!=='object'||Array.isArray(parser)))throw Error('Некорректный разбор профиля № '+(i+1));
+  if(parser?.instructions!=null&&typeof parser.instructions!=='string')throw Error('Некорректные инструкции разбора профиля № '+(i+1));
+  if(parser?.options!=null&&(typeof parser.options!=='object'||Array.isArray(parser.options)))throw Error('Некорректные параметры разбора профиля № '+(i+1));
+  const profile=normalizeProfile({id:'custom_import_check',name:item.name,kind:item.kind,directorPrompt:item.directorPrompt,visible:item.visible,parser});
+  if(!profile)throw Error('Некорректный пользовательский профиль № '+(i+1));
+  return profile;
+ });
+ return validated.map(profile=>{
+  let id;
+  for(let attempt=0;attempt<100;attempt++){const candidate=makeId();if(safeId(candidate)&&!used.has(candidate)){id=candidate;break;}}
+  if(!id)throw Error('Не удалось выделить новый ID профиля.');
+  used.add(id);return {...profile,id};
+ });
+}
