@@ -216,7 +216,7 @@ function bindNessTooltip(D,anchor,text,{hover=true,onToggle=()=>{},id=''}={}){
  function later(){cancelHide();timer=setTimeout(hide,100);}
  function show(){
   cancelHide();if(popup?.isConnected)return popup;closeNessTooltip();
-  popup=D.createElement('div');popup.className='ness-tooltip';if(id)popup.id=id;popup.setAttribute('role','tooltip');popup.textContent=text.replace(/([.!?])\s+(?=[А-ЯЁ«])/gu,'$1\n');applyNessTheme(popup,loadNessTheme());
+  popup=D.createElement('div');popup.className='ness-tooltip';if(id)popup.id=id;popup.setAttribute('role','tooltip');popup.textContent=(typeof text==='function'?text():text).replace(/([.!?])\s+(?=[А-ЯЁ«])/gu,'$1\n');applyNessTheme(popup,loadNessTheme());
   (D.querySelector('#sp-imagen-review-overlay')||D.body).appendChild(popup);positionNessPopover(popup,anchor);
   popup.onmouseenter=cancelHide;popup.onmouseleave=later;D.addEventListener('pointerdown',outside,true);D.addEventListener('scroll',scroll,true);nessOpenTip=hide;onToggle(true);return popup;
  }
@@ -517,9 +517,17 @@ function createLibraryView(D){
   const actions=el('footer',undefined,panel,'ness-footer-library');actions.setAttribute('data-review-actions','');
  const footerLeft=el('div',undefined,actions,'ness-footer-left'),importButton=button('↥',footerLeft,undefined,'icon quiet'),exportButton=button('↧',footerLeft,undefined,'icon quiet');
  libraryIcon(importButton,'import','Импорт библиотеки');libraryIcon(exportButton,'export','Экспорт библиотеки');
- ui.tip(importButton,'Импорт библиотеки из JSON: записи, внешность, псевдонимы и теги. Файл загрузится в черновик; действующая библиотека изменится после сохранения.');
- ui.tip(exportButton,'Экспорт всей текущей библиотеки в JSON: записи, внешность, псевдонимы, теги и их цвета.');
- const upload=input('','file');upload.hidden=true;upload.accept='.json,application/json';upload.setAttribute('data-library-import','');footerLeft.appendChild(upload);importButton.onclick=()=>upload.click();
+ const cardScope=()=>panel.getAttribute('data-view')==='editor';
+ function syncTransferScope(){
+  const scope=cardScope()?'card':'library';
+  for(const [control,verb] of [[importButton,'Импорт'],[exportButton,'Экспорт']]){
+   const label=verb+(scope==='card'?' карточки персонажа':' библиотеки');
+   control.dataset.transferScope=scope;control.title=label;control.setAttribute('aria-label',label);
+  }
+ }
+ ui.tip(importButton,()=>cardScope()?'Заменить открытую карточку из JSON. ID, тип записи и групповые теги сохраняются.':'Импорт всей библиотеки из JSON. Файл загрузится в черновик; действующая библиотека изменится после сохранения.');
+ ui.tip(exportButton,()=>cardScope()?'Экспорт только открытой карточки персонажа в JSON.':'Экспорт всей текущей библиотеки в JSON: записи, внешность, псевдонимы, теги и их цвета.');
+ const upload=input('','file');upload.hidden=true;upload.accept='.json,application/json';upload.setAttribute('data-library-import','');footerLeft.appendChild(upload);
  const recoveryButton=button('◷',footerLeft,undefined,'icon quiet');recoveryButton.setAttribute('aria-label','Резервные копии библиотеки');ui.tip(recoveryButton,'История сохранений на сервере. Восстановление через черновик.');
  const message=el('p','',actions,'ness-status');message.setAttribute('role','status');message.setAttribute('aria-live','polite');
  const close=button(getExtension?.()?.hubChildOpen?'← Назад':'Закрыть',actions),save=button('✓ Сохранить',actions,undefined,'primary');save.setAttribute('data-library-save','');
@@ -527,6 +535,7 @@ function createLibraryView(D){
  saveState('saved');
  let editorDrawers=null;
  function mountActions(){
+  syncTransferScope();
   const target=mobile?.matches?(panel.getAttribute('data-view')==='list'?filters:editorDrawers?.tools||panel):panel;
   if(actions.parentNode!==target)target.appendChild(actions);
  }
@@ -1239,9 +1248,6 @@ async function openLibraryEditor(){
   formatText.onclick=()=>selectAppearanceFormat('prose');
   const aliasesTab=tabs.add('Другие имена'),aliases=createAliasTags(document,entry.aliases||[],()=>changed(true));aliasesTab.appendChild(aliases.element);
   const promptTab=tabs.add('Данные для промпта'),promptGrid=el('div',undefined,promptTab,'ness-grid');
-  const entryActions=el('div',undefined,promptTab,'ness-row');
-  button('Экспорт карточки JSON',entryActions,()=>exportOneEntry(id),'quiet');
-  button('Импорт / замена карточки',entryActions,()=>openEntryImport(id),'quiet');
   fields.promptName=field(promptGrid,labels.promptName,input(entry.promptName||''));fields.promptName.placeholder='Kian';
   fields.subject=field(promptGrid,labels.subject,input(entry.subject||''));fields.subject.placeholder='girl / boy / other';
   el('p','NovelAI V5: girl — женский персонаж, boy — мужской персонаж, other — другая или неопределённая категория. SP Imagen дополнительно поддерживает cat и dog для животных.',promptTab,'ness-note');
@@ -1320,20 +1326,22 @@ async function openLibraryEditor(){
  }
  function openEntryImport(targetId=''){
   if(busy||done||panel.querySelector('[data-ness-child-dialog]')||!tryFlush())return;
-  const dialog=createNessChildDialog(document,panel,{title:'Импорт одной карточки',onClose:()=>{entryTransferDialog=null;}});entryTransferDialog=dialog;
+  const records=libraryEntries(draft),fixedRecord=targetId?records.find(r=>r.id===targetId):null;
+  if(targetId&&!fixedRecord){status('Карточка не найдена.');return;}
+  const dialog=createNessChildDialog(document,panel,{title:fixedRecord?'Замена карточки · '+fixedRecord.entry.name:'Импорт одной карточки',onClose:()=>{entryTransferDialog=null;}});entryTransferDialog=dialog;
   el('p','Выбери JSON одной карточки SP Imagen или вставь его текст. Импорт всей библиотеки здесь недоступен.',dialog.body,'ness-note');
   const file=input('','file');file.hidden=true;file.accept='.json,application/json';dialog.body.appendChild(file);
   const pick=button('Выбрать JSON',dialog.body,()=>file.click());
   const source=field(dialog.body,'JSON карточки',area(''));source.placeholder='Вставь JSON…';
   const preview=el('p','',dialog.body,'ness-status');preview.setAttribute('role','status');preview.setAttribute('aria-live','polite');
-  const records=libraryEntries(draft);
-  const target=field(dialog.body,'Заменить существующую карточку',choice([['','Выбери карточку…'],...records.map(r=>[r.id,r.entry.name+' · '+(r.group==='personas'?'Персона':'Персонаж')+' · '+r.id])],targetId));
-  el('p','При замене сохраняются ID, тип записи и её групповые теги. Содержимое карточки заменяется полностью. Добавление создаёт новую запись. Изменения вступят в силу только после «Сохранить».',dialog.body,'ness-note');
+  const target=fixedRecord?{value:fixedRecord.id}:field(dialog.body,'Заменить существующую карточку',choice([['','Выбери карточку…'],...records.map(r=>[r.id,r.entry.name+' · '+(r.group==='personas'?'Персона':'Персонаж')+' · '+r.id])],''));
+  if(fixedRecord)el('p','Будет заменена только открытая карточка: «'+fixedRecord.entry.name+'».',dialog.body,'ness-note');
+  el('p','При замене сохраняются ID, тип записи и её групповые теги. Содержимое карточки заменяется полностью. '+(fixedRecord?'':'Добавление создаёт новую запись. ')+'Изменения вступят в силу только после «Сохранить».',dialog.body,'ness-note');
   let parsed=null,readToken=0;
   button('Отмена',dialog.actions,dialog.finish);
-  const add=button('Добавить как новую',dialog.actions,()=>apply(false),'primary');
-  const replace=button('Заменить выбранную',dialog.actions,()=>apply(true),'danger');
-  function sync(){add.disabled=!parsed;replace.disabled=!parsed||!target.value;}
+  const add=fixedRecord?null:button('Добавить как новую',dialog.actions,()=>apply(false),'primary');
+  const replace=button(fixedRecord?'Заменить карточку':'Заменить выбранную',dialog.actions,()=>apply(true),'danger');
+  function sync(){if(add)add.disabled=!parsed;replace.disabled=!parsed||!target.value;}
   function inspect(){
    parsed=null;
    if(source.value.trim())try{
@@ -1343,7 +1351,7 @@ async function openLibraryEditor(){
    }catch(e){preview.textContent=e.message;}else preview.textContent='';
    sync();
   }
-  source.oninput=()=>{readToken++;inspect();};target.onchange=sync;
+  source.oninput=()=>{readToken++;inspect();};if(!fixedRecord)target.onchange=sync;
   file.onchange=async()=>{
    const selectedFile=file.files?.[0];file.value='';if(!selectedFile)return;
    const token=++readToken;parsed=null;source.value='';preview.textContent='Читаю карточку…';sync();
@@ -1354,20 +1362,21 @@ async function openLibraryEditor(){
    }catch(e){if(!dialog.closed&&token===readToken){preview.textContent=e.message;sync();}}
   };
   function apply(replacing){
-   if(busy||done||dialog.closed||!parsed||(replacing&&!target.value))return;
+   if(busy||done||dialog.closed||!parsed||(fixedRecord&&!replacing)||(replacing&&!target.value))return;
    try{
     const occupied=new Set([...libraryEntries(draft).map(r=>r.id),...Object.keys(draft.organizer.characters)]);
     const result=applyEntryImport(draft,parsed,replacing?{targetId:target.value}:{newId:newLibraryId('character',occupied)});
     pendingEntryTransfer=true;
-    editor?.visibility?.closeBoard?.();closeTagPicker();editor=null;selected.clear();view.resetEditor();
-    dialog.finish();changed(true);renderList();editCharacter(result.id,result.group);
+    editor?.visibility?.closeBoard?.();closeTagPicker();editor=null;selected.clear();dialog.finish();view.resetEditor();
+    changed(true);renderList();editCharacter(result.id,result.group);
     status('Карточка '+(replacing?'заменена':'добавлена')+' в черновике. Нажми «Сохранить».');
    }catch(e){if(!dialog.closed)preview.textContent=e.message;else status(e.message);}
   }
   sync();
  }
  const upload=view.upload;
- upload.onchange=async()=>{if(busy||!upload.files?.[0]||!tryFlush())return;if(pendingEntryTransfer){upload.value='';status('Сначала сохрани импортированную карточку.');return;}setBusy(true);try{const value=validateMasterLibrary(JSON.parse((await upload.files[0].text()).replace(/^\uFEFF/,'')),{preserveCurrent:true});editor?.visibility?.closeBoard?.();draft=value;editor=null;selected.clear();view.resetEditor();changed(true);renderTags();renderList();status('Импортировано в черновик. Нажми «Сохранить».');}catch(e){status('Импорт не выполнен: '+e.message);}finally{upload.value='';setBusy(false);}};
+ view.importButton.onclick=()=>{if(busy||done)return;if(editor)return openEntryImport(editor.id);upload.click();};
+ upload.onchange=async()=>{if(editor){upload.value='';status('Открыта карточка. Для импорта всей библиотеки вернись к списку.');return;}if(busy||!upload.files?.[0]||!tryFlush())return;if(pendingEntryTransfer){upload.value='';status('Сначала сохрани импортированную карточку.');return;}setBusy(true);try{const value=validateMasterLibrary(JSON.parse((await upload.files[0].text()).replace(/^\uFEFF/,'')),{preserveCurrent:true});editor?.visibility?.closeBoard?.();draft=value;editor=null;selected.clear();view.resetEditor();changed(true);renderTags();renderList();status('Импортировано в черновик. Нажми «Сохранить».');}catch(e){status('Импорт не выполнен: '+e.message);}finally{upload.value='';setBusy(false);}};
  view.recoveryButton.onclick=async()=>{
   if(busy||!tryFlush())return;if(pendingEntryTransfer){status('Сначала сохрани импортированную карточку.');return;}setBusy(true);
   try{
@@ -1380,7 +1389,7 @@ async function openLibraryEditor(){
    button('Закрыть',dialog.actions,dialog.finish);
   }catch(e){status(e.message);}finally{setBusy(false);}
  };
- view.exportButton.onclick=()=>{if(!tryFlush())return;try{const url=URL.createObjectURL(new Blob([JSON.stringify(validateMasterLibrary(draft,{preserveCurrent:true}),null,2)],{type:'application/json'})),a=el('a');a.href=url;a.download='SP_IMAGEN_LIBRARY.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){status(e.message);}};
+ view.exportButton.onclick=()=>{if(busy||done)return;if(editor)return exportOneEntry(editor.id);if(!tryFlush())return;try{const url=URL.createObjectURL(new Blob([JSON.stringify(validateMasterLibrary(draft,{preserveCurrent:true}),null,2)],{type:'application/json'})),a=el('a');a.href=url;a.download='SP_IMAGEN_LIBRARY.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){status(e.message);}};
  search.oninput=()=>{if(searchTimer!==null)clearTimeout(searchTimer);searchTimer=setTimeout(searchNow,140);};search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();searchNow();}};renderTags();renderList();
  status(libraryEntries(draft).length?'Все изменения сохранены':'Библиотека пуста. Добавь персонажей или импортируй JSON.');
  let onChatSwitch=()=>{};
@@ -1422,6 +1431,6 @@ async function openLibraryEditor(){
 }
 
 // Module: library_exports
-return {bundleVersion:'2.9.86',openLibraryEditor,openFirstVisibleRecordForGuide:()=>guideOpenFirstRecord(),routeImages,utilities:{loadMasterLibrary,saveMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw,restoreLibraryBodyFields}};
+return {bundleVersion:'2.9.87',openLibraryEditor,openFirstVisibleRecordForGuide:()=>guideOpenFirstRecord(),routeImages,utilities:{loadMasterLibrary,saveMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw,restoreLibraryBodyFields}};
 
 }
