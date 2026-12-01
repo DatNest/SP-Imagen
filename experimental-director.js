@@ -269,6 +269,13 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
  // Never silently compile a frameless Comic or Story Page, or invent missing artwork.
  check(base==='snapshot'||Boolean(boundary(borders)),'В поле borders отсутствует описание рамок и фона страницы');
  for(const [field,value] of [['opening',opening],['scene',scene],['borders',borders]])noSyntax(value,field);
+ if(resolveAppearance){
+  const tooWide=/\b(?:full[- ]body|full[- ]length|long shot|wide (?:shot|establishing shot)|establishing shot|(?:knee|thigh|hip)[- ]up|head[- ]to[- ]toe)\b/i;
+  const close=/\b(?:close[- ]?up|head[- ]and[- ]shoulders|bust(?:[- ]shot)?|chest[- ]up|waist[- ]up|head[- ]to[- ]waist|half[- ]body)\b/i;
+  check(!tooWide.test(opening+' '+scene),'Scrapbook: режиссёр выбрал слишком широкий ракурс');
+  const panelScenes=scene.match(/Panel\s+\d+:[\s\S]*?(?=;\s*Panel\s+\d+:|$)/gi);
+  check(panelScenes?.length?panelScenes.every(p=>close.test(p)):close.test(scene),'Scrapbook: в каждой сцене должен быть указан крупный план, бюст или кадр по пояс');
+ }
  check(!/\b\d+\s*(?:boys?|girls?|cats?|dogs?|others?)\b/iu.test(opening),'Количество участников должно быть отдельным тегом');
  check(Array.isArray(data.characters)&&data.characters.length<=16,'characters должен быть массивом до 16 участников');
  const allowBubbles=base!=='snapshot'&&includeText;
