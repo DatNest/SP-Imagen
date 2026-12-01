@@ -96,5 +96,5 @@ test('Recovery inserts into the existing empty recovery section before adjacent 
 test('Saving the recovery draft uses the preserving path instead of remigrating unrelated records',()=>{
  const src=readFileSync(new URL('../library-runtime.js',import.meta.url),'utf8');
  assert.match(src,/draft=result.data;view.resetEditor\(\);recoveryPending=true/);
- assert.match(src,/saveMasterLibrary\(draft,baseline,\{preserveUserFields:recoveryPending\}\)/);
+ assert.match(src,/saveMasterLibrary\(draft,baseline,\{preserveUserFields:recoveryPending\|\|pendingEntryTransfer\}\)/);
 });
