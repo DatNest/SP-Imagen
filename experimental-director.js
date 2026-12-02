@@ -253,7 +253,7 @@ export function normalizeExperimentalDirectorSlots(source){
  return {data,repaired};
 }
 
-export function parseExperimentalDirector(raw,{kind='comic',includeText=true,maxLines=null,maxWords=null,resolveAppearance=null}={}){
+export function parseExperimentalDirector(raw,{kind='comic',includeText=true,maxLines=null,maxWords=null,resolveAppearance=null,transformWardrobe=null}={}){
  const base=EXPERIMENTAL_DIRECTOR_IDS[kind]||kind;
  check(['snapshot','comic','story_page'].includes(base),'Неизвестный профиль');
  const parsed=parseJSON(raw);
@@ -285,8 +285,9 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
   check(actor&&typeof actor==='object'&&!Array.isArray(actor),'Некорректный персонаж #'+(i+1));
   check(SUBJECTS.includes(actor.subject),'Неизвестный subject у персонажа #'+(i+1));
   const name=stringField(actor,'name',{max:140}),appearance=stringField(actor,'appearance',{empty:true});
-  const wardrobe=stringField(actor,'wardrobe',{empty:true}),action=stringField(actor,'action',{empty:true});
-  for(const [field,value] of [['name',name],['appearance',appearance],['wardrobe',wardrobe],['action',action]])noSyntax(value,field);
+  const originalWardrobe=stringField(actor,'wardrobe',{empty:true}),action=stringField(actor,'action',{empty:true});
+  const wardrobe=transformWardrobe?String(transformWardrobe(name,originalWardrobe)??''):originalWardrobe;
+  for(const [field,value] of [['name',name],['appearance',appearance],['wardrobe',originalWardrobe],['wardrobe',wardrobe],['action',action]])noSyntax(value,field);
   check(!/[,;]/u.test(name),'Имя персонажа содержит разделитель');
   return {subject:actor.subject,name,appearance:resolveAppearance?resolveAppearance(name,appearance):appearance,wardrobe,action};
  });

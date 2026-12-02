@@ -1,5 +1,5 @@
-import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe, partitionRegionalAppearance } from './wardrobe-state.js';
-import { findCharacter } from './character-identity.js';
+import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe, partitionRegionalAppearance, normalizeCoverage, filterWardrobeForCoverage, deriveReviewMode } from './wardrobe-state.js';
+import { findCharacter, normalizeCharacterName } from './character-identity.js';
 import { loadNessTheme, applyNessTheme, normalizeNessTheme, activeNessThemeForEditor, themeSettingsLocation, NESS_THEME_MODE_KEY, NESS_CUSTOM_THEME_KEY } from './theme-runtime.js';
 import { withOperationDeadline } from './operation-timeout.js';
 import { DEFAULT_CARD_WARDROBE, DEFAULT_PERSONA_WARDROBE, normalizeCardWardrobeSource, getCardPersonaWardrobe } from './wardrobe-card.js';
@@ -1063,6 +1063,7 @@ function restoreParserToVariables(v,draft){
  v.sp_imagen_prepared_ticket='';
  v.sp_imagen_structured_library='';
  v.sp_imagen_resume_review=draft.review||null;
+ delete v.sp_imagen_wardrobe_review;
 }
 // Module: dialogs
 function createDialogShell(kind='review'){
@@ -1151,22 +1152,109 @@ function createReviewView({kind,manualMode,postCount}){
  const ui=createUiKit(document),{el,area,button,note}=ui,{overlay,panel}=createDialogShell('review');
  const names={snapshot:'Snapshot · один кадр',comic:'Comic · комикс',story_page:'Story Page · история'},base=validateKind(kind);
  names[kind] ||= getExtension?.()?.getGenerationProfileLabel?.(kind)||kind;
- createNessHeader(document,panel,manualMode?'Своя сцена':'Перед созданием иллюстрации',manualMode?'Опиши сцену и проверь детали.':'Посты → детали сцены → задание для картинки',manualMode?'Ручной ввод':names[kind]||names.snapshot);
+ createNessHeader(document,panel,'Подготовка',manualMode?'Своя сцена':'Проверь детали будущей картинки.',manualMode?'Ручной ввод':names[kind]||names.snapshot);
  const scroll=el('div',undefined,panel);scroll.setAttribute('data-review-scroll','');
  const warning=el('p','',scroll,'ness-warning');warning.setAttribute('data-warning','');warning.style.display='none';
  const layout=el('div',undefined,scroll,'ness-scene-layout'),main=el('div',undefined,layout,'ness-scene-main'),side=el('aside',undefined,layout,'ness-scene-side');
- function card(parent,title,type){const box=el('details',undefined,parent,'ness-scene-card ness-scene-'+type);box.open=true;el('summary',title,box);return box;}
- const context=card(main,manualMode?'01 · ✎ Описание сцены':'01 · ▤ Посты для режиссёра','context');
- el('p',manualMode?'Ручной ввод':'Постов: '+String(postCount)+' · '+(base==='story_page'?'последовательность событий':'текущая сцена'),context,'ness-scene-meta');
- const sceneEl=area('');sceneEl.setAttribute('data-scene','');sceneEl.setAttribute('aria-label',manualMode?'Описание сцены':'Исходные RP-посты');ui.field(context,manualMode?'Описание сцены':'Исходные RP-посты',sceneEl);
- const wardrobe=card(main,'02 · ◇ Одежда и открытые участки тела','wardrobe'),wardrobeInfo=note(wardrobe,'');wardrobeInfo.setAttribute('data-wardrobe-info','');
- const outfEl=area('');outfEl.setAttribute('data-outfits','');outfEl.setAttribute('aria-label','Гардероб персонажей');outfEl.placeholder='Имя_outfit: одежда, открытые участки тела';ui.field(wardrobe,'Гардероб персонажей',outfEl);
- const composition=card(main,base==='story_page'?'03 · ◈ Ритм и композиция страницы':'03 · ◈ Композиция','composition'),compControls=el('div',undefined,composition),compEl=area('');compEl.setAttribute('data-composition','');compEl.setAttribute('aria-label','Пожелания к композиции');ui.field(composition,'Пожелания к композиции',compEl);
- const castSlot=card(side,'♙ Участники сцены','cast'),npcSlot=card(side,'＋ Дополнительные участники · NPC','npc');
+ function card(parent,title,type,number=''){
+  const box=el('section',undefined,parent,'ness-scene-card ness-scene-'+type);
+  const head=el('div',undefined,box,'ness-scene-section-head');
+  if(number)el('span',number,head,'ness-scene-number');
+  el('h4',title,head);return box;
+ }
+ const context=card(main,'Сцена','context','01');
+ el('p',manualMode?'Своё описание':String(postCount)+' RP-пост(а) · '+(base==='story_page'?'история':'один момент'),context,'ness-scene-meta');
+ const sceneEl=area('');sceneEl.setAttribute('data-scene','');sceneEl.setAttribute('aria-label','Описание сцены');context.append(sceneEl);
+ const wardrobe=card(main,'Одежда и тело','wardrobe','02');
+ const wardrobeInfo=note(wardrobe,'');wardrobeInfo.setAttribute('data-wardrobe-info','');
+ const wardrobeSlot=el('div',undefined,wardrobe,'ness-wardrobe-review');
+ const outfEl=area('');outfEl.setAttribute('data-outfits','');outfEl.setAttribute('aria-label','Одежда и аксессуары');outfEl.placeholder='Имя_outfit: вещи и аксессуары';
+ ui.field(wardrobe,'Одежда и аксессуары',outfEl);
+ const composition=card(main,'Композиция','composition','03'),compControls=el('div',undefined,composition),compEl=area('');
+ compEl.setAttribute('data-composition','');compEl.setAttribute('aria-label','Пожелания к композиции');compEl.placeholder='Ракурс, свет, настроение';composition.append(compEl);
+ const castSlot=card(side,'Участники','cast'),npcSlot=card(side,'NPC','npc');
  const actions=el('footer',undefined,panel);actions.setAttribute('data-review-actions','');
  const errEl=el('p','',actions,'ness-error');errEl.setAttribute('data-error','');errEl.style.display='none';
  const cancel=button('Отмена',actions),next=button('Дальше →',actions,undefined,'primary');cancel.setAttribute('data-cancel','');next.setAttribute('data-next','');
- return {...ui,overlay,panel,sceneEl,outfEl,compEl,errEl,cancel,next,castSlot,npcSlot,compControls};
+ return {...ui,overlay,panel,sceneEl,outfEl,compEl,errEl,cancel,next,castSlot,npcSlot,compControls,wardrobeSlot};
+}
+
+// One state model for the review table, the saved review and the next parser pass.
+// Its controls never mutate a library record or the RP message.
+function createWardrobeReview({ui,parent,sceneEl,outfEl,getActors,saved}){
+ const {el,button}=ui,manual=new Map();
+ for(const row of Array.isArray(saved?.rows)?saved.rows:[]){
+  if(typeof row?.id!=='string')continue;
+  const override={};
+  for(const part of ['upper','lower'])if(['covered','uncovered'].includes(row.manual?.[part]))override[part]=row.manual[part];
+  if(Object.keys(override).length)manual.set(row.id,override);
+ }
+ let chosenMode=saved?.modeManual&&['sfw','nsfw'].includes(saved.mode)?saved.mode:null;
+ const header=el('div',undefined,parent,'ness-wardrobe-top');
+ const status=el('small','',header,'ness-wardrobe-status');
+ const reset=button('↺',header,()=>{manual.clear();chosenMode=null;refresh();},'quiet');
+ reset.classList.add('ness-wardrobe-reset');reset.title='Вернуть автоопределение';reset.setAttribute('aria-label',reset.title);
+ const table=el('table',undefined,parent,'ness-wardrobe-table');table.setAttribute('aria-label','Открытые и закрытые области');
+ const thead=el('thead',undefined,table),labels=el('tr',undefined,thead);
+ for(const label of ['Персонаж','Верх','Низ']){const th=el('th',label,labels);th.scope='col';}
+ const tbody=el('tbody',undefined,table),empty=el('p','Отметь участников сцены.',parent,'ness-scene-meta');
+ const modeRow=el('div',undefined,parent,'ness-wardrobe-mode');
+ const modeLabel=el('div',undefined,modeRow);
+ el('strong','Режим картинки',modeLabel);const modeHint=el('small','',modeLabel);
+ const modes=el('div',undefined,modeRow,'ness-wardrobe-segment');modes.setAttribute('role','group');modes.setAttribute('aria-label','Режим картинки');
+ const modeButtons=new Map();
+ for(const mode of ['sfw','nsfw']){
+  const b=button(mode.toUpperCase(),modes,()=>{chosenMode=mode;refresh();});
+  modeButtons.set(mode,b);
+ }
+ const rows=new Map();
+ function current(){
+  const outfits=readReviewedWardrobe(outfEl.value),actors=getActors();
+  return actors.map(actor=>{
+   const matches=[...outfits].filter(([name])=>actor.matches(name));
+   const wear=matches.length===1?matches[0][1]:matches.length===0?actor.wear:undefined;
+   const automatic=wardrobeCoverage(wear),override=manual.get(actor.id)||{};
+   return {id:actor.id,name:actor.name,automatic,manual:{...override},coverage:{...automatic,...override}};
+  });
+ }
+ function paint(node,row,part){
+  const state=row.coverage[part];node.dataset.state=state;
+  node.textContent=state==='uncovered'?'Открыт':state==='covered'?'Закрыт':'Неясно';
+  node.setAttribute('aria-label',row.name+' · '+(part==='upper'?'верх':'низ')+': '+node.textContent+'. Изменить');
+  node.setAttribute('aria-pressed',String(state==='uncovered'));
+  node.title=row.manual[part]?'Выбрано вручную':'Определено по гардеробу';
+ }
+ function refresh(){
+  const data=current(),keep=new Set();
+  for(const row of data){
+   keep.add(row.id);let view=rows.get(row.id);
+   if(!view){
+    const tr=el('tr',undefined,tbody),name=el('th',row.name,tr);name.scope='row';
+    const buttons={};
+    for(const part of ['upper','lower']){
+     const td=el('td',undefined,tr);
+     buttons[part]=button('',td,()=>{
+      const live=current().find(x=>x.id===row.id);if(!live)return;
+      const next=live.coverage[part]==='uncovered'?'covered':'uncovered';
+      manual.set(row.id,{...(manual.get(row.id)||{}),[part]:next});refresh();
+     });buttons[part].classList.add('ness-wardrobe-switch');
+    }
+    view={tr,name,buttons};rows.set(row.id,view);
+   }
+   view.name.textContent=row.name;
+   for(const part of ['upper','lower'])paint(view.buttons[part],row,part);
+  }
+  for(const [id,view] of rows)if(!keep.has(id)){view.tr.remove();rows.delete(id);}
+  empty.hidden=data.length>0;table.hidden=!data.length;
+  const mode=chosenMode||deriveReviewMode(sceneEl.value);
+  for(const [key,b] of modeButtons)b.setAttribute('aria-pressed',String(key===mode));
+  modeHint.textContent=chosenMode?'Выбрано вручную':'По сцене · можно изменить';
+  status.textContent=data.some(r=>Object.keys(r.manual).length)?'Есть ручные правки':'По гардеробу · можно изменить';
+ }
+ const onInput=()=>refresh();
+ sceneEl.addEventListener('input',onInput);outfEl.addEventListener('input',onInput);
+ refresh();
+ return {refresh,snapshot:()=>({mode:chosenMode||deriveReviewMode(sceneEl.value),modeManual:Boolean(chosenMode),rows:current()}),dispose(){sceneEl.removeEventListener('input',onInput);outfEl.removeEventListener('input',onInput);}};
 }
 
 // Module: settings_dialog
@@ -1548,6 +1636,7 @@ includeText=pageTextEnabled(kind,includeText);
   v.sp_imagen_rp_outfits = '';
   v.sp_imagen_parser_warning = '';
   delete v.sp_imagen_resume_review;
+  delete v.sp_imagen_wardrobe_review;
 
   if(targetIndex===null)nessGenerationTargets.delete(chat);
   else nessGenerationTargets.set(chat,{index:targetIndex,message:chat[targetIndex],text:chat[targetIndex].mes,chatId:id});
@@ -1833,6 +1922,26 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
   const npcActions=ui.row(view.npcSlot);
   const npcAdd=ui.button('+ NPC',npcActions,()=>npcEl.add('','',true));
   const npcSuggest=ui.button('Предложить NPC по постам',npcActions);
+  const actorDirectory=new Map(castEntries);
+  const wardrobeReview=createWardrobeReview({ui,parent:view.wardrobeSlot,sceneEl,outfEl,saved:resumeReview?.wardrobeReview,getActors:()=>{
+   const selected=castChecks.filter(x=>x.cb.checked).map(x=>x.id);
+   const actors=selected.map(id=>({id,name:actorDirectory.get(id)?.name||id,matches:name=>findCharacter(actorDirectory,{name})?.id===id}));
+   const npcBlocks=[...npcEl.value.matchAll(/^NPC:\s*([^\r\n]+)\r?$\n?([\s\S]*?)(?=^NPC:|\s*$)/gm)];
+   for(const match of npcBlocks){
+    const name=match[1].trim(),key=normalizeCharacterName(name);
+    if(!key||actors.some(a=>a.matches(name)))continue;
+    const wear=match[2].match(/^(?:Clothing|Outfit|Одежда)\s*:\s*([^\r\n]*)/im)?.[1];
+    const id='npc:'+key;if(actors.some(a=>a.id===id))continue;
+    actors.push({id,name,wear,matches:value=>normalizeCharacterName(value)===key});
+   }
+   return actors;
+  }});
+  const refreshWardrobe=()=>wardrobeReview.refresh();
+  castManager.element.addEventListener('change',refreshWardrobe);
+  npcEl.element.addEventListener('input',refreshWardrobe);
+  const actorChanges=new MutationObserver(refreshWardrobe);
+  actorChanges.observe(castManager.element,{childList:true,subtree:true});
+  actorChanges.observe(npcEl.element,{childList:true,subtree:true});
   let npcPending=false;
   npcSuggest.onclick=async()=>{
     if(done||npcPending)return;
@@ -1892,14 +2001,14 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
     let asking=false;
     const onKey=e=>{if(document.querySelector('.spi-guide-explain-overlay'))return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();void askCancel();}};
     const close=(status,force=false)=>{
-      if(done||(committing&&!force))return;done=true;castManager.dispose();
+      if(done||(committing&&!force))return;done=true;actorChanges.disconnect();wardrobeReview.dispose();castManager.dispose();
       document.removeEventListener('keydown',onKey,true);
       stopViewportTracking();overlay.remove();previousFocus?.focus?.();resolve(status);
     };
     const reviewSnapshot=()=>({
       scene:sceneEl.value,outfits:outfEl.value,composition:compEl.value,
       npc:npcEl.value,castIds:castChecks.filter(x=>x.cb.checked).map(x=>x.id),
-      manualMode
+      manualMode,wardrobeReview:wardrobeReview.snapshot()
     });
     const askCancel=async()=>{
       if(done||committing||asking)return;
@@ -1948,6 +2057,7 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
         vars.sp_imagen_tracker_npcs=npcEl.value.trim();
         vars.sp_imagen_tracker_scene=sceneEl.value.trim();
         vars.sp_imagen_tracker_outfits=outfEl.value.trim(); // может быть пустым!
+        vars.sp_imagen_wardrobe_review=wardrobeReview.snapshot();
         vars.sp_imagen_composition_wishes=compEl.value.trim();
         vars.sp_imagen_run_ticket='imagen_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);
         vars.sp_imagen_prepared_ticket='';
@@ -1997,9 +2107,10 @@ for(const [id,entry] of Object.entries({...data.personas,...data.characters})){
  const subject=typeof e.subject==='string'?e.subject.trim().toLowerCase():'';
  if(['girl','boy','cat','dog','other'].includes(subject))lines.push('Subject: '+subject);
  lines.push('Fixed appearance format: '+(e.appearanceFormat==='prose'?'prose description':'comma-separated tags'));
- const coverage=wardrobeCoverage(wardrobeById.get(id));
- if(wardrobeById.has(id))lines.push('Confirmed wardrobe coverage: upper='+coverage.upper+'; lower='+coverage.lower+'. Preserve the listed garments and accessories. Do not invent additional garments for a confirmed uncovered region. Unknown is not uncovered.');
- const regional=partitionRegionalAppearance(e,coverage);
+ const reviewed=Array.isArray(v.sp_imagen_wardrobe_review?.rows)?v.sp_imagen_wardrobe_review.rows.find(row=>row.id===id):null;
+ const coverage={...wardrobeCoverage(wardrobeById.get(id)),...Object.fromEntries(Object.entries(reviewed?.manual||{}).filter(([part,value])=>['upper','lower'].includes(part)&&['covered','uncovered'].includes(value)))};
+ if(wardrobeById.has(id)||reviewed)lines.push('Confirmed wardrobe coverage: upper='+coverage.upper+'; lower='+coverage.lower+'. Preserve the listed garments and accessories. Do not invent additional garments for a confirmed uncovered region. Unknown is not uncovered.');
+ const regional=partitionRegionalAppearance(e,coverage,v.sp_imagen_wardrobe_review?.mode||'sfw');
  if(hasConfiguredAppearanceViews(e)||hasSkinSelections(e.appearanceSkin)||Object.keys(regional.regions).length){
   visibility.set(id,{base:e.base,name:e.name,promptName:e.promptName,aliases:e.aliases||[],ranges:e.appearanceRanges||[],selections:e.appearanceSelections||{},appearanceFormat:e.appearanceFormat||'tags',skinTags:e.appearanceSkin||{},regionTags:regional.regions});
   lines.push('NESS_VIS character ID: '+id);
@@ -2030,6 +2141,7 @@ async function manualPrepare(){
   nessGenerationTargets.delete(st.chat);
   const v = st.chatMetadata.variables ||= {};
   v.sp_imagen_manual_mode = true;
+  delete v.sp_imagen_wardrobe_review;
   v.sp_imagen_preview_status = 'cancelled';
   v.sp_imagen_run_ticket = '';
   v.sp_imagen_prepared_ticket = '';
@@ -2195,6 +2307,13 @@ const prepared=nessPreparedVisibility.get(lockedChat);
 const visibility=prepared?.ticket===ticket && profile?.parser?.options?.includeCharacters!==false ? prepared.records : new Map();
 if(!visibility.size&&profile?.parser?.options?.includeCharacters!==false&&/^NESS_VIS character ID:/m.test(source['FIXED CHARACTER APPEARANCE']))throw Error('Разметка внешности устарела. Запусти подготовку заново.');
 const filteredSource=filterProfileSources(source,profile);
+const reviewedRows=Array.isArray(v.sp_imagen_wardrobe_review?.rows)?v.sp_imagen_wardrobe_review.rows:[];
+const reviewDirectory=new Map(reviewedRows.map(row=>[row.id,{name:row.name,aliases:prepared?.records?.get(row.id)?.aliases||[],promptName:prepared?.records?.get(row.id)?.promptName||''}]));
+const reviewForName=name=>{const match=findCharacter(reviewDirectory,{name});return match?reviewedRows.find(row=>row.id===match.id):null;};
+const reviewMode=v.sp_imagen_wardrobe_review?.mode==='nsfw'?'nsfw':'sfw';
+const transformWardrobe=(name,wear)=>{const row=reviewForName(name);return row?filterWardrobeForCoverage(wear,row.coverage):wear;};
+if(filteredSource['CURRENT WARDROBE'])filteredSource['CURRENT WARDROBE']=[...readReviewedWardrobe(filteredSource['CURRENT WARDROBE'])].map(([name,wear])=>name+'_outfit: '+(transformWardrobe(name,wear)||'no clothing')).join('\n');
+filteredSource['REVIEWED WARDROBE AND IMAGE RATING']=['Image rating: '+reviewMode.toUpperCase()+'.',reviewMode==='sfw'?'Use non-explicit framing and omit intimate library detail; keep established wardrobe facts.':'Respect the selected image rating and established wardrobe facts.',...reviewedRows.map(row=>row.name+': upper='+normalizeCoverage(row.coverage).upper+'; lower='+normalizeCoverage(row.coverage).lower+'. These confirmed states override conflicting wardrobe assumptions; retain accessories and never invent clothing for an uncovered region.')].join('\n');
 const identityInstruction=/^(?:Prompt name|Subject):/m.test(filteredSource['FIXED CHARACTER APPEARANCE']) ? codePrompt('identity_fields') : '';
 const appearancePunctuation=codePrompt('appearance_punctuation');
 const npcLanguage=String(v.sp_imagen_tracker_npcs||'').trim()?(includeText?codePrompt('npc_language'):NPC_LANGUAGE_VISUAL_ONLY):'';
@@ -2231,9 +2350,9 @@ if(directorPostIndex>=0){
 let parsedTransport;
 try{
  parsedTransport=experimental&&scrapbook
-  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,visibility)})
+  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,transformWardrobe,resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,visibility)})
   :experimental
-  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null})
+  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,transformWardrobe})
   :parseImageHtml(raw);
  delete v.sp_imagen_last_director_error;
 }catch(error){

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {normalizeRecordedWardrobe,wardrobeCoverage,readReviewedWardrobe} from '../wardrobe-state.js';
+import {normalizeRecordedWardrobe,wardrobeCoverage,readReviewedWardrobe,filterWardrobeForCoverage,deriveReviewMode} from '../wardrobe-state.js';
 import {boundedWardrobe,parseLabeledWardrobeRows} from '../wardrobe-literal.js';
 import {extractCardWardrobe} from '../wardrobe-card.js';
 test('Explicit empty record is distinct from missing or unknown source',()=>{
@@ -67,4 +67,22 @@ test('Regional data still uses the established visibility replacement, never the
  assert.match(s,/regionTags:regional\.regions/);
  assert.match(s,/if\(regional\.legacy\[key\]\)lines\.push/);
  assert.match(s,/config\.prompt=insertSkinAppearance\(config\.prompt,visibility,baseMarkerPrompt\)/);
+});
+
+test('Review changes filter only the structured garment field and preserve accessories',()=>{
+ assert.equal(filterWardrobeForCoverage('blue shirt, watch, dark jeans',{upper:'uncovered',lower:'covered'}),'watch, dark jeans');
+ assert.equal(filterWardrobeForCoverage('blue shirt, watch, dark jeans',{upper:'covered',lower:'covered'}),'blue shirt, watch, dark jeans');
+ assert.equal(filterWardrobeForCoverage('unknown outfit, watch',{upper:'uncovered',lower:'uncovered'}),'watch');
+ assert.equal(filterWardrobeForCoverage('unidentified ceremonial garment, watch',{upper:'uncovered',lower:'uncovered'}),'unidentified ceremonial garment, watch');
+ assert.equal(deriveReviewMode('Adult content: scene'), 'nsfw');
+ assert.equal(deriveReviewMode('A person is changing clothes.'), 'sfw');
+ assert.deepEqual(partitionRegionalAppearance({nsfwChest:'region A'},{upper:'uncovered'},'sfw'),{regions:{},legacy:{}});
+});
+test('Review uses per-generation state, without a third rating button or global preference',()=>{
+ const s=readFileSync(new URL('../runtime.js',import.meta.url),'utf8');
+ assert.match(s,/wardrobeReview:wardrobeReview\.snapshot\(\)/);
+ assert.match(s,/vars\.sp_imagen_wardrobe_review=wardrobeReview\.snapshot\(\)/);
+ assert.match(s,/delete v\.sp_imagen_wardrobe_review/);
+ assert.match(s,/for\(const mode of \['sfw','nsfw'\]\)/);
+ assert.match(s,/transformWardrobe,resolveAppearance/);
 });
