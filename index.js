@@ -1289,7 +1289,7 @@ function openHub(page = 'home') {
             const status=document.createElement('small');status.setAttribute('role','status');
             button('Подключить телефон',section,()=>{try{
                 const st=context(),phone=st.extensionSettings.glassphone;
-                const folder=new URL('.',import.meta.url).pathname.replace(/\\/$/,'').split('/').filter(Boolean).pop();
+                const folder=new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
                 if(!folder||!phone)throw Error('Сначала установи и открой настройки телефона.');
                 if(!window.confirm('Выбрать SP Imagen для картинок телефона, сбросить ручную модель и отключить Booru / внешний блок?'))return;
                 settings();configurePhone(phone,folder);st.saveSettingsDebounced?.();
