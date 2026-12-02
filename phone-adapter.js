@@ -67,11 +67,11 @@ function abortCheck(signal){if(signal?.aborted)throw signal.reason||new DOMExcep
 export function createPhoneConnect({getState,getContext,readLibrary,generateText,generateImage,persistImage}){
  let tail=Promise.resolve();
  async function generate(prompt,style,onStatus,options={}){
-   const origin=getContext(),signal=options.signal,request=options.providerSettings||{};
+   const origin=getContext(),originChat=origin.chat,originId=origin.chatId,signal=options.signal,request=options.providerSettings||{};
    if(request.spiConnect!==true)throw Error('Телефон выбрал настройки другого генератора. Открой SP Imagen → Настройки → Подключить телефон.');
    const scene=String(prompt||'').trim();
    if(!scene||scene.length>60000)throw Error('Описание картинки телефона пустое или слишком длинное.');
-   const ensure=()=>{abortCheck(signal);const live=getContext();if(live.chat!==origin.chat||live.chatId!==origin.chatId)throw Error('Чат изменился, генерация телефона отменена.');};
+   const ensure=()=>{abortCheck(signal);const live=getContext();if(live.chat!==originChat||live.chatId!==originId)throw Error('Чат изменился, генерация телефона отменена.');};
    const task=async()=>{
     ensure();
     const state=clone(getState()),profile=directorChoice(state,request.spiDirectorId);
