@@ -258,3 +258,8 @@ The preparation screen uses a compact responsive wardrobe table and per-image SF
 ### 2.9.92 — visible-region review
 
 The existing marker compiler now processes skin decisions before expanding the base appearance, distinguishes an omitted decision from an explicit invisible region, and recovers ordinary skin markings when confirmed coverage and framing agree. Separately assigned region values still require a matching visibility decision. Inconsistent or missing decisions in reviewed scenes are shown in the final prompt preview before an image request, even if ordinary previews are disabled. The original prompt layout and library are preserved.
+
+
+### 2.9.93 — library assignment integrity
+
+The existing lost-tag audit now includes current catalogue-only tags without a backup. It offers an explicit bulk restore of previously stored assignments only when a matching character and exact existing catalogue tags can be verified and backups agree. Explicitly empty or conflicting assignments are not overwritten. Recovery uses the normal library draft and Save, preserving existing IDs, order, and unrelated records. No prompt, image generation, or skin visibility behavior changes.

@@ -2,6 +2,7 @@ import {normalizeAppearanceCatalog,parseBaseTags,normalizeSkinTags,NSFW_PRESETS}
 import {LEGACY_BODY_FIELDS,splitLegacyBodyTags,prepareBodyAppearance} from './legacy-body-migration.js';
 import {normalizeAppearanceRanges,normalizeAppearanceSelections,visibleAppearanceRanges} from './appearance-visibility.js';
 import {NESS_APPEARANCE_PRESETS} from './shared-data.js';
+import {readStoredRegionAssignments,writeStoredRegionAssignments} from './appearance-mode-state.js';
 
 export const RECOVERY_MODES={base:'Ракурсы',skin:'Под одеждой',nsfw:'NSFW'};
 const modes=Object.keys(RECOVERY_MODES);
@@ -35,7 +36,7 @@ function inventory(record){
  const used=new Set(Object.values(skin.selections).flat());
  for(const tag of skin.tags)mark('skin',tag.text,used.has(tag.id));
  for(const tag of record.appearanceSkin?.tags||[])mark('skin',tag?.text);
- for(const id of Object.keys(NSFW_PRESETS))for(const text of textTags(view[id]))mark('nsfw',text,true);
+ for(const value of Object.values(readStoredRegionAssignments(view)))for(const text of textTags(value))mark('nsfw',text,true);
  return out;
 }
 function sources(record,emit,source,backup=false){
@@ -50,7 +51,44 @@ function sources(record,emit,source,backup=false){
  for(const mode of modes)for(const tag of record.appearanceCatalog?.modes?.[mode]?.tags||[])if(typeof tag?.text==='string')emit(tag.text,mode,source+RECOVERY_MODES[mode]);
  for(const text of textTags(record.base))emit(text,'base',source+'постоянная внешность');
  for(const tag of record.appearanceSkin?.tags||[])if(typeof tag?.text==='string')emit(tag.text,'skin',source+'открытая кожа');
- for(const id of Object.keys(NSFW_PRESETS))for(const text of textTags(record[id]))emit(text,'nsfw',source+NSFW_PRESETS[id]);
+ for(const [id,value] of Object.entries(readStoredRegionAssignments(record)))for(const text of textTags(value))emit(text,'nsfw',source+NSFW_PRESETS[id]);
+}
+// Restore only complete explicit assignments actually recorded in a backup.
+ // Do not infer anatomy, use historical catalogue order as a substitute for
+ // assignments, restore a deliberately cleared field, or overwrite current data.
+function matchingRecord(current,previous){
+ const names=new Set([current.name,...(Array.isArray(current.aliases)?current.aliases:[])].map(key).filter(Boolean));
+ return [previous.name,...(Array.isArray(previous.aliases)?previous.aliases:[])].some(n=>names.has(key(n)));
+}
+function fieldMatchesCatalogue(record,value){
+ const tags=record.appearanceCatalog?.modes?.nsfw?.tags;
+ if(!Array.isArray(tags)||typeof value!=='string'||!value.trim())return false;
+ const known=new Set(tags.map(t=>key(t?.text)).filter(Boolean));
+ const values=textTags(value).map(key).filter(Boolean);
+ return values.length>0&&values.every(text=>known.has(text));
+}
+function storedAssignmentRepairs(data,backups){
+ const repairs=[];
+ for(const [id,record] of records(data)){
+  if(!record||typeof record!=='object')continue;
+  const previous=backups.map(b=>find(b,id)).filter(old=>old&&matchingRecord(record,old));
+  for(const field of Object.keys(NSFW_PRESETS)){
+   if(Object.hasOwn(record,field))continue;
+   const values=[...new Set(previous.filter(old=>Object.hasOwn(old,field)).map(old=>readStoredRegionAssignments(old)[field]))];
+   if(values.length!==1||!fieldMatchesCatalogue(record,values[0]))continue;
+   repairs.push({id,field,value:values[0]});
+  }
+ }
+ return repairs;
+}
+export function restoreStoredAssignments(data,report){
+ const next=copy(data);let restored=0;
+ for(const {id,field,value} of report.assignmentRepairs||[]){
+  const record=find(next,id);
+  if(!record||!Object.hasOwn(NSFW_PRESETS,field)||Object.hasOwn(record,field)||!fieldMatchesCatalogue(record,value))continue;
+  writeStoredRegionAssignments(record,{[field]:value});restored++;
+ }
+ return {data:next,restored};
 }
 export function auditLostTags(data,backups=[]){
  const parsed=[],seen=new Set();let skipped=0;
@@ -74,6 +112,10 @@ export function auditLostTags(data,backups=[]){
    c.sources.add(label);if(!ambiguous)c.suggested.add(mode);else c.ambiguous=true;
   };
   sources(record,emit,'');
+  // Current-only chips must be included even when no historical backup exists.
+  for(const mode of modes)for(const tag of record.appearanceCatalog?.modes?.[mode]?.tags||[]){
+   if(typeof tag?.text==='string'&&inv[mode].get(key(tag.text))===false)emit(tag.text,mode,'Текущий каталог · '+RECOVERY_MODES[mode]);
+  }
   for(const [i,backup] of parsed.entries()){
    const old=find(backup,id);if(!old||typeof old!=='object')continue;
    const date=backup.savedAt?String(backup.savedAt).slice(0,10):'№'+(i+1);
@@ -84,11 +126,11 @@ export function auditLostTags(data,backups=[]){
    const suggestions=[...c.suggested];
    const missingModes=suggestions.filter(m=>!locations.some(l=>l.mode===m));
    const mode=missingModes.length===1?missingModes[0]:'';
-   const status=!locations.length?'missing':missingModes.length?'elsewhere':locations.some(l=>l.assigned)?'assigned':'unassigned';
+   const status=!locations.length?'missing':missingModes.length?'elsewhere':locations.some(l=>!l.assigned&&suggestions.includes(l.mode))?'unassigned':locations.some(l=>l.assigned)?'assigned':'unassigned';
    rows.push({...c,sources:[...c.sources],suggested:suggestions,mode,locations,status,needsMode:!mode});
   }
  }
- return {rows,backupCount:parsed.length,skipped};
+ return {rows,backupCount:parsed.length,skipped,assignmentRepairs:storedAssignmentRepairs(data,parsed)};
 }
 export function recoverLostTags(data,report,choices){
  const next=copy(data),byId=new Map(),seen=new Set();let added=0;
