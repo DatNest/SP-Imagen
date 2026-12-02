@@ -25,7 +25,22 @@ function garmentPart(part){
  if(accessory.test(part)&&!/\b(?:with|and|plus)\b|(?:\sи\s|\sс\s)/iu.test(part))return 'accessory';
  return 'unknown';
 }
-const pieces=value=>String(value||'').split(/([,;\n]+)/u);
+// Split only top-level wardrobe fields. Keep weighted and grouped phrases intact.
+function pieces(value){
+ const text=String(value||''),out=[];let from=0,depth=0,weighted=false;
+ for(let i=0;i<text.length;i++){
+  const char=text[i];
+  if(char===':'&&text[i+1]===':'){weighted=!weighted;i++;continue;}
+  if('{[('.includes(char))depth++;
+  else if('}])'.includes(char))depth=Math.max(0,depth-1);
+  if(!depth&&!weighted&&/[,;\n]/u.test(char)){
+   out.push(text.slice(from,i));let end=i+1;
+   while(end<text.length&&/[,;\n]/u.test(text[end]))end++;
+   out.push(text.slice(i,end));from=end;i=end-1;
+  }
+ }
+ out.push(text.slice(from));return out;
+}
 export function wardrobeCoverage(value){
  const normalized=normalizeRecordedWardrobe(value);
  if(normalized===null)return {upper:'unknown',lower:'unknown'};
@@ -50,21 +65,39 @@ export function filterWardrobeForCoverage(value,coverage){
  if(c.upper!=='uncovered'&&c.lower!=='uncovered')return raw;
  const tokens=pieces(raw);
  const removed=k=>k==='upper'&&c.upper==='uncovered'||k==='lower'&&c.lower==='uncovered'||k==='both'&&(c.upper==='uncovered'||c.lower==='uncovered');
- let result='',changed=false;
+ const kept=[];let changed=false,removedParent=false;
+ // A recognised detail belonging to a removed garment should not recreate it.
+ const detail=/^(?:ribbed cuffs?|crew neck|round neckline|v[- ]neck|button[- ]front|rolled[- ]up sleeves?|rolled sleeves?|long sleeves?|short sleeves?|sleeveless|pleated hem|cuffed hems?|расстегнутые пуговицы|закатанные рукава)$/iu;
  for(let i=0;i<tokens.length;i+=2){
-  const part=tokens[i],k=garmentPart(part.trim());
-  if(removed(k)){changed=true;continue;}
-  if(!part.trim())continue;
-  if(result)result+=(tokens[i-1]||',')+(part.startsWith(' ')?'':' ');
-  result+=result?part.trimStart():part.trimStart();
+  const part=tokens[i],trimmed=part.trim(),k=garmentPart(trimmed);
+  if(!trimmed)continue;
+  if(removed(k)){changed=true;removedParent=true;continue;}
+  if(removedParent&&k==='unknown'&&detail.test(trimmed)){changed=true;continue;}
+  if(k!=='unknown')removedParent=false;
+  kept.push({part:trimmed,index:i});
  }
- return changed?result.trim():raw;
+ if(!changed)return raw;
+ return kept.map((item,j)=>j?(tokens[item.index-1]?.includes(';')?'; ':tokens[item.index-1]?.includes('\n')?'\n':', ')+item.part:item.part).join('');
 }
 export function deriveReviewMode(scene){
  // Local, conservative content label detection. Nudity or missing clothes
  // alone does not determine the rating. The user can correct the result.
  const recent=String(scene||'').slice(-16000);
  return /(?:^|[\s[\](])(?:NSFW|18\+|mature content|explicit content|adult content)(?=$|[\s:.,;\])])|(?:эротическ|интимн(?:ая|ой|ую)\s+сцен|sexual content|intimate scene)/iu.test(recent)?'nsfw':'sfw';
+}
+// The existing composition analysis may return a rating and explicitly observed
+// coverage in the same response. Plain legacy category responses remain valid.
+export function parseReviewAssessment(raw,catalog={}){
+ const answer=String(raw||'').trim();
+ if(answer==='NONE'||Object.hasOwn(catalog,answer))return {mood:answer==='NONE'?'':answer,rating:null,coverage:[]};
+ const json=answer.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
+ let value;try{value=JSON.parse(json);}catch{return null;}
+ if(!value||typeof value!=='object'||Array.isArray(value))return null;
+ const mood=value.mood==='NONE'?'':typeof value.mood==='string'&&Object.hasOwn(catalog,value.mood)?value.mood:null;
+ if(mood===null)return null;
+ const rating=['sfw','nsfw'].includes(value.rating)?value.rating:null;
+ const coverage=(Array.isArray(value.coverage)?value.coverage:[]).slice(0,40).filter(row=>typeof row?.name==='string'&&row.name.trim().length>0&&row.name.length<=140).map(row=>({name:row.name.trim(),...normalizeCoverage(row)}));
+ return {mood,rating,coverage};
 }
 // Only explicit, named records are classified; no row is not a blank row.
 export function readReviewedWardrobe(text){

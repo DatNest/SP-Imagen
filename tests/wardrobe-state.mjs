@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {normalizeRecordedWardrobe,wardrobeCoverage,readReviewedWardrobe,filterWardrobeForCoverage,deriveReviewMode} from '../wardrobe-state.js';
+import {normalizeRecordedWardrobe,wardrobeCoverage,readReviewedWardrobe,filterWardrobeForCoverage,deriveReviewMode,parseReviewAssessment} from '../wardrobe-state.js';
 import {boundedWardrobe,parseLabeledWardrobeRows} from '../wardrobe-literal.js';
 import {extractCardWardrobe} from '../wardrobe-card.js';
 test('Explicit empty record is distinct from missing or unknown source',()=>{
@@ -72,7 +72,7 @@ test('Regional data still uses the established visibility replacement, never the
 test('Review changes filter only the structured garment field and preserve accessories',()=>{
  assert.equal(filterWardrobeForCoverage('blue shirt, watch, dark jeans',{upper:'uncovered',lower:'covered'}),'watch, dark jeans');
  assert.equal(filterWardrobeForCoverage('blue shirt, watch, dark jeans',{upper:'covered',lower:'covered'}),'blue shirt, watch, dark jeans');
- assert.equal(filterWardrobeForCoverage('unknown outfit, watch',{upper:'uncovered',lower:'uncovered'}),'watch');
+ assert.equal(filterWardrobeForCoverage('unknown outfit, watch',{upper:'uncovered',lower:'uncovered'}),'unknown outfit, watch');
  assert.equal(filterWardrobeForCoverage('unidentified ceremonial garment, watch',{upper:'uncovered',lower:'uncovered'}),'unidentified ceremonial garment, watch');
  assert.equal(deriveReviewMode('Adult content: scene'), 'nsfw');
  assert.equal(deriveReviewMode('A person is changing clothes.'), 'sfw');
@@ -85,4 +85,12 @@ test('Review uses per-generation state, without a third rating button or global 
  assert.match(s,/delete v\.sp_imagen_wardrobe_review/);
  assert.match(s,/for\(const mode of \['sfw','nsfw'\]\)/);
  assert.match(s,/transformWardrobe,resolveAppearance/);
+});
+
+test('Current-scene assessment extends the existing composition request and accepts older category replies',()=>{
+ const catalog={Calm:'soft light'};
+ assert.deepEqual(parseReviewAssessment('Calm',catalog),{mood:'Calm',rating:null,coverage:[]});
+ assert.deepEqual(parseReviewAssessment(JSON.stringify({mood:'Calm',rating:'sfw',coverage:[{name:'Alex',upper:'covered',lower:'unknown'}]}),catalog),{mood:'Calm',rating:'sfw',coverage:[{name:'Alex',upper:'covered',lower:'unknown'}]});
+ assert.equal(parseReviewAssessment('invalid',catalog),null);
+ assert.equal(filterWardrobeForCoverage('{{blue sweater}}, ribbed cuffs, crew neck, watch',{upper:'uncovered',lower:'covered'}),'watch');
 });
