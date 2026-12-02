@@ -32,13 +32,12 @@ export function extractCardWardrobe(text, rule, fallbackName, { requireNames = f
     if(end < 0) break; // Never parse an unclosed block.
     const body = text.slice(bodyStart,end).trim();
     position = end + rule.end.length;
-    if(!body) continue;
     // Narrator/multi-character cards: explicit name is required for each entry.
     const entries = [...body.matchAll(/⟦ОДЕЖДА:([^⟦\]⟧\r\n]{1,80})⟧\s*([\s\S]*?)\s*⟦\/ОДЕЖДА⟧/gu)];
     if(entries.length) {
       for (const entry of entries) {
         const name = entry[1].trim(), clothing = entry[2].trim();
-        if(name && clothing)matches.push([name,clothing.slice(0,3000)]);
+        if(name)matches.push([name,clothing.slice(0,3000)]);
       }
     } else if(!requireNames && fallbackName && !body.includes('⟦ОДЕЖДА:')) {
       matches.push([String(fallbackName).trim(),body.slice(0,3000)]);

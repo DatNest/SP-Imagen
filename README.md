@@ -244,3 +244,12 @@ Tavern Helper, ExtBlocks и SillyImages для работы SP Imagen не тр�
 4. Generate images from the phone as usual. The RP post star menu remains independent; there is no mode to switch back.
 
 The shipped Phone director is visible for inspection in SP Imagen Profiles, but is available for generation only through the phone. Phone descriptions are authoritative; existing library and selected style are used per request. No phone source code is changed. The setup button disables the phone's separate Booru conversion and external image block; if manually re-enabled, the phone may make extra text requests before SP Imagen. Avatar image references and video/GIF generation are not implemented by this bridge. Some phone-side features, such as fitting, can reject requests before calling the bridge if their own required identity data is missing. Real browser/API integration should be verified before relying on the adapter for paid generation.
+
+
+### 2.9.91 — wardrobe parsing
+
+An explicitly empty named wardrobe entry now replaces old clothing instead of being ignored. Missing or unknown entries remain distinct. Accessory-only wardrobe records are distinguished from upper/lower garments in prepared context; the NovelAI prompt layout, user templates and library records are unchanged.
+
+Confirmed wardrobe coverage also filters existing region-specific library data. For confirmed uncovered areas, user-authored region values are inserted locally through the existing visibility marker; covered values are excluded, and unknown coverage keeps the legacy path. No new image prompt syntax or extra model request. The visibility marker must still identify the actual visible region; clothing absence alone cannot establish camera visibility.
+
+The preparation screen uses a compact responsive wardrobe table and per-image SFW/NSFW selection. Coverage is inferred from named wardrobe records; uncertain entries are labelled and can be overridden. The existing composition-analysis request now also returns a scene rating and explicitly established clothing coverage; old/custom composition responses still work with conservative local inference. No additional model call is made. Manual decisions are stored in the post draft and reset for new generation. Recognised conflicting garments are removed from the structured wardrobe field before assembly; unknown descriptions and legacy HTML custom profiles remain editable in the final prompt.

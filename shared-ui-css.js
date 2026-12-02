@@ -264,34 +264,55 @@ export const NESS_UI_CSS = String.raw`
 #sp-imagen-review-panel .ness-theme-popover{width:340px;max-width:calc(100vw - 24px);}
 #sp-imagen-review-panel .ness-theme-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px 12px;margin:10px 0;}
 #sp-imagen-review-panel .ness-theme-color{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--ness-muted);}
-#sp-imagen-review-panel[data-dialog=review]{width:min(1180px,100%)!important;}
-#sp-imagen-review-panel .ness-scene-layout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(270px,1fr);gap:16px;align-items:start;}
-#sp-imagen-review-panel .ness-scene-main,#sp-imagen-review-panel .ness-scene-side{min-width:0;display:flex;flex-direction:column;gap:14px;}
-#sp-imagen-review-panel .ness-scene-card{padding:14px 16px;border:1px solid var(--ness-border);border-radius:13px;min-width:0;background:var(--ness-bg);}
-#sp-imagen-review-panel .ness-scene-card>summary{display:flex;align-items:center;justify-content:space-between;gap:9px;cursor:pointer;list-style:none;color:var(--ness-text);font-size:14px;font-weight:650;letter-spacing:.02em;min-height:30px;}
-#sp-imagen-review-panel .ness-scene-card>summary::-webkit-details-marker{display:none;}
-#sp-imagen-review-panel .ness-scene-card>summary::after{content:'+';flex:none;color:var(--ness-muted);font-size:18px;}
-#sp-imagen-review-panel .ness-scene-card[open]>summary::after{content:'−';}
-#sp-imagen-review-panel .ness-scene-card[open]>summary{margin-bottom:13px;}
-#sp-imagen-review-panel .ness-scene-card:not([open]){padding-bottom:10px;}
-
-#sp-imagen-review-panel .ness-scene-context{background:var(--ness-surface);border-top:3px solid var(--ness-accent);}
-#sp-imagen-review-panel .ness-scene-meta{margin:-6px 0 12px!important;font-size:12px;color:var(--ness-muted);}
-#sp-imagen-review-panel .ness-scene-context [data-scene]{height:290px;min-height:180px;font:14px/1.7 system-ui!important;}
-#sp-imagen-review-panel .ness-scene-wardrobe{border-left:3px solid color-mix(in srgb,var(--ness-accent) 60%,var(--ness-border));}
-#sp-imagen-review-panel .ness-scene-composition{background:color-mix(in srgb,var(--ness-accent) 5%,var(--ness-bg));}
-#sp-imagen-review-panel .ness-scene-composition [data-composition]{height:155px;}
-#sp-imagen-review-panel .ness-scene-cast{background:var(--ness-input);}
+#sp-imagen-review-panel[data-dialog=review]{width:min(1080px,100%)!important;}
+#sp-imagen-review-panel .ness-scene-layout{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(240px,1fr);gap:14px;align-items:start;}
+#sp-imagen-review-panel .ness-scene-main,#sp-imagen-review-panel .ness-scene-side{min-width:0;display:flex;flex-direction:column;gap:12px;}
+#sp-imagen-review-panel .ness-scene-card{padding:16px;border:1px solid var(--ness-border);border-radius:14px;min-width:0;background:var(--ness-surface);color:var(--ness-contrast-surface,var(--ness-text));}
+#sp-imagen-review-panel .ness-scene-section-head{display:flex;align-items:center;gap:9px;margin:0 0 12px;}
+#sp-imagen-review-panel .ness-scene-section-head h4{font-size:15px;letter-spacing:-.015em;font-weight:650;}
+#sp-imagen-review-panel .ness-scene-number{font:650 11px/1 system-ui;letter-spacing:.08em;color:var(--ness-muted);border:1px solid var(--ness-border);border-radius:7px;padding:6px;flex:none;}
+#sp-imagen-review-panel .ness-scene-meta{margin:0 0 9px!important;font-size:12px;color:var(--ness-muted);}
+#sp-imagen-review-panel .ness-scene-context [data-scene]{height:clamp(170px,29vh,300px);min-height:145px;font:14px/1.65 system-ui!important;}
+#sp-imagen-review-panel .ness-scene-composition [data-composition]{height:110px;min-height:84px;}
+#sp-imagen-review-panel .ness-scene-wardrobe [data-outfits]{height:92px;min-height:76px;}
 #sp-imagen-review-panel .ness-scene-card .ness-field:last-child{margin-bottom:0!important;}
+#sp-imagen-review-panel .ness-scene-card [data-wardrobe-info]{font-size:12px;margin:0 0 8px!important;}
+#sp-imagen-review-panel .ness-wardrobe-review{min-width:0;margin:0 0 14px;padding:12px;border:1px solid var(--ness-border);border-radius:12px;background:var(--ness-bg);}
+#sp-imagen-review-panel .ness-wardrobe-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;}
+#sp-imagen-review-panel .ness-wardrobe-status{font-size:11px;color:var(--ness-muted);overflow-wrap:anywhere;}
+#sp-imagen-review-panel .ness-wardrobe-reset{font-size:18px!important;min-width:36px;min-height:36px;padding:5px!important;}
+#sp-imagen-review-panel .ness-wardrobe-table{width:100%;border:0;border-collapse:collapse;table-layout:fixed;margin:0;background:transparent;}
+#sp-imagen-review-panel .ness-wardrobe-table th,#sp-imagen-review-panel .ness-wardrobe-table td{border:0;border-bottom:1px solid var(--ness-border);padding:7px 3px;text-align:left;background:transparent;vertical-align:middle;overflow-wrap:anywhere;}
+#sp-imagen-review-panel .ness-wardrobe-table thead th{font-size:11px;color:var(--ness-muted);font-weight:550;padding:0 3px 7px;}
+#sp-imagen-review-panel .ness-wardrobe-table th:first-child{width:40%;padding-left:0;}
+#sp-imagen-review-panel .ness-wardrobe-table tbody th{font-size:13px;font-weight:600;line-height:1.35;}
+#sp-imagen-review-panel .ness-wardrobe-table .ness-wardrobe-switch{width:100%;min-height:40px;padding:5px 3px!important;font-size:12px!important;border-radius:20px!important;white-space:normal;}
+#sp-imagen-review-panel .ness-wardrobe-switch[data-state=uncovered]{background:var(--ness-accent)!important;color:var(--ness-contrast-accent,var(--ness-input))!important;border-color:transparent!important;}
+#sp-imagen-review-panel .ness-wardrobe-switch[data-state=unknown]{border-style:dashed!important;color:var(--ness-muted)!important;}
+#sp-imagen-review-panel .ness-wardrobe-mode{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;}
+#sp-imagen-review-panel .ness-wardrobe-mode strong{display:block;font-size:12px;font-weight:650;}
+#sp-imagen-review-panel .ness-wardrobe-mode small{display:block;color:var(--ness-muted);font-size:10px;overflow-wrap:anywhere;}
+#sp-imagen-review-panel .ness-wardrobe-segment{display:flex;flex:none;border:1px solid var(--ness-border);padding:3px;gap:3px;border-radius:10px;background:var(--ness-input);}
+#sp-imagen-review-panel .ness-wardrobe-segment .ness-button{min-height:34px;padding:4px 9px!important;font-size:11px!important;border-color:transparent!important;border-radius:7px!important;background:transparent!important;color:var(--ness-contrast-input,var(--ness-text))!important;}
+#sp-imagen-review-panel .ness-wardrobe-segment .ness-button[aria-pressed=true]{background:var(--ness-accent)!important;color:var(--ness-contrast-accent,var(--ness-input))!important;}
 #sp-imagen-review-panel .ness-cast-result{width:100%;height:44px;min-height:44px;overflow:hidden;white-space:nowrap;}
 #sp-imagen-review-panel[data-dialog=prompt]{width:min(1080px,100%)!important;}
 #sp-imagen-review-panel .ness-prompt-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:0 0 12px;border-bottom:1px solid var(--ness-border);margin-bottom:15px;}
 #sp-imagen-review-panel .ness-prompt-toolbar>span:first-child{flex:1;min-width:180px;font-size:13px;color:var(--ness-muted);}
 #sp-imagen-review-panel[data-dialog=prompt] [data-final-prompt]{height:57dvh;min-height:220px;font:14px/1.8 system-ui!important;padding:16px!important;background:var(--ness-input)!important;}
 @media(max-width:767px),(pointer:coarse){
- #sp-imagen-review-panel .ness-scene-layout{grid-template-columns:minmax(0,1fr);gap:14px;}
- #sp-imagen-review-panel .ness-scene-card{padding:13px 12px;}
- #sp-imagen-review-panel .ness-scene-context [data-scene]{height:260px;font-size:16px!important;}
+ #sp-imagen-review-panel .ness-scene-layout{display:flex;flex-direction:column;gap:10px;}
+ #sp-imagen-review-panel .ness-scene-main,#sp-imagen-review-panel .ness-scene-side{display:contents;}
+ #sp-imagen-review-panel .ness-scene-card{width:100%;padding:12px;}
+ #sp-imagen-review-panel .ness-scene-context{order:1;}
+ #sp-imagen-review-panel .ness-scene-cast{order:2;}
+ #sp-imagen-review-panel .ness-scene-wardrobe{order:3;}
+ #sp-imagen-review-panel .ness-scene-npc{order:4;}
+ #sp-imagen-review-panel .ness-scene-composition{order:5;}
+ #sp-imagen-review-panel .ness-scene-context [data-scene]{height:180px;font-size:16px!important;}
+ #sp-imagen-review-panel .ness-wardrobe-review{padding:9px;}
+ #sp-imagen-review-panel .ness-wardrobe-table .ness-wardrobe-switch,#sp-imagen-review-panel .ness-wardrobe-segment .ness-button,#sp-imagen-review-panel .ness-wardrobe-reset{min-height:44px;}
+ #sp-imagen-review-panel .ness-wardrobe-mode{flex-wrap:wrap;}
  #sp-imagen-review-panel[data-dialog=prompt] [data-final-prompt]{height:50dvh;font-size:16px!important;padding:12px!important;}
 
  #sp-imagen-review-overlay{padding:calc(8px + env(safe-area-inset-top,0px)) calc(8px + env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) calc(8px + env(safe-area-inset-left,0px))!important;}
