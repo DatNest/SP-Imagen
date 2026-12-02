@@ -1,3 +1,4 @@
+import { BRIDGE_KEY, createPhoneConnect, exposePhoneSettings, configurePhone } from './phone-adapter.js';
 import { startQuickGuide, stopQuickGuide, makeGuideSteps, addFieldHelp } from './onboarding.js';
 import { resolveImageStyle } from './image-style-selection.js';
 import { mountMovablePresetSwitch } from './movable-preset-switch.js';
@@ -25,7 +26,7 @@ import { OFFICIAL_NOVELAI_ORIGIN, directTextOrigin, officialNovelAIEndpoint } fr
 
 const EXTENSION_KEY = 'spImagen';
 // Change with every extension build. Including packaged hashes also detects changed shipped instructions.
-const SP_IMAGEN_BUNDLE_VERSION = '2.9.88';
+const SP_IMAGEN_BUNDLE_VERSION = '2.9.89';
 const PROFILE_LABELS = {
     sp_ness_snapshot_director: 'Snapshot',
     sp_ness_comic_director: 'Comic',
@@ -113,6 +114,7 @@ function settings() {
     const promoted=promoteBuiltInProfiles(value);
     const scrapbookUpdated=migrateScrapbookTemplates(value);
     if(migrated||promoted||scrapbookUpdated)context().saveSettingsDebounced?.();
+    exposePhoneSettings(value);
     return value;
 }
 
@@ -1277,11 +1279,28 @@ function openHub(page = 'home') {
             hubMenuAction(tools,{id:'settings',title:'Настройки',description:'Модели и генерация',icon:'settings'},()=>render('settings'));
             hubMenuAction(tools,{id:'all-prompts',title:'Все промпты',description:'Системные инструкции',icon:'prompts'},openAllCodePrompts);
             hubMenuAction(tools,{id:'last-prompt',title:'Последний промпт',description:'Просмотр результата режиссёра',icon:'last'},openLastPrompt);
+        } else if(currentPage==='connect'){
+            heading.textContent='SP Imagen · Телефон';
+            const section=hubMenuGroup(body,'Подключение');
+            const help=document.createElement('p');help.textContent='Один раз подключи любой Кошка-телефон или Ness Fork. Телефон описывает снимок, SP Imagen составляет промпт и рисует с твоей библиотекой и стилем.';section.append(help);
+            const steps=document.createElement('ol');
+            for(const line of ['Настрой текстовую модель и художника в SP Imagen.','Нажми «Подключить телефон» ниже.','В настройках картинок телефона выбери профиль (по умолчанию «Телефон · автоматически») и свой стиль.','Создавай фотографии как обычно. Ничего больше настраивать не нужно.']){const li=document.createElement('li');li.textContent=line;steps.append(li);}section.append(steps);
+            const note=document.createElement('small');note.textContent='Кнопка выбирает SP Imagen в телефоне, сбрасывает ручную модель на авто и отключает Booru / внешний блок. Ключи и код телефона не меняются. Референсы-аватарки не поддерживаются; внешность берётся из библиотеки. Если телефон открыт, перезагрузи страницу после подключения.';section.append(note);
+            const status=document.createElement('small');status.setAttribute('role','status');
+            button('Подключить телефон',section,()=>{try{
+                const st=context(),phone=st.extensionSettings.glassphone;
+                const folder=new URL('.',import.meta.url).pathname.replace(/\\/$/,'').split('/').filter(Boolean).pop();
+                if(!folder||!phone)throw Error('Сначала установи и открой настройки телефона.');
+                if(!window.confirm('Выбрать SP Imagen для картинок телефона, сбросить ручную модель и отключить Booru / внешний блок?'))return;
+                settings();configurePhone(phone,folder);st.saveSettingsDebounced?.();
+                status.textContent='Подключено. Перезагрузи страницу и открой настройки картинок телефона.';
+            }catch(error){status.textContent=String(error?.message||error);}},true);section.append(status);
         } else {
             const tools=hubMenuGroup(body,'Настройки студии');
             hubMenuAction(tools,{id:'generation',title:'Генерация',description:'Контекст и подготовка сцены',icon:'generation'},()=>void openRuntimeChild(()=>getRuntime().then(api=>api.openSettings())));
             hubMenuAction(tools,{id:'text-api',title:'Текстовая модель',description:'Подключение режиссёра',icon:'text'},()=>void openTextApiSettings({back:true}));
             hubMenuAction(tools,{id:'novelai',title:'Настройки NovelAI',description:'Художник и стили',icon:'novelai'},()=>void openNovelAISettings({back:true}));
+            hubMenuAction(tools,{id:'connect',title:'Подключить телефон',description:'Кошка-телефон и Ness Fork',icon:'settings'},()=>render('connect'));
         }
         const quick=document.createElement('button');
         quick.type='button';quick.className='spi-guide-link spi-hub-guide';
@@ -1675,6 +1694,7 @@ async function initialize() {
     if (initializing) return;
     initializing = true;
     try {
+        settings(); // Expose the read-only compatibility projection before async startup.
         try{await libraryStore.refresh();}catch(error){console.warn('[SP Imagen] library storage:',error);toastr.warning('Хранилище библиотеки недоступно. Данные не перезаписаны.');}
         await synchronizePrompts();
         mediaSlots = await installSpImagenMediaSlots({ getExtension: () => extensionApi });
@@ -1726,6 +1746,19 @@ const extensionApi = {
     generateText,
 };
 
+// Publish a single module-independent compatibility entry point. The phone
+// imports src/*, never a second copy of this UI or runtime.
+globalThis[BRIDGE_KEY]=createPhoneConnect({
+    getState:settings,getContext:context,
+    readLibrary:async()=>{const raw=await libraryStore.refresh();return raw?JSON.parse(raw):{personas:{},characters:{}};},
+    generateText,generateImage,
+    persistImage:async source=>{
+        const match=String(source||'').match(/^data:image\/(png|jpe?g|webp);base64,([a-z\d+/=]+)$/i);
+        if(!match)return source;
+        const ext=/^png$/i.test(match[1])?'png':/^webp$/i.test(match[1])?'webp':'jpeg';
+        return await saveBase64AsFile(match[2],'sp-imagen-phone','phone_'+Date.now()+'_'+crypto.randomUUID(),ext);
+    },
+});
 eventSource.on(event_types.APP_READY, initialize);
 if (event_types.CHAT_CHANGED) eventSource.on(event_types.CHAT_CHANGED, ()=>{stopQuickGuide();const list=quickStyleRoot?.querySelector('.spi-quick-style-list');if(list)list.hidden=true;quickStyleRoot?.querySelector('.spi-quick-style-trigger')?.setAttribute('aria-expanded','false');refreshQuickStyleSwitch();});
 if (document.readyState !== 'loading') void initialize();
