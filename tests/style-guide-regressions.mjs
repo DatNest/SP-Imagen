@@ -454,7 +454,7 @@ test('Hub redesign retains real navigation actions, guide anchors and all settin
  assert.deepEqual(['prompts','library','settings','all-prompts','last-prompt'].map(id=>!!find(id)),[true,true,true,true,true]);
  assert.equal(find('prompts').dataset.spiPrompts,'');
  find('prompts').click();find('all-prompts').click();find('last-prompt').click();find('settings').click();
- assert.deepEqual(['generation','text-api','novelai'].map(id=>!!find(id)),[true,true,true]);
+ assert.deepEqual(['generation','text-api','novelai','connect'].map(id=>!!find(id)),[true,true,true,true]);
  find('text-api').click();find('novelai').click();
  assert.deepEqual(events,['theme','profiles','all','last','text','novelai']);
  const css=readFileSync(new URL('../style.css',import.meta.url),'utf8');
