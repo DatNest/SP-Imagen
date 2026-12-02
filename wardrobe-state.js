@@ -41,3 +41,32 @@ export function readReviewedWardrobe(text){
  }
  flush();return result;
 }
+
+
+// The coverage classification does not create appearance tags. It decides
+// which existing user-authored region data is eligible for the visibility pass.
+// Unknown coverage keeps the existing legacy director path.
+export const REGIONAL_FIELDS=Object.freeze({
+ upper_front:'nsfwChest',
+ lower_front:'nsfwLowerFront',
+ lower_back:'nsfwLowerBack'
+});
+export function partitionRegionalAppearance(entry,coverage){
+ const regions={},legacy={};
+ for(const [part,key] of Object.entries(REGIONAL_FIELDS)){
+  const value=entry?.[key];
+  if(typeof value!=='string'||!value.trim())continue;
+  const state=part==='upper_front'?coverage?.upper:coverage?.lower;
+  if(state==='uncovered')regions[part]=value;
+  else if(state!=='covered')legacy[key]=value;
+ }
+ return {regions,legacy};
+}
+export function hasRegionalSelections(record){
+ return Object.keys(REGIONAL_FIELDS).some(key=>typeof record?.regionTags?.[key]==='string'&&record.regionTags[key].trim());
+}
+export function formatRegionalParts(record,parts){
+ return [...new Set(parts)].filter(part=>Object.hasOwn(REGIONAL_FIELDS,part))
+  .map(part=>record?.regionTags?.[part]).filter(v=>typeof v==='string'&&v.trim())
+  .map(v=>v.trim().replace(/[,;\s]+$/u,'')).join(', ');
+}

@@ -1,4 +1,4 @@
-import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe } from './wardrobe-state.js';
+import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe, partitionRegionalAppearance } from './wardrobe-state.js';
 import { findCharacter } from './character-identity.js';
 import { loadNessTheme, applyNessTheme, normalizeNessTheme, activeNessThemeForEditor, themeSettingsLocation, NESS_THEME_MODE_KEY, NESS_CUSTOM_THEME_KEY } from './theme-runtime.js';
 import { withOperationDeadline } from './operation-timeout.js';
@@ -1982,7 +1982,8 @@ if(!masterLibraryRaw())throw Error('Открой «Библиотека» и с�
 const data=loadMasterLibrary();
 const chosen=new Set(v.sp_imagen_present_ids||[]);
 const lines=[],visibility=new Map();
-const confirmedWardrobe=readReviewedWardrobe(v.sp_imagen_tracker_outfits);
+const activeProfile=getExtension?.()?.getActiveProfile?.(v.sp_imagen_active_kind||'snapshot');
+const confirmedWardrobe=readReviewedWardrobe(activeProfile?.parser?.options?.includeWardrobe===false?'':v.sp_imagen_tracker_outfits);
 const directory=new Map(Object.entries({...data.personas,...data.characters}));
 const wardrobeById=new Map(),ambiguousWardrobe=new Set();
 for(const [name,wear] of confirmedWardrobe){const found=findCharacter(directory,{name});if(!found)continue;if(wardrobeById.has(found.id)&&wardrobeById.get(found.id)!==wear)ambiguousWardrobe.add(found.id);else wardrobeById.set(found.id,wear);}
@@ -1998,11 +1999,12 @@ for(const [id,entry] of Object.entries({...data.personas,...data.characters})){
  lines.push('Fixed appearance format: '+(e.appearanceFormat==='prose'?'prose description':'comma-separated tags'));
  const coverage=wardrobeCoverage(wardrobeById.get(id));
  if(wardrobeById.has(id))lines.push('Confirmed wardrobe coverage: upper='+coverage.upper+'; lower='+coverage.lower+'. Preserve the listed garments and accessories. Do not invent additional garments for a confirmed uncovered region. Unknown is not uncovered.');
- if(hasConfiguredAppearanceViews(e)||hasSkinSelections(e.appearanceSkin)){
-  visibility.set(id,{base:e.base,name:e.name,promptName:e.promptName,aliases:e.aliases||[],ranges:e.appearanceRanges||[],selections:e.appearanceSelections||{},appearanceFormat:e.appearanceFormat||'tags',skinTags:e.appearanceSkin||{}});
+ const regional=partitionRegionalAppearance(e,coverage);
+ if(hasConfiguredAppearanceViews(e)||hasSkinSelections(e.appearanceSkin)||Object.keys(regional.regions).length){
+  visibility.set(id,{base:e.base,name:e.name,promptName:e.promptName,aliases:e.aliases||[],ranges:e.appearanceRanges||[],selections:e.appearanceSelections||{},appearanceFormat:e.appearanceFormat||'tags',skinTags:e.appearanceSkin||{},regionTags:regional.regions});
   lines.push('NESS_VIS character ID: '+id);
  }else lines.push('Fixed appearance: '+e.base);
- for(const [key,label] of [['nsfwChest','Chest anatomy, only if bare and visible'],['nsfwLowerFront','Lower front anatomy, only if bare and visible from the front'],['nsfwLowerBack','Lower rear anatomy, only if bare and visible from behind']])if(e[key])lines.push(label+': '+e[key]);
+ for(const [key,label] of [['nsfwChest','Chest anatomy, only if bare and visible'],['nsfwLowerFront','Lower front anatomy, only if bare and visible from the front'],['nsfwLowerBack','Lower rear anatomy, only if bare and visible from behind']])if(regional.legacy[key])lines.push(label+': '+regional.legacy[key]);
  lines.push('');
 }
 delete v.sp_imagen_attribute_records;

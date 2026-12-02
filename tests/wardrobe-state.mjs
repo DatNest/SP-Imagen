@@ -44,3 +44,27 @@ test('Multi-line wardrobe does not classify an omitted continuation as empty',()
  assert.equal(rows.get('Rita'),'no clothing');
  assert.deepEqual(wardrobeCoverage('unidentified ceremonial garment with watch'),{upper:'unknown',lower:'unknown'});
 });
+
+import {partitionRegionalAppearance,formatRegionalParts} from '../wardrobe-state.js';
+import {skinAppearanceInstruction,insertSkinAppearance} from '../appearance-board.js';
+test('Local region selection uses existing library data and coverage without inventing tags',()=>{
+ const entry={nsfwChest:'region A',nsfwLowerFront:'region B',nsfwLowerBack:'region C'};
+ const original=JSON.stringify(entry);
+ assert.deepEqual(partitionRegionalAppearance(entry,{upper:'covered',lower:'uncovered'}),{regions:{lower_front:'region B',lower_back:'region C'},legacy:{}});
+ assert.deepEqual(partitionRegionalAppearance(entry,{upper:'unknown',lower:'covered'}),{regions:{},legacy:{nsfwChest:'region A'}});
+ assert.deepEqual(partitionRegionalAppearance(entry,wardrobeCoverage('watch')).regions,{upper_front:'region A',lower_front:'region B',lower_back:'region C'});
+ assert.equal(JSON.stringify(entry),original);
+ const record={regionTags:partitionRegionalAppearance(entry,wardrobeCoverage('watch')).regions,skinTags:{}};
+ assert.equal(formatRegionalParts(record,['upper_front','upper_front','legs']),'region A');
+ const records=new Map([['alex',record]]);
+ assert.match(skinAppearanceInstruction(records),/alex: upper_front, lower_front, lower_back/);
+ assert.equal(insertSkinAppearance('Alex, [[NESS_SKIN:alex:upper_front,lower_back]], watch',records),'Alex, region A, region C; watch');
+ assert.equal(insertSkinAppearance('Alex, [[NESS_SKIN:alex:none]], watch',records),'Alex, watch');
+ assert.equal(insertSkinAppearance('Alex, watch',records),'Alex, watch');
+});
+test('Regional data still uses the established visibility replacement, never the final NAI layout',()=>{
+ const s=readFileSync(new URL('../runtime.js',import.meta.url),'utf8');
+ assert.match(s,/regionTags:regional\.regions/);
+ assert.match(s,/if\(regional\.legacy\[key\]\)lines\.push/);
+ assert.match(s,/config\.prompt=insertSkinAppearance\(config\.prompt,visibility,baseMarkerPrompt\)/);
+});

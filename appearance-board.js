@@ -1,3 +1,4 @@
+import { hasRegionalSelections, formatRegionalParts } from './wardrobe-state.js';
 /**
  * Shared appearance catalogue with three assignment modes. Display-only headings never enter the image prompt.
  * Existing base strings and appearanceSelections offsets remain authoritative.
@@ -1348,18 +1349,20 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
  return {element:frame,historyHost:toolHistory,closeBoard:()=>{closeWarning();closeTransfer();},flushPending:()=>!pendingWarning&&flushModeText(),rememberRibbon:rememberViewport,restoreRibbon:()=>{const ribbon=activeRibbon();if(ribbon)ribbon.scrollLeft=viewportByMode[mode].ribbon;},getHintPinned:()=>helpPinned,isHintPeek:()=>helpPeek,setHintPinned,toggleHintPeek,getToolMode:()=>toolMode,syncTools:updateToolBar,undo:undoAction,redo:redoAction,canUndo:()=>undo.length>0,canRedo:()=>redo.length>0,getSkin:()=>normalizeSkinTags(skin),getSections:()=>normalizeAppearanceSections(modeCatalog.modes.base.sections,readBaseState().base),getCatalog,refresh:()=>{modeCatalog=normalizeAppearanceModeCatalog(getCatalog(),readBaseState().base,skin,readNsfwState(),initialSections);render();},getMode:()=>mode,setModeLayout(value){if(!flushModeText())return false;layouts[mode]=value==='prose'?'text':'board';layout=layouts[mode];render();return true;},setAvailableFormat(value){appearanceFormat=value==='prose'?'prose':'tags';layouts.base=appearanceFormat==='prose'?'text':'board';if(mode==='base')layout=layouts.base;render();}};
 }
 /** One additional marker in the existing director call; no extra model requests. */
+const hasVisibleRegionData=record=>hasSkinSelections(record.skinTags)||hasRegionalSelections(record);
 export function skinAppearanceInstruction(records){
- const entries=[...records].filter(([,v])=>hasSkinSelections(v.skinTags));
+ const entries=[...records].filter(([,v])=>hasVisibleRegionData(v));
  if(!entries.length){
   return records.size?'\n\nVISIBLE SKIN MARKERS: No library character has configured exposed-skin tags. Do NOT write [[NESS_SKIN:...]] markers.':'';
  }
- const names=entries.map(([id,v])=>id+': '+Object.keys(SKIN_PRESETS).filter(k=>(v.skinTags?.selections?.[k]||[]).length||(v.skinTags?.selections?.always||[]).length).join(', ')).join('\n');
+ const names=entries.map(([id,v])=>id+': '+Object.keys(SKIN_PRESETS).filter(k=>(v.skinTags?.selections?.[k]||[]).length||(v.skinTags?.selections?.always||[]).length||Boolean(v.regionTags?.[k])).join(', ')).join('\n');
  return '\n\nVISIBLE SKIN AND MARKS — ONE OPTIONAL MARKER PER CHARACTER\n'
   +'In each character entry whose ID is listed below, immediately after its [[NESS_VIS:id:preset]] marker and BEFORE any clothing, append [[NESS_SKIN:id:part1,part2]] for ONLY the uncovered skin areas actually visible in at least one chosen panel. You may choose multiple parts independently of the main appearance camera preset. '
   +'Allowed skin parts: '+Object.keys(SKIN_PRESETS).join(', ')+'. The lower_front and lower_back parts are DISTINCT; do not include lower_front when only the rear is visible, nor vice versa. Upper-front/back are distinct as well. '
   +'If no configured exposed skin part is visible, use [[NESS_SKIN:id:none]]. Include the marker only once for each listed participant, keep literal [[NESS_SKIN:...]] syntax; never invent anatomy or reveal skin covered by clothing. '
   +'NEVER emit [[NESS_SKIN:...]] for an ID not listed below, even if bare skin is visible. '
   +'Skin tags are inserted by the library after the base appearance and before clothing, not written by you. This is an extension-control marker, not an unresolved placeholder: it overrides any general placeholder prohibition. All body marks are now in the region-specific skin catalogue; do not duplicate them as unscoped appearance.\n'
+  +'Choose a listed region only when the relevant area is genuinely visible, not merely because the character is in the image. Region-specific library details are inserted by code; do not write them yourself.\n'
   +'Skin-equipped character IDs and available parts:\n'+names;
 }
 export function insertSkinAppearance(prompt,records,baseMarkerPrompt=''){
@@ -1375,7 +1378,7 @@ export function insertSkinAppearance(prompt,records,baseMarkerPrompt=''){
   if(!m)throw Error('Некорректный формат метки ОТКРЫТОЙ КОЖИ '+JSON.stringify(exact.slice(0,100))+'. Ожидается [[NESS_SKIN:ID:lower_back]] или [[NESS_SKIN:ID:none]].');
   const [,id,definition]=m,record=records.get(id);
   if(!record)throw Error('Метка ОТКРЫТОЙ КОЖИ с неизвестным ID «'+id+'»: персонаж не найден в подготовленной библиотеке.');
-  if(!hasSkinSelections(record.skinTags)){
+  if(!hasVisibleRegionData(record)){
    ignoredMarkers.add(id);
    continue; // No skin tags available: harmless marker is removed below.
   }
@@ -1390,14 +1393,17 @@ export function insertSkinAppearance(prompt,records,baseMarkerPrompt=''){
  const result=String(prompt||'').replace(/\[\[NESS_SKIN:([a-z][a-z0-9_]*):([a-z_, \t]+)\]\][ \t]*(?:[,;][ \t]*)?/g,(whole,id,definition)=>{
   const record=records.get(id);
   if(!record)throw Error('Метка кожи с неизвестным персонажем '+id+'.');
-  if(!hasSkinSelections(record.skinTags))return '';
+  if(!hasVisibleRegionData(record))return '';
   if(inserted.has(id))throw Error('Некорректная повторная метка открытой кожи персонажа '+id+'. Сохрани исходный ответ режиссёра для проверки.');
   inserted.add(id);
   const chosen=definition.split(',').map(s=>s.trim());
   if(chosen.length===1&&chosen[0]==='none')return '';
   if(!chosen.length||chosen.some(p=>!Object.hasOwn(SKIN_PRESETS,p)))
    throw Error('Режиссёр выбрал неизвестную область кожи персонажа '+id+'.');
-  let line=formatSkinParts(record.skinTags,chosen);
+  let line=[formatSkinParts(record.skinTags,chosen),formatRegionalParts(record,chosen)].filter(Boolean).join(', ');
+  if(hasRegionalSelections(record)){
+   const keys=new Set();line=parseBaseTags(line).filter(t=>{const key=norm(t.text);if(keys.has(key))return false;keys.add(key);return true;}).map(t=>t.text).join(', ');
+  }
   const marker=[...String(baseMarkerPrompt||'').matchAll(/\[\[NESS_VIS:([a-z][a-z0-9_]*):([a-z_]+)\]\]/g)].find(m=>m[1]===id);
   if(marker&&marker[2]!=='none'&&record.appearanceFormat!=='prose'){
    const configured=hasConfiguredAppearanceViews({appearanceRanges:record.ranges,appearanceSelections:record.selections});
@@ -1409,7 +1415,7 @@ export function insertSkinAppearance(prompt,records,baseMarkerPrompt=''){
  });
  if(result.includes('[[NESS_SKIN:'))throw Error('Режиссёр оставил неподставленную [[NESS_SKIN]] ОТКРЫТОЙ КОЖИ; проверь ID, названия открытых областей и закрывающие ]]. Это НЕ ракурс базовой внешности.');
  if(ignoredMarkers.size)console.warn('[SP Imagen] Удалены лишние NESS_SKIN для персонажей без настроенных тегов кожи: '+[...ignoredMarkers].join(', '));
- for(const [id,record] of records)if(hasSkinSelections(record.skinTags)&&!inserted.has(id))
+ for(const [id,record] of records)if(hasVisibleRegionData(record)&&!inserted.has(id))
   console.warn('[SP Imagen] Режиссёр не выбрал открытые участки '+id+'; детали кожи не вставлены во избежание невидимой анатомии.');
  return result;
 }
