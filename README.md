@@ -244,3 +244,8 @@ Tavern Helper, ExtBlocks и SillyImages для работы SP Imagen не тр�
 4. Generate images from the phone as usual. The RP post star menu remains independent; there is no mode to switch back.
 
 The shipped Phone director is visible for inspection in SP Imagen Profiles, but is available for generation only through the phone. Phone descriptions are authoritative; existing library and selected style are used per request. No phone source code is changed. The setup button disables the phone's separate Booru conversion and external image block; if manually re-enabled, the phone may make extra text requests before SP Imagen. Avatar image references and video/GIF generation are not implemented by this bridge. Some phone-side features, such as fitting, can reject requests before calling the bridge if their own required identity data is missing. Real browser/API integration should be verified before relying on the adapter for paid generation.
+
+
+### 2.9.91 — wardrobe parsing
+
+An explicitly empty named wardrobe entry now replaces old clothing instead of being ignored. Missing or unknown entries remain distinct. Accessory-only wardrobe records are distinguished from upper/lower garments in prepared context; the NovelAI prompt layout, user templates and library records are unchanged.

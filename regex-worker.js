@@ -20,7 +20,7 @@
   for(const r of rules){const ranges=[];
    for(const m of text.matchAll(regex(r))){const name=group(m,r.nameGroup),outfit=group(m,r.outfitGroup);
     if(name===undefined||outfit===undefined)throw Error('В выражении нет указанных групп имени/одежды');
-    if(String(name).trim()&&String(outfit).trim()){pairs.push([String(name),String(outfit)]);ranges.push([m.index,m.index+m[0].length]);}
+    if(String(name).trim()){pairs.push([String(name),String(outfit)]);ranges.push([m.index,m.index+m[0].length]);}
     if(pairs.length>1000)throw Error('Слишком много совпадений');
    }
    for(let i=ranges.length-1;i>=0;i--){const [a,b]=ranges[i];text=text.slice(0,a)+' '+text.slice(b);}

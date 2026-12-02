@@ -1,3 +1,4 @@
+import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe } from './wardrobe-state.js';
 import { loadNessTheme, applyNessTheme, normalizeNessTheme, activeNessThemeForEditor, themeSettingsLocation, NESS_THEME_MODE_KEY, NESS_CUSTOM_THEME_KEY } from './theme-runtime.js';
 import { withOperationDeadline } from './operation-timeout.js';
 import { DEFAULT_CARD_WARDROBE, DEFAULT_PERSONA_WARDROBE, normalizeCardWardrobeSource, getCardPersonaWardrobe } from './wardrobe-card.js';
@@ -86,7 +87,7 @@ function markerWardrobe(text,r){
    if(r.outfitEnd){const close=text.indexOf(r.outfitEnd,body);if(close<0||close>=stop||close>end){pos=Math.max(body,a+1);continue;}end=close;after=close+r.outfitEnd.length;}
    else if(r.nativeFallback){const close=text.indexOf('⟦/ОДЕЖДА⟧',body);if(close>=0&&close<end){end=close;after=close+'⟦/ОДЕЖДА⟧'.length;}else{const lineEnd=text.indexOf('\n',body);if(lineEnd>=0&&lineEnd<end){end=lineEnd;after=lineEnd;}}}
    const name=text.slice(a+r.namePrefix.length,n).trim(),outfit=text.slice(body,end).trim();
-   if(name&&outfit)pairs.push([name,outfit]);
+   if(name)pairs.push([name,outfit]);
    if(!hasOuter)ranges.push([a,after]);
    pos=Math.max(after,body,a+1);if(pairs.length>1000)throw Error('Слишком много совпадений гардероба');
   }
@@ -118,8 +119,8 @@ function htmlWardrobe(text,r){
  const inert=text.replace(/<(script|style|iframe|object)\b[^>]*>[\s\S]*?<\/\1>/gi,'').replace(/<(?:img|link|embed|source|video|audio)\b[^>]*>/gi,'');
  const doc=new Parser().parseFromString(inert,'text/html');
  const rows=[...doc.body.querySelectorAll(r.rowSelector)],pairs=[];
- function value(row,selector,attribute){const node=selector?row.querySelector(selector):row;return node?(attribute?node.getAttribute(attribute):node.textContent)||'':'';}
- for(const row of rows){const name=value(row,r.nameSelector,r.nameAttribute),outfit=value(row,r.outfitSelector,r.outfitAttribute);if(name.trim()&&outfit.trim())pairs.push([name,outfit]);}
+ function value(row,selector,attribute){const node=selector?row.querySelector(selector):row;return node?(attribute?node.getAttribute(attribute):node.textContent):null;}
+ for(const row of rows){const name=value(row,r.nameSelector,r.nameAttribute),outfit=value(row,r.outfitSelector,r.outfitAttribute);if(name?.trim()&&outfit!==null)pairs.push([name,outfit]);}
  if(r.stripSelector)for(const node of doc.body.querySelectorAll(r.stripSelector))node.remove();
  else for(const row of rows)row.remove();
  return {text:doc.body.innerHTML,pairs};
@@ -178,7 +179,7 @@ async function readConfiguredWardrobe(raw,settings,{origin='chat',fallbackName='
   const r=sources[i++];let found;
   if(r.type==='regex'){const rules=[r];while(i<sources.length&&sources[i].type==='regex')rules.push(sources[i++]);found=await regexWardrobe(text,{rules});}
   else found=r.type==='markers'?markerWardrobe(text,r):r.type==='bounded'?boundedWardrobe(text,r,{fallbackName,requireNames}):r.type==='scopedRegex'?await scopedRegexWardrobe(text,r):htmlWardrobe(text,r);
-  for(const [name,outfit] of found.pairs){const who=cleanRpVisualText(name).replace(/\s+/g,' ').trim(),wear=cleanRpVisualText(outfit).replace(/\s+/g,' ').trim();if(who&&wear)pairs.push([who,wear]);}
+  for(const [name,outfit] of found.pairs){const who=cleanRpVisualText(name).replace(/\s+/g,' ').trim(),wear=cleanRpVisualText(outfit).replace(/\s+/g,' ').trim();const recorded=normalizeRecordedWardrobe(wear);if(who&&recorded!==null)pairs.push([who,recorded]);}
   text=found.text;
  }
  return {text,pairs};
@@ -223,7 +224,7 @@ async function collectConfiguredRp(kind,settings,options=loadGen2Settings(),endI
   const byCharacter=new Map();
   for(const [name,wear] of pairs){
    const canonical=canonicalWardrobeName(name);
-   if(canonical)byCharacter.set(canonical,wear);
+   const recorded=normalizeRecordedWardrobe(wear);if(canonical&&recorded!==null)byCharacter.set(canonical,recorded);
   }
   for(const [canonical,wear] of byCharacter)if(!wardrobe.has(canonical))wardrobe.set(canonical,wear);
  };
@@ -1749,8 +1750,8 @@ async function reviewSceneDialog(providedProgress=null){
   const assignments = new Map();
   const MAX = 60;
   const assign = (who, value, source) => {
-    const text = String(value ?? '').trim();
-    if (!text || skipEmpty(text) || text.length > 2500) return;
+    const text = normalizeRecordedWardrobe(value);
+    if (text===null || (!who&&skipEmpty(text)) || text.length > 2500) return;
     // Явные "имя: одежда" и списки NPC могут содержать несколько участников.
     const chunks = text.split(/\n|;/).map(s=>s.trim()).filter(Boolean);
     if (!who && chunks.some(c=>/^[^:：]{1,55}[:：]/.test(c))) {
@@ -1780,11 +1781,11 @@ if (!manualMode) {
   };
   const candidates=fallback.split(/\n|;\s*(?=[^:;\n]{1,80}[_\s-]outfit\s*[:：])/i);
   for (const item of candidates) {
-    const match=item.trim().match(/^([^:：\n]{1,80})\s*[:：]\s*(.{1,1800})$/);
+    const match=item.trim().match(/^([^:：\n]{1,80})\s*[:：]\s*(.{0,1800})$/);
     if (!match || !/[_\s-]outfit\s*$/i.test(match[1])) continue;
     const name=match[1].replace(/[_\s-]+outfit\s*$/i,'').trim();
-    const value=match[2].trim();
-    if (!name || skipEmpty(value)) continue;
+    const value=normalizeRecordedWardrobe(match[2]);
+    if (!name || value===null) continue;
     if ([...assignments.values()].some(a=>matchesPerson(a.name,name))) continue;
     assign(name,value,'RP wardrobe tags');
     wardrobeCount++;
@@ -1980,6 +1981,7 @@ if(!masterLibraryRaw())throw Error('Открой «Библиотека» и с�
 const data=loadMasterLibrary();
 const chosen=new Set(v.sp_imagen_present_ids||[]);
 const lines=[],visibility=new Map();
+const confirmedWardrobe=readReviewedWardrobe(v.sp_imagen_tracker_outfits);
 for(const [id,entry] of Object.entries({...data.personas,...data.characters})){
  if(!chosen.has(id))continue;
  const e=prepareBodyAppearance(entry);
@@ -1989,6 +1991,9 @@ for(const [id,entry] of Object.entries({...data.personas,...data.characters})){
  const subject=typeof e.subject==='string'?e.subject.trim().toLowerCase():'';
  if(['girl','boy','cat','dog','other'].includes(subject))lines.push('Subject: '+subject);
  lines.push('Fixed appearance format: '+(e.appearanceFormat==='prose'?'prose description':'comma-separated tags'));
+ const names=[e.name,e.promptName,...(e.aliases||[])].filter(n=>typeof n==='string'&&n.trim()).map(n=>n.normalize('NFKC').toLowerCase().replace(/ё/g,'е').trim());
+ const matching=[...confirmedWardrobe].filter(([name])=>names.includes(name.normalize('NFKC').toLowerCase().replace(/ё/g,'е').trim()));
+ if(matching.length===1){const coverage=wardrobeCoverage(matching[0][1]);lines.push('Confirmed wardrobe coverage: upper='+coverage.upper+'; lower='+coverage.lower+'. Preserve the listed garments and accessories; never invent additional garments from an absent or explicitly empty wardrobe.');}
  if(hasConfiguredAppearanceViews(e)||hasSkinSelections(e.appearanceSkin)){
   visibility.set(id,{base:e.base,name:e.name,promptName:e.promptName,aliases:e.aliases||[],ranges:e.appearanceRanges||[],selections:e.appearanceSelections||{},appearanceFormat:e.appearanceFormat||'tags',skinTags:e.appearanceSkin||{}});
   lines.push('NESS_VIS character ID: '+id);

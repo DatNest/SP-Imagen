@@ -18,7 +18,7 @@ export function parseLabeledWardrobeRows(text,label='') {
     if (!name) continue;
     for (const field of fields.slice(1)) {
       const match = field.replace(/<[^>]*>/g,' ').trim().match(/^([^:：]{1,65})\s*[:：]\s*(.*)$/u);
-      if (match && labels.includes(match[1].trim().toLocaleLowerCase()) && cleanWear(match[2])) {
+      if (match && labels.includes(match[1].trim().toLocaleLowerCase())) {
         pairs.push([name,cleanWear(match[2])]);
         break;
       }
@@ -83,7 +83,7 @@ export function boundedWardrobe(text,rule,{fallbackName='',requireNames=false}={
         if (next && next.index<to) continue;
       }
       const wear=cleanWear(input.slice(from,to).replace(/<[^>]*>/g,' '));
-      if (name&&wear&&wear.length<=3000) {
+      if (name&&wear.length<=3000) {
         pairs.push([name,wear]);
         ranges.push([found.index,after]);
       }
@@ -99,18 +99,18 @@ export function boundedWardrobe(text,rule,{fallbackName='',requireNames=false}={
       found.push(...parseLabeledWardrobeRows(content));
       // Allow [LOOK:Name]clothes[/LOOK] / ⟦LOOK:Name⟧clothes⟦/LOOK⟧ even when only outer tags are supplied.
       if (!found.length){
-        const match=content.match(/^\s*([^\]\u27e7\r\n]{1,90})[\]\u27e7]\s*([^\r\n][\s\S]*)$/u);
-        if(match && cleanName(match[1]) && cleanWear(match[2])) found.push([cleanName(match[1]),cleanWear(match[2])]);
+        const match=content.match(/^\s*([^\]\u27e7\r\n]{1,90})[\]\u27e7]\s*([\s\S]*)$/u);
+        if(match && cleanName(match[1])) found.push([cleanName(match[1]),cleanWear(match[2])]);
       }
       // HTML records with a name attribute and visible body text.
       if (!found.length) for (const match of content.matchAll(/<(?:div|span|li|article|p)\b[^>]*\b(?:data-name|name)=["']([^"']+)["'][^>]*>([\s\S]*?)<\/(?:div|span|li|article|p)>/giu)){
         const name=cleanName(match[1]),wear=cleanWear(match[2].replace(/<[^>]*>/g,' '));
-        if(name&&wear)found.push([name,wear]);
+        if(name)found.push([name,wear]);
       }
       // A single-person card/persona may deliberately omit the name from the bounded body.
       if(!found.length && fallbackName && !requireNames && !content.includes('|')){
         const wear=cleanWear(content.replace(/<[^>]*>/g,' '));
-        if(wear&&wear.length<=3000)found.push([fallbackName,wear]);
+        if(wear.length<=3000)found.push([fallbackName,wear]);
       }
       if(found.length){pairs.push(...found);ranges.push([a,b+end.length]);}
       pos=b+end.length;
