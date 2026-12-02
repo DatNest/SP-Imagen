@@ -1299,18 +1299,18 @@ function openHub(page = 'home') {
             heading.textContent='SP Imagen · Телефон';
             const section=hubMenuGroup(body,'Подключение');
             const help=document.createElement('p');help.textContent='Один раз подключи любой Кошка-телефон или Ness Fork. Телефон описывает снимок, SP Imagen составляет промпт и рисует с твоей библиотекой и стилем.';section.append(help);
-            const steps=document.createElement('ol');
+            const steps=document.createElement('ol');steps.dataset.spiPhoneSteps='';
             for(const line of ['Настрой текстовую модель и художника в SP Imagen.','Нажми «Подключить телефон» ниже.','В настройках картинок телефона выбери профиль (по умолчанию «Phone — Social Media») и свой стиль.','Создавай фотографии как обычно. Для звёздочки ничего переключать обратно не нужно.']){const li=document.createElement('li');li.textContent=line;steps.append(li);}section.append(steps);
             const note=document.createElement('small');note.textContent='Кнопка выбирает SP Imagen в телефоне, сбрасывает ручную модель на авто и отключает Booru / внешний блок. Ключи и код телефона не меняются. Референсы-аватарки не поддерживаются; внешность берётся из библиотеки. Если телефон открыт, перезагрузи страницу после подключения.';section.append(note);
             const status=document.createElement('small');status.setAttribute('role','status');
-            button('Подключить телефон',section,()=>{try{
+            const connectButton=button('Подключить телефон',section,()=>{try{
                 const st=context(),phone=st.extensionSettings.glassphone;
                 const folder=SP_IMAGEN_FOLDER;
                 if(!folder||!phone)throw Error('Сначала установи и открой настройки телефона.');
                 if(!window.confirm('Выбрать SP Imagen для картинок телефона, сбросить ручную модель и отключить Booru / внешний блок?'))return;
                 settings();configurePhone(phone,folder);st.saveSettingsDebounced?.();
                 status.textContent='Подключено. Перезагрузи страницу и открой настройки картинок телефона.';
-            }catch(error){status.textContent=String(error?.message||error);}},true);section.append(status);
+            }catch(error){status.textContent=String(error?.message||error);}},true);connectButton.dataset.spiPhoneConnect='';section.append(status);
         } else {
             const tools=hubMenuGroup(body,'Настройки студии');
             hubMenuAction(tools,{id:'generation',title:'Генерация',description:'Контекст и подготовка сцены',icon:'generation'},()=>void openRuntimeChild(()=>getRuntime().then(api=>api.openSettings())));
@@ -1422,6 +1422,7 @@ async function showGuideSection(view) {
     await Promise.resolve();
     if (view === 'finish') return;
     openHub();
+    if(view==='connect'){activeHub?.render('connect');return;}
     if (['settings','text-api','novelai','generation','styles'].includes(view)) activeHub?.render('settings');
     else activeHub?.render('home');
     if (view === 'home' || view === 'settings') return;

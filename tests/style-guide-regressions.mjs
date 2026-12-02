@@ -461,3 +461,14 @@ test('Hub redesign retains real navigation actions, guide anchors and all settin
  assert.match(css,/\.spi-dialog\.spi-hub\s*\{[^}]*background:var\(--ness-bg/);
  assert.match(css,/\.spi-hub-group\.spi-hub-grid\s*\{grid-template-columns:repeat\(2/);
 });
+
+ test('Phone Connect guide navigates real settings and never triggers setup',()=>{
+ const steps=makeGuideSteps(true),index=read('index.js');
+ const entry=steps.find(s=>s.selector==='[data-spi-action="connect"]');assert.equal(entry.view,'settings');
+ const phone=steps.filter(s=>s.view==='connect');assert.equal(phone.length,3);assert.ok(phone.every(s=>s.click===false));
+ assert.ok(phone.some(s=>s.selector==='[data-spi-phone-connect]'&&s.text.includes('перезагрузи')));
+ assert.ok(phone.some(s=>s.text.includes('Phone — Social Media')&&s.text.includes('стиль')));
+ assert.ok(phone.some(s=>s.title.includes('переключать обратно')));
+ assert.match(index,/if\(view==='connect'\)\{activeHub\?\.render\('connect'\);return;\}/);
+ assert.match(index,/connectButton\.dataset\.spiPhoneConnect/);assert.match(index,/steps\.dataset\.spiPhoneSteps/);
+ });
