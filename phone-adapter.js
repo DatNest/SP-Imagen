@@ -105,7 +105,7 @@ export function createPhoneConnect({getState,getContext,readLibrary,generateText
     validateImagePromptLayout(config.prompt,profile.kind);
     if(!structured)config.prompt=normalizeImagePrompt(config.prompt);
     const markerPrompt=config.prompt;
-    if(records.size){config.prompt=insertVisibleAppearance(config.prompt,records,{headOnly:!!scrapbook});if(!scrapbook)config.prompt=insertSkinAppearance(config.prompt,records,markerPrompt);}
+    if(records.size){if(!scrapbook)config.prompt=insertSkinAppearance(config.prompt,records,markerPrompt);config.prompt=insertVisibleAppearance(config.prompt,records,{headOnly:!!scrapbook});}
     if(/\[\[NESS_(?:VIS|SKIN)\b/i.test(config.prompt))throw Error('Режиссёр оставил нераспознанную метку внешности. Картинка не отправлена.');
     validateImagePromptLayout(config.prompt,profile.kind);
     ensure();

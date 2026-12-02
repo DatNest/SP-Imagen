@@ -1080,6 +1080,7 @@ async function previewFinalPrompt(config, origin) {
  const scroll=ui.el('div',undefined,panel);scroll.setAttribute('data-review-scroll','');
  const tools=ui.el('div',undefined,scroll,'ness-prompt-toolbar');ui.el('span','✎ Готовое задание · можно редактировать',tools);
  ui.el('span',config.aspect_ratio+' · '+config.image_size,tools,'ness-badge');const counter=ui.el('span','',tools,'ness-badge');
+ if(Array.isArray(config.appearanceWarnings)&&config.appearanceWarnings.length){const warning=ui.el('div',undefined,scroll,'ness-warning');warning.setAttribute('role','status');ui.el('strong','Проверь открытые области',warning);for(const message of config.appearanceWarnings)ui.el('p',String(message),warning);}
  const field=ui.area('');field.setAttribute('data-final-prompt','');field.setAttribute('aria-label','Итоговый промпт');ui.field(scroll,'Итоговый промпт',field);
  const actions=ui.el('footer',undefined,panel);actions.setAttribute('data-review-actions','');
  const error=ui.el('p','',actions,'ness-error');error.setAttribute('data-error','');error.style.display='none';
@@ -2121,7 +2122,7 @@ for(const [id,entry] of Object.entries({...data.personas,...data.characters})){
  if(wardrobeById.has(id)||reviewed)lines.push('Confirmed wardrobe coverage: upper='+coverage.upper+'; lower='+coverage.lower+'. Preserve the listed garments and accessories. Do not invent additional garments for a confirmed uncovered region. Unknown is not uncovered.');
  const regional=partitionRegionalAppearance(e,coverage,v.sp_imagen_wardrobe_review?.mode||'sfw');
  if(hasConfiguredAppearanceViews(e)||hasSkinSelections(e.appearanceSkin)||Object.keys(regional.regions).length){
-  visibility.set(id,{base:e.base,name:e.name,promptName:e.promptName,aliases:e.aliases||[],ranges:e.appearanceRanges||[],selections:e.appearanceSelections||{},appearanceFormat:e.appearanceFormat||'tags',skinTags:e.appearanceSkin||{},regionTags:regional.regions});
+  visibility.set(id,{base:e.base,name:e.name,promptName:e.promptName,aliases:e.aliases||[],ranges:e.appearanceRanges||[],selections:e.appearanceSelections||{},appearanceFormat:e.appearanceFormat||'tags',skinTags:e.appearanceSkin||{},regionTags:regional.regions,reviewCoverage:coverage});
   lines.push('NESS_VIS character ID: '+id);
  }else lines.push('Fixed appearance: '+e.base);
  for(const [key,label] of [['nsfwChest','Chest anatomy, only if bare and visible'],['nsfwLowerFront','Lower front anatomy, only if bare and visible from the front'],['nsfwLowerBack','Lower rear anatomy, only if bare and visible from behind']])if(regional.legacy[key])lines.push(label+': '+regional.legacy[key]);
@@ -2394,8 +2395,12 @@ if(npcLanguage&&!experimental){
 if(visibility.size && profile?.parser?.options?.includeCharacters!==false){
  const baseMarkerPrompt=config.prompt;
  if(scrapbook)config.prompt=insertVisibleAppearance(config.prompt,visibility,{headOnly:true});
- else{config.prompt=insertVisibleAppearance(config.prompt,visibility);
- config.prompt=insertSkinAppearance(config.prompt,visibility,baseMarkerPrompt);}
+ else{
+ const warnings=[];
+ config.prompt=insertSkinAppearance(config.prompt,visibility,baseMarkerPrompt,{warnings});
+ config.prompt=insertVisibleAppearance(config.prompt,visibility);
+ if(warnings.length)config.appearanceWarnings=warnings;
+ }
 }
 if(scrapbook&&/\[\[NESS_(?:VIS|SKIN)\b/i.test(config.prompt))throw Error('Scrapbook: режиссёр оставил лишнюю служебную метку. Запусти подготовку заново.');
 // Personal composition rules are already included in the director's instructions.
@@ -2417,7 +2422,7 @@ const target=beforeChat[targetIndex];
 // without spending a second director call.
 rememberPostPrompts(st,targetIndex,{kind,finalPrompt:config.prompt});
 savePostDraft(st,targetIndex,{kind,stage:'prompt',final:{config:JSON.parse(JSON.stringify(config))}});
-if(v.sp_imagen_skip_prompt_preview===undefined?runtimeSettings.previewEnabled:v.sp_imagen_skip_prompt_preview!==true){
+if(config.appearanceWarnings?.length||(v.sp_imagen_skip_prompt_preview===undefined?runtimeSettings.previewEnabled:v.sp_imagen_skip_prompt_preview!==true)){
  progress.set('Проверка перед генерацией', 'Подтверди готовый промпт. Запрос на изображение ещё не отправлен.');
  const accepted=await previewFinalPrompt(config,{chat:beforeChat,id:beforeId,count:beforeCount,index:targetIndex,kind,message:target});
  if(!accepted){finished=true;progress.close();return 'Отправка отменена';}

@@ -66,7 +66,7 @@ test('Regional data still uses the established visibility replacement, never the
  const s=readFileSync(new URL('../runtime.js',import.meta.url),'utf8');
  assert.match(s,/regionTags:regional\.regions/);
  assert.match(s,/if\(regional\.legacy\[key\]\)lines\.push/);
- assert.match(s,/config\.prompt=insertSkinAppearance\(config\.prompt,visibility,baseMarkerPrompt\)/);
+ assert.match(s,/config\.prompt=insertSkinAppearance\(config\.prompt,visibility,baseMarkerPrompt,\{warnings\}\)/);
 });
 
 test('Review changes filter only the structured garment field and preserve accessories',()=>{
@@ -93,4 +93,36 @@ test('Current-scene assessment extends the existing composition request and acce
  assert.deepEqual(parseReviewAssessment(JSON.stringify({mood:'Calm',rating:'sfw',coverage:[{name:'Alex',upper:'covered',lower:'unknown'}]}),catalog),{mood:'Calm',rating:'sfw',coverage:[{name:'Alex',upper:'covered',lower:'unknown'}]});
  assert.equal(parseReviewAssessment('invalid',catalog),null);
  assert.equal(filterWardrobeForCoverage('{{blue sweater}}, ribbed cuffs, crew neck, watch',{upper:'uncovered',lower:'covered'}),'watch');
+});
+
+import {insertVisibleAppearance} from '../appearance-visibility.js';
+test('Confirmed review, regional assignment, marker compilation and preview diagnostics are independent',()=>{
+ const coverage={upper:'uncovered',lower:'covered'};
+ const source={nsfwChest:'region A',nsfwLowerFront:'region B'};
+ const regional=partitionRegionalAppearance(source,coverage,'nsfw');
+ const records=new Map([['alex',{name:'Alex',base:'brown hair',regionTags:regional.regions,reviewCoverage:coverage,skinTags:{}}]]);
+ const compile=(raw)=>{const warnings=[];const prompt=insertVisibleAppearance(insertSkinAppearance(raw,records,raw,{warnings}),records);return {prompt,warnings};};
+ const missing=compile('1boy | boy, Alex, [[NESS_VIS:alex:upper_front]], watch');
+ assert.equal(missing.prompt.includes('region A'),false);
+ assert.equal(missing.warnings.length,1);
+ const invisible=compile('1boy | boy, Alex, [[NESS_VIS:alex:upper_front]], [[NESS_SKIN:alex:none]], watch');
+ assert.equal(invisible.prompt.includes('region A'),false);
+ assert.equal(invisible.warnings.length,1);
+ const visible=compile('1boy | boy, Alex, [[NESS_VIS:alex:upper_front]], [[NESS_SKIN:alex:upper_front]], watch');
+ assert.equal(visible.prompt.match(/region A/g).length,1);
+ assert.equal(visible.prompt.includes('region B'),false);
+ assert.deepEqual(visible.warnings,[]);
+ assert.equal(compile('1boy | boy, Alex, [[NESS_VIS:alex:head]], [[NESS_SKIN:alex:none]], watch').warnings.length,0);
+ assert.deepEqual(partitionRegionalAppearance(source,coverage,'sfw'),{regions:{},legacy:{}});
+ const rt=readFileSync(new URL('../runtime.js',import.meta.url),'utf8');
+ assert.match(rt,/reviewCoverage:coverage/);
+ assert.match(rt,/if\(config\.appearanceWarnings\?\.length\|\|/);
+});
+test('Ordinary exposed-skin markings recover only from explicit coverage and matching framing',()=>{
+ const record={name:'Alex',base:'brown hair',reviewCoverage:{upper:'uncovered',lower:'covered'},skinTags:{tags:[{id:'mark',text:'small shoulder scar'}],selections:{upper_front:['mark']}}};
+ const records=new Map([['alex',record]]);
+ const compile=raw=>insertVisibleAppearance(insertSkinAppearance(raw,records,raw),records);
+ assert.match(compile('1boy | boy, Alex, [[NESS_VIS:alex:upper_front]], watch'),/small shoulder scar/);
+ assert.doesNotMatch(compile('1boy | boy, Alex, [[NESS_VIS:alex:head]], watch'),/small shoulder scar/);
+ assert.doesNotMatch(compile('1boy | boy, Alex, [[NESS_VIS:alex:upper_front]], [[NESS_SKIN:alex:none]], watch'),/small shoulder scar/);
 });
