@@ -25,6 +25,7 @@ import { defaultTextApiSettings, generateTextCompletion, listSillyTavernProfiles
 import { OFFICIAL_NOVELAI_ORIGIN, directTextOrigin, officialNovelAIEndpoint } from './security-network.js';
 
 const EXTENSION_KEY = 'spImagen';
+const SP_IMAGEN_FOLDER = new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
 // Change with every extension build. Including packaged hashes also detects changed shipped instructions.
 const SP_IMAGEN_BUNDLE_VERSION = '2.9.89';
 const PROFILE_LABELS = {
@@ -1289,7 +1290,7 @@ function openHub(page = 'home') {
             const status=document.createElement('small');status.setAttribute('role','status');
             button('Подключить телефон',section,()=>{try{
                 const st=context(),phone=st.extensionSettings.glassphone;
-                const folder=new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
+                const folder=SP_IMAGEN_FOLDER;
                 if(!folder||!phone)throw Error('Сначала установи и открой настройки телефона.');
                 if(!window.confirm('Выбрать SP Imagen для картинок телефона, сбросить ручную модель и отключить Booru / внешний блок?'))return;
                 settings();configurePhone(phone,folder);st.saveSettingsDebounced?.();
