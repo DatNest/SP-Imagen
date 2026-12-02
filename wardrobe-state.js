@@ -25,16 +25,19 @@ export function wardrobeCoverage(value){
   if(both.test(part)){u=true;l=true;continue;}
   const a=upper.test(part),b=lower.test(part);
   if(a||b){u||=a;l||=b;continue;}
-  if(!accessory.test(part))uncertain=true;
+  if(!accessory.test(part)||/\b(?:with|and|plus)\b|(?:\sи\s|\sс\s)/iu.test(part))uncertain=true;
  }
  return {upper:u?'covered':uncertain||!parts.length?'unknown':'uncovered',lower:l?'covered':uncertain||!parts.length?'unknown':'uncovered'};
 }
 // Only explicit, named records are classified; no row is not a blank row.
 export function readReviewedWardrobe(text){
  const result=new Map();
+ let current=null;
+ const flush=()=>{if(current){const value=normalizeRecordedWardrobe(current.parts.join('; ').trim());if(value!==null)result.set(current.name,value);current=null;}};
  for(const line of String(text||'').split(/\r?\n/)){
   const match=line.match(/^\s*(.+?)[_\s-]+outfit\s*[:：]\s*(.*?)\s*$/iu);
-  if(match){const name=match[1].trim(),value=normalizeRecordedWardrobe(match[2]);if(name&&value!==null)result.set(name,value);}
+  if(match){flush();current={name:match[1].trim(),parts:[match[2]]};}
+  else if(current&&line.trim())current.parts.push(line.trim());
  }
- return result;
+ flush();return result;
 }

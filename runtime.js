@@ -1,4 +1,5 @@
 import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe } from './wardrobe-state.js';
+import { findCharacter } from './character-identity.js';
 import { loadNessTheme, applyNessTheme, normalizeNessTheme, activeNessThemeForEditor, themeSettingsLocation, NESS_THEME_MODE_KEY, NESS_CUSTOM_THEME_KEY } from './theme-runtime.js';
 import { withOperationDeadline } from './operation-timeout.js';
 import { DEFAULT_CARD_WARDROBE, DEFAULT_PERSONA_WARDROBE, normalizeCardWardrobeSource, getCardPersonaWardrobe } from './wardrobe-card.js';
@@ -1982,6 +1983,10 @@ const data=loadMasterLibrary();
 const chosen=new Set(v.sp_imagen_present_ids||[]);
 const lines=[],visibility=new Map();
 const confirmedWardrobe=readReviewedWardrobe(v.sp_imagen_tracker_outfits);
+const directory=new Map(Object.entries({...data.personas,...data.characters}));
+const wardrobeById=new Map(),ambiguousWardrobe=new Set();
+for(const [name,wear] of confirmedWardrobe){const found=findCharacter(directory,{name});if(!found)continue;if(wardrobeById.has(found.id)&&wardrobeById.get(found.id)!==wear)ambiguousWardrobe.add(found.id);else wardrobeById.set(found.id,wear);}
+for(const id of ambiguousWardrobe)wardrobeById.delete(id);
 for(const [id,entry] of Object.entries({...data.personas,...data.characters})){
  if(!chosen.has(id))continue;
  const e=prepareBodyAppearance(entry);
@@ -1991,9 +1996,8 @@ for(const [id,entry] of Object.entries({...data.personas,...data.characters})){
  const subject=typeof e.subject==='string'?e.subject.trim().toLowerCase():'';
  if(['girl','boy','cat','dog','other'].includes(subject))lines.push('Subject: '+subject);
  lines.push('Fixed appearance format: '+(e.appearanceFormat==='prose'?'prose description':'comma-separated tags'));
- const names=[e.name,e.promptName,...(e.aliases||[])].filter(n=>typeof n==='string'&&n.trim()).map(n=>n.normalize('NFKC').toLowerCase().replace(/ё/g,'е').trim());
- const matching=[...confirmedWardrobe].filter(([name])=>names.includes(name.normalize('NFKC').toLowerCase().replace(/ё/g,'е').trim()));
- if(matching.length===1){const coverage=wardrobeCoverage(matching[0][1]);lines.push('Confirmed wardrobe coverage: upper='+coverage.upper+'; lower='+coverage.lower+'. Preserve the listed garments and accessories; never invent additional garments from an absent or explicitly empty wardrobe.');}
+ const coverage=wardrobeCoverage(wardrobeById.get(id));
+ if(wardrobeById.has(id))lines.push('Confirmed wardrobe coverage: upper='+coverage.upper+'; lower='+coverage.lower+'. Preserve the listed garments and accessories. Do not invent additional garments for a confirmed uncovered region. Unknown is not uncovered.');
  if(hasConfiguredAppearanceViews(e)||hasSkinSelections(e.appearanceSkin)){
   visibility.set(id,{base:e.base,name:e.name,promptName:e.promptName,aliases:e.aliases||[],ranges:e.appearanceRanges||[],selections:e.appearanceSelections||{},appearanceFormat:e.appearanceFormat||'tags',skinTags:e.appearanceSkin||{}});
   lines.push('NESS_VIS character ID: '+id);

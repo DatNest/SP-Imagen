@@ -36,3 +36,11 @@ test('Runtime carries the recorded empty state through history, review, and prep
  assert.match(s,/const confirmedWardrobe=readReviewedWardrobe/);
  assert.match(s,/Confirmed wardrobe coverage/);
 });
+
+test('Multi-line wardrobe does not classify an omitted continuation as empty',()=>{
+ const rows=readReviewedWardrobe('Alex_outfit: watch\nblue shirt\nRita_outfit:');
+ assert.equal(rows.get('Alex'),'watch; blue shirt');
+ assert.deepEqual(wardrobeCoverage(rows.get('Alex')),{upper:'covered',lower:'uncovered'});
+ assert.equal(rows.get('Rita'),'no clothing');
+ assert.deepEqual(wardrobeCoverage('unidentified ceremonial garment with watch'),{upper:'unknown',lower:'unknown'});
+});
