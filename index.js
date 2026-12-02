@@ -28,7 +28,7 @@ import { OFFICIAL_NOVELAI_ORIGIN, directTextOrigin, officialNovelAIEndpoint } fr
 const EXTENSION_KEY = 'spImagen';
 const SP_IMAGEN_FOLDER = new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
 // Change with every extension build. Including packaged hashes also detects changed shipped instructions.
-const SP_IMAGEN_BUNDLE_VERSION = '2.9.89';
+const SP_IMAGEN_BUNDLE_VERSION = '2.9.90';
 const PROFILE_LABELS = {
     sp_ness_snapshot_director: 'Snapshot',
     sp_ness_comic_director: 'Comic',

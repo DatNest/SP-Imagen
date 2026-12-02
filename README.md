@@ -234,3 +234,13 @@ Tavern Helper, ExtBlocks и SillyImages для работы SP Imagen не тр�
 3. В телефоне выбери профиль «Телефон · автоматически» (или свой режиссёр) и стиль. Генерируй картинки как обычно.
 
 Совместимость реализована на стороне SP Imagen с существующим интерфейсом Phone-ST / Ness Fork; исходники телефона не меняются. Один режиссёрский запрос SP Imagen обрабатывает описание телефона, а не последние RP-посты. Промпты/галерея основного чата не меняются. Ключи остаются в SP Imagen, телефон видит только служебный индикатор подключения. Профиль и стиль выбираются для запроса без смены активных настроек SP Imagen. Референсы-аватарки не поддерживаются; используются совпавшие имена и алиасы библиотеки. Телефон может автоматически вызвать собственный текстовый API для отдельных товаров/контактов до вызова адаптера; выключение Booru / внешнего блока устраняет обычный лишний запрос, но не гарантирует это во всех сценариях. Изображения телефона сохраняются отдельно от галереи SP Imagen.
+
+
+### SP Imagen Connect — Phone-ST
+
+1. Configure the text model and image provider in SP Imagen.
+2. Open SP Imagen → Настройки → Подключить телефон. Confirm once, then reload SillyTavern.
+3. In the phone's image settings select **Phone — Social Media** and your preferred SP Imagen style.
+4. Generate images from the phone as usual. The RP post star menu remains independent; there is no mode to switch back.
+
+The shipped Phone director is visible for inspection in SP Imagen Profiles, but is available for generation only through the phone. Phone descriptions are authoritative; existing library and selected style are used per request. No phone source code is changed. The setup button disables the phone's separate Booru conversion and external image block; if manually re-enabled, the phone may make extra text requests before SP Imagen. Avatar image references and video/GIF generation are not implemented by this bridge. Some phone-side features, such as fitting, can reject requests before calling the bridge if their own required identity data is missing. Real browser/API integration should be verified before relying on the adapter for paid generation.
