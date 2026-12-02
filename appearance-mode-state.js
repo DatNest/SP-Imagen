@@ -13,6 +13,17 @@ export const NSFW_AREAS = Object.freeze({
   nsfwLowerFront:'Нижняя передняя анатомия',
   nsfwLowerBack:'Нижняя задняя анатомия'
 });
+// Read and write the original assigned strings, never infer an assignment from
+// catalogue membership. A deliberately cleared field is distinct from an absent field.
+export function readStoredRegionAssignments(entry){
+ return Object.fromEntries(Object.keys(NSFW_AREAS).filter(k=>typeof entry?.[k]==='string').map(k=>[k,entry[k]]));
+}
+export function writeStoredRegionAssignments(entry,values){
+ for(const [k,value] of Object.entries(readStoredRegionAssignments(values))){
+  if(value||Object.hasOwn(entry,k))entry[k]=value;
+ }
+ return entry;
+}
 // Identity comparisons ignore only non-printing format artifacts. The original
 // text and the first valid user ID are kept verbatim for edits and export.
 const key = s => String(s||'').trim().replace(/[,;\s]+$/,'').normalize('NFKC')

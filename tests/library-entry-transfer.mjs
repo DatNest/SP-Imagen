@@ -102,3 +102,14 @@ test('Import from a character locks the destination, never offers adding, and pr
  assert.ok(h.nodes.some(n=>n.label==='Добавить как новую'));
  assert.ok(h.nodes.some(n=>n.label==='Заменить существующую карточку'));
 });
+
+import {readStoredRegionAssignments,writeStoredRegionAssignments} from '../appearance-mode-state.js';
+test('Shared assignment persistence and entry export preserve explicit clears and exact strings',()=>{
+ const entry=structuredClone(card);
+ writeStoredRegionAssignments(entry,{nsfwChest:'detail A, detail B;',nsfwLowerFront:''});
+ assert.deepEqual(readStoredRegionAssignments(entry),{nsfwChest:'detail A, detail B;'});
+ writeStoredRegionAssignments(entry,{nsfwChest:''});
+ const roundTrip=parseEntryImport(JSON.stringify(createEntryExport('personas',entry))).entry;
+ assert.deepEqual(readStoredRegionAssignments(roundTrip),{nsfwChest:''});
+ assert.deepEqual(roundTrip.appearanceCatalog,card.appearanceCatalog);
+});

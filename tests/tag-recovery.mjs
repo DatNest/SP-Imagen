@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {auditLostTags,recoverLostTags} from '../tag-recovery.js';
+import {auditLostTags,recoverLostTags,restoreStoredAssignments} from '../tag-recovery.js';
 import {normalizeAppearanceCatalog} from '../appearance-board.js';
 import {createLibraryStore,LIBRARY_FILE,BACKUP_FILE} from '../library-persistence.js';
 import {readFileSync} from 'node:fs';
@@ -97,4 +97,35 @@ test('Saving the recovery draft uses the preserving path instead of remigrating 
  const src=readFileSync(new URL('../library-runtime.js',import.meta.url),'utf8');
  assert.match(src,/draft=result.data;view.resetEditor\(\);recoveryPending=true/);
  assert.match(src,/saveMasterLibrary\(draft,baseline,\{preserveUserFields:recoveryPending\|\|pendingEntryTransfer\}\)/);
+});
+
+test('Current catalogue-only entries are visible to the integrity audit without historical data',()=>{
+ const c=catalog();c.tags=[];c.modes.nsfw.tags=[{id:'a1',text:'detail A'},{id:'a2',text:'detail B'}];
+ const current=make({name:'Example',base:'blue eyes',appearanceCatalog:c,nsfwChest:'detail A'});
+ const report=auditLostTags(current);
+ assert.equal(report.rows.find(x=>x.text==='detail B').status,'unassigned');
+ assert.equal(report.assignmentRepairs.length,0);
+});
+test('Recovery of an exact stored assignment is opt-in and preserves IDs and original catalogue',()=>{
+ const c=catalog();c.modes.nsfw.tags=[{id:'a1',text:'detail A'},{id:'a2',text:'detail B'}];
+ const current=make({name:'Example',base:'blue eyes',appearanceCatalog:c});
+ const old=make({name:'Example',base:'blue eyes',nsfwChest:'detail A, detail B;'});
+ const report=auditLostTags(current,[old]);
+ assert.equal(report.assignmentRepairs.length,1);
+ const result=restoreStoredAssignments(current,report);
+ assert.equal(result.restored,1);
+ assert.deepEqual(result.data.characters.a,{...current.characters.a,nsfwChest:'detail A, detail B;'});
+ assert.equal(current.characters.a.nsfwChest,undefined);
+ assert.equal(restoreStoredAssignments(result.data,report).restored,0);
+});
+test('Assignment recovery respects empty fields, conflicting backups and unrelated identities',()=>{
+ const c=catalog();c.modes.nsfw.tags=[{id:'a1',text:'detail A'},{id:'a2',text:'detail B'}];
+ const current=make({name:'Example',base:'blue eyes',appearanceCatalog:c});
+ const old=make({name:'Example',base:'blue eyes',nsfwChest:'detail A'});
+ assert.equal(auditLostTags(current,[old,make({name:'Example',base:'blue eyes',nsfwChest:''})]).assignmentRepairs.length,0);
+ assert.equal(auditLostTags(current,[old,make({name:'Example',base:'blue eyes',nsfwChest:'detail B'})]).assignmentRepairs.length,0);
+ assert.equal(auditLostTags(current,[make({name:'Other',base:'blue eyes',nsfwChest:'detail A'})]).assignmentRepairs.length,0);
+ assert.equal(auditLostTags(current,[make({name:'Example',base:'blue eyes',nsfwChest:'missing text'})]).assignmentRepairs.length,0);
+ current.characters.a.nsfwChest='';
+ assert.equal(auditLostTags(current,[old]).assignmentRepairs.length,0);
 });

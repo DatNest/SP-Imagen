@@ -8,7 +8,8 @@ import { createAppearanceBoard, normalizeSkinTags, normalizeAppearanceSections, 
 import { openCharacterIconEditor } from './character-icon-editor.js';
 import { LEGACY_BODY_FIELDS, prepareBodyAppearance } from './legacy-body-migration.js';
 import { applyCommittedIcon } from './library-persistence.js';
-import { auditLostTags, recoverLostTags, RECOVERY_MODES } from './tag-recovery.js';
+import { auditLostTags, recoverLostTags, restoreStoredAssignments, RECOVERY_MODES } from './tag-recovery.js';
+import { readStoredRegionAssignments, writeStoredRegionAssignments } from './appearance-mode-state.js';
 import { bulkTagState, setBulkTag, deleteLibraryRecords } from './library-bulk-actions.js';
 import { ENTRY_MAX_BYTES, createEntryExport, parseEntryImport, applyEntryImport } from './library-entry-transfer.js';
 // Generated from NESS_GEN2_STUDIO/modules.
@@ -726,7 +727,7 @@ async function openLibraryEditor(){
    if(migrated?.legacyBodyArchive)entry.legacyBodyArchive=migrated.legacyBodyArchive;
    if(migrated)for(const key of Object.keys(LEGACY_BODY_FIELDS))if(!Object.hasOwn(migrated,key))delete entry[key];
    const {ranges,selections,skin,sections,catalog,nsfw}=visibility.value;
-   if(nsfw)for(const key of Object.keys(NSFW_PRESETS))if(nsfw[key]||Object.hasOwn(entry,key))entry[key]=String(nsfw[key]||'');
+   if(nsfw)writeStoredRegionAssignments(entry,nsfw);
    if(skin.tags.length||skin.sections.length||entry.appearanceSkin)entry.appearanceSkin=skin;
    if(sections.length||entry.appearanceSections)entry.appearanceSections=sections;
    entry.appearanceCatalog=catalog;
@@ -770,6 +771,21 @@ async function openLibraryEditor(){
    const totals=Object.fromEntries(['missing','elsewhere','unassigned','assigned'].map(k=>[k,report.rows.filter(x=>x.status===k).length]));
    el('p','Отсутствуют: '+totals.missing+' · В другом режиме: '+totals.elsewhere+' · Без назначения: '+totals.unassigned+' · Уже назначены: '+totals.assigned,dialog.body,'ness-note');
    el('p','Проверено копий: '+report.backupCount+(report.skipped?' · Не прочитано: '+report.skipped:'')+'. Старые удалённые теги тоже могут попасть в список. Ничего не выбрано автоматически.',dialog.body,'ness-note');
+   if(report.assignmentRepairs.length){
+    el('p','В копиях найдены прежние назначения: '+report.assignmentRepairs.length+'. Будут восстановлены только отсутствующие поля с уже существующими тегами. Неясные и явно очищенные поля не изменятся.',dialog.body,'ness-note');
+    const restore=button('Восстановить прежние назначения ('+report.assignmentRepairs.length+')',dialog.body,()=>{
+     if(busy||done)return;
+     try{
+      if(masterLibraryRaw()!==baseline)throw Error('Библиотека изменилась. Открой редактор заново.');
+      const result=restoreStoredAssignments(draft,report);
+      if(!result.restored){status('Назначения уже восстановлены или изменились.');return;}
+      editor?.visibility?.closeBoard?.();editor=null;draft=result.data;view.resetEditor();recoveryPending=true;
+      changed(true);renderTags();renderList();dialog.finish();
+      status('Восстановлено назначений: '+result.restored+'. Нажми «Сохранить».');
+     }catch(e){status(e.message);}
+    },'quiet');
+    restore.title='Восстановить сохранённые в резервной копии назначения без изменения текста и порядка тегов';
+   }
    const controls=el('div',undefined,dialog.body,'ness-recovery-controls');
    const query=input('');query.placeholder='Имя или тег';query.setAttribute('aria-label','Поиск потерянных тегов');controls.appendChild(query);
    const filter=choice([['missing','Отсутствующие'],['elsewhere','В другом режиме'],['unassigned','Без назначения'],['assigned','Уже назначенные'],['all','Все результаты']],'missing');filter.setAttribute('aria-label','Состояние тегов');controls.appendChild(filter);
@@ -1110,7 +1126,7 @@ async function openLibraryEditor(){
   let appearanceEdited=false;
   const markAppearanceEdited=()=>{appearanceEdited=true;changed();};
   const appearanceEntry=prepareBodyAppearance(entry);
-  const nsfwState=Object.fromEntries(Object.keys(NSFW_PRESETS).map(k=>[k,String(entry[k]||'')]));
+  const nsfwState={...Object.fromEntries(Object.keys(NSFW_PRESETS).map(k=>[k,''])),...readStoredRegionAssignments(entry)};
   let appearanceState={
     base:fields.base.value,
     ranges:normalizeAppearanceRanges(fields.base.value,entry.appearanceRanges),
@@ -1431,6 +1447,6 @@ async function openLibraryEditor(){
 }
 
 // Module: library_exports
-return {bundleVersion:'2.9.92',openLibraryEditor,openFirstVisibleRecordForGuide:()=>guideOpenFirstRecord(),routeImages,utilities:{loadMasterLibrary,saveMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw,restoreLibraryBodyFields}};
+return {bundleVersion:'2.9.93',openLibraryEditor,openFirstVisibleRecordForGuide:()=>guideOpenFirstRecord(),routeImages,utilities:{loadMasterLibrary,saveMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw,restoreLibraryBodyFields}};
 
 }
