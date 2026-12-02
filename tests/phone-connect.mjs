@@ -63,3 +63,30 @@ test('Connect is opt-in phone settings, separate file storage, no chat gallery p
  const bridge=readFileSync(new URL('../phone-adapter.js',import.meta.url),'utf8');
  assert.doesNotMatch(bridge,/chatMetadata|\.publish\(|\.saveMetadata\(/);
 });
+
+
+import {phoneDirectorProfile,phoneDirectorPrompt,PHONE_DIRECTOR_NAME} from '../phone-director.js';
+import {generationFormats,baseKindFor,profileById} from '../profiles.js';
+test('Phone-only default is a shipped director and never a post menu/gallery profile',()=>{
+ const state=make(),p=phoneDirectorProfile('9:16');
+ assert.equal(p.id,PHONE_PROFILE);assert.equal(p.name,PHONE_DIRECTOR_NAME);
+ assert.equal(p.builtIn,true);assert.equal(p.externalOnly,true);assert.equal(p.structured,true);
+ assert.equal(phoneSettings(state).connectionProfiles[0].name,PHONE_DIRECTOR_NAME);
+ for(const visibleOnly of [true,false])assert.ok(!generationFormats(state,{visibleOnly}).some(p=>p.id===PHONE_PROFILE));
+ assert.equal(profileById(state,PHONE_PROFILE),null);assert.equal(baseKindFor(state,PHONE_PROFILE),null);
+ assert.match(phoneDirectorPrompt('9:16'),/aspect_ratio "9:16"/);
+ for(const phrase of ['photographer','recipient','Stick','Memes','Catalog item','characters: []','NESS_VIS','exact supplied caption'])assert.ok(p.directorPrompt.toLowerCase().includes(phrase.toLowerCase()),phrase);
+ const src=readFileSync(new URL('../index.js',import.meta.url),'utf8');
+ assert.match(src,/phoneLabel\.textContent='Только телефон'/);
+ assert.match(src,/area\.value=phoneDirectorPrompt\(\)/);
+});
+test('Phone default sends its own asset prompt, not Snapshot chronology; neutral facade avoids forced Booru',async()=>{
+ const state=make(),ctx={chat:[],chatId:'test'};let sys,cfg;
+ const api=createPhoneConnect({getState:()=>state,getContext:()=>ctx,readLibrary:async()=>({}),generateText:async(id,m)=>{assert.equal(id,PHONE_PROFILE);sys=m[0].content;return output();},generateImage:async(c)=>{cfg=c;return {src:'ok'};}});
+ assert.equal(api.getSettings().apiType,'sp-imagen');
+ await api.generate('Catalog item only: mug',null,null,{providerSettings:api.getSettings(),aspectRatio:'9:16'});
+ assert.match(sys,/PHONE — SOCIAL MEDIA DIRECTOR/);
+ assert.doesNotMatch(sys,/Create one cinematic still near the latest established state/);
+ assert.match(sys,/aspect_ratio "9:16"/);
+ assert.equal(cfg.kind,PHONE_PROFILE);assert.equal(cfg.aspect_ratio,'9:16');assert.equal(state.novelai.activeStyleId,'one');
+});
