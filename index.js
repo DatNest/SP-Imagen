@@ -1,3 +1,4 @@
+import { PHONE_DIRECTOR_NAME, phoneDirectorPrompt } from './phone-director.js';
 import { BRIDGE_KEY, createPhoneConnect, exposePhoneSettings, configurePhone } from './phone-adapter.js';
 import { startQuickGuide, stopQuickGuide, makeGuideSteps, addFieldHelp } from './onboarding.js';
 import { resolveImageStyle } from './image-style-selection.js';
@@ -462,6 +463,12 @@ function openPromptJsonTransfer() {
 function builtInDirectorTemplates(){
     return Object.fromEntries(Object.keys(PROFILE_LABELS).map(key=>[key,experimentalDirectorPrompt(key.replace(/^sp_ness_(snapshot|comic|story_page)_director$/,'$1'))]));
 }
+function openPhoneDirectorPrompt(){
+    const {dialog,close}=shell('SP Imagen · '+PHONE_DIRECTOR_NAME+' (только чтение)','spi-prompt-window',{back:true});
+    const area=document.createElement('textarea');area.value=phoneDirectorPrompt();area.readOnly=true;area.spellcheck=false;area.setAttribute('aria-label','Встроенный промпт телефона');
+    const note=document.createElement('p');note.className='spi-status';note.textContent='Этот режиссёр работает только при запросе из телефона. Формат изображения передаёт телефон. Обычная генерация не переключается.';
+    const actions=document.createElement('div');actions.className='spi-dialog-actions';button('Закрыть',actions,close,true);dialog.append(note,area,actions);
+}
 function openPromptWindow(name) {
     const prompt = builtInDirectorTemplates()[name];
     if (!prompt) return toastr.error(`Профиль ${PROFILE_LABELS[name] || name} не найден.`, 'SP Imagen');
@@ -528,6 +535,14 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
             'Создаётся НОВЫЙ независимый профиль, который не заменяет '+label+'. Он получит собственную строку в выборе по звёздочке и отдельную галерею.\n\nИзмени скопированную инструкцию и сохрани. Сразу после сохранения новый профиль доступен для генерации, если включено «Показывать по ✧». Исходный '+label+' продолжает работать без изменений. У копии можно отдельно задать число RP-постов, передаваемые источники и правила разбора.\n\nСохраняй JSON-схему и её поля: расширение само собирает секции персонажей, бабблы и Text:.');
         row.append(head,actions);list.append(row);
     }
+    const phoneRow=document.createElement('div');phoneRow.className='spi-prompt-row spi-profile-card';
+    const phoneHead=document.createElement('div');phoneHead.className='spi-profile-card-head';
+    const phoneTitle=document.createElement('strong');phoneTitle.textContent=PHONE_DIRECTOR_NAME;
+    const phoneLabel=document.createElement('small');phoneLabel.textContent='Только телефон';phoneHead.append(phoneTitle,phoneLabel);
+    const phoneHelp=document.createElement('p');phoneHelp.className='spi-profile-hint';phoneHelp.textContent='Встроенный режиссёр для фотографий, аватарок, мемов и стикеров телефона. В меню звёздочки не появляется.';
+    const phoneActions=document.createElement('div');phoneActions.className='spi-dialog-actions spi-profile-card-actions';
+    button('Просмотр',phoneActions,()=>openPhoneDirectorPrompt()).classList.add('spi-profile-action');
+    phoneRow.append(phoneHead,phoneHelp,phoneActions);list.append(phoneRow);
     scroll.append(list);
     heading('Собственные профили генерации',scroll);
     const profileHint=document.createElement('p');profileHint.className='spi-profile-hint';
@@ -1285,7 +1300,7 @@ function openHub(page = 'home') {
             const section=hubMenuGroup(body,'Подключение');
             const help=document.createElement('p');help.textContent='Один раз подключи любой Кошка-телефон или Ness Fork. Телефон описывает снимок, SP Imagen составляет промпт и рисует с твоей библиотекой и стилем.';section.append(help);
             const steps=document.createElement('ol');
-            for(const line of ['Настрой текстовую модель и художника в SP Imagen.','Нажми «Подключить телефон» ниже.','В настройках картинок телефона выбери профиль (по умолчанию «Телефон · автоматически») и свой стиль.','Создавай фотографии как обычно. Ничего больше настраивать не нужно.']){const li=document.createElement('li');li.textContent=line;steps.append(li);}section.append(steps);
+            for(const line of ['Настрой текстовую модель и художника в SP Imagen.','Нажми «Подключить телефон» ниже.','В настройках картинок телефона выбери профиль (по умолчанию «Phone — Social Media») и свой стиль.','Создавай фотографии как обычно. Для звёздочки ничего переключать обратно не нужно.']){const li=document.createElement('li');li.textContent=line;steps.append(li);}section.append(steps);
             const note=document.createElement('small');note.textContent='Кнопка выбирает SP Imagen в телефоне, сбрасывает ручную модель на авто и отключает Booru / внешний блок. Ключи и код телефона не меняются. Референсы-аватарки не поддерживаются; внешность берётся из библиотеки. Если телефон открыт, перезагрузи страницу после подключения.';section.append(note);
             const status=document.createElement('small');status.setAttribute('role','status');
             button('Подключить телефон',section,()=>{try{

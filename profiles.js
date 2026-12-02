@@ -1,6 +1,8 @@
 // Independent director profiles + globally active extra director rules.
 import { EXPERIMENTAL_DIRECTOR_IDS } from './experimental-director.js';
-// Built-in Snapshot / Comic / Story Page remain immutable generation choices.
+// Built-in Snapshot / Comic / Story Page remain immutable post-generation choices.
+// Phone — Social Media is a shipped external-only profile in phone-director.js;
+// it must never enter generationFormats or the post gallery registry.
 export const PROFILE_KINDS=Object.freeze({snapshot:'Snapshot',comic:'Comic',story_page:'Story Page'});
 export const BUILTIN_KINDS=Object.freeze(Object.keys(PROFILE_KINDS));
 export const PROFILE_SWITCHES=Object.freeze({
