@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {PHONE_PROFILE,BRIDGE_KEY,phoneSettings,exposePhoneSettings,configurePhone,createPhoneConnect,phoneRatio} from '../phone-adapter.js';
+import {normalizeNovelAISettings,defaultNovelAISettings} from '../novelai.js';
+import {normalizeNaisteraSettings} from '../naistera.js';
+import {normalizeStylePresets,presetFromSettings} from '../generation-presets.js';
+import {generateImageWithRetry} from '../src/pipeline.js';
+import {resolveActiveProvider,validateSettings} from '../src/providers.js';
+import {getSettings} from '../src/settings.js';
+import {saveImageToFile} from '../src/utils.js';
+
+const make=()=>normalizeStylePresets({imageProvider:'novelai',novelai:normalizeNovelAISettings({...defaultNovelAISettings(),apiKey:'PRIVATE_TOKEN',styles:[{id:'one',name:'One',value:'watercolor'},{id:'two',name:'Two',value:'ink'}],activeStyleId:'one'}),naistera:normalizeNaisteraSettings({apiKey:'PROXY_PRIVATE'}),customProfiles:[]});
+const output=(characters=[])=>JSON.stringify({schema:'sp-imagen-slots-v1',aspect_ratio:'1:1',opening:'illustration',scene:'close-up, bed, morning light',borders:'',characters,bubbles:[],lettering:[]});
+test('Phone reads live profiles and style names but never receives actual API credentials',()=>{
+ const state=make();exposePhoneSettings(state);
+ assert.equal(state.apiKey,'SP_IMAGEN_LOCAL_BRIDGE');
+ assert.equal(state.connectionProfiles[0].id,PHONE_PROFILE);
+ assert.equal(state.styles[1].name,'Two');
+ assert.ok(!JSON.stringify(phoneSettings(state)).includes('PRIVATE'));
+ assert.ok(!Object.keys(state).includes('apiKey'));
+ const saved=JSON.parse(JSON.stringify(state));assert.equal(saved.apiKey,undefined);assert.equal(saved.novelai.apiKey,'PRIVATE_TOKEN');
+ state.customProfiles.push({id:'custom_my_phone',name:'My phone',kind:'snapshot',directorPrompt:'my prompt'});
+ assert.ok(state.connectionProfiles.some(p=>p.id==='custom_my_phone'));
+ const phone={imageCfgKey:'other',imgTagMode:true,imageGenBlockKey:'external',imageGenModel:'stale',keep:123};
+ configurePhone(phone,'SP-Imagen');assert.equal(phone.imageCfgKey,'spImagen');assert.equal(phone.imageGenExtension,'SP-Imagen');assert.equal(phone.imgTagMode,false);assert.equal(phone.imageGenBlockKey,'');assert.equal(phone.imageGenModel,'');assert.equal(phone.imageGenProfileId,PHONE_PROFILE);assert.equal(phone.keep,123);
+ phone.imageGenProfileId='custom_my_phone';configurePhone(phone,'SP-Imagen');assert.equal(phone.imageGenProfileId,'custom_my_phone');
+});
+test('Both modular interfaces use the same director; selected style and ratio are request-local',async()=>{
+ const state=make();state.novelai.styles[1].preset=presetFromSettings(state,'naistera',{model:'novelai-v4.5',cfgScale:8});
+ const origin={chat:[],chatId:'test'},calls=[];
+ const api=createPhoneConnect({getState:()=>state,getContext:()=>origin,readLibrary:async()=>({characters:{aang:{name:'Aang',aliases:['Аанг'],base:'blue arrow tattoo',subject:'boy'},other:{name:'Clark',base:'black hair'}}}),generateText:async(id,messages)=>{calls.push({id,messages});return output([{subject:'boy',name:'Aang',appearance:'[[NESS_VIS:aang:head]]',wardrobe:'pajamas',action:'holding a mug'}]);},generateImage:async(config,options)=>{calls.push({config,options});return {src:'data:image/png;base64,abc'};},persistImage:async()=>'/user/images/sp-imagen-phone/phone.png'});
+ globalThis[BRIDGE_KEY]=api;
+ try{
+  const req={...getSettings(),activeStyleId:'two',spiDirectorId:PHONE_PROFILE};
+  assert.doesNotThrow(()=>validateSettings(req));assert.equal(resolveActiveProvider(req).supportsReferences(req),false);
+  assert.equal(await generateImageWithRetry('Aang selfie from yesterday',null,null,{providerSettings:req,aspectRatio:'9:16'}),'data:image/png;base64,abc');
+  assert.match(calls[0].messages[1].content,/Aang selfie from yesterday/);assert.doesNotMatch(calls[0].messages[1].content,/Clark/);
+  assert.match(calls[1].config.prompt,/blue arrow tattoo/);assert.doesNotMatch(calls[1].config.prompt,/NESS_VIS/);
+  assert.equal(calls[1].config.aspect_ratio,'9:16');assert.equal(calls[1].config.spImagenDirect.provider,'naistera');assert.equal(calls[1].config.spImagenDirect.style.value,'ink');assert.equal(calls[1].options.reuseSnapshot,true);
+  assert.equal(calls[1].config.spImagenDirect.settings.apiKey,undefined);
+  assert.equal(state.novelai.activeStyleId,'one');
+  await resolveActiveProvider(req).generate({prompt:'Aang selfie',style:null,options:{providerSettings:req,aspectRatio:'1:1'}});
+  assert.equal(calls.length,4);assert.match(await saveImageToFile('x'),/sp-imagen-phone/);
+ }finally{delete globalThis[BRIDGE_KEY];}
+});
+test('No paid image call after malformed director output, cancellation, invalid profile or changed chat',async()=>{
+ const state=make(),ctx={chat:[],chatId:'a'};let paid=0,mode='bad';
+ const api=createPhoneConnect({getState:()=>state,getContext:()=>ctx,readLibrary:async()=>({}),generateText:async()=>{if(mode==='changed')ctx.chatId='b';return mode==='bad'?'invalid':output();},generateImage:async()=>{paid++;return {src:'ok'};}});
+ const settings=api.getSettings();
+ await assert.rejects(api.generate('scene',null,null,{providerSettings:settings}));
+ mode='changed';await assert.rejects(api.generate('scene',null,null,{providerSettings:settings}),/Чат изменился/);
+ const ctrl=new AbortController();ctrl.abort();await assert.rejects(api.generate('scene',null,null,{providerSettings:settings,signal:ctrl.signal}),{name:'AbortError'});
+ await assert.rejects(api.generate('scene',null,null,{providerSettings:{...settings,spiDirectorId:'custom_deleted'}}),/удалён/);
+ await assert.rejects(api.generate('scene',null,null,{providerSettings:{}}),/другого генератора/);
+ assert.equal(paid,0);
+ assert.equal(phoneRatio('4:3'),'3:2');
+});
+test('Connect is opt-in phone settings, separate file storage, no chat gallery publication',()=>{
+ const src=readFileSync(new URL('../index.js',import.meta.url),'utf8');
+ assert.match(src,/configurePhone\(phone,folder\)/);assert.match(src,/'sp-imagen-phone'/);
+ assert.match(src,/window.confirm\('Выбрать SP Imagen/);
+ const bridge=readFileSync(new URL('../phone-adapter.js',import.meta.url),'utf8');
+ assert.doesNotMatch(bridge,/chatMetadata|\.publish\(|\.saveMetadata\(/);
+});
