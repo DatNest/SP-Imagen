@@ -28,7 +28,7 @@ import { OFFICIAL_NOVELAI_ORIGIN, directTextOrigin, officialNovelAIEndpoint } fr
 const EXTENSION_KEY = 'spImagen';
 const SP_IMAGEN_FOLDER = new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
 // Change with every extension build. Including packaged hashes also detects changed shipped instructions.
-const SP_IMAGEN_BUNDLE_VERSION = '2.9.93';
+const SP_IMAGEN_BUNDLE_VERSION = '2.9.94';
 const PROFILE_LABELS = {
     sp_ness_snapshot_director: 'Snapshot',
     sp_ness_comic_director: 'Comic',
@@ -1769,6 +1769,7 @@ globalThis[BRIDGE_KEY]=createPhoneConnect({
     getState:settings,getContext:context,
     readLibrary:async()=>{const raw=await libraryStore.refresh();return raw?JSON.parse(raw):{personas:{},characters:{}};},
     generateText,generateImage,
+    readWardrobe:async(endIndex)=>{const {utilities:u}=await getRuntime();const options=u.loadGen2Settings();return u.collectConfiguredRp('snapshot',options.wardrobe,options,endIndex,{chatOnly:true});},
     persistImage:async source=>{
         const match=String(source||'').match(/^data:image\/(png|jpe?g|webp);base64,([a-z\d+/=]+)$/i);
         if(!match)return source;

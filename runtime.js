@@ -197,7 +197,7 @@ function mayContainWardrobe(raw,settings){
    rule.type==='markers'&&Boolean(rule.namePrefix&&raw.includes(rule.namePrefix)||rule.blockStart&&raw.includes(rule.blockStart))
  ));
 }
-async function collectConfiguredRp(kind,settings,options=loadGen2Settings(),endIndex=null){
+async function collectConfiguredRp(kind,settings,options=loadGen2Settings(),endIndex=null,{chatOnly=false}={}){
  const st=SillyTavern.getContext(),history=st.chat||[],recent=[],wardrobe=new Map();
  const count=options.posts[kind];let warning='';
  const last=endIndex===null?history.length-1:Math.min(endIndex,history.length-1);
@@ -253,6 +253,8 @@ async function collectConfiguredRp(kind,settings,options=loadGen2Settings(),endI
   try{insertOutfits((await readConfiguredWardrobe(raw,settings)).pairs);}
   catch(e){warning='Гардероб: '+String(e?.message||e);}
  }
+ // Phone wardrobe is an opt-in snapshot of actual RP records, never card defaults.
+ if(chatOnly)return {recent,wardrobe,warning};
  // Facts written in the RP take precedence; card/persona outfit is a fallback.
  insertOutfits(getCardPersonaWardrobe(st,settings));
  // Custom literal boundaries can independently target the current card or persona.
