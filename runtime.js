@@ -19,6 +19,7 @@ import { rememberPostPrompts } from './post-prompt-state.js';
 import { normalizeAppearanceRules, normalizeAppearanceRanges, normalizeAppearanceSelections, appearanceVisibilityInstruction, insertVisibleAppearance, hasConfiguredAppearanceViews, resolveScrapbookAppearance } from './appearance-visibility.js';
 import { hasSkinSelections, skinAppearanceInstruction, insertSkinAppearance } from './appearance-board.js';
 import { prepareBodyAppearance } from './legacy-body-migration.js';
+import { withAutoRegionAssignments } from './appearance-mode-state.js';
 // Single resolver for editable system instructions. Original text lives in code-prompts.js.
 export function createSpImagenRuntime({ getExtension, getMediaSlots, libraryStore } = {}){
 const codePrompt = key => getExtension?.()?.getCodePrompt?.(key) || CODE_PROMPT_DEFAULTS[key] || '';
@@ -2110,7 +2111,9 @@ for(const [name,wear] of confirmedWardrobe){const found=findCharacter(directory,
 for(const id of ambiguousWardrobe)wardrobeById.delete(id);
 for(const [id,entry] of Object.entries({...data.personas,...data.characters})){
  if(!chosen.has(id))continue;
- const e=prepareBodyAppearance(entry);
+ // NSFW zones the user never set are filled from the NSFW catalogue, so
+ // catalogue anatomy reaches the prompt for the matching visible region.
+ const e=withAutoRegionAssignments(prepareBodyAppearance(entry));
  lines.push('CHARACTER: '+e.name);
  if(e.aliases?.length)lines.push('Aliases: '+e.aliases.join(', '));
  if(typeof e.promptName==='string'&&e.promptName.trim())lines.push('Prompt name: '+e.promptName.trim());

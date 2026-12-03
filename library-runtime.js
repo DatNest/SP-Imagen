@@ -9,7 +9,7 @@ import { openCharacterIconEditor } from './character-icon-editor.js';
 import { LEGACY_BODY_FIELDS, prepareBodyAppearance } from './legacy-body-migration.js';
 import { applyCommittedIcon } from './library-persistence.js';
 import { auditLostTags, recoverLostTags, restoreStoredAssignments, RECOVERY_MODES } from './tag-recovery.js';
-import { readStoredRegionAssignments, writeStoredRegionAssignments } from './appearance-mode-state.js';
+import { readStoredRegionAssignments, writeStoredRegionAssignments, autoRegionAssignments } from './appearance-mode-state.js';
 import { bulkTagState, setBulkTag, deleteLibraryRecords } from './library-bulk-actions.js';
 import { ENTRY_MAX_BYTES, createEntryExport, parseEntryImport, applyEntryImport } from './library-entry-transfer.js';
 // Generated from NESS_GEN2_STUDIO/modules.
@@ -727,7 +727,12 @@ async function openLibraryEditor(){
    if(migrated?.legacyBodyArchive)entry.legacyBodyArchive=migrated.legacyBodyArchive;
    if(migrated)for(const key of Object.keys(LEGACY_BODY_FIELDS))if(!Object.hasOwn(migrated,key))delete entry[key];
    const {ranges,selections,skin,sections,catalog,nsfw}=visibility.value;
-   if(nsfw)writeStoredRegionAssignments(entry,nsfw);
+   if(nsfw){
+    writeStoredRegionAssignments(entry,nsfw);
+    // A shown automatic zone becomes the user's own once appearance is saved,
+    // including one they emptied: '' must not be re-guessed on the next open.
+    for(const key of editor.autoNsfwZones||[])if(!Object.hasOwn(entry,key))entry[key]=String(nsfw[key]??'');
+   }
    if(skin.tags.length||skin.sections.length||entry.appearanceSkin)entry.appearanceSkin=skin;
    if(sections.length||entry.appearanceSections)entry.appearanceSections=sections;
    entry.appearanceCatalog=catalog;
@@ -1126,7 +1131,10 @@ async function openLibraryEditor(){
   let appearanceEdited=false;
   const markAppearanceEdited=()=>{appearanceEdited=true;changed();};
   const appearanceEntry=prepareBodyAppearance(entry);
-  const nsfwState={...Object.fromEntries(Object.keys(NSFW_PRESETS).map(k=>[k,''])),...readStoredRegionAssignments(entry)};
+  // Never-set NSFW zones show the same automatic split that generation uses,
+  // so the user sees it and can correct it like a manual assignment.
+  const autoNsfwZones=autoRegionAssignments(appearanceEntry);
+  const nsfwState={...Object.fromEntries(Object.keys(NSFW_PRESETS).map(k=>[k,''])),...autoNsfwZones,...readStoredRegionAssignments(entry)};
   let appearanceState={
     base:fields.base.value,
     ranges:normalizeAppearanceRanges(fields.base.value,entry.appearanceRanges),
@@ -1271,7 +1279,7 @@ async function openLibraryEditor(){
   const subjectDocs=el('a','Документация NovelAI: категории персонажей',promptTab,'ness-note');subjectDocs.href='https://docs.novelai.net/en/image/multiplecharacters/';subjectDocs.target='_blank';subjectDocs.rel='noopener noreferrer';
   const extra=Object.entries(entry).filter(([key,v])=>!fields[key]&&!Object.hasOwn(NSFW_PRESETS,key)&&!Object.hasOwn(LEGACY_BODY_FIELDS,key)&&key!=='aliases'&&key!=='appearanceFormat'&&key!=='libraryIconData'&&typeof v==='string');if(extra.length){const box=tabs.add('Дополнительно');for(const [key,value] of extra)fields[key]=field(box,key,area(value));}
   for(const e of Object.values(fields))if(e!==fields.base)e.oninput=changed;fields.name.oninput=()=>changed(true);
-  editor={id,group,fields,kind,aliases,visibility,appearanceFormat,bodyMigration:appearanceEntry,tagIds:new Set(draft.organizer.characters[id]?.tagIds||[]),original:cloneLibrary(entry),refreshMetaTags:renderHeaderTags,appearanceEdited:()=>appearanceEdited,clearAppearanceEdited:()=>{appearanceEdited=false;}};
+  editor={id,group,fields,kind,aliases,visibility,appearanceFormat,bodyMigration:appearanceEntry,autoNsfwZones:Object.keys(autoNsfwZones),tagIds:new Set(draft.organizer.characters[id]?.tagIds||[]),original:cloneLibrary(entry),refreshMetaTags:renderHeaderTags,appearanceEdited:()=>appearanceEdited,clearAppearanceEdited:()=>{appearanceEdited=false;}};
   view.showEditor(drawers);renderList();back.focus({preventScroll:true});
  }
  guideOpenFirstRecord = () => {

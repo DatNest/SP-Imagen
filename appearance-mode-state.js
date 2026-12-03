@@ -24,6 +24,52 @@ export function writeStoredRegionAssignments(entry,values){
  }
  return entry;
 }
+// Automatic NSFW areas. A zone the user has never set (absent field) is filled
+// from the NSFW catalogue by anatomy keywords. A zone with any stored string,
+// including a deliberately cleared '', is the user's decision and is never guessed.
+// Chips already placed in a stored zone are not guessed into another one.
+const AUTO_CHEST = /\b(?:nipples?|areol(?:a|ae|ar|as)|breasts?|bust|boobs?|tits?|chest|cleavage|underboob|sideboob)\b|(?<!\p{L})(?:сос(?:ок|ки|ков|кам|ками|ках)|ареол|груд)/iu;
+const AUTO_LOWER_FRONT = /\b(?:labia|labium|vulvar?|vulvas|clit(?:oris|oral)?|pubic|pubes|pubis|mons|genitals?|genitalia|pussy|vaginal?|penis|penile|cock|dick|shaft|glans|foreskin|testicles?|testes|scrotum|scrotal|balls|groin|crotch|happy trail|bikini line)\b|(?<!\p{L})(?:вульв|половы|лобок|лобк|клитор|влагалищ|член|мошонк|пах(?!\p{L}))/iu;
+const AUTO_LOWER_BACK = /\b(?:anus|anal|asshole|butt|buttocks?|ass|arse|bum|tailbone|coccyx|perineum|back dimples|dimples of venus)\b|(?<!\p{L})(?:ягодиц|анус|анальн|попа|попк|копчик)/iu;
+// Words that only describe genitals in an NSFW catalogue ("natural adult anatomy",
+// "balanced proportions"). Used only when the character also has lower-front chips.
+const AUTO_GENERIC_LOWER = /\b(?:anatom(?:y|ical)|genital|proportions?|contours?|folds?|asymmetry|curved?|curvature|external)\b/iu;
+export function guessNsfwAreas(text){
+ const value=String(text||'');
+ return [['nsfwChest',AUTO_CHEST],['nsfwLowerFront',AUTO_LOWER_FRONT],['nsfwLowerBack',AUTO_LOWER_BACK]].filter(([,re])=>re.test(value)).map(([id])=>id);
+}
+export function autoRegionAssignments(entry){
+ const tags=entry?.appearanceCatalog?.modes?.nsfw?.tags;
+ if(!Array.isArray(tags)||!tags.length)return {};
+ const stored=readStoredRegionAssignments(entry);
+ const missing=new Set(Object.keys(NSFW_AREAS).filter(k=>!Object.hasOwn(stored,k)));
+ if(!missing.size)return {};
+ const used=new Set(Object.values(stored).flatMap(v=>parseBaseTags(v).map(t=>key(t.text))));
+ const rows=[],seen=new Set();
+ let hasLowerFront=false;
+ for(const tag of tags){
+  const text=String(tag?.text??'').trim().replace(/[,;\s]+$/,'').trim().slice(0,1200);
+  const identity=key(text);
+  if(!identity||used.has(identity)||seen.has(identity))continue;
+  seen.add(identity);
+  const areas=guessNsfwAreas(text);
+  if(areas.includes('nsfwLowerFront'))hasLowerFront=true;
+  rows.push({text,areas,generic:!areas.length&&AUTO_GENERIC_LOWER.test(text)});
+ }
+ const out={};
+ for(const {text,areas,generic} of rows){
+  for(const area of generic&&hasLowerFront?['nsfwLowerFront']:areas){
+   if(!missing.has(area))continue;
+   (out[area]||=[]).push(text);
+  }
+ }
+ return Object.fromEntries(Object.entries(out).map(([k,v])=>[k,v.join(', ')]));
+}
+/** Non-mutating copy with never-set NSFW zones filled from the catalogue. */
+export function withAutoRegionAssignments(entry){
+ const auto=autoRegionAssignments(entry);
+ return Object.keys(auto).length?{...entry,...auto}:entry;
+}
 // Identity comparisons ignore only non-printing format artifacts. The original
 // text and the first valid user ID are kept verbatim for edits and export.
 const key = s => String(s||'').trim().replace(/[,;\s]+$/,'').normalize('NFKC')
