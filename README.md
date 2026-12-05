@@ -263,3 +263,8 @@ The existing marker compiler now processes skin decisions before expanding the b
 ### 2.9.93 — library assignment integrity
 
 The existing lost-tag audit now includes current catalogue-only tags without a backup. It offers an explicit bulk restore of previously stored assignments only when a matching character and exact existing catalogue tags can be verified and backups agree. Explicitly empty or conflicting assignments are not overwritten. Recovery uses the normal library draft and Save, preserving existing IDs, order, and unrelated records. No prompt, image generation, or skin visibility behavior changes.
+
+
+### 2.9.96 — Text model sampling overrides
+
+In SP Imagen → Текстовая модель, a separate optional ST Temperature overrides the selected connection profile's generation preset. Top P and optional Chat Completion frequency/presence penalties also apply per request. Blank values inherit the selected preset or the provider default; zero is an explicit value. ST uses its existing request service with the selected preset and local payload overrides, not global RP settings. The existing direct temperature, maximum token limit, and reasoning controls are preserved. Direct API sampling remains suppressed during manual reasoning to avoid incompatible requests. Actual sampler support depends on the model/provider; text completion profiles receive temperature and Top P, not chat penalties. The existing real-request parameter test exercises the same path.

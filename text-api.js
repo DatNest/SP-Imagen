@@ -1,9 +1,22 @@
 import { directTextOrigin, requireTrustedDirectEndpoint, credentialRequestOptions } from './security-network.js';
 
 export function defaultTextApiSettings() {
-    return { mode: 'st', profileId: '', endpoint: '', approvedOrigin: '', apiKey: '', model: '', temperature: 0.2, maxTokens: 16000, streaming: false, jsonMode: false, jailbreak: false, jailbreakText: '', reasoningMode: 'inherit', reasoningProtocol: 'auto', reasoningEffort: 'medium', reasoningBudget: 4096 };
+    return { mode: 'st', profileId: '', endpoint: '', approvedOrigin: '', apiKey: '', model: '', temperature: 0.2, stTemperature: null, topP: null, frequencyPenalty: null, presencePenalty: null, maxTokens: 16000, streaming: false, jsonMode: false, jailbreak: false, jailbreakText: '', reasoningMode: 'inherit', reasoningProtocol: 'auto', reasoningEffort: 'medium', reasoningBudget: 4096 };
 }
 
+// Optional numeric overrides: blank is inherited, not zero.
+export const TEXT_SAMPLING_FIELDS = Object.freeze({
+    stTemperature: {min:0,max:2,step:0.01,label:'Temperature'},
+    topP: {min:0,max:1,step:0.01,label:'Top P'},
+    frequencyPenalty: {min:-2,max:2,step:0.01,label:'Frequency penalty'},
+    presencePenalty: {min:-2,max:2,step:0.01,label:'Presence penalty'},
+});
+function optionalSamplingNumber(value,limits) {
+    if (value === null || value === undefined || typeof value === 'string' && !value.trim()) return null;
+    if (typeof value !== 'number' && typeof value !== 'string') return null;
+    const n=Number(value);
+    return Number.isFinite(n) && n>=limits.min && n<=limits.max ? n : null;
+}
 export function normalizeTextApiSettings(value) {
     const input = value && typeof value === 'object' ? value : {};
     const settings = { ...defaultTextApiSettings(), ...input };
@@ -14,6 +27,7 @@ export function normalizeTextApiSettings(value) {
     settings.approvedOrigin = String(settings.approvedOrigin || '').trim();
     settings.model = String(settings.model || '').trim();
     settings.temperature = Number(settings.temperature);
+    for (const [field,limits] of Object.entries(TEXT_SAMPLING_FIELDS)) settings[field]=optionalSamplingNumber(settings[field],limits);
     settings.maxTokens = Math.trunc(Number(settings.maxTokens));
     if (!Number.isFinite(settings.temperature) || settings.temperature < 0 || settings.temperature > 2) settings.temperature = 0.2;
     if (!Number.isInteger(settings.maxTokens) || settings.maxTokens < 1000 || settings.maxTokens > 100000) settings.maxTokens = 16000;
@@ -101,6 +115,22 @@ async function collectSillyTavernStream(response) {
     return text.trim();
 }
 
+// Send only explicit per-request overrides. The ST service merges them last,
+// after loading the connection profile's preset, without switching the RP chat.
+export function samplingRequestOptions(settings, profileKind = '') {
+    const s=normalizeTextApiSettings(settings), result={};
+    // Keep the existing direct-API reasoning compatibility rule.
+    if(s.mode==='direct' && s.reasoningMode!=='inherit')return result;
+    const temp=s.mode==='st'?s.stTemperature:s.temperature;
+    if(temp!==null)result.temperature=temp;
+    if(s.topP!==null)result.top_p=s.topP;
+    // OpenAI-style penalties are not interchangeable with textgen rep_pen.
+    if(s.mode==='direct'||profileKind==='openai'){
+        if(s.frequencyPenalty!==null)result.frequency_penalty=s.frequencyPenalty;
+        if(s.presencePenalty!==null)result.presence_penalty=s.presencePenalty;
+    }
+    return result;
+}
 async function generateWithSillyTavernProfile(context, settings, messages, signal) {
     if (!settings.profileId) throw new Error('Выбери отдельный профиль подключения SillyTavern для SP Imagen.');
     const service = await connectionService(context);
@@ -111,9 +141,9 @@ async function generateWithSillyTavernProfile(context, settings, messages, signa
     const selectedApi=profile&&service.validateProfile?.(profile);
     if(settings.reasoningMode!=='inherit'&&selectedApi?.selected!=='openai')
         throw new Error('Ручное reasoning через профиль ST поддержано только для Chat Completion. Выбери «Как в профиле» или прямой API.');
-    const overrides=reasoningRequestOptions(settings,profile,true);
+    const overrides={...samplingRequestOptions(settings,selectedApi?.selected),...reasoningRequestOptions(settings,profile,true)};
     const response = await service.sendRequest(settings.profileId, withManualJailbreak(settings,messages), settings.maxTokens, {
-        stream:settings.streaming, signal, extractData: true, includePreset: false, includeInstruct: true,
+        stream:settings.streaming, signal, extractData: true, includePreset: true, includeInstruct: true,
     },overrides);
     if(settings.streaming)return await collectSillyTavernStream(response);
     const content = typeof response === 'string' ? response : response?.content ?? response?.text;
@@ -201,15 +231,12 @@ export async function generateTextCompletion(input, messages, signal, context = 
     const settings = normalizeTextApiSettings(input);
     if (settings.mode === 'st') return await generateWithSillyTavernProfile(context, settings, messages, signal);
     validate(settings);
-    const options=reasoningRequestOptions(settings);
+    const options={...samplingRequestOptions(settings),...reasoningRequestOptions(settings)};
     const payload={model:settings.model,messages:withManualJailbreak(settings,messages),
         stream:settings.streaming,...options};
     if(settings.reasoningMode!=='inherit'&&reasoningProtocolFor(settings)==='openai')
         payload.max_completion_tokens=settings.maxTokens;
     else payload.max_tokens=settings.maxTokens;
-    // Reasoning models may reject temperature even when it is supported by
-    // their non-thinking sibling. Only send it without a manual reasoning override.
-    if(settings.reasoningMode==='inherit')payload.temperature=settings.temperature;
     // Explicit opt-in for compatible direct Chat Completions endpoints only.
     if(settings.jsonMode&&messages.some(m=>m.role==='system'&&String(m.content).includes('sp-imagen-slots-v1')))payload.response_format={type:'json_object'};
     const url=chatUrl(settings.endpoint);

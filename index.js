@@ -22,13 +22,13 @@ import { experimentalProfileFor, experimentalDirectorPrompt, scrapbookDirectorPr
 import { decidePromptUpdate } from './update-policy.js';
 import { NAISTERA_MODELS, NAISTERA_ORIGIN, normalizeNaisteraSettings, validateNaisteraSettings, checkNaisteraConnection, generateNaistera, publicNaisteraSettings } from './naistera.js';
 import { NOVELAI_MODELS, NOVELAI_MODEL_CHOICES, QUALITY_PRESETS, UC_PRESETS, ASPECT_POLICIES, V5_FULL_MODEL, MEDIUM_MODEL, novelAIModelControls, novelAIModelFromControls, NOVELAI_SAMPLERS, checkNovelAISubscription, defaultNovelAISettings, generateNovelAI, normalizeNovelAISettings, cfgValidationErrors } from './novelai.js';
-import { defaultTextApiSettings, generateTextCompletion, listSillyTavernProfiles, normalizeTextApiSettings, reasoningRequestOptions, testSillyTavernProfile, testTextApi } from './text-api.js';
+import { TEXT_SAMPLING_FIELDS, defaultTextApiSettings, generateTextCompletion, listSillyTavernProfiles, normalizeTextApiSettings, reasoningRequestOptions, testSillyTavernProfile, testTextApi } from './text-api.js';
 import { OFFICIAL_NOVELAI_ORIGIN, directTextOrigin, officialNovelAIEndpoint } from './security-network.js';
 
 const EXTENSION_KEY = 'spImagen';
 const SP_IMAGEN_FOLDER = new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
 // Change with every extension build. Including packaged hashes also detects changed shipped instructions.
-const SP_IMAGEN_BUNDLE_VERSION = '2.9.95';
+const SP_IMAGEN_BUNDLE_VERSION = '2.9.96';
 const PROFILE_LABELS = {
     sp_ness_snapshot_director: 'Snapshot',
     sp_ness_comic_director: 'Comic',
@@ -820,7 +820,21 @@ function openTextApiSettings({ back = false } = {}) {
     const tokenWrap = document.createElement('div'); tokenWrap.className = 'spi-token-row'; tokenWrap.append(token);
     button('Показать', tokenWrap, () => { token.type = token.type === 'password' ? 'text' : 'password'; tokenWrap.lastElementChild.textContent = token.type === 'password' ? 'Показать' : 'Скрыть'; });
     const tokenControl = formField(grid, 'API-ключ', tokenWrap, 'Не попадает в экспорты SP Imagen.');
-    const temperature = input(draft.temperature, 'number'); temperature.min = '0'; temperature.max = '2'; temperature.step = '0.1'; formField(grid, 'Temperature', temperature);
+    const temperature = input(draft.temperature, 'number'); temperature.min = '0'; temperature.max = '2'; temperature.step = '0.01'; formField(grid, 'Temperature · прямой API', temperature);
+    const sampling = {};
+    const samplingNotes = {
+      stTemperature:'Пусто — температура из выбранного пресета ST. Меньше — предсказуемее, больше — разнообразнее.',
+      topP:'Пусто — из пресета ST или по умолчанию API. Ограничивает выбор вероятных токенов.',
+      frequencyPenalty:'Пусто — наследовать. Уменьшает повторы слов. Для Chat Completion / совместимого API.',
+      presencePenalty:'Пусто — наследовать. Поощряет новые темы. Для Chat Completion / совместимого API.',
+    };
+    for(const [key,limits] of Object.entries(TEXT_SAMPLING_FIELDS)){
+      const control=input(draft[key]??'','number');
+      control.min=String(limits.min);control.max=String(limits.max);control.step=String(limits.step);
+      control.placeholder='Как в пресете / API';
+      formField(grid,limits.label+(key==='stTemperature'?' · профиль ST':''),control,samplingNotes[key]);
+      sampling[key]=control;
+    }
     const maxTokens = input(draft.maxTokens, 'number'); maxTokens.min = '1000'; maxTokens.max = '100000'; maxTokens.step = '1000'; formField(grid, 'Максимум токенов', maxTokens);
     const streaming=input('','checkbox');streaming.checked=draft.streaming;
     formField(grid,'Streaming · потоковый ответ',streaming,'Режиссёр получает готовый результат после завершения потока.');
@@ -838,13 +852,24 @@ function openTextApiSettings({ back = false } = {}) {
     const effortControl=formField(grid,'Уровень',reasoningEffort,'Доступные уровни зависят от конкретной модели.');
     const reasoningBudget=input(draft.reasoningBudget,'number');reasoningBudget.min='128';reasoningBudget.max='100000';reasoningBudget.step='128';
     const budgetControl=formField(grid,'Бюджет токенов',reasoningBudget,'Только прямой API OpenRouter.');
-    const readDraft = () => normalizeTextApiSettings({
-      ...draft,mode:mode.value,profileId:profile.value,endpoint:endpoint.value,apiKey:token.value,
-      model:model.value,temperature:Number(temperature.value),maxTokens:Number(maxTokens.value),
+    const readDraft = () => {
+      const overrides={};
+      for(const [key,control] of Object.entries(sampling)){
+        const limits=TEXT_SAMPLING_FIELDS[key],value=control.value.trim();
+        if(control.validity.badInput||value!==''&&(!Number.isFinite(Number(value))||Number(value)<limits.min||Number(value)>limits.max))
+          throw new Error(limits.label+': укажи число от '+limits.min+' до '+limits.max+' или оставь поле пустым.');
+        overrides[key]=value===''?null:Number(value);
+      }
+      if(mode.value==='direct'&&reasoningMode.value==='inherit'&&(temperature.value.trim()===''||temperature.validity.badInput||Number(temperature.value)<0||Number(temperature.value)>2))
+        throw new Error('Temperature: укажи число от 0 до 2.');
+      return normalizeTextApiSettings({
+      ...draft,...overrides,mode:mode.value,profileId:profile.value,endpoint:endpoint.value,apiKey:token.value,
+      model:model.value,temperature:temperature.value===''?draft.temperature:Number(temperature.value),maxTokens:Number(maxTokens.value),
       streaming:streaming.checked,jsonMode:jsonMode.checked,jailbreak:jailbreak.checked,jailbreakText:jailbreakText.value,
       reasoningMode:reasoningMode.value,reasoningProtocol:reasoningProtocol.value,
       reasoningEffort:reasoningEffort.value,reasoningBudget:Number(reasoningBudget.value)
-    });
+      });
+    };
     const approveTarget = next => {
         if (next.mode !== 'direct') return next;
         const origin = directTextOrigin(next.endpoint);
@@ -861,7 +886,11 @@ function openTextApiSettings({ back = false } = {}) {
         profileControl.parentElement.hidden = mode.value !== 'st';
         refreshProfilesButton.hidden = mode.value !== 'st';
         for (const control of [endpointControl, modelControl, tokenControl]) control.parentElement.hidden = mode.value !== 'direct';
-        temperature.parentElement.hidden=mode.value==='st'||reasoningMode.value!=='inherit';
+        const directSampling=mode.value==='direct'&&reasoningMode.value==='inherit';
+        temperature.parentElement.hidden=!directSampling;
+        sampling.stTemperature.parentElement.hidden=mode.value!=='st';
+        for(const key of ['topP','frequencyPenalty','presencePenalty'])
+          sampling[key].parentElement.hidden=mode.value==='direct'&&!directSampling;
         jailbreakControl.parentElement.hidden=!jailbreak.checked;
         protocolControl.parentElement.hidden=reasoningMode.value==='inherit';
         effortControl.parentElement.hidden=reasoningMode.value!=='effort';
