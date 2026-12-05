@@ -78,6 +78,5 @@ test('Shared text API receives both ordinary director and phone calls; UI saves 
  assert.match(phone,/await generateText\(profile\.id,/);
  assert.match(runtime,/extension\.generateText\(kind,messages,controller\.signal\)/);
  assert.match(source,/sampling\.stTemperature\.parentElement\.hidden=mode\.value!=='st'/);
- assert.match(source,/overrides\[key\]=value===''?\?null:Number\(value\)/.source.replace("''?","''")); // validated below by literal
  assert.ok(source.includes("overrides[key]=value===''?null:Number(value)"));
 });
