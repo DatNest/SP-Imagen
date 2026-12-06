@@ -1952,7 +1952,14 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
    }
    return actors;
   }});
-  refreshWardrobe=()=>wardrobeReview.refresh();
+  const wardrobeBuffer=createCastWardrobeBuffer();
+  const currentWardrobeCast=()=>buildApprovedDirectorCast(castChecks.filter(x=>x.cb.checked).map(x=>x.id),actorDirectory,npcEl.value);
+  refreshWardrobe=()=>{
+   const visible=wardrobeBuffer.refresh(outfEl.value,currentWardrobeCast());
+   if(visible!==outfEl.value)outfEl.value=visible;
+   wardrobeReview.refresh();
+  };
+  refreshWardrobe();
   let npcPending=false;
   npcSuggest.onclick=async()=>{
     if(done||npcPending)return;
@@ -2019,7 +2026,7 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
       stopViewportTracking();overlay.remove();previousFocus?.focus?.();resolve(status);
     };
     const reviewSnapshot=()=>({
-      scene:sceneEl.value,outfits:outfEl.value,composition:compEl.value,
+      scene:sceneEl.value,outfits:wardrobeBuffer.snapshot(outfEl.value),composition:compEl.value,
       npc:npcEl.value,castIds:castChecks.filter(x=>x.cb.checked).map(x=>x.id),
       manualMode,wardrobeReview:wardrobeReview.snapshot()
     });
@@ -2069,7 +2076,7 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
         vars.sp_imagen_present_ids=castChecks.filter(x=>x.cb.checked).map(x=>x.id);
         vars.sp_imagen_tracker_npcs=npcEl.value.trim();
         vars.sp_imagen_tracker_scene=sceneEl.value.trim();
-        vars.sp_imagen_tracker_outfits=outfEl.value.trim(); // может быть пустым!
+        vars.sp_imagen_tracker_outfits=approvedWardrobeText(outfEl.value,currentWardrobeCast()); // может быть пустым!
         vars.sp_imagen_wardrobe_review=wardrobeReview.snapshot();
         vars.sp_imagen_composition_wishes=compEl.value.trim();
         vars.sp_imagen_run_ticket='imagen_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);
@@ -2124,6 +2131,36 @@ function buildApprovedDirectorCast(presentIds,directory,npcText){
  return {active,actors,resolve,npc,listing:listing||'(No approved participants.)'};
 }
 const APPROVED_CAST_RULE='\n\nFINAL APPROVED CAST — STRICT PRIORITY\nAPPROVED IMAGE CAST is the complete, exclusive list of participants permitted in the illustration. This list overrides RP mentions, composition wishes, sample characters, dialogue and additional artistic rules about who appears. Show only approved characters/personas and explicitly confirmed NPCs. Do not depict anyone else, even as a background person, silhouette, reflection, body part, inset, unnamed extra or renamed NPC. Do not describe excluded participants in opening, scene, borders, character actions or speech bubbles. Reframe the established scene around the approved cast: choose a coherent crop, perspective, gesture and setting that work without excluded actors; omit interactions that require them instead of inventing a substitute or transferring their actions. Use the approved identity names; aliases refer to the same participant. Do not add a character solely because they are mentioned in RP. Keep the selected profile, artistic composition, continuity, text mode and output schema. If the approved list is empty, make an environment-only illustration with no character entries or speech bubbles.';
+// Wardrobe is keyed by its owner, not by whether the name occurs in RP.
+function splitCastWardrobe(text){
+ const source=String(text||'');
+ const headers=[...source.matchAll(/^[ \t]*([^\r\n]+?)[_ \t-]+outfit[ \t]*[:：][ \t]*/gimu)];
+ return headers.map((header,i)=>({
+  name:header[1].trim(),
+  wear:source.slice(header.index+header[0].length,headers[i+1]?.index??source.length).trim(),
+  raw:source.slice(header.index,headers[i+1]?.index??source.length).trim()
+ }));
+}
+function approvedWardrobeText(text,cast,transform=null){
+ if(!cast.active)return String(text||'');
+ return splitCastWardrobe(text).filter(row=>cast.resolve(row.name)).map(row=>{
+  const wear=transform?transform(row.name,row.wear):row.wear;
+  return wear===row.wear?row.raw:row.name+'_outfit: '+wear;
+ }).join('\n');
+}
+// Keep hidden wardrobe records in the review only so rechecking restores edits.
+function createCastWardrobeBuffer(){
+ let hidden=[];
+ return {
+  refresh(text,cast){
+   if(!cast.active)return String(text||'');
+   const records=[...hidden,...splitCastWardrobe(text)];
+   hidden=records.filter(row=>!cast.resolve(row.name));
+   return records.filter(row=>cast.resolve(row.name)).map(row=>row.raw).join('\n');
+  },
+  snapshot(text){return [...hidden.map(row=>row.raw),String(text||'').trim()].filter(Boolean).join('\n');}
+ };
+}
 function verifyApprovedDirectorCast(prompt,cast){
  if(!cast.active)return;
  const visual=String(prompt||'').split(/\r?\n[ \t]*\r?\nText:\s*/u)[0];
@@ -2142,8 +2179,8 @@ const data=loadMasterLibrary();
 const chosen=new Set(v.sp_imagen_present_ids||[]);
 const lines=[],visibility=new Map();
 const activeProfile=getExtension?.()?.getActiveProfile?.(v.sp_imagen_active_kind||'snapshot');
-const confirmedWardrobe=readReviewedWardrobe(activeProfile?.parser?.options?.includeWardrobe===false?'':v.sp_imagen_tracker_outfits);
 const directory=new Map(Object.entries({...data.personas,...data.characters}));
+const confirmedWardrobe=readReviewedWardrobe(activeProfile?.parser?.options?.includeWardrobe===false?'':approvedWardrobeText(v.sp_imagen_tracker_outfits,buildApprovedDirectorCast(v.sp_imagen_present_ids,directory,v.sp_imagen_tracker_npcs)));
 const wardrobeById=new Map(),ambiguousWardrobe=new Set();
 for(const [name,wear] of confirmedWardrobe){const found=findCharacter(directory,{name});if(!found)continue;if(wardrobeById.has(found.id)&&wardrobeById.get(found.id)!==wear)ambiguousWardrobe.add(found.id);else wardrobeById.set(found.id,wear);}
 for(const id of ambiguousWardrobe)wardrobeById.delete(id);
@@ -2363,8 +2400,9 @@ const reviewDirectory=new Map(reviewedRows.map(row=>[row.id,{name:row.name,alias
 const reviewForName=name=>{const match=findCharacter(reviewDirectory,{name});return match?reviewedRows.find(row=>row.id===match.id):null;};
 const reviewMode=v.sp_imagen_wardrobe_review?.mode==='nsfw'?'nsfw':'sfw';
 const transformWardrobe=(name,wear)=>{const row=reviewForName(name);return row?filterWardrobeForCoverage(wear,row.coverage):wear;};
-// Keep unrecognised user-entered lines intact. Only named wardrobe records have a reliable owner.
-if(filteredSource['CURRENT WARDROBE'])filteredSource['CURRENT WARDROBE']=filteredSource['CURRENT WARDROBE'].replace(/^(.*?)[_\s-]+outfit\s*[:：][ \t]*(.*(?:\r?\n(?![^\r\n]*[_\s-]+outfit\s*[:：])[^\r\n]*)*)/gim,(whole,name,wear)=>{
+// Only approved owners may contribute wardrobe; preserve legacy handling without a cast.
+if(approvedCast.active)filteredSource['CURRENT WARDROBE']=approvedWardrobeText(filteredSource['CURRENT WARDROBE'],approvedCast,transformWardrobe);
+else if(filteredSource['CURRENT WARDROBE'])filteredSource['CURRENT WARDROBE']=filteredSource['CURRENT WARDROBE'].replace(/^(.*?)[_\s-]+outfit\s*[:：][ \t]*(.*(?:\r?\n(?![^\r\n]*[_\s-]+outfit\s*[:：])[^\r\n]*)*)/gim,(whole,name,wear)=>{
  if(approvedCast.active&&!approvedCast.resolve(name))return '';
  const row=reviewForName(name);if(!row)return whole;
  const next=transformWardrobe(name,wear);if(next===wear)return whole;
