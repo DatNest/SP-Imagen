@@ -109,6 +109,7 @@ function settings() {
     normalizeStylePresets(value);
     value.textApi = normalizeTextApiSettings(value.textApi);
     value.prompts ??= {};
+    value.builtInDirectorOverrides ??= {};
     value.codePrompts ??= {};
     value.customProfiles ??= [];
     value.activeProfiles ??= {};
@@ -131,6 +132,7 @@ function snapshotBundledPrompts(state = settings()) {
         createdAt: new Date().toISOString(),
         bundle: state.appliedBundleSignature || '',
         prompts: clone(state.prompts || {}),
+        builtInDirectorOverrides: clone(state.builtInDirectorOverrides || {}),
         codePrompts: clone(state.codePrompts || {}),
     };
 }
@@ -151,6 +153,7 @@ function exchangePromptBackup(slot = 'manual') {
     const now = snapshotBundledPrompts(state);
     // Copy only bundled official and system prompt values. Never touch customProfiles or activeProfiles.
     state.prompts = clone(previous.prompts);
+    state.builtInDirectorOverrides = clone(previous.builtInDirectorOverrides || {});
     state.codePrompts = clone(previous.codePrompts);
     for (const [name, shipped] of Object.entries(SP_IMAGEN_PROMPTS))
         if (typeof state.prompts[name] !== 'string' || !state.prompts[name].trim()) state.prompts[name] = shipped;
@@ -162,6 +165,7 @@ function resetAllBundledPrompts() {
     state.promptBackups ??= {};
     state.promptBackups.manual = snapshotBundledPrompts(state);
     state.prompts = { ...SP_IMAGEN_PROMPTS };
+    state.builtInDirectorOverrides = {};
     state.codePrompts = {}; // Empty overrides resolve to packaged CODE_PROMPT_DEFAULTS.
     state.promptBases = {};
     state.pendingPrompts = {};
@@ -170,9 +174,8 @@ function resetAllBundledPrompts() {
 }
 async function synchronizePrompts() {
     const state = settings();
-    // All bundled director AND service instructions are version-owned, not
-    // user-owned: no saved setting is allowed to shadow the shipped originals.
-    // Only customProfiles from "Создать профиль" may persist across updates.
+    // Refresh packaged defaults and service instructions. User-edited built-in
+    // directors live in builtInDirectorOverrides and survive bundle updates.
     const signature = SP_IMAGEN_BUNDLE_VERSION + ':'
         + await hash(JSON.stringify(SP_IMAGEN_PROMPTS) + '\n' + JSON.stringify(CODE_PROMPT_DEFAULTS));
     const shippedNames = Object.keys(SP_IMAGEN_PROMPTS);
@@ -339,8 +342,30 @@ function shippedPrompt(name) {
     return SP_IMAGEN_PROMPTS[name] ?? '';
 }
 
-async function savePrompt(name, prompt) {
-    throw new Error('Встроенные режиссёры защищены от редактирования. Создай копию профиля.');
+function builtInPromptSlot(name, includeText = true) {
+    if (!Object.hasOwn(PROFILE_LABELS, name)) throw new Error('Неизвестный встроенный профиль.');
+    const kind = name.replace(/^sp_ness_(snapshot|comic|story_page)_director$/, '$1');
+    return { kind, slot: kind !== 'snapshot' && includeText === false ? name + '_no_text' : name };
+}
+function builtInPromptOverride(name, includeText = true) {
+    const { slot } = builtInPromptSlot(name, includeText);
+    const value = settings().builtInDirectorOverrides[slot];
+    return typeof value === 'string' && value.trim() ? value : null;
+}
+function builtInPrompt(name, includeText = true) {
+    const { kind } = builtInPromptSlot(name, includeText);
+    return builtInPromptOverride(name, includeText) ?? experimentalDirectorPrompt(kind, { includeText });
+}
+function savePrompt(name, prompt, includeText = true) {
+    const { slot } = builtInPromptSlot(name, includeText);
+    if (typeof prompt !== 'string' || !prompt.trim()) throw new Error('Пустую инструкцию сохранить нельзя.');
+    settings().builtInDirectorOverrides[slot] = prompt;
+    saveSettings();
+}
+function resetBuiltInPrompt(name, includeText = true) {
+    const { slot } = builtInPromptSlot(name, includeText);
+    delete settings().builtInDirectorOverrides[slot];
+    saveSettings();
 }
 
 function downloadPromptJson(filename, data) {
@@ -461,7 +486,7 @@ function openPromptJsonTransfer() {
 }
 
 function builtInDirectorTemplates(){
-    return Object.fromEntries(Object.keys(PROFILE_LABELS).map(key=>[key,experimentalDirectorPrompt(key.replace(/^sp_ness_(snapshot|comic|story_page)_director$/,'$1'))]));
+    return Object.fromEntries(Object.keys(PROFILE_LABELS).map(key=>[key,builtInPrompt(key)]));
 }
 function openPhoneDirectorPrompt(){
     const {dialog,close}=shell('SP Imagen · '+PHONE_DIRECTOR_NAME+' (только чтение)','spi-prompt-window',{back:true});
@@ -469,18 +494,31 @@ function openPhoneDirectorPrompt(){
     const note=document.createElement('p');note.className='spi-status';note.textContent='Этот режиссёр работает только при запросе из телефона. Формат изображения передаёт телефон. Обычная генерация не переключается.';
     const actions=document.createElement('div');actions.className='spi-dialog-actions';button('Закрыть',actions,close,true);dialog.append(note,area,actions);
 }
-function openPromptWindow(name) {
-    const prompt = builtInDirectorTemplates()[name];
-    if (!prompt) return toastr.error(`Профиль ${PROFILE_LABELS[name] || name} не найден.`, 'SP Imagen');
-    const { dialog, close } = shell(`SP Imagen · ${PROFILE_LABELS[name]} (только чтение)`, 'spi-prompt-window', { back: true });
+function openPromptWindow(name, includeText = true) {
+    if (!Object.hasOwn(PROFILE_LABELS, name)) return toastr.error(`Профиль ${name} не найден.`, 'SP Imagen');
+    const label = PROFILE_LABELS[name] + (includeText === false ? ' · Без текста' : '');
+    const { dialog, close } = shell(`SP Imagen · ${label}`, 'spi-prompt-window', { back: true });
     const area = document.createElement('textarea');
-    area.value = prompt; area.readOnly = true; area.spellcheck = false;
-    area.setAttribute('aria-label', `Текущая встроенная инструкция ${PROFILE_LABELS[name]}, только чтение`);
+    area.value = builtInPrompt(name, includeText); area.spellcheck = false;
+    area.setAttribute('aria-label', `Инструкция встроенного режиссёра ${label}`);
     const note = document.createElement('p'); note.className='spi-status';
-    note.textContent='Встроенная инструкция доступна только для чтения. Чтобы изменить правила, создай пользовательскую копию выбранного формата.';
+    note.textContent='Изменения сохраняются в этом встроенном профиле и применяются при следующих генерациях. Сохраняй формат ответа режиссёра.';
+    const status = document.createElement('p'); status.className='spi-status'; status.setAttribute('role','status');
     const actions = document.createElement('div'); actions.className = 'spi-dialog-actions';
-    button('Закрыть', actions, close, true);
-    dialog.append(note, area, actions);
+    button('Вернуть исходный', actions, () => {
+        if (!confirm('Вернуть исходную инструкцию только для этого варианта?')) return;
+        resetBuiltInPrompt(name, includeText);
+        area.value = builtInPrompt(name, includeText);
+        status.textContent = 'Исходная инструкция восстановлена.';
+    });
+    button('Закрыть', actions, close);
+    button('Сохранить', actions, () => {
+        try {
+            savePrompt(name, area.value, includeText);
+            status.textContent = 'Сохранено. Новые генерации используют эту инструкцию.';
+        } catch (error) { status.textContent = String(error?.message || error); }
+    }, true);
+    dialog.append(note, area, status, actions);
 }
 
 async function resolvePromptUpdate(name, useShipped) {
@@ -525,7 +563,8 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
         check.onchange=()=>{settings().visibleBuiltIns[kind]=check.checked;saveSettings();mediaSlots?.refresh?.();};
         head.append(title,visible);
         const actions=document.createElement('div');actions.className='spi-dialog-actions spi-profile-card-actions';
-        button('Просмотр',actions,()=>openPromptWindow(key)).classList.add('spi-profile-action');
+        button('Изменить',actions,()=>openPromptWindow(key)).classList.add('spi-profile-action');
+        if(kind!=='snapshot')button('Изменить без текста',actions,()=>openPromptWindow(key,false)).classList.add('spi-profile-action');
         const copyHelp=document.createElement('div');actions.append(copyHelp);
         button('Создать копию',copyHelp,()=>openCustomProfileEditor(null,renderCustom,{
             name:'Копия · '+label,kind,directorPrompt:builtInDirectorTemplates()[key],
@@ -1536,7 +1575,13 @@ function openLastPrompt() {
 
 function getDirector(kind,{includeText=true}={}) {
     const builtin=experimentalProfileFor(kind);
-    if(builtin)return {name:builtin.name,prompt:experimentalDirectorPrompt(builtin.kind,{includeText}),source:'bundled',baseKind:builtin.kind,structured:true};
+    if(builtin){
+        const override=builtInPromptOverride('sp_ness_'+builtin.kind+'_director',includeText);
+        // Reuse the existing user-authored director path so runtime uses the
+        // saved prompt, with the appropriate JSON or legacy HTML parser.
+        if(override!==null)return {name:builtin.name,prompt:override,source:'custom',baseKind:builtin.kind,structured:isStructuredDirectorPrompt(override)};
+        return {name:builtin.name,prompt:experimentalDirectorPrompt(builtin.kind,{includeText}),source:'bundled',baseKind:builtin.kind,structured:true};
+    }
     const personal=profileById(settings(),kind);
     if(personal)return {name:personal.name,prompt:personal.directorPrompt,source:'custom',baseKind:personal.kind,structured:isStructuredDirectorPrompt(personal.directorPrompt)};
     return null;
