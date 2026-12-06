@@ -107,7 +107,7 @@ export function directorRatioInstruction(kind,ratio){
  const shape=ratio==='1:1'?'square':['3:2','16:9'].includes(ratio)?'horizontal':'vertical';
  return '\n\nCURRENT IMAGE FORMAT: Set aspect_ratio to '+ratio+' and compose for a '+shape+' canvas. '+(kind==='scrapbook'?'Adapt face-focused close crops to this canvas. Use one shared illustration if together, two distinct close-up panels if apart; use only small graphic overlays.':kind==='snapshot'?'Keep all participants in one continuous scene, adapting camera distance, crop and spatial staging to fit the canvas; ordinary scenes must not split into separate views. Preserve existing intimacy exceptions.':'Adapt the page layout and panel framing to fit the canvas.');
 }
-export function experimentalDirectorPrompt(kind,{includeText=true,postCount=2,maxLines=2,maxWords=10,aspectRatio='auto'}={}){
+function legacyExperimentalDirectorPrompt(kind,{includeText=true,postCount=2,maxLines=2,maxWords=10,aspectRatio='auto'}={}){
  check(Object.values(EXPERIMENTAL_DIRECTOR_IDS).includes(kind),'Неизвестный формат');
  const page=kind!=='snapshot', allowBubbles=page&&includeText&&maxLines>0;
  const ratio=RATIOS.has(aspectRatio)?aspectRatio:'2:3';
@@ -147,6 +147,63 @@ export function experimentalDirectorPrompt(kind,{includeText=true,postCount=2,ma
  const intimacy=legacy?'\n\nFor established adult intimacy, use these original scene and character guidelines:\n'+legacy:'';
  return core+'\n\n'+choice+intimacy+'\n\n'+JSON_SYNTAX+'\n\nSAMPLE:\n'+snapshotSample(includeText,ratio)+'\n\nFINAL: output only one valid JSON object matching the SAMPLE structure. Silently verify artistic consistency, chronology, identities and syntax.';
 }
+/** Editable factory directors. TXT files are loaded once per extension startup.
+ * Keep the original generator as a fallback and for legacy Scrapbook migration.
+ * The TXT files are the authoritative editable factory content. */
+const DIRECTOR_TEXT_FILES=Object.freeze({
+ snapshot:'snapshot.txt',
+ comic:'comic.txt',
+ comic_no_text:'comic-no-text.txt',
+ story_page:'story-page.txt',
+ story_page_no_text:'story-page-no-text.txt'
+});
+async function loadDirectorTextFiles(){
+ const pairs=await Promise.all(Object.entries(DIRECTOR_TEXT_FILES).map(async ([key,file])=>{
+  try{
+   const url=new URL('./directors/'+file,import.meta.url);
+   let text;
+   if(url.protocol==='file:'&&typeof process!=='undefined'&&process.versions?.node){
+    const {readFile}=await import('node:fs/promises');
+    text=await readFile(url,'utf8');
+   }else{
+    const response=await fetch(url,{cache:'no-cache'});
+    if(!response.ok)throw Error('HTTP '+response.status);
+    text=await response.text();
+   }
+   text=text.trim();
+   if(!text.includes('sp-imagen-slots-v1')||/^\s*<!doctype html|^\s*<html\b/i.test(text))throw Error('Invalid director template');
+   return [key,text];
+  }catch(error){
+   console.warn('[SP Imagen] Could not load director '+file+'; using bundled fallback.',error);
+   return [key,null];
+  }
+ }));
+ return Object.fromEntries(pairs);
+}
+const EDITABLE_DIRECTOR_TEXTS=await loadDirectorTextFiles();
+
+export function experimentalDirectorPrompt(kind,{includeText=true,postCount=2,maxLines=2,maxWords=10,aspectRatio='auto'}={}){
+ const options={includeText,postCount,maxLines,maxWords,aspectRatio};
+ const key=kind==='snapshot'?'snapshot':kind+(includeText?'':'_no_text');
+ const template=EDITABLE_DIRECTOR_TEXTS[key];
+ if(!template||(kind==='snapshot'&&!includeText))return legacyExperimentalDirectorPrompt(kind,options);
+ const baseline=legacyExperimentalDirectorPrompt(kind,{includeText});
+ const configured=legacyExperimentalDirectorPrompt(kind,options);
+ // Unmodified templates retain exactly the previous dynamic factory behaviour.
+ if(template===baseline)return configured;
+ // Preserve custom prose and samples. Update only the selected ratio and,
+ // when the original sample was retained, its original dynamic example.
+ const oldSample=baseline.match(/\n\nSAMPLE:\n([\s\S]*?)\n\n(?:FINAL:|Return one valid JSON object\.)/u)?.[1];
+ const newSample=configured.match(/\n\nSAMPLE:\n([\s\S]*?)\n\n(?:FINAL:|Return one valid JSON object\.)/u)?.[1];
+ let result=template;
+ if(oldSample&&newSample&&result.includes(oldSample))result=result.replace(oldSample,()=>newSample);
+ if(RATIOS.has(aspectRatio))result=result.replace(/("aspect_ratio"\s*:\s*")[^"]+(")/gu,(_,before,after)=>before+aspectRatio+after);
+ result+='\n\nCURRENT GENERATION SETTINGS (override any example/default limits): Use the last '+postCount+' RP posts. '
+  +(includeText?'Maximum '+maxLines+' speech lines, '+maxWords+' words per line.':'bubbles and lettering must both be empty arrays.');
+ if(kind==='snapshot')result+=' Snapshot bubbles must be an empty array.';
+ return result;
+}
+
 function stringField(obj,key,{empty=false,max=16000}={}){
  const v=obj?.[key];check(typeof v==='string'&&v.length<=max&&(empty||v.trim()),'Поле '+key+' пусто либо слишком длинное');
  return v.trim();
@@ -371,7 +428,7 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
 
 export const SCRAPBOOK_PROFILE_MARKER='SCRAPBOOK COMPOSITION';
 function scrapbookTemplate(legacy=false){
- const source=experimentalDirectorPrompt('snapshot',{includeText:false});
+ const source=legacyExperimentalDirectorPrompt('snapshot',{includeText:false});
  const sample=(separate)=>JSON.stringify({
   schema:'sp-imagen-slots-v1',aspect_ratio:separate?'3:2':'2:3',
   opening:legacy?(separate?'scrapbook photo collage; 2 panels: vertical panel, vertical panel;':'scrapbook photograph, chest-up two-shot'):(separate?'diptych illustration; 2 panels: vertical panel, vertical panel;':'single illustration, tight head-and-shoulders two-shot'),

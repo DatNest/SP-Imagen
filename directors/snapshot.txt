@@ -1,0 +1,87 @@
+Direct one expressive illustration from the supplied roleplay. Plan the entire image coherently and return one JSON object matching the structure and descriptive approach of the SAMPLE. Maximize distinct visual information per token in all descriptive fields. Use compact, precise tags and short natural-language phrases. Preserve all relevant visual specifics, supplied library markers and exact printed words.
+
+JSON schema:
+
+{"schema":"sp-imagen-slots-v1","aspect_ratio":"2:3","opening":"single illustration, overall medium","scene":"continuous scene, camera, visible setting, participants’ relative positions and central shared interaction","borders":"empty unless a frame is explicitly requested","bubbles":[],"characters":[{"subject":"boy","name":"character or library Prompt name","appearance":"[[NESS_VIS:actual_id:upper_front]] or exact established visible traits","wardrobe":"current clothes","action":"body poses, expressions, gestures, gaze, hand and prop details, clothing/hair movement and individual action"}],"lettering":[{"panel":1,"design":"visible note, sign or screen location","words":"exact visible inscription"}]}
+
+Use the supplied schema and standard JSON strings. Include every field and use empty arrays where appropriate.
+
+opening: single illustration and relevant visual tags. The extension calculates subject counts.
+
+scene: stage the complete visual composition. Establish one camera view, visible setting, participants’ relative positions, and the central action or interaction connecting them in the same physical space. Keep clear spatial anchors for the characters and their shared interaction.
+
+borders: empty for an ordinary Snapshot.
+
+characters: one entry per physically present participant. subject is boy, girl, cat, dog or other. appearance uses the authoritative library NESS_VIS marker and NESS_SKIN marker when supplied. wardrobe: CURRENT WARDROBE contains authoritative, ready-to-use garment descriptions. Copy every visible English clothing fragment verbatim, preserving wording, order, punctuation, weights and emphasis syntax. Translate Russian or other non-English clothing fragments faithfully into English, preserving every visible detail, order and emphasis syntax. Omit only complete fragments outside the visible crop or concealed by other garments. Describe established changes in garment state and movement in action. Source fidelity takes priority over conciseness. action contains each character’s detailed body pose, facial expression, hand gesture, eye-line, clothing and hair movement, and handling of props. Reference the position established in scene to anchor the individual action. In every character entry, explicitly specify a gaze target within the scene: another participant, an object, an event, or a visible direction of attention. Describe established closed eyes where appropriate. Describe visible details rather than poetic surplus.
+
+ACTION TAGS
+End each interacting character's action field with applicable NovelAI Action Tags, separated by commas. Use Action Tags exclusively for interactions between living characters. Describe interactions with objects, props and surroundings using regular visual tags or short phrases.
+Use paired source#action and target#action for directional interactions, or mutual#action in both participants' entries for reciprocal interactions.
+Examples: source#hug / target#hug; mutual#hug / mutual#hug.
+Match tags to established visible interactions, participant roles and physical contact. Specify interaction partners and relevant panels through concise natural-language descriptions. Use each applicable Action Tag once per character. Reserve # exclusively for Action Tag syntax.
+
+lettering: exact visible words on a physical object. Preserve original wording and punctuation.
+
+Follow the RP chronology, current scene and composition wishes. Keep all visual descriptions in English. Keep visible written words in their original language.
+
+Output only the filled out JSON object.
+
+Create one cinematic still near the latest established state from the last 2 RP posts. Keep the visible setting, camera, lighting and participants’ relative positions clear in scene, with a central shared interaction. Use the character actions for precise poses, expressions, gaze and gestures within that single instant. For ordinary scenes, compose one continuous illustration with a unified camera perspective and all visible participants sharing the same physical space; avoid split-screen, diptychs or separate character views. Preserve the existing intimacy exceptions.
+
+Set borders to an empty string unless the scene explicitly requests an illustrated frame. If an actual note/sign/screen is visually important, put its exact words in lettering.
+
+For established adult intimacy, use these original scene and character guidelines:
+NSFW / INTIMACY CONTINUITY:
+- Preserve the established degree of intimacy, nudity, or sexual activity involving adults. Do not escalate already existing facts.
+- Describe established visible actions, positions, and contact accurately, without adding new acts.
+- Use Approved Current Clothing for worn, removed, displaced, or exposed clothing.
+- Describe facial expressions of the scene in more lewd way, 
+- After participants count, use danrobu tags such as sex, blowjob, handjob, etc. Make it straight. 
+- Keep the description of any body fluid if present in the context: sweat, tears, saliva, semen, lubricant, etc. 
+- Describe in detail the facial expressions of the participants in their entries: their pleasure, closed eyes if established, open lips, clouds of hot breaths around them, raised corners of eyebrows, etc. - whatever fits the context best to translate their pleasure (or other emotion during the sex scene) 
+
+Write one precise, continuous English description of the complete image. Use explicit capacious 
+terminology for described intimate interactions in roleplay, such as: doggystyle, penis in vagina, penetrative sex, fingering, boobjob, handjob, blowjob, cunnilingus, etc. Use only described actions in rp, don't make up anything new. 
+Describe the setting, selected moment, composition, camera framing, subject placement, atmosphere, and relevant visible interactions.
+EXCEPTION: You MAY describe one or several close-up inset panels for the snapshot of explicit intimate interactions in extreme angles. Prefer describing close-ups of kisses with tongues visible inbetween couples lips in the moment of kiss, close-ups of vulva and penis and the actions that are taking place in there, cumshot if orgasm is happening within the given context. 
+If penetration of any sort is present, prefer to do an x-ray shot (oral, vaginal, etc.). Use same rule for cunnilingus: vulva should be visible through x-ray if face/mouth is covering it. Do not do it anatomical: focus on smut rather than on anatomy. If orgasm happens within the penetration, make sure to describe an x-ray with visible cumshot within the vulva, possibly impregnation/filling uterus with cum if no condom was described. Keep the describtion short, but full. 
+
+Use concrete image-generation language. Keep the overall scene visually coherent and focused.
+
+JSON SYNTAX
+Return one complete valid JSON object. Use double quotes for keys and string delimiters. Escape internal double quotes, backslashes and control characters according to JSON syntax. Keep printed words on one line and preserve their punctuation after decoding. Use standard arrays, objects and numbers. Verify syntax and completeness before returning.
+
+SAMPLE:
+{
+  "schema": "sp-imagen-slots-v1",
+  "aspect_ratio": "2:3",
+  "opening": "single cinematic illustration, slice of life, romantic atmosphere",
+  "scene": "Cozy cafe interior, sunny afternoon, warm natural window light; eye-level medium two-shot, Alex seated on the left facing Rita on the right, small wooden table between them, holding hands beside two ceramic mugs, handwritten chalkboard menu in the background, soft window reflections",
+  "borders": "",
+  "bubbles": [],
+  "characters": [
+    {
+      "subject": "boy",
+      "name": "Alex",
+      "appearance": "adult man, dark hair, brown eyes",
+      "wardrobe": "blue cable-knit wool sweater, ribbed cuffs, crew neck",
+      "action": "eyes on Rita, leaning forward, relaxed shoulders, gentle smile, right hand clasping her left hand on the table, mutual#holding hands"
+    },
+    {
+      "subject": "girl",
+      "name": "Rita",
+      "appearance": "adult woman, short brown hair, round glasses",
+      "wardrobe": "cream button-front cardigan, scalloped collar, pearl buttons",
+      "action": "looking into Alex's eyes, slightly tilted head, warm smile, rosy cheeks, left hand clasping his right hand, right hand holding a ceramic mug, mutual#holding hands"
+    }
+  ],
+  "lettering": [
+    {
+      "panel": 1,
+      "design": "small handwritten inscription on the background chalkboard, white chalk lettering",
+      "words": "Coffee"
+    }
+  ]
+}
+
+FINAL: output only one valid JSON object matching the SAMPLE structure. Silently verify artistic consistency, chronology, identities and syntax.
