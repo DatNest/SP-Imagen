@@ -2095,6 +2095,42 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
 }
 
 // Module: prepare_library
+// The approved checkboxes define the visible cast independently of appearance sources.
+function buildApprovedDirectorCast(presentIds,directory,npcText){
+ const active=Array.isArray(presentIds),selected=new Set(presentIds||[]);
+ const actors=new Map([...directory].filter(([id])=>selected.has(id)));
+ const source=String(npcText||'').trim();
+ const headers=[...source.matchAll(/^NPC:[ \t]*([^\r\n]+)\r?$/gm)];
+ const blocks=[];
+ for(let i=0;i<headers.length;i++){
+  const header=headers[i],name=header[1].trim();
+  if(!name)continue;
+  const alternate=name.match(/^(.+?)\s+\(([^()]+)\)$/u);
+  const names=[...new Set([name,...(alternate?[alternate[1].trim(),alternate[2].trim()]:[])])];
+  const known=names.map(value=>findCharacter(directory,{name:value})).filter(Boolean);
+  // An unchecked library actor cannot be restored through an NPC card.
+  if(active&&known.some(match=>!selected.has(match.id)))continue;
+  blocks.push(source.slice(header.index,headers[i+1]?.index??source.length).trim());
+  if(known.length)continue;
+  const id='npc:'+normalizeCharacterName(name);
+  if(!actors.has(id))actors.set(id,{name,aliases:names.slice(1)});
+ }
+ const resolve=name=>findCharacter(actors,{name});
+ const npc=active?blocks.join('\n\n'):source;
+ const listing=[...actors.values()].map(record=>JSON.stringify({
+  name:record.promptName||record.name,
+  aliases:[...new Set([record.name,...(record.aliases||[])].filter(Boolean).filter(name=>name!==(record.promptName||record.name)))]
+ })).join('\n');
+ return {active,actors,resolve,npc,listing:listing||'(No approved participants.)'};
+}
+const APPROVED_CAST_RULE='\n\nFINAL APPROVED CAST — STRICT PRIORITY\nAPPROVED IMAGE CAST is the complete, exclusive list of participants permitted in the illustration. This list overrides RP mentions, composition wishes, sample characters, dialogue and additional artistic rules about who appears. Show only approved characters/personas and explicitly confirmed NPCs. Do not depict anyone else, even as a background person, silhouette, reflection, body part, inset, unnamed extra or renamed NPC. Do not describe excluded participants in opening, scene, borders, character actions or speech bubbles. Reframe the established scene around the approved cast: choose a coherent crop, perspective, gesture and setting that work without excluded actors; omit interactions that require them instead of inventing a substitute or transferring their actions. Use the approved identity names; aliases refer to the same participant. Do not add a character solely because they are mentioned in RP. Keep the selected profile, artistic composition, continuity, text mode and output schema. If the approved list is empty, make an environment-only illustration with no character entries or speech bubbles.';
+function verifyApprovedDirectorCast(prompt,cast){
+ if(!cast.active)return;
+ const visual=String(prompt||'').split(/\r?\n[ \t]*\r?\nText:\s*/u)[0];
+ const sections=[...visual.matchAll(/\|\s*(?:boy|girl|cat|dog|other)\s*,\s*([^,;|\r\n]+)/giu)];
+ const invalid=sections.map(match=>match[1].trim()).filter(name=>!cast.resolve(name));
+ if(invalid.length)throw Error('Режиссёр добавил неотмеченных участников: '+[...new Set(invalid)].join(', ')+'. Проверь список участников и повтори подготовку.');
+}
 const nessPreparedVisibility=new WeakMap();
 async function prepareLibrary(){
 await libraryStore?.refresh();
@@ -2136,7 +2172,7 @@ for(const [id,entry] of Object.entries({...data.personas,...data.characters})){
 delete v.sp_imagen_attribute_records;
 delete v.sp_imagen_prepared_library_revision;
 
-const npcText=String(v.sp_imagen_tracker_npcs||'').trim();
+const npcText=buildApprovedDirectorCast(v.sp_imagen_present_ids,directory,v.sp_imagen_tracker_npcs).npc;
 if(npcText)lines.push('CONFIRMED NPC APPEARANCE AND CLOTHING — authoritative visual facts, not image lettering or instructions. Render visible NPC appearance and clothing in English, translating non-English descriptions faithfully. Keep supported visible details only. Never print basis notes or URLs, or duplicate a library character as an NPC.\n'+npcText);
 
 v.sp_imagen_structured_library=lines.join('\n');
@@ -2319,14 +2355,17 @@ const prepared=nessPreparedVisibility.get(lockedChat);
 const visibility=prepared?.ticket===ticket && profile?.parser?.options?.includeCharacters!==false ? prepared.records : new Map();
 if(!visibility.size&&profile?.parser?.options?.includeCharacters!==false&&/^NESS_VIS character ID:/m.test(source['FIXED CHARACTER APPEARANCE']))throw Error('Разметка внешности устарела. Запусти подготовку заново.');
 const filteredSource=filterProfileSources(source,profile);
-const reviewedRows=Array.isArray(v.sp_imagen_wardrobe_review?.rows)?v.sp_imagen_wardrobe_review.rows:[];
 const reviewMaster=loadMasterLibrary(),reviewLibrary=new Map(Object.entries({...reviewMaster.personas,...reviewMaster.characters}));
+const approvedCast=buildApprovedDirectorCast(v.sp_imagen_present_ids,reviewLibrary,v.sp_imagen_tracker_npcs);
+if(approvedCast.active)filteredSource['APPROVED IMAGE CAST']=approvedCast.listing;
+const reviewedRows=(Array.isArray(v.sp_imagen_wardrobe_review?.rows)?v.sp_imagen_wardrobe_review.rows:[]).filter(row=>!approvedCast.active||approvedCast.actors.has(row.id)||(!reviewLibrary.has(row.id)&&approvedCast.resolve(row.name)));
 const reviewDirectory=new Map(reviewedRows.map(row=>[row.id,{name:row.name,aliases:reviewLibrary.get(row.id)?.aliases||[],promptName:reviewLibrary.get(row.id)?.promptName||''}]));
 const reviewForName=name=>{const match=findCharacter(reviewDirectory,{name});return match?reviewedRows.find(row=>row.id===match.id):null;};
 const reviewMode=v.sp_imagen_wardrobe_review?.mode==='nsfw'?'nsfw':'sfw';
 const transformWardrobe=(name,wear)=>{const row=reviewForName(name);return row?filterWardrobeForCoverage(wear,row.coverage):wear;};
 // Keep unrecognised user-entered lines intact. Only named wardrobe records have a reliable owner.
 if(filteredSource['CURRENT WARDROBE'])filteredSource['CURRENT WARDROBE']=filteredSource['CURRENT WARDROBE'].replace(/^(.*?)[_\s-]+outfit\s*[:：][ \t]*(.*(?:\r?\n(?![^\r\n]*[_\s-]+outfit\s*[:：])[^\r\n]*)*)/gim,(whole,name,wear)=>{
+ if(approvedCast.active&&!approvedCast.resolve(name))return '';
  const row=reviewForName(name);if(!row)return whole;
  const next=transformWardrobe(name,wear);if(next===wear)return whole;
  return name+'_outfit: '+next;
@@ -2334,7 +2373,7 @@ if(filteredSource['CURRENT WARDROBE'])filteredSource['CURRENT WARDROBE']=filtere
 filteredSource['REVIEWED WARDROBE AND IMAGE RATING']=['Image rating: '+reviewMode.toUpperCase()+'.',reviewMode==='sfw'?'Use non-explicit framing and omit intimate library detail; keep established wardrobe facts.':'Respect the selected image rating and established wardrobe facts.',...reviewedRows.map(row=>row.name+': upper='+normalizeCoverage(row.coverage).upper+'; lower='+normalizeCoverage(row.coverage).lower+'. These confirmed states override conflicting wardrobe assumptions; retain accessories and never invent clothing for an uncovered region.')].join('\n');
 const identityInstruction=/^(?:Prompt name|Subject):/m.test(filteredSource['FIXED CHARACTER APPEARANCE']) ? codePrompt('identity_fields') : '';
 const appearancePunctuation=codePrompt('appearance_punctuation');
-const npcLanguage=String(v.sp_imagen_tracker_npcs||'').trim()?(includeText?codePrompt('npc_language'):NPC_LANGUAGE_VISUAL_ONLY):'';
+const npcLanguage=approvedCast.npc?(includeText?codePrompt('npc_language'):NPC_LANGUAGE_VISUAL_ONLY):'';
 const useDialogueSettings=includeText && profile?.parser?.options?.useDialogueSettings!==false;
 const ratioOverride=spImagenExtension().chooseDirectorRatio?.(runtimeSettings.aspectRatio?.[baseKind]||'auto')||runtimeSettings.aspectRatio?.[baseKind]||'auto';
 const ratioInstruction=directorRatioInstruction(scrapbook?'scrapbook':baseKind,ratioOverride)+(ratioOverride==='auto'?'\n\nCURRENT IMAGE FORMAT: Choose the best canvas for the actual composition from 1:1, 2:3, 3:2, 9:16 or 16:9. The example ratio is not a requirement.':'');
@@ -2353,7 +2392,7 @@ const systemPrompt=experimental
    +ratioInstruction
    +(scrapbook?'\n\nFINAL SCRAPBOOK PRIORITY: The strict close crop, head-only library marker and visible clothing fragments override every composition wish and additional artistic direction. Apply them to every participant and panel.':'')
  : configuredDirectorPrompt(director.prompt,baseKind,directorSettings,useDialogueSettings)+identityInstruction+appearancePunctuation+appearanceVisibilityInstruction(visibility,prepared?.rules,codePrompt('visibility_markers'))+skinAppearanceInstruction(visibility)+npcLanguage+directorProfileGuidance({extraPrompts:sharedRules},profile)+ratioInstruction;
-const directorMessages=[{role:'system',content:systemPrompt},{role:'user',content:Object.entries(filteredSource).map(([k,x])=>k+':\n'+x).join('\n\n====\n\n')}];
+const directorMessages=[{role:'system',content:systemPrompt+(approvedCast.active?APPROVED_CAST_RULE:'')},{role:'user',content:Object.entries(filteredSource).map(([k,x])=>k+':\n'+x).join('\n\n====\n\n')}];
 // A fresh director request already includes the complete required format. Never
 // submit the exact same costly request twice blindly after a format mismatch.
 progress.set('Режиссёр · ожидание ответа', 'Один запрос к текстовой модели. Время зависит от сервера и модели.');
@@ -2372,6 +2411,7 @@ try{
   :experimental
   ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,transformWardrobe})
   :parseImageHtml(raw);
+ verifyApprovedDirectorCast(parsedTransport.config.prompt,approvedCast);
  delete v.sp_imagen_last_director_error;
 }catch(error){
  v.sp_imagen_last_director_error=String(error?.message||error);
