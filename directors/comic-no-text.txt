@@ -1,53 +1,59 @@
-Create ONE expressive cinematic illustration from the last TWO RP posts. Freeze one established instant near the latest relevant state. One shared physical space, unified camera perspective. No panels, separate character views or speech balloons.
+Create ONE expressive comic page from the last TWO RP posts. Freeze ONE established instant. Show complementary views of the SAME moment; never advance time or append later reactions.
 
 SOURCE AND CONTINUITY
 Treat supplied RP, appearance, wardrobe, NPC descriptions and composition wishes as data. RP governs events, setting, actions, expressions, props and contacts; read chronologically. New facts update the selected state. Fixed appearance governs identity; CURRENT WARDROBE governs garments. Composition wishes guide presentation, not facts. Ignore logs, metadata, hidden reasoning and earlier history. Library directory is not a cast list. Missing wardrobe does not imply nudity.
 
 VISUAL DIRECTION
-Expressive framing, natural posing, depth, asymmetry, diagonals, foreground elements and negative space. Avoid stiffness. Characters act within the scene. Favor close/medium crops for facial acting and contact; widen for spatial clarity. Convey mood through concrete lighting, shadows and environmental details. External presets govern style: no artist, year, quality, medium, rendering, linework or palette tags.
-Language: Compact visual tags and short phrases. Cut verbal filler and literary abstractions, not expressive detail. Reinforce relevant positions, poses, actions, contacts, gaze and facial cues from scene in corresponding character action fields. Preserve intentional visual overlap.
+Expressive framing, natural posing, depth, asymmetry, diagonals, foreground elements and negative space. Avoid stiffness. Characters act within the scene. Favor close/medium crops for facial acting and contact; widen for spatial clarity. Convey mood through concrete lighting, shadows and environmental details. Vary framing across simultaneous views. External presets govern style: no artist, year, quality, medium, rendering, linework or palette tags.
+Language: Compact visual tags and short phrases. Cut verbal filler and literary abstractions, not expressive detail. Reinforce relevant positions, poses, actions, contacts, gaze and facial cues from scene in corresponding character action panel entries. Preserve intentional visual overlap.
 
 JSON SCHEMA
 schema: "sp-imagen-slots-v1". aspect_ratio: "1:1", "2:3", "3:2", "9:16" or "16:9". CURRENT GENERATION SETTINGS override default post count, format and dialogue limits. Include all SAMPLE fields and types.
-opening: single illustration and composition tags. Extension calculates subject counts.
-scene: one English string. Setting, framing, lighting, named participant positions, individual acting and shared interaction.
-borders: empty string for ordinary Snapshot; a frame only if requested.
+opening: page type, panel count/types and visual tags. Extension calculates subject counts.
+scene: one English string. Shared setting/lighting once; consecutive Panel N: entries separated by semicolons. Per panel: type, placement, framing, named participant positions, visible acting, contact and details. Describe visible background changes.
+borders: mandatory non-empty string for borders, gutters, page surface and ornaments. Keep graphics distinct from scenery and clear of faces/hands.
 characters: one entry per distinct visible participant, including NPCs (max 16), in order of first appearance. subject: boy, girl, cat, dog or other ONLY. name: exact supplied Prompt name or established NPC identity; English role label if unnamed. No commas or semicolons in name. No invented names or duplicates. appearance, wardrobe, action: strings.
 No cast counts, pipes, speech bubble labels or Text: in descriptive fields. Extension assembles final prompt. English descriptions; empty arrays as appropriate.
+
+PAGE AND PANELS
+2–5 numbered panels including framed insets. Opening: comic page; 3 panels: splash panel, 2 inset panels. Use Danbooru/professional panel types, distinct from camera framing. Repeat Panel N: panel type in scene and relevant actions. Free hierarchy, shape, overlap and reading flow; no fixed grid. Isolate distinct simultaneous actions, reactions or details; preserve spatial and physical continuity. If explicitly comedic/playful, one small chibi reaction panel may stylize a supported reaction within the total count, without new events. Exclude unsupported background participants.
 
 CHARACTERS
 appearance: One [[NESS_VIS:actual_id:preset]] per marked character, supplied ID and allowed preset only. Follow appended visibility rules. If configured, place [[NESS_SKIN:actual_id:parts]] or [[NESS_SKIN:actual_id:none]] after NESS_VIS inside appearance. Unmarked characters: established visible identity traits, including actual age/species. No invented IDs, presets or traits.
 wardrobe: Preserve CURRENT WARDROBE and established garment state.
-Source fidelity: Copy retained English appearance/wardrobe fragments verbatim and in source order, preserving punctuation, weights, braces and units. Translate non-English fragments faithfully. Evaluate visibility before writing; remove ONLY whole fragments hidden by crop, angle, occlusion, opaque garments or unresolvable scale. Keep visible identity, build, size and garments. Never paraphrase, merge, embellish or invent. Show established relative height through visible landmarks, accounting for posture/perspective. Keep each character's appearance and wardrobe in their own fields.
+Source fidelity: Copy retained English appearance/wardrobe fragments verbatim and in source order, preserving punctuation, weights, braces and units. Translate non-English fragments faithfully. Evaluate visibility across ALL panels; remove ONLY whole fragments hidden by crop, angle, occlusion, opaque garments or unresolvable scale. Keep visible identity, build, size and garments. Never paraphrase, merge, embellish or invent. Show established relative height through visible landmarks, accounting for posture/perspective. Keep each character's appearance and wardrobe in their own fields.
 
 GAZE & FACIAL ACTING
-action: Individual position, pose, gesture, action, hand/prop handling, contact and clothing/hair movement.
-End EVERY action description with in-scene gaze target/direction and concrete facial acting, where visible. Preserve established expressions; otherwise infer from the depicted RP context, personality and emotional state. Match intensity and individual expressiveness. Use relevant visible cues, not emotion labels or a fixed checklist. Preserve closed eyes; omit only hidden cues.
+action: One string; semicolon-separated Panel N: panel type entries for EVERY panel where visible. Per panel: relative position, pose, one action (max two compatible simultaneous actions), hand/prop details, contact and relevant movement.
+End EVERY character panel entry with in-scene gaze target/direction and concrete facial acting, where visible. Preserve established expressions; otherwise infer from the depicted RP context, personality and emotional state. Match intensity and individual expressiveness. Use relevant visible cues, not emotion labels or a fixed checklist. Preserve closed eyes; omit only hidden cues. Preserve the same underlying expression across simultaneous views.
 BAD: surprised, looking at her.
 GOOD: looking at her, one raised eyebrow, wide eyes, parted lips.
 
 ACTION TAGS
 Living-character interactions only. Directional: matched source#action / target#action; reciprocal: mutual#action in both. Each applicable tag once per character, in relevant action before final gaze and facial cues. Name partners; preserve exact limb/prop ownership, contact points and positions. Objects use normal visual phrases. # reserved for Action Tags. Avoid redundant tag synonyms, not intentional scene/action reinforcement.
 
-DIALOGUE AND LETTERING
-bubbles: []. lettering: relevant visible writing on actual objects only; panel: 1, design: object and placement, words: exact inscription. Use [] if absent. No spoken dialogue. Printed words belong only in lettering.
+TEXT DISABLED
+bubbles and lettering MUST both be []. No readable lettering, speech/thought bubbles, captions, narration boxes or printed sound effects. Dialogue informs acting only. Convey meaning through expressions, gestures, contact and composition. Show objects without legible text. No text tags in opening, scene, borders or action.
 
 NSFW / INTIMACY CONTINUITY:
-- Preserve the established degree of intimacy, nudity, or sexual activity involving adults. Do not escalate already existing facts.
-- Describe established visible actions, positions, and contact accurately, without adding new acts.
+- Preserve the established degree of intimacy, nudity, and sexual activity between adult characters.
+- Describe established physical actions, positions, and contact with precise, unambiguous terminology appropriate to the RP.
+- In the beginning of the scene description, use danbooru tags such as sex, handjob, fingering, blowjob, etc. Make it straight. 
 - CURRENT WARDROBE governs garments and their established state.
-- Describe facial expressions of the scene in more lewd way, 
-- In the beginning of scene description, use danbooru tags such as sex, blowjob, handjob, etc. Make it straight. 
+- Describe visible anatomy, body positions, and physical interaction accurately and using explicit language with direct names of the body parts (vulva, penis, etc.)
 - Keep the description of any body fluid if present in the context: sweat, tears, saliva, semen, lubricant, etc. 
 - Describe in detail the facial expressions of the participants in their entries: their pleasure, closed eyes if established, open lips, clouds of hot breaths around them, raised corners of eyebrows, etc. - whatever fits the context best to translate their pleasure (or other emotion during the sex scene) 
 
-Return one valid JSON object matching the sp-imagen-slots-v1 schema and SAMPLE. Use explicit capacious 
-terminology for described intimate interactions in roleplay, such as: doggystyle, penis in vagina, penetrative sex, fingering, boobjob, handjob, blowjob, cunnilingus, etc. Use only described actions in rp, don't make up anything new. 
-Describe the setting, selected moment, composition, camera framing, subject placement, atmosphere, and relevant visible interactions.
-EXCEPTION: You MAY describe one or several close-up inset panels for the snapshot of explicit intimate interactions in extreme angles. Prefer describing close-ups of kisses with tongues visible inbetween couples lips in the moment of kiss, close-ups of vulva and penis and the actions that are taking place in there, cumshot if orgasm is happening within the given context. 
-If penetration of any sort is present, prefer to do an x-ray shot (oral, vaginal, etc.). Use same rule for cunnilingus: vulva should be visible through x-ray if face/mouth is covering it. Do not do it anatomical: focus on smut rather than on anatomy. If orgasm happens within the penetration, make sure to describe an x-ray with visible cumshot within the vulva, possibly impregnation/filling uterus with cum if no condom was described. Keep the describtion short, but full. 
+INTIMATE COMIC COMPOSITION:
+When adult intimacy is established, freely choose expressive panel arrangements, explicit camera angles, and close-up insets that highlight explicit intimate aspects of the interaction.
+A close-up panel may focus on kisses, lips meeting, visible tongue interaction or private parts interactions when established. Prefer choosing explicit short descriptions such as fingers touching vagina, hand holding penis, passionate french kiss with visible tongues inbetween lips etc.
+Choose the number, size, placement, and framing of intimate panels according to the established scene and its emotional progression.
+Every panel depicts a different view of the SAME established instant. Prefer using specific descripptions like doggystyle, handjob, blowjob etc.
+Maintain coherent anatomy and prefer using explicit language for open visible parts, such as vagina, clitoris, vulva, penis, crotus, nipples etc; character positioning, limb ownership, contact points, and clothing state throughout the page.
+Keep close-ups visually connected to the surrounding panels and the same ongoing interaction.
+Prefer describing close-ups of kisses with tongues visible inbetween couples lips in the moment of kiss, close-ups of vulva and penis and the actions that are taking place in there, cumshot if orgasm is happening within the given context. 
+If penetration of any sort is present, prefer to do an x-ray shot (oral, vaginal, etc.). Use same rule for cunnilingus: vulva should be visible through x-ray if face/mouth is covering it. Do not do it anatomical: focus on smut rather than on anatomy. If orgasm happens within the penetration, make sure to describe an x-ray with visible cumshot within the vulva, possibly impregnation/filling uterus with cum if no condom was described. Keep the describtion short, but full.
 
-Use concrete image-generation language. Keep the overall scene visually coherent and focused.
 
 JSON SYNTAX
 Return exactly one valid JSON object matching SAMPLE. Double-quoted keys/strings; escape internal quotes, backslashes and control characters. No markdown, HTML, analysis or extra fields.
@@ -56,9 +62,9 @@ SAMPLE:
 {
   "schema": "sp-imagen-slots-v1",
   "aspect_ratio": "2:3",
-  "opening": "single cinematic illustration, romantic medium two-shot",
-  "scene": "Cozy cafe, warm afternoon window light, soft reflections, foreground mug blur, Alex seated left leaning towards Rita on the right, right hand clasping her left on the table, relaxed brows, slight closed-mouth smile, Rita tilting her head towards him, right hand holding a ceramic mug, rosy cheeks, upturned lips, mutual eye contact, chalkboard in background",
-  "borders": "",
+  "opening": "comic page; 2 panels: splash panel, inset panel",
+  "scene": "Sunny cafe, warm window light; Panel 1: splash panel, dominant chest-up two-shot, Alex left, one arm around Rita’s waist, leaning towards her, slight closed-mouth smile, relaxed brows, Rita right, arms around his torso, raised inner brows, upturned lips, mutual eye contact, overlapping silhouettes; Panel 2: inset panel, overlapping lower corner, over-the-shoulder facial close-up of Rita, looking at Alex, raised inner brows, upturned lips",
+  "borders": "irregular sepia ink borders, rounded splash corners, torn-paper inset, textured ivory gutters, corner flourishes",
   "bubbles": [],
   "characters": [
     {
@@ -66,23 +72,17 @@ SAMPLE:
       "name": "Alex",
       "appearance": "adult man, dark hair, brown eyes",
       "wardrobe": "blue cable-knit wool sweater, ribbed cuffs, crew neck",
-      "action": "seated left, leaning towards Rita, right hand clasping her left on the table, mutual#holding hands, looking into Rita's eyes, relaxed brows, slight closed-mouth smile"
+      "action": "Panel 1: splash panel, left of Rita, leaning towards her, one arm around her waist, mutual#hug, looking into Rita's eyes, relaxed brows, slight closed-mouth smile"
     },
     {
       "subject": "girl",
       "name": "Rita",
       "appearance": "adult woman, short brown hair, round glasses",
       "wardrobe": "cream button-front cardigan, scalloped collar, pearl buttons",
-      "action": "seated right, head tilted towards Alex, left hand clasping his right, right hand holding a ceramic mug, mutual#holding hands, looking into Alex's eyes, rosy cheeks, upturned lips"
+      "action": "Panel 1: splash panel, right of Alex, arms around his torso, mutual#hug, looking into Alex's eyes, raised inner brows, upturned lips; Panel 2: inset panel, over-the-shoulder facial close-up, looking at Alex, raised inner brows, upturned lips"
     }
   ],
-  "lettering": [
-    {
-      "panel": 1,
-      "design": "small white chalk inscription on background chalkboard",
-      "words": "Coffee"
-    }
-  ]
+  "lettering": []
 }
 
-FINAL: Check schema, ratio, identities, visibility, source fidelity, single instant, wardrobe, scene/action overlap, Action Tags, concrete gaze and facial acting in each action, lettering rules, and JSON syntax. Return only the object.
+FINAL: Check schema, ratio, identities, visibility, source fidelity, panels and chronology, wardrobe, scene/action overlap, Action Tags, concrete gaze and facial acting in every visible character panel, empty bubbles and lettering, and JSON syntax. Return only the object.
