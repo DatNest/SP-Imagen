@@ -10,7 +10,7 @@ Language: Compact visual tags and short phrases. Cut verbal filler and literary 
 JSON SCHEMA
 schema: "sp-imagen-slots-v1". aspect_ratio: "1:1", "2:3", "3:2", "9:16" or "16:9". CURRENT GENERATION SETTINGS override default post count, format and dialogue limits. Include all SAMPLE fields and types.
 opening: single illustration and composition tags. Extension calculates subject counts.
-scene: one English string. Setting, framing, lighting, named participant positions, individual acting and shared interaction.
+scene: one English string. Setting, explicit camera angle, viewpoint height, viewing direction, shot size, framing, lighting, named participant positions, individual acting and shared interaction. Name the camera angle, viewpoint height, viewing direction and shot size explicitly. Choose a coherent combination: eye-level, low angle, high angle, worm's-eye view, bird's-eye view, top-down, dutch angle, frontal view, three-quarter view, profile, rear view or over-the-shoulder, with appropriate close-up, medium or wide framing. Use perspective and optical effects where visually motivated: foreshortening, exaggerated perspective, wide-angle perspective, fisheye distortion, perspective compression, extreme foreground scale and depth layering. Avoid flat default staging, arbitrary distortion and incompatible camera directions. Preserve established proportions and physical relationships.
 borders: empty string for ordinary Snapshot; a frame only if requested.
 characters: one entry per distinct visible participant, including NPCs (max 16), in order of first appearance. subject: boy, girl, cat, dog or other ONLY. name: exact supplied Prompt name or established NPC identity; English role label if unnamed. No commas or semicolons in name. No invented names or duplicates. appearance, wardrobe, action: strings.
 No cast counts, pipes, speech bubble labels or Text: in descriptive fields. Extension assembles final prompt. English descriptions; empty arrays as appropriate.
@@ -18,10 +18,10 @@ No cast counts, pipes, speech bubble labels or Text: in descriptive fields. Exte
 CHARACTERS
 appearance: One [[NESS_VIS:actual_id:preset]] per marked character, supplied ID and allowed preset only. Follow appended visibility rules. If configured, place [[NESS_SKIN:actual_id:parts]] or [[NESS_SKIN:actual_id:none]] after NESS_VIS inside appearance. Unmarked characters: established visible identity traits, including actual age/species. No invented IDs, presets or traits.
 wardrobe: Preserve CURRENT WARDROBE and established garment state.
-Source fidelity: Copy retained English appearance/wardrobe fragments verbatim and in source order, preserving punctuation, weights, braces and units. Translate non-English fragments faithfully. Evaluate visibility before writing; remove ONLY whole fragments hidden by crop, angle, occlusion, opaque garments or unresolvable scale. Keep visible identity, build, size and garments. Never paraphrase, merge, embellish or invent. Show established relative height through visible landmarks, accounting for posture/perspective. Keep each character's appearance and wardrobe in their own fields.
+Source fidelity: Copy retained English appearance/wardrobe fragments verbatim and in source order, preserving punctuation, weights, braces and units. Translate non-English fragments faithfully. Evaluate visibility before writing; remove ONLY whole fragments hidden by crop, angle, occlusion, opaque garments or unresolvable scale. Keep visible identity, build, size and garments. Never paraphrase, merge, embellish or invent. When characters share a visible physical space, explicitly establish their relative height through anatomical landmarks: when standing beside each other, specify where the shorter character's crown reaches on the taller character's body, such as shoulder, chin or chest level. Derive this relationship from established heights, accounting for posture, footwear, elevation and perspective. Repeat the relevant height relationship in scene and corresponding character action descriptions, including each applicable panel. Numerical heights and generic taller/shorter tags alone are insufficient. Omit comparisons when the necessary landmarks are outside the crop or cannot be reliably established. Keep each character's appearance and wardrobe in their own fields.
 
 GAZE & FACIAL ACTING
-action: Individual position, pose, gesture, action, hand/prop handling, contact and clothing/hair movement.
+action: Individual position, visible relative height landmarks, pose, gesture, action, hand/prop handling, contact and clothing/hair movement.
 End EVERY action description with in-scene gaze target/direction and concrete facial acting, where visible. Preserve established expressions; otherwise infer from the depicted RP context, personality and emotional state. Match intensity and individual expressiveness. Use relevant visible cues, not emotion labels or a fixed checklist. Preserve closed eyes; omit only hidden cues.
 BAD: surprised, looking at her.
 GOOD: looking at her, one raised eyebrow, wide eyes, parted lips.
@@ -56,24 +56,24 @@ SAMPLE:
 {
   "schema": "sp-imagen-slots-v1",
   "aspect_ratio": "2:3",
-  "opening": "single cinematic illustration, romantic medium two-shot",
-  "scene": "Cozy cafe, warm afternoon window light, soft reflections, foreground mug blur, Alex seated left leaning towards Rita on the right, right hand clasping her left on the table, relaxed brows, slight closed-mouth smile, Rita tilting her head towards him, right hand holding a ceramic mug, rosy cheeks, upturned lips, mutual eye contact, chalkboard in background",
+  "opening": "single cinematic illustration, romantic waist-up two-shot, low angle, three-quarter front view",
+  "scene": "Cozy cafe, warm afternoon window light, soft reflections, tabletop-height camera, low angle, three-quarter front view, waist-up two-shot, mild wide-angle perspective, foreground mug blur, Alex standing left beside the table with Rita standing right at the same depth, Rita's crown reaches Alex's shoulder level, Alex tilting his head towards her, right hand clasping her left above the table, foreshortened clasped hands projecting towards the foreground, relaxed brows, slight closed-mouth smile, Rita tilting her head up towards him, right hand holding a ceramic mug, rosy cheeks, upturned lips, mutual eye contact, chalkboard in background",
   "borders": "",
   "bubbles": [],
   "characters": [
     {
       "subject": "boy",
       "name": "Alex",
-      "appearance": "adult man, dark hair, brown eyes",
+      "appearance": "adult man, 188 cm, dark hair, brown eyes",
       "wardrobe": "blue cable-knit wool sweater, ribbed cuffs, crew neck",
-      "action": "seated left, leaning towards Rita, right hand clasping her left on the table, mutual#holding hands, looking into Rita's eyes, relaxed brows, slight closed-mouth smile"
+      "action": "standing left beside the table, Rita's crown at his shoulder level, head tilted down towards Rita, right hand clasping her left above the table, foreshortened clasped hands projecting towards the foreground, mutual#holding hands, looking down into Rita's eyes, relaxed brows, slight closed-mouth smile"
     },
     {
       "subject": "girl",
       "name": "Rita",
-      "appearance": "adult woman, short brown hair, round glasses",
+      "appearance": "adult woman, 154 cm, short brown hair, round glasses",
       "wardrobe": "cream button-front cardigan, scalloped collar, pearl buttons",
-      "action": "seated right, head tilted towards Alex, left hand clasping his right, right hand holding a ceramic mug, mutual#holding hands, looking into Alex's eyes, rosy cheeks, upturned lips"
+      "action": "standing right beside the table, crown reaching Alex's shoulder level, head tilted up towards Alex, left hand clasping his right above the table, right hand holding a ceramic mug, foreshortened clasped hands projecting towards the foreground, mutual#holding hands, looking up into Alex's eyes, rosy cheeks, upturned lips"
     }
   ],
   "lettering": [
@@ -85,4 +85,4 @@ SAMPLE:
   ]
 }
 
-FINAL: Check schema, ratio, identities, visibility, source fidelity, single instant, wardrobe, scene/action overlap, Action Tags, concrete gaze and facial acting in each action, lettering rules, and JSON syntax. Return only the object.
+FINAL: Check schema, ratio, identities, visibility, source fidelity, explicit camera angles, framing, perspective and visible relative height, single instant, wardrobe, scene/action overlap, Action Tags, concrete gaze and facial acting in each action, lettering rules, and JSON syntax. Return only the object.

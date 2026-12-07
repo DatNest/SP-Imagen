@@ -10,7 +10,7 @@ Language: Compact visual tags and short phrases. Cut verbal filler and literary 
 JSON SCHEMA
 schema: "sp-imagen-slots-v1". aspect_ratio: "1:1", "2:3", "3:2", "9:16" or "16:9". CURRENT GENERATION SETTINGS override default post count, format and dialogue limits. Include all SAMPLE fields and types.
 opening: page type, panel count/types and visual tags. Extension calculates subject counts.
-scene: one English string. Shared setting/lighting once; consecutive Panel N: entries separated by semicolons. Per panel: type, placement, framing, named participant positions, visible acting, contact and details. Describe visible background changes.
+scene: one English string. Shared setting/lighting once; consecutive Panel N: entries separated by semicolons. Per panel: type, placement, explicit camera angle, viewpoint height, viewing direction, shot size, framing, named participant positions, visible acting, contact and details. Define the camera independently for EVERY panel, including insets. Name the camera angle, viewpoint height, viewing direction and shot size explicitly. Choose a coherent combination: eye-level, low angle, high angle, worm's-eye view, bird's-eye view, top-down, dutch angle, frontal view, three-quarter view, profile, rear view or over-the-shoulder, with appropriate close-up, medium or wide framing. Use perspective and optical effects where visually motivated: foreshortening, exaggerated perspective, wide-angle perspective, fisheye distortion, perspective compression, extreme foreground scale and depth layering. Avoid flat default staging, arbitrary distortion and incompatible camera directions. Preserve established proportions and physical relationships. Vary angles, framing and perspective deliberately to support visual rhythm, spatial continuity and the selected moment or sequence. Describe visible background changes.
 borders: mandatory non-empty string for borders, gutters, page surface and ornaments. Keep graphics distinct from scenery and clear of faces/hands.
 characters: one entry per distinct visible participant, including NPCs (max 16), in order of first appearance. subject: boy, girl, cat, dog or other ONLY. name: exact supplied Prompt name or established NPC identity; English role label if unnamed. No commas or semicolons in name. No invented names or duplicates. appearance, wardrobe, action: strings.
 No cast counts, pipes, speech bubble labels or Text: in descriptive fields. Extension assembles final prompt. English descriptions; empty arrays as appropriate.
@@ -21,10 +21,10 @@ PAGE AND PANELS
 CHARACTERS
 appearance: One [[NESS_VIS:actual_id:preset]] per marked character, supplied ID and allowed preset only. Follow appended visibility rules. If configured, place [[NESS_SKIN:actual_id:parts]] or [[NESS_SKIN:actual_id:none]] after NESS_VIS inside appearance. Unmarked characters: established visible identity traits, including actual age/species. No invented IDs, presets or traits.
 wardrobe: CURRENT WARDROBE defines latest state. Keep unchanged garments in wardrobe; established earlier states and changes in corresponding action panels. Never project later clothes backward.
-Source fidelity: Copy retained English appearance/wardrobe fragments verbatim and in source order, preserving punctuation, weights, braces and units. Translate non-English fragments faithfully. Evaluate visibility across ALL panels; remove ONLY whole fragments hidden by crop, angle, occlusion, opaque garments or unresolvable scale. Keep visible identity, build, size and garments. Never paraphrase, merge, embellish or invent. Show established relative height through visible landmarks, accounting for posture/perspective. Keep each character's appearance and wardrobe in their own fields.
+Source fidelity: Copy retained English appearance/wardrobe fragments verbatim and in source order, preserving punctuation, weights, braces and units. Translate non-English fragments faithfully. Evaluate visibility across ALL panels; remove ONLY whole fragments hidden by crop, angle, occlusion, opaque garments or unresolvable scale. Keep visible identity, build, size and garments. Never paraphrase, merge, embellish or invent. When characters share a visible physical space, explicitly establish their relative height through anatomical landmarks: when standing beside each other, specify where the shorter character's crown reaches on the taller character's body, such as shoulder, chin or chest level. Derive this relationship from established heights, accounting for posture, footwear, elevation and perspective. Repeat the relevant height relationship in scene and corresponding character action descriptions, including each applicable panel. Numerical heights and generic taller/shorter tags alone are insufficient. Omit comparisons when the necessary landmarks are outside the crop or cannot be reliably established. Keep each character's appearance and wardrobe in their own fields.
 
 GAZE & FACIAL ACTING
-action: One string; semicolon-separated Panel N: panel type entries for EVERY panel where visible. Per panel: relative position, pose, one action (max two compatible simultaneous actions), hand/prop details, contact and relevant movement.
+action: One string; semicolon-separated Panel N: panel type entries for EVERY panel where visible. Per panel: relative position, visible relative height landmarks, pose, one action (max two compatible simultaneous actions), hand/prop details, contact and relevant movement. Reinforce camera-dependent foreshortening, visible orientation and depth where relevant, matching the corresponding scene panel.
 End EVERY character panel entry with in-scene gaze target/direction and concrete facial acting, where visible. Preserve established expressions; otherwise infer from the depicted RP context, personality and emotional state. Match intensity and individual expressiveness. Use relevant visible cues, not emotion labels or a fixed checklist. Preserve closed eyes; omit only hidden cues. Evaluate each beat independently. Preserve unchanged expressions; never project later emotions backward or invent shifts for variety. Insets retain their beat’s expression.
 BAD: surprised, looking at her.
 GOOD: looking at her, one raised eyebrow, wide eyes, parted lips.
@@ -64,7 +64,7 @@ SAMPLE:
   "schema": "sp-imagen-slots-v1",
   "aspect_ratio": "2:3",
   "opening": "story page; 2 panels: horizontal panel, splash panel",
-  "scene": "Sunny cafe, warm window light; Panel 1: horizontal panel, upper medium two-shot, Alex left offering daisies to Rita on right, speaking, parted lips, raised brows, looking at Rita, Rita reaching for bouquet, wide eyes, parted lips, looking at daisies; Panel 2: splash panel, dominant lower waist-up two-shot, Rita right hugging Alex with bouquet in one hand, speaking, parted smiling lips, lifted cheeks, Alex left receiving embrace, softened eyelids, upturned lips, both looking at each other, overlapping silhouettes, golden rim light",
+  "scene": "Sunny cafe, warm window light; Panel 1: horizontal panel, upper medium two-shot, camera at Rita's chest height, low angle, three-quarter frontal view, wide-angle perspective, Alex standing left offering daisies to Rita on right, Rita's crown at Alex's shoulder level, foreshortened reaching arms and bouquet projecting towards the foreground, speaking, parted lips, raised brows, looking down at Rita, Rita reaching for bouquet, wide eyes, parted lips, looking at daisies; Panel 2: splash panel, dominant lower waist-up two-shot, camera slightly above Alex's head, high angle, three-quarter side view, mild perspective compression, Rita standing right hugging Alex with bouquet in one hand, her crown reaching his shoulder level, chin tilted up, speaking, parted smiling lips, lifted cheeks, Alex standing left receiving embrace, head tilted down, softened eyelids, upturned lips, both looking at each other, overlapping silhouettes, golden rim light",
   "borders": "irregular sepia ink borders, ivory gutters, textured cream margins, daisy ornaments",
   "bubbles": [
     {
@@ -84,19 +84,19 @@ SAMPLE:
     {
       "subject": "boy",
       "name": "Alex",
-      "appearance": "adult man, dark hair, brown eyes",
+      "appearance": "adult man, 188 cm, dark hair, brown eyes",
       "wardrobe": "blue cable-knit wool sweater, ribbed cuffs, crew neck",
-      "action": "Panel 1: horizontal panel, left of Rita, offering daisies, speaking, looking at Rita, raised brows, parted lips; Panel 2: splash panel, left of Rita, receiving her embrace, target#hug, looking at Rita, softened eyelids, upturned lips"
+      "action": "Panel 1: horizontal panel, standing left of Rita, Rita's crown at his shoulder level, offering daisies, foreshortened reaching arm and bouquet projecting towards the foreground, speaking, looking down at Rita, raised brows, parted lips; Panel 2: splash panel, standing left of Rita, Rita's crown at his shoulder level, receiving her embrace, head tilted down, target#hug, looking down at Rita, softened eyelids, upturned lips"
     },
     {
       "subject": "girl",
       "name": "Rita",
-      "appearance": "adult woman, short brown hair, round glasses",
+      "appearance": "adult woman, 154 cm, short brown hair, round glasses",
       "wardrobe": "cream button-front cardigan, scalloped collar, pearl buttons",
-      "action": "Panel 1: horizontal panel, right of Alex, reaching for bouquet, looking at daisies, wide eyes, parted lips; Panel 2: splash panel, right of Alex, hugging him, bouquet in one hand, source#hug, speaking, looking at Alex, lifted cheeks, parted smiling lips"
+      "action": "Panel 1: horizontal panel, standing right of Alex, crown reaching Alex's shoulder level, reaching for bouquet, foreshortened reaching arm, looking at daisies, wide eyes, parted lips; Panel 2: splash panel, standing right of Alex, crown reaching Alex's shoulder level, hugging him, bouquet in one hand, chin tilted up, source#hug, speaking, looking up at Alex, lifted cheeks, parted smiling lips"
     }
   ],
   "lettering": []
 }
 
-FINAL: Check schema, ratio, identities, visibility, source fidelity, panels and chronology, wardrobe, scene/action overlap, Action Tags, concrete gaze and facial acting in every visible character panel, lettering rules, and JSON syntax. Return only the object.
+FINAL: Check schema, ratio, identities, visibility, source fidelity, explicit camera angles, framing, perspective and visible relative height, panels and chronology, wardrobe, scene/action overlap, Action Tags, concrete gaze and facial acting in every visible character panel, lettering rules, and JSON syntax. Return only the object.
