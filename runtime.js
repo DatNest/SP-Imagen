@@ -1067,6 +1067,7 @@ function restoreParserToVariables(v,draft){
  v.sp_imagen_prepared_ticket='';
  v.sp_imagen_structured_library='';
  v.sp_imagen_resume_review=draft.review||null;
+ v.sp_imagen_moment_wishes=String(draft.review?.momentWishes||'');
  delete v.sp_imagen_wardrobe_review;
 }
 // Module: dialogs
@@ -1170,6 +1171,7 @@ function createReviewView({kind,manualMode,postCount}){
  const context=card(main,'Сцена','context','01');
  el('p',manualMode?'Своё описание':String(postCount)+' RP-пост(а) · '+(base==='story_page'?'история':'один момент'),context,'ness-scene-meta');
  const sceneEl=area('');sceneEl.setAttribute('data-scene','');sceneEl.setAttribute('aria-label','Описание сцены');context.append(sceneEl);
+ const momentEl=ui.input('');momentEl.setAttribute('data-moment-wishes','');momentEl.setAttribute('aria-label','Пожелание к моменту');momentEl.placeholder='Например: момент, когда они взялись за руки';ui.field(context,'Пожелание к моменту',momentEl);
  const wardrobe=card(main,'Одежда и тело','wardrobe','02');
  const wardrobeInfo=note(wardrobe,'');wardrobeInfo.setAttribute('data-wardrobe-info','');
  const wardrobeSlot=el('div',undefined,wardrobe,'ness-wardrobe-review');
@@ -1181,7 +1183,7 @@ function createReviewView({kind,manualMode,postCount}){
  const actions=el('footer',undefined,panel);actions.setAttribute('data-review-actions','');
  const errEl=el('p','',actions,'ness-error');errEl.setAttribute('data-error','');errEl.style.display='none';
  const cancel=button('Отмена',actions),next=button('Дальше →',actions,undefined,'primary');cancel.setAttribute('data-cancel','');next.setAttribute('data-next','');
- return {...ui,overlay,panel,sceneEl,outfEl,compEl,errEl,cancel,next,castSlot,npcSlot,compControls,wardrobeSlot};
+ return {...ui,overlay,panel,sceneEl,momentEl,outfEl,compEl,errEl,cancel,next,castSlot,npcSlot,compControls,wardrobeSlot};
 }
 
 // One state model for the review table, the saved review and the next parser pass.
@@ -1647,6 +1649,7 @@ includeText=pageTextEnabled(kind,includeText);
   v.sp_imagen_composition_proposal = '';
   v.sp_imagen_rp_outfits = '';
   v.sp_imagen_parser_warning = '';
+  v.sp_imagen_moment_wishes = '';
   delete v.sp_imagen_resume_review;
   delete v.sp_imagen_wardrobe_review;
 
@@ -1904,9 +1907,10 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
   ).join('\n');
   const reviewKind=v.sp_imagen_active_kind||'snapshot';
   const view=createReviewView({kind:reviewKind,manualMode,postCount:v.sp_imagen_rp_source_count||loadGen2Settings().posts[validateKind(reviewKind)]});
-  const {overlay,panel,sceneEl,outfEl,compEl,errEl,cancel,next}=view;
+  const {overlay,panel,sceneEl,momentEl,outfEl,compEl,errEl,cancel,next}=view;
   const ui=createUiKit(document);
   sceneEl.value=resumeReview?.scene??scene;outfEl.value=resumeReview?.outfits??outfits;compEl.value=resumeReview?.composition??suggestion;
+  momentEl.value=String(resumeReview?.momentWishes||'');
   panel.querySelector('[data-wardrobe-info]').textContent = manualMode ? 'Ручной режим' : wardrobeStatus;
   if (v.sp_imagen_parser_warning) {const w=panel.querySelector('[data-warning]');w.textContent=v.sp_imagen_parser_warning;w.style.display='block';}
 
@@ -2026,7 +2030,7 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
       stopViewportTracking();overlay.remove();previousFocus?.focus?.();resolve(status);
     };
     const reviewSnapshot=()=>({
-      scene:sceneEl.value,outfits:wardrobeBuffer.snapshot(outfEl.value),composition:compEl.value,
+      scene:sceneEl.value,outfits:wardrobeBuffer.snapshot(outfEl.value),composition:compEl.value,momentWishes:momentEl.value,
       npc:npcEl.value,castIds:castChecks.filter(x=>x.cb.checked).map(x=>x.id),
       manualMode,wardrobeReview:wardrobeReview.snapshot()
     });
@@ -2079,6 +2083,7 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
         vars.sp_imagen_tracker_outfits=approvedWardrobeText(outfEl.value,currentWardrobeCast()); // может быть пустым!
         vars.sp_imagen_wardrobe_review=wardrobeReview.snapshot();
         vars.sp_imagen_composition_wishes=compEl.value.trim();
+        vars.sp_imagen_moment_wishes=momentEl.value.trim();
         vars.sp_imagen_run_ticket='imagen_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);
         vars.sp_imagen_prepared_ticket='';
         vars.sp_imagen_structured_library='';
@@ -2241,6 +2246,7 @@ async function manualPrepare(){
   v.sp_imagen_tracker_scene = '';
   v.sp_imagen_tracker_outfits = '';
   v.sp_imagen_composition_wishes = '';
+  v.sp_imagen_moment_wishes = '';
   if (typeof st.saveMetadata === 'function') await st.saveMetadata();
   return 'Ручная сцена: пустое окно подготовлено';
 
@@ -2392,6 +2398,8 @@ const prepared=nessPreparedVisibility.get(lockedChat);
 const visibility=prepared?.ticket===ticket && profile?.parser?.options?.includeCharacters!==false ? prepared.records : new Map();
 if(!visibility.size&&profile?.parser?.options?.includeCharacters!==false&&/^NESS_VIS character ID:/m.test(source['FIXED CHARACTER APPEARANCE']))throw Error('Разметка внешности устарела. Запусти подготовку заново.');
 const filteredSource=filterProfileSources(source,profile);
+ const momentWishes=String(v.sp_imagen_moment_wishes||'').trim();
+ if(momentWishes)filteredSource['MOMENT WISHES']=momentWishes;
 const reviewMaster=loadMasterLibrary(),reviewLibrary=new Map(Object.entries({...reviewMaster.personas,...reviewMaster.characters}));
 const approvedCast=buildApprovedDirectorCast(v.sp_imagen_present_ids,reviewLibrary,v.sp_imagen_tracker_npcs);
 if(approvedCast.active)filteredSource['APPROVED IMAGE CAST']=approvedCast.listing;
@@ -2430,7 +2438,7 @@ const systemPrompt=experimental
    +ratioInstruction
    +(scrapbook?'\n\nFINAL SCRAPBOOK PRIORITY: The strict close crop, head-only library marker and visible clothing fragments override every composition wish and additional artistic direction. Apply them to every participant and panel.':'')
  : configuredDirectorPrompt(director.prompt,baseKind,directorSettings,useDialogueSettings)+identityInstruction+appearancePunctuation+appearanceVisibilityInstruction(visibility,prepared?.rules,codePrompt('visibility_markers'))+skinAppearanceInstruction(visibility)+npcLanguage+directorProfileGuidance({extraPrompts:sharedRules},profile)+ratioInstruction;
-const directorMessages=[{role:'system',content:systemPrompt+(approvedCast.active?APPROVED_CAST_RULE:'')},{role:'user',content:Object.entries(filteredSource).map(([k,x])=>k+':\n'+x).join('\n\n====\n\n')}];
+const directorMessages=[{role:'system',content:systemPrompt+(momentWishes?'\n\nMOMENT WISHES — PRIORITY: When the supplied MOMENT WISHES is non-empty, use it to select the depicted established RP moment or the focal beat of a sequential page, ahead of your own automatic selection or recency preference. Respect the approved cast, established facts, the selected profile, and its output format.':'')+(approvedCast.active?APPROVED_CAST_RULE:'')},{role:'user',content:Object.entries(filteredSource).map(([k,x])=>k+':\n'+x).join('\n\n====\n\n')}];
 // A fresh director request already includes the complete required format. Never
 // submit the exact same costly request twice blindly after a format mismatch.
 progress.set('Режиссёр · ожидание ответа', 'Один запрос к текстовой модели. Время зависит от сервера и модели.');
