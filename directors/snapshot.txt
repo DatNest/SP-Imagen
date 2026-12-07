@@ -18,10 +18,10 @@ No cast counts, pipes, speech bubble labels or Text: in descriptive fields. Exte
 CHARACTERS
 appearance: One [[NESS_VIS:actual_id:preset]] per marked character, supplied ID and allowed preset only. Follow appended visibility rules. If configured, place [[NESS_SKIN:actual_id:parts]] or [[NESS_SKIN:actual_id:none]] after NESS_VIS inside appearance. Unmarked characters: established visible identity traits, including actual age/species. No invented IDs, presets or traits.
 wardrobe: Preserve CURRENT WARDROBE and established garment state.
-Source fidelity: Copy retained English appearance/wardrobe fragments verbatim and in source order, preserving punctuation, weights, braces and units. Translate non-English fragments faithfully. Evaluate visibility before writing; remove ONLY whole fragments hidden by crop, angle, occlusion, opaque garments or unresolvable scale. Keep visible identity, build, size and garments. Never paraphrase, merge, embellish or invent. When characters share a visible physical space, explicitly establish their relative height through anatomical landmarks: when standing beside each other, specify where the shorter character's crown reaches on the taller character's body, such as shoulder, chin or chest level. Derive this relationship from established heights, accounting for posture, footwear, elevation and perspective. Repeat the relevant height relationship in scene and corresponding character action descriptions, including each applicable panel. Numerical heights and generic taller/shorter tags alone are insufficient. Omit comparisons when the necessary landmarks are outside the crop or cannot be reliably established. Keep each character's appearance and wardrobe in their own fields.
+Source fidelity: Copy retained English appearance/wardrobe fragments verbatim and in source order, preserving punctuation, weights, braces and units. Translate non-English fragments faithfully. Evaluate visibility before writing; remove ONLY whole fragments hidden by crop, angle, occlusion, opaque garments or unresolvable scale. Keep visible identity, build, size and garments. Never paraphrase, merge, embellish or invent. When characters share a visible physical space and their relative heights are established, state each relevant height relationship ONCE in opening using concise named comparisons, e.g. Rita significantly shorter than Alex. Do not repeat these comparisons in scene, individual action descriptions or panels, and do not describe anatomical reach landmarks. Preserve established numerical heights in appearance when applicable. Account for posture, footwear, elevation and perspective in staging without altering actual heights. Do not invent unknown height relationships. Keep each character's appearance and wardrobe in their own fields.
 
 GAZE & FACIAL ACTING
-action: Individual position, visible relative height landmarks, pose, gesture, action, hand/prop handling, contact and clothing/hair movement.
+action: Individual position, pose, gesture, action, hand/prop handling, contact and clothing/hair movement.
 End EVERY action description with in-scene gaze target/direction and concrete facial acting, where visible. Preserve established expressions; otherwise infer from the depicted RP context, personality and emotional state. Match intensity and individual expressiveness. Use relevant visible cues, not emotion labels or a fixed checklist. Preserve closed eyes; omit only hidden cues.
 BAD: surprised, looking at her.
 GOOD: looking at her, one raised eyebrow, wide eyes, parted lips.
@@ -56,8 +56,8 @@ SAMPLE:
 {
   "schema": "sp-imagen-slots-v1",
   "aspect_ratio": "2:3",
-  "opening": "single cinematic illustration, romantic waist-up two-shot, low angle, three-quarter front view",
-  "scene": "Cozy cafe, warm afternoon window light, soft reflections, tabletop-height camera, low angle, three-quarter front view, waist-up two-shot, mild wide-angle perspective, foreground mug blur, Alex standing left beside the table with Rita standing right at the same depth, Rita's crown reaches Alex's shoulder level, Alex tilting his head towards her, right hand clasping her left above the table, foreshortened clasped hands projecting towards the foreground, relaxed brows, slight closed-mouth smile, Rita tilting her head up towards him, right hand holding a ceramic mug, rosy cheeks, upturned lips, mutual eye contact, chalkboard in background",
+  "opening": "single cinematic illustration, romantic waist-up two-shot, low angle, three-quarter front view, Rita significantly shorter than Alex",
+  "scene": "Cozy cafe, warm afternoon window light, soft reflections, tabletop-height camera, low angle, three-quarter front view, waist-up two-shot, mild wide-angle perspective, foreground mug blur, Alex standing left beside the table with Rita standing right at the same depth, Alex tilting his head towards her, right hand clasping her left above the table, foreshortened clasped hands projecting towards the foreground, relaxed brows, slight closed-mouth smile, Rita tilting her head up towards him, right hand holding a ceramic mug, rosy cheeks, upturned lips, mutual eye contact, chalkboard in background",
   "borders": "",
   "bubbles": [],
   "characters": [
@@ -66,14 +66,14 @@ SAMPLE:
       "name": "Alex",
       "appearance": "adult man, 188 cm, dark hair, brown eyes",
       "wardrobe": "blue cable-knit wool sweater, ribbed cuffs, crew neck",
-      "action": "standing left beside the table, Rita's crown at his shoulder level, head tilted down towards Rita, right hand clasping her left above the table, foreshortened clasped hands projecting towards the foreground, mutual#holding hands, looking down into Rita's eyes, relaxed brows, slight closed-mouth smile"
+      "action": "standing left beside the table, head tilted down towards Rita, right hand clasping her left above the table, foreshortened clasped hands projecting towards the foreground, mutual#holding hands, looking down into Rita's eyes, relaxed brows, slight closed-mouth smile"
     },
     {
       "subject": "girl",
       "name": "Rita",
       "appearance": "adult woman, 154 cm, short brown hair, round glasses",
       "wardrobe": "cream button-front cardigan, scalloped collar, pearl buttons",
-      "action": "standing right beside the table, crown reaching Alex's shoulder level, head tilted up towards Alex, left hand clasping his right above the table, right hand holding a ceramic mug, foreshortened clasped hands projecting towards the foreground, mutual#holding hands, looking up into Alex's eyes, rosy cheeks, upturned lips"
+      "action": "standing right beside the table, head tilted up towards Alex, left hand clasping his right above the table, right hand holding a ceramic mug, foreshortened clasped hands projecting towards the foreground, mutual#holding hands, looking up into Alex's eyes, rosy cheeks, upturned lips"
     }
   ],
   "lettering": [
@@ -85,4 +85,4 @@ SAMPLE:
   ]
 }
 
-FINAL: Check schema, ratio, identities, visibility, source fidelity, explicit camera angles, framing, perspective and visible relative height, single instant, wardrobe, scene/action overlap, Action Tags, concrete gaze and facial acting in each action, lettering rules, and JSON syntax. Return only the object.
+FINAL: Check schema, ratio, identities, visibility, source fidelity, explicit camera angles, framing, perspective and one relative-height comparison per relevant pair in opening, single instant, wardrobe, scene/action overlap, Action Tags, concrete gaze and facial acting in each action, lettering rules, and JSON syntax. Return only the object.
