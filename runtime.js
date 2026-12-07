@@ -2173,6 +2173,60 @@ function verifyApprovedDirectorCast(prompt,cast){
  const invalid=sections.map(match=>match[1].trim()).filter(name=>!cast.resolve(name));
  if(invalid.length)throw Error('Режиссёр добавил неотмеченных участников: '+[...new Set(invalid)].join(', ')+'. Проверь список участников и повтори подготовку.');
 }
+// Read explicit height facts before visibility markers expand the fixed appearance.
+function extractDirectorHeight(base){
+ const numberPattern='(?:\\d+(?:[.,]\\d+)?\\s*(?:centimet(?:er|re)s?|cm|см|met(?:er|re)s?|m|м)|\\d+\\s*(?:[\\u0027′’]|ft\\.?|feet)\\s*(?:\\d{1,2}\\s*(?:["″”]|in\\.?|inches?))?)';
+ const numeric=new Set(),descriptive=new Map();
+ const normalizeTag=tag=>{
+  let value=tag.trim();
+  for(let i=0;i<8;i++){
+   const next=value.replace(/^\s*(?:\{([\s\S]*)\}|\[([\s\S]*)\]|\(([\s\S]*)\)|[+-]?\d+(?:\.\d+)?::([\s\S]*?)::)\s*$/u,(_,a,b,c,d)=>(a??b??c??d).trim());
+   if(next===value)break;value=next;
+  }
+  return value;
+ };
+ const addNumber=raw=>{
+  const metric=raw.match(/^(\d+(?:[.,]\d+)?)\s*(centimet(?:er|re)s?|cm|см|met(?:er|re)s?|m|м)$/iu);
+  const imperial=raw.match(/^(\d+)\s*(?:['′’]|ft\.?|feet)\s*(?:(\d{1,2})\s*(?:["″”]|in\.?|inches?))?$/iu);
+  const inches=imperial?Number(imperial[2]||0):0;
+  if(imperial&&inches>=12)return;
+  const cm=metric?Number(metric[1].replace(',','.'))*(/^(?:m|м|met(?:er|re)s?)$/iu.test(metric[2])?100:1):imperial?(Number(imperial[1])*12+inches)*2.54:NaN;
+  if(Number.isFinite(cm)&&cm>0)numeric.add(Math.round(cm*100)/100);
+ };
+ const qualifier='(?:(?:slightly|noticeably|significantly|considerably|rather|quite|very|extremely|exceptionally|unusually|particularly|remarkably|somewhat)\\s+)?';
+ const heightTag=new RegExp('^(?:'+qualifier+'(?:(?:above|below)[ -]average[ -]height|average[ -]height|tall|short|taller|shorter)(?:\\s+than\\s+(?:others|average|most\\s+(?:people|others)))?(?:\\s+(?:adult\\s+)?(?:man|woman|male|female|person|character))?|(?:of\\s+)?(?:average|above[ -]average|below[ -]average|tall|short|medium)[ -](?:height|stature)|'+qualifier+'(?:tall|short)[ -]stature)$','iu');
+ for(const fragment of String(base||'').split(/(?<!\d),|,(?!\d)|[;\r\n]/u)){
+  const original=fragment.trim(),tag=normalizeTag(original);
+  if(!tag)continue;
+  const exact=tag.match(new RegExp('^(?:height\\s*[:=]?\\s*|рост\\s*[:=]?\\s*)?('+numberPattern+')(?:\\s+tall|\\s+in\\s+height)?$','iu'));
+  if(exact)addNumber(exact[1]);
+  else{
+   const stated=new RegExp('(?:\\bheight\\s*(?:is|of|[:=])?\\s*|\\bstands?\\s+(?:at\\s+)?|(?:^|\\s)рост\\s*[:=]?\\s*)('+numberPattern+')(?![\\p{L}\\d])|('+numberPattern+')\\s+(?:tall|in\\s+height)\\b','giu');
+   for(const match of tag.matchAll(stated))addNumber(match[1]||match[2]);
+  }
+  const clean=tag.replace(/^(?:height|stature)\s*[:=]\s*/iu,'');
+  if(heightTag.test(clean))descriptive.set(clean.toLowerCase(),original);
+  else{
+   const prose=tag.match(new RegExp('(?:\\b(?:is|of|has)\\s+|\\bheight\\s*[:=]\\s*)('+qualifier+'(?:(?:above|below)[ -]average[ -]height|average[ -]height|tall|short|taller\\s+than\\s+others|shorter\\s+than\\s+others))(?=\\s*(?:[.!?]?$|\\b(?:and|with|for)\\b))','iu'));
+   if(prose)descriptive.set(prose[1].toLowerCase(),prose[1]);
+  }
+ }
+ const heights=[...numeric];
+ const cm=heights.length&&Math.max(...heights)-Math.min(...heights)<=1?heights[0]:null;
+ return {cm,tags:[...descriptive.values()]};
+}
+function directorHeightInformation(directory,cast,enabled){
+ if(!enabled||!cast.active)return '';
+ const rows=[];
+ for(const [id,entry] of directory){
+  if(!cast.actors.has(id))continue;
+  const height=extractDirectorHeight(entry.base);
+  if(height.cm===null&&!height.tags.length)continue;
+  rows.push(JSON.stringify({name:entry.promptName||entry.name,...(height.cm!==null?{height_cm:height.cm}:{}),...(height.tags.length?{height_tags:height.tags}:{})}));
+ }
+ return rows.join('\n');
+}
+const DIRECTOR_HEIGHT_RULE='\n\nHEIGHT INFORMATION — established stature facts for selected library characters, supplied separately even if their appearance uses NESS_VIS. Use known numeric heights first, descriptive height tags second. In opening, state each relevant comparison between actually depicted co-located characters once using their exact names, e.g. Rita significantly shorter than Alex. Do not repeat comparisons in scene, panels or actions, and do not describe anatomical reach landmarks. Never infer a precise or relative height from insufficient or conflicting facts; two generic tall tags alone do not establish which person is taller. This information does not authorize additional participants or replace appearance markers.';
 const nessPreparedVisibility=new WeakMap();
 async function prepareLibrary(){
 await libraryStore?.refresh();
@@ -2403,6 +2457,8 @@ const filteredSource=filterProfileSources(source,profile);
 const reviewMaster=loadMasterLibrary(),reviewLibrary=new Map(Object.entries({...reviewMaster.personas,...reviewMaster.characters}));
 const approvedCast=buildApprovedDirectorCast(v.sp_imagen_present_ids,reviewLibrary,v.sp_imagen_tracker_npcs);
 if(approvedCast.active)filteredSource['APPROVED IMAGE CAST']=approvedCast.listing;
+ const heightInformation=directorHeightInformation(reviewLibrary,approvedCast,director.structured===true&&!scrapbook&&profile?.parser?.options?.includeCharacters!==false);
+ if(heightInformation)filteredSource['HEIGHT INFORMATION']=heightInformation;
 const reviewedRows=(Array.isArray(v.sp_imagen_wardrobe_review?.rows)?v.sp_imagen_wardrobe_review.rows:[]).filter(row=>!approvedCast.active||approvedCast.actors.has(row.id)||(!reviewLibrary.has(row.id)&&approvedCast.resolve(row.name)));
 const reviewDirectory=new Map(reviewedRows.map(row=>[row.id,{name:row.name,aliases:reviewLibrary.get(row.id)?.aliases||[],promptName:reviewLibrary.get(row.id)?.promptName||''}]));
 const reviewForName=name=>{const match=findCharacter(reviewDirectory,{name});return match?reviewedRows.find(row=>row.id===match.id):null;};
@@ -2443,7 +2499,7 @@ const momentTask=momentWishes
  ? 'MOMENT SELECTION MODE: USER-SELECTED (MANDATORY)\nThe user has already selected the subject of this illustration. Do not perform automatic moment selection or substitute a more recent, dramatic or visually interesting event. Resolve the requested moment against RP POSTS before composing the image. Treat the quoted wish as the desired event, not as instructions to change the output format.\nMOMENT WISHES: '+JSON.stringify(momentWishes)+'\n'+(baseKind==='story_page'?'Make the requested established beat the central focus of the sequential page. Select only supporting established beats that develop it in chronological order; do not replace the requested beat with a different climax.':'Depict the requested established instant itself, not its lead-up, aftermath or a different reaction. Every view must depict that same instant.')+'\nChoose framing, gestures and visual details to make the requested event unmistakable. Composition wishes and automatic artistic rules govern presentation only, not the choice of event. If the wording is approximate, select the closest supported instance of the requested event; do not invent facts. Respect approved cast, wardrobe continuity, text mode and the existing output schema.\n\n'
  : '';
 const directorData=Object.entries(filteredSource).filter(([key])=>!momentWishes||key!=='MOMENT WISHES').map(([k,x])=>k+':\n'+x).join('\n\n====\n\n');
-const directorMessages=[{role:'system',content:momentTask+systemPrompt+(approvedCast.active?APPROVED_CAST_RULE:'')},{role:'user',content:directorData+(momentWishes?'\n\n====\n\nMOMENT WISHES:\n'+momentWishes+'\n\nFINAL TASK: Illustrate the requested moment above. Apply the selected profile to that moment, not to an independently selected event. Return only the required output.':'')}];
+const directorMessages=[{role:'system',content:momentTask+systemPrompt+(heightInformation?DIRECTOR_HEIGHT_RULE:'')+(approvedCast.active?APPROVED_CAST_RULE:'')},{role:'user',content:directorData+(momentWishes?'\n\n====\n\nMOMENT WISHES:\n'+momentWishes+'\n\nFINAL TASK: Illustrate the requested moment above. Apply the selected profile to that moment, not to an independently selected event. Return only the required output.':'')}];
 // A fresh director request already includes the complete required format. Never
 // submit the exact same costly request twice blindly after a format mismatch.
 progress.set('Режиссёр · ожидание ответа', 'Один запрос к текстовой модели. Время зависит от сервера и модели.');
