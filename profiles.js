@@ -5,6 +5,14 @@ import { EXPERIMENTAL_DIRECTOR_IDS } from './experimental-director.js';
 // it must never enter generationFormats or the post gallery registry.
 export const PROFILE_KINDS=Object.freeze({snapshot:'Snapshot',comic:'Comic',story_page:'Story Page'});
 export const BUILTIN_KINDS=Object.freeze(Object.keys(PROFILE_KINDS));
+export const PROFILE_ASPECT_RATIOS=Object.freeze({style:'Как в стиле','1:1':'🔒 1:1 · квадрат','2:3':'🔒 2:3 · вертикальный','3:2':'🔒 3:2 · горизонтальный','9:16':'🔒 9:16 · высокий','16:9':'🔒 16:9 · широкий'});
+export const normalizeProfileAspectRatio=value=>Object.hasOwn(PROFILE_ASPECT_RATIOS,value)?value:'style';
+export function profileAspectRatio(state,id){
+ const builtin=EXPERIMENTAL_DIRECTOR_IDS[id]||id;
+ if(Object.hasOwn(PROFILE_KINDS,builtin))return normalizeProfileAspectRatio(state?.builtInProfileAspectRatios?.[builtin]);
+ return normalizeProfileAspectRatio(profileById(state,id)?.aspectRatio);
+}
+
 export const PROFILE_SWITCHES=Object.freeze({
   includeScene:['События из чата','Передать режиссёру подготовленную сцену из RP-постов.'],
   includeCharacters:['Внешность из библиотеки','Передать выбранных персонажей и их видимую внешность.'],
@@ -30,6 +38,7 @@ export function normalizeProfile(input){
     id:String(input.id),name:name.slice(0,100),kind,
     directorPrompt,
     visible:input.visible!==false,
+    aspectRatio:normalizeProfileAspectRatio(input.aspectRatio),
     parser:{
       posts,
       instructions:String(parser.instructions||'').slice(0,10000),
@@ -150,7 +159,7 @@ export function parseCustomProfileImport(raw,existing=[],makeId=()=> 'custom_'+D
   if(parser!=null&&(typeof parser!=='object'||Array.isArray(parser)))throw Error('Некорректный разбор профиля № '+(i+1));
   if(parser?.instructions!=null&&typeof parser.instructions!=='string')throw Error('Некорректные инструкции разбора профиля № '+(i+1));
   if(parser?.options!=null&&(typeof parser.options!=='object'||Array.isArray(parser.options)))throw Error('Некорректные параметры разбора профиля № '+(i+1));
-  const profile=normalizeProfile({id:'custom_import_check',name:item.name,kind:item.kind,directorPrompt:item.directorPrompt,visible:item.visible,parser});
+  const profile=normalizeProfile({id:'custom_import_check',name:item.name,kind:item.kind,directorPrompt:item.directorPrompt,visible:item.visible,aspectRatio:item.aspectRatio,parser});
   if(!profile)throw Error('Некорректный пользовательский профиль № '+(i+1));
   return profile;
  });

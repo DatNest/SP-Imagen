@@ -4,7 +4,7 @@ import { startQuickGuide, stopQuickGuide, makeGuideSteps, addFieldHelp } from '.
 import { resolveImageStyle } from './image-style-selection.js';
 import { mountMovablePresetSwitch } from './movable-preset-switch.js';
 import { activeGenerationStyle, normalizeStylePresets, presetFromSettings, resolveGenerationPreset, publicGenerationSettings, selectPresetRatio } from './generation-presets.js';
-import { PROFILE_KINDS, PROFILE_SWITCHES, normalizeProfile, normalizeExtraRule, normalizeProfileStore, profileById, generationFormats, baseKindFor, migrateLegacyProfiles, promoteBuiltInProfiles, primaryProfileId, isStructuredDirectorPrompt, createCustomProfileExport, parseCustomProfileImport } from './profiles.js';
+import { PROFILE_KINDS, PROFILE_ASPECT_RATIOS, profileAspectRatio, normalizeProfileAspectRatio, PROFILE_SWITCHES, normalizeProfile, normalizeExtraRule, normalizeProfileStore, profileById, generationFormats, baseKindFor, migrateLegacyProfiles, promoteBuiltInProfiles, primaryProfileId, isStructuredDirectorPrompt, createCustomProfileExport, parseCustomProfileImport } from './profiles.js';
 import { CODE_PROMPT_LABELS, CODE_PROMPT_DEFAULTS, resolveCodePrompt } from './code-prompts.js';
 import { mountViewportOverlay } from './viewport-overlay.js';
 import { applyNessTheme, loadNessTheme, activeNessThemeForEditor } from './theme-runtime.js';
@@ -567,12 +567,16 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
         if(kind!=='snapshot')button('Изменить без текста',actions,()=>openPromptWindow(key,false)).classList.add('spi-profile-action');
         const copyHelp=document.createElement('div');actions.append(copyHelp);
         button('Создать копию',copyHelp,()=>openCustomProfileEditor(null,renderCustom,{
-            name:'Копия · '+label,kind,directorPrompt:builtInDirectorTemplates()[key],
+            name:'Копия · '+label,kind,directorPrompt:builtInDirectorTemplates()[key],aspectRatio:profileAspectRatio(settings(),kind),
             visible:true,parser:{posts:null,instructions:'',options:{}},
         }),true).classList.add('spi-profile-action','spi-profile-action-copy');
         helpButton(copyHelp,'Самостоятельная копия '+label,
             'Создаётся НОВЫЙ независимый профиль, который не заменяет '+label+'. Он получит собственную строку в выборе по звёздочке и отдельную галерею.\n\nИзмени скопированную инструкцию и сохрани. Сразу после сохранения новый профиль доступен для генерации, если включено «Показывать по ✧». Исходный '+label+' продолжает работать без изменений. У копии можно отдельно задать число RP-постов, передаваемые источники и правила разбора.\n\nСохраняй JSON-схему и её поля: расширение само собирает секции персонажей, бабблы и Text:.');
-        row.append(head,actions);list.append(row);
+        row.append(head);
+        const aspect=select(PROFILE_ASPECT_RATIOS,profileAspectRatio(settings(),kind));
+        formField(row,'Соотношение сторон',aspect,'Как в стиле — наследовать выбранный стиль. 🔒 — закрепить формат только за этим профилем, независимо от стиля.');
+        aspect.onchange=()=>{const state=settings();state.builtInProfileAspectRatios??={};state.builtInProfileAspectRatios[kind]=normalizeProfileAspectRatio(aspect.value);saveSettings();};
+        row.append(actions);list.append(row);
     }
     const phoneRow=document.createElement('div');phoneRow.className='spi-prompt-row spi-profile-card';
     const phoneHead=document.createElement('div');phoneHead.className='spi-profile-card-head';
@@ -622,7 +626,7 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
             const head=document.createElement('div');head.className='spi-profile-card-head';
             const info=document.createElement('div');info.className='spi-profile-card-info';
             const title=document.createElement('strong');title.textContent=profile.name;
-            const meta=document.createElement('small');meta.textContent=PROFILE_KINDS[profile.kind]+' · свой режиссёр';
+            const meta=document.createElement('small');meta.textContent=PROFILE_KINDS[profile.kind]+' · свой режиссёр · '+(profile.aspectRatio==='style'?'Как в стиле':'🔒 '+profile.aspectRatio);
             info.append(title,meta);
             const toggle=document.createElement('label');toggle.className='spi-profile-visible';toggle.title='Показывать профиль в меню генерации по звёздочке';
             const check=document.createElement('input');check.type='checkbox';check.checked=profile.visible;
@@ -741,6 +745,8 @@ function openCustomProfileEditor(existing=null,refresh=()=>{},template=null){
     formField(form,'Название профиля',name,'Так он будет называться в меню генерации и галерее.');
     const kind=select(PROFILE_KINDS,seed.kind||'snapshot');
     formField(form,'Базовый тип разбора',kind,'Определяет стандартное число постов и доступные настройки Comic/Story Page. Полная инструкция ниже — твоя собственная.');
+    const aspect=select(PROFILE_ASPECT_RATIOS,normalizeProfileAspectRatio(seed.aspectRatio));
+    formField(form,'Соотношение сторон',aspect,'Как в стиле — наследовать выбранный стиль. 🔒 — закрепить формат только за этим профилем, независимо от стиля.');
     const field=document.createElement('textarea');field.className='spi-custom-prompt spi-director-prompt';field.maxLength=100000;field.spellcheck=false;
     field.value=seed.directorPrompt||'';
     const getTemplate=()=>experimentalDirectorPrompt(kind.value);
@@ -783,7 +789,7 @@ function openCustomProfileEditor(existing=null,refresh=()=>{},template=null){
         if(number!==null&&(!Number.isInteger(number)||number<1||number>20)){status.textContent='Количество постов: от 1 до 20.';return;}
         const profile=normalizeProfile({
             id:existing?.id||'custom_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8),
-            name:name.value,kind:kind.value,directorPrompt:field.value,visible:visible.checked,
+            name:name.value,kind:kind.value,directorPrompt:field.value,visible:visible.checked,aspectRatio:aspect.value,
             parser:{posts:number,instructions:parser.value,options:Object.fromEntries(Object.entries(switches).map(([k,el])=>[k,el.checked]))}
         });
         if(!profile){status.textContent='Заполни название и инструкцию режиссёра.';return;}
@@ -1643,6 +1649,14 @@ function snapshotGenerationConfig(config, kind='snapshot') {
     };
 }
 
+function chooseGenerationRatio(state,kind,legacy,{advance=false}={}){
+    const fixed=profileAspectRatio(state,kind);
+    if(fixed!=='style')return fixed;
+    const ratio=selectPresetRatio(state,legacy,{advance});
+    if(advance&&resolveGenerationPreset(state).settings.aspectPolicy==='rotation')saveSettings();
+    return ratio;
+}
+
 async function generateImage(config, { reuseSnapshot = false, useActiveStyle = false, signal } = {}) {
     const state=settings();
     const {provider,settings:requestSettings,snapshot}=resolveGenerationPreset(state,config,{reuseSnapshot,useActiveStyle});
@@ -1650,7 +1664,12 @@ async function generateImage(config, { reuseSnapshot = false, useActiveStyle = f
     if (!requestSettings.apiKey) throw new Error('Проверь подключение '+(provider==='naistera'?'NAISTERA':'NovelAI')+' в SP Imagen.');
     const profileId = config?.kind || config?.spImagenKind || context().chatMetadata?.variables?.sp_imagen_active_kind || 'snapshot';
     const profile = profileById(settings(),profileId);
-    if(reuseSnapshot&&useActiveStyle){
+    // Fresh generation and repeats using the active style respect the profile lock.
+    // Saved drafts and explicit historical snapshots keep their captured canvas.
+    const fixedRatio=profileAspectRatio(state,profileId);
+    if(fixedRatio!=='style'&&(!reuseSnapshot||useActiveStyle)){
+        config={...config,aspect_ratio:fixedRatio};
+    }else if(reuseSnapshot&&useActiveStyle){
         const origin=context();
         const api=await getRuntime();
         if(context().chat!==origin.chat||context().chatId!==origin.chatId)throw Error('Чат изменился до отправки изображения.');
@@ -1823,7 +1842,7 @@ const extensionApi = {
     directGenerationEnabled,
     generateImage,
     snapshotGenerationConfig,
-    chooseDirectorRatio: legacy=>{const state=settings();const ratio=selectPresetRatio(state,legacy,{advance:true});if(resolveGenerationPreset(state).settings.aspectPolicy==='rotation')saveSettings();return ratio;},
+    chooseDirectorRatio: (legacy,kind)=>chooseGenerationRatio(settings(),kind,legacy,{advance:true}),
     listImageStyles,
     saveImageStyle,
     getDirector,

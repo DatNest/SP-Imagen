@@ -2477,7 +2477,7 @@ const identityInstruction=/^(?:Prompt name|Subject):/m.test(filteredSource['FIXE
 const appearancePunctuation=codePrompt('appearance_punctuation');
 const npcLanguage=approvedCast.npc?(includeText?codePrompt('npc_language'):NPC_LANGUAGE_VISUAL_ONLY):'';
 const useDialogueSettings=includeText && profile?.parser?.options?.useDialogueSettings!==false;
-const ratioOverride=spImagenExtension().chooseDirectorRatio?.(runtimeSettings.aspectRatio?.[baseKind]||'auto')||runtimeSettings.aspectRatio?.[baseKind]||'auto';
+const ratioOverride=spImagenExtension().chooseDirectorRatio?.(runtimeSettings.aspectRatio?.[baseKind]||'auto',kind)||runtimeSettings.aspectRatio?.[baseKind]||'auto';
 const ratioInstruction=directorRatioInstruction(scrapbook?'scrapbook':baseKind,ratioOverride)+(ratioOverride==='auto'?'\n\nCURRENT IMAGE FORMAT: Choose the best canvas for the actual composition from 1:1, 2:3, 3:2, 9:16 or 16:9. The example ratio is not a requirement.':'');
 const generationPreset=spImagenExtension().snapshotGenerationConfig?.({},kind)?.spImagenDirect;
 const sharedRules=getExtension?.()?.getGlobalDirectorRules?.()||[];
