@@ -1127,6 +1127,8 @@ function restoreParserToVariables(v,draft){
  v.sp_imagen_prepared_ticket='';
  v.sp_imagen_structured_library='';
  v.sp_imagen_resume_review=draft.review||null;
+ delete v.sp_imagen_npc_review_choice;
+ delete v.sp_imagen_npc_excluded;
  v.sp_imagen_moment_wishes=String(draft.review?.momentWishes||'');
  delete v.sp_imagen_wardrobe_review;
 }
@@ -1204,7 +1206,7 @@ async function previewFinalPrompt(config, origin) {
    if(now.chat!==origin.chat||now.chatId!==origin.id||now.chat.length!==origin.count||now.chat[origin.index]!==origin.message){error.textContent='Чат или целевой пост изменился. Отмени отправку и запусти профиль заново.';error.style.display='block';return;}
    const edited=field.value.trim();
    if(!edited||edited.length>45000){error.textContent=!edited?'Промпт не может быть пустым.':'Промпт длиннее 45 000 символов.';error.style.display='block';return;}
-   try{validateImagePromptLayout(edited,validateKind(origin.kind));}
+   try{validateImagePromptLayout(edited,validateKind(origin.kind));origin.validatePrompt?.(edited);}
    catch(layoutError){error.textContent=String(layoutError?.message||layoutError);error.style.display='block';return;}
    config.prompt=edited;
    savePostDraft(now,origin.index,{kind:origin.kind,stage:'prompt',final:{config:JSON.parse(JSON.stringify(config))}});
@@ -1505,7 +1507,60 @@ function parserNpcCards(scene,directory){
  }
  return {count:rows.length,text:rows.map(row=>'NPC: '+row.name+'\nAppearance: '+row.appearance).join('\n\n')};
 }
-function createNpcCards(D,onChanged=()=>{}) {
+// Per-review NPC decisions: candidates are not permissions; an empty selection is authoritative.
+function npcCardRecords(text){
+ const src=String(text||'');
+ const headers=[...src.matchAll(/^NPC:[ \t]*([^\r\n]+)\r?$/gm)];
+ return headers.map((header,i)=>({name:header[1].trim(),raw:src.slice(header.index,headers[i+1]?.index??src.length).trim()})).filter(row=>row.name);
+}
+function npcNameVariants(name){
+ const value=String(name||'').trim();
+ const alternate=value.match(/^(.+?)\s+\(([^()]+)\)$/u);
+ return [...new Set((alternate?[value,alternate[1].trim(),alternate[2].trim()]:[value]).filter(Boolean))];
+}
+function npcNamesOverlap(a,b){
+ const keys=new Set(npcNameVariants(a).flatMap(characterNameKeys));
+ return npcNameVariants(b).flatMap(characterNameKeys).some(key=>keys.has(key));
+}
+function mergeNpcNames(...groups){
+ return [...new Set(groups.flat().filter(name=>typeof name==='string'&&name.trim()).map(name=>name.trim()))];
+}
+function rejectedNpcNames(seen,current,cast=null){
+ const names=npcCardRecords(current).map(row=>row.name);
+ return mergeNpcNames(seen).filter(name=>!names.some(value=>npcNamesOverlap(name,value))&&
+   !npcNameVariants(name).some(value=>cast?.resolve(value)));
+}
+function mergeNpcSuggestions(current,suggested,seen){
+ const rows=npcCardRecords(current),rejected=rejectedNpcNames(seen,current);
+ for(const row of npcCardRecords(suggested)){
+  if(rows.some(existing=>npcNamesOverlap(existing.name,row.name))||rejected.some(name=>npcNamesOverlap(name,row.name)))continue;
+  rows.push(row);
+ }
+ return rows.map(row=>row.raw).join('\n\n');
+}
+// Names are a deterministic guard; the director must also remove role-only
+// references, actions and interactions semantically, not by deleting substrings.
+function verifyRejectedNpcNames(prompt,rejected,cast=null){
+ const visual=String(prompt||'').normalize('NFKC');
+ const normalized=' '+normalizeCharacterName(visual)+' ';
+ const generic=/^(?:the |a |an )|^(?:npc|doctor|nurse|waiter|waitress|teacher|guard|driver|woman|man|girl|boy|child|patient|clerk|cashier|server|bartender|stranger|officer|policeman|врач|доктор|медсестра|учитель|охранник|водитель|женщина|мужчина|девушка|парень|ребёнок|пациент|официант|официантка|продавец|незнакомец)$/iu;
+ const escaped=s=>s.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&');
+ const approvedKeys=new Set(cast?[...cast.actors.values()].flatMap(record=>[record.name,record.promptName,...(record.aliases||[])]).flatMap(value=>characterNameKeys(value).flatMap(key=>[key,key.split(' ')[0]])):[]);
+ const invalid=[];
+ for(const name of rejected||[]){
+  for(const variant of npcNameVariants(name)){
+   if(cast?.resolve(variant)||generic.test(variant))continue;
+   const keys=characterNameKeys(variant);
+   if(keys.some(key=>key.includes(' ')&&normalized.includes(' '+key+' '))){invalid.push(name);break;}
+   const first=variant.trim().split(/\s+/u)[0];
+   if(!/^\p{Lu}/u.test(first)||generic.test(first))continue;
+   const candidates=[first,...characterNameKeys(first).map(key=>key[0].toLocaleUpperCase()+key.slice(1))];
+   if(candidates.some(value=>!characterNameKeys(value).some(key=>approvedKeys.has(key))&&new RegExp('(?:^|[^\\p{L}\\p{N}_])'+escaped(value)+'(?=$|[^\\p{L}\\p{N}_])','u').test(visual))){invalid.push(name);break;}
+  }
+ }
+ if(invalid.length)throw Error('В промпте остались исключённые NPC: '+[...new Set(invalid)].join(', ')+'. Перестрой сцену без них; не отправляй изображение.');
+}
+function createNpcCards(D,onChanged=()=>{},onRemoved=()=>{}) {
  const ui=createUiKit(D);
  const element=D.createElement('div');element.className='ness-npc';
  const cards=[];
@@ -1522,7 +1577,7 @@ function createNpcCards(D,onChanged=()=>{}) {
   const card={details,nameInput,editor};cards.push(card);
   nameInput.oninput=()=>{title.textContent=oneLine(nameInput.value)||'Новый NPC';onChanged();};
   editor.oninput=onChanged;
-  remove.onclick=e=>{e.preventDefault();e.stopPropagation();const index=cards.indexOf(card);if(index>=0)cards.splice(index,1);details.remove();onChanged();};
+  remove.onclick=e=>{e.preventDefault();e.stopPropagation();const index=cards.indexOf(card);if(index>=0)cards.splice(index,1);onRemoved(oneLine(nameInput.value));details.remove();onChanged();};
   if(open)nameInput.focus();
   onChanged();return card;
  }
@@ -1762,6 +1817,8 @@ includeText=configuredPageTextEnabled(kind,includeText);
   // NPC discovery is an optional, explicitly labeled button in the review window.
   // Do not launch an extra LLM request for every ordinary image generation.
   v.sp_imagen_npc_draft='';
+  delete v.sp_imagen_npc_review_choice;
+  delete v.sp_imagen_npc_excluded;
   v.sp_imagen_npc_status='NPC не подбирались автоматически. Можно добавить вручную или нажать «Предложить NPC по постам».';
 
   if(SillyTavern.getContext().chat!==chat||SillyTavern.getContext().chatId!==id)throw Error('Чат изменился во время подготовки.');
@@ -2025,11 +2082,15 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
   const castChecks=castManager.checks;
   view.castSlot.appendChild(castManager.element);
 
-  const detectedNpcs=manualMode||resumeReview?{count:0,text:''}:parserNpcCards(scene,new Map(castEntries));
+  const detectedNpcs=manualMode?{count:0,text:''}:parserNpcCards(scene,new Map(castEntries));
   const storedNpcDraft=String(v.sp_imagen_npc_draft||'');
-  const useParserNpcs=detectedNpcs.count>0&&!storedNpcDraft.trim();
-  const npcInfo=ui.note(view.npcSlot,manualMode?'Впиши NPC вручную или предложи по постам.':useParserNpcs?'NPC из описаний парсера: '+detectedNpcs.count+'. Режиссёр использует только подходящих сцене; лишних можно удалить.':String(v.sp_imagen_npc_status||'Проверь предложения NPC.'));
-  const npcEl=createNpcCards(document,()=>refreshWardrobe());npcEl.value=resumeReview?.npc??(manualMode?'':useParserNpcs?detectedNpcs.text:storedNpcDraft);view.npcSlot.appendChild(npcEl.element);
+  const savedChoice=v.sp_imagen_npc_review_choice;
+  const savedNpc=resumeReview?.npc??savedChoice?.npc;
+  const useParserNpcs=savedNpc===undefined&&detectedNpcs.count>0&&!storedNpcDraft.trim();
+  const initialNpc=savedNpc??(manualMode?'':useParserNpcs?detectedNpcs.text:storedNpcDraft);
+  let npcSeen=mergeNpcNames(resumeReview?.npcSeen||[],savedChoice?.seen||[],npcCardRecords(detectedNpcs.text).map(row=>row.name),npcCardRecords(initialNpc).map(row=>row.name));
+  const npcInfo=ui.note(view.npcSlot,'Список NPC — твой выбор. Режиссёр включает подходящих сцене NPC из списка и полностью исключает удалённых.'+(useParserNpcs?' Из парсера: '+detectedNpcs.count+'.':''));
+  const npcEl=createNpcCards(document,()=>refreshWardrobe(),name=>{npcSeen=mergeNpcNames(npcSeen,[name]);});npcEl.value=initialNpc;view.npcSlot.appendChild(npcEl.element);
   const npcActions=ui.row(view.npcSlot);
   const npcAdd=ui.button('+ NPC',npcActions,()=>npcEl.add('','',true));
   const npcSuggest=ui.button('Предложить NPC по постам',npcActions);
@@ -2068,8 +2129,12 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
       if(done)return;
       if(SillyTavern.getContext().chat!==startChat||SillyTavern.getContext().chatId!==startId){npcInfo.textContent='Чат изменился; результат не подставлен.';return;}
       if(npcEl.value!==previousText){npcInfo.textContent='Текст NPC изменён вручную во время запроса — оставлен без замены.';return;}
-      if(typeof v.sp_imagen_npc_draft==='string')npcEl.value=v.sp_imagen_npc_draft;
-      npcInfo.textContent=String(v.sp_imagen_npc_status||'Проверь NPC.');
+      if(typeof v.sp_imagen_npc_draft==='string'){
+       const suggested=v.sp_imagen_npc_draft;
+       npcEl.value=mergeNpcSuggestions(npcEl.value,suggested,npcSeen);
+       npcSeen=mergeNpcNames(npcSeen,npcCardRecords(suggested).map(row=>row.name));
+      }
+      npcInfo.textContent=String(v.sp_imagen_npc_status||'Проверь NPC.')+' Ручной выбор сохранён; удалённые NPC не восстановлены.';
     }catch(e){if(!done)npcInfo.textContent='NPC: '+String(e?.message||e)+'. Можно заполнить вручную.';}
     finally{npcPending=false;if(!done){npcSuggest.disabled=false;next.disabled=false;}}
   };
@@ -2123,7 +2188,7 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
     };
     const reviewSnapshot=()=>({
       scene:sceneEl.value,outfits:wardrobeBuffer.snapshot(outfEl.value),composition:compEl.value,momentWishes:momentEl.value,
-      npc:npcEl.value,castIds:castChecks.filter(x=>x.cb.checked).map(x=>x.id),
+      npc:npcEl.value,npcSeen:mergeNpcNames(npcSeen,npcCardRecords(npcEl.value).map(row=>row.name)),castIds:castChecks.filter(x=>x.cb.checked).map(x=>x.id),
       manualMode,wardrobeReview:wardrobeReview.snapshot()
     });
     const askCancel=async()=>{
@@ -2141,6 +2206,8 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
           });
           else discardPostDraft(live,index);
         }
+        if(keep){const saved=reviewSnapshot();v.sp_imagen_npc_review_choice={npc:saved.npc,seen:saved.npcSeen};}
+        else delete v.sp_imagen_npc_review_choice;
         delete v.sp_imagen_resume_review;
         close('cancelled');
       }finally{asking=false;}
@@ -2171,6 +2238,8 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
         // Scene, wardrobe and the edited composition field are sent explicitly to Director.
         vars.sp_imagen_present_ids=castChecks.filter(x=>x.cb.checked).map(x=>x.id);
         vars.sp_imagen_tracker_npcs=npcEl.value.trim();
+        vars.sp_imagen_npc_review_choice={npc:vars.sp_imagen_tracker_npcs,seen:reviewSnapshot().npcSeen};
+        vars.sp_imagen_npc_excluded=rejectedNpcNames(vars.sp_imagen_npc_review_choice.seen,vars.sp_imagen_tracker_npcs,currentWardrobeCast());
         vars.sp_imagen_tracker_scene=sceneEl.value.trim();
         vars.sp_imagen_tracker_outfits=approvedWardrobeText(outfEl.value,currentWardrobeCast()); // может быть пустым!
         vars.sp_imagen_wardrobe_review=wardrobeReview.snapshot();
@@ -2227,7 +2296,7 @@ function buildApprovedDirectorCast(presentIds,directory,npcText){
  })).join('\n');
  return {active,actors,resolve,npc,listing:listing||'(No approved participants.)'};
 }
-const APPROVED_CAST_RULE='\n\nFINAL APPROVED CAST — STRICT PRIORITY\nAPPROVED IMAGE CAST is the complete, exclusive list of participants permitted in the illustration. This list overrides RP mentions, composition wishes, sample characters, dialogue and additional artistic rules about who appears. Show only approved characters/personas and explicitly confirmed NPCs. Do not depict anyone else, even as a background person, silhouette, reflection, body part, inset, unnamed extra or renamed NPC. Do not describe excluded participants in opening, scene, borders, character actions or speech bubbles. Reframe the established scene around the approved cast: choose a coherent crop, perspective, gesture and setting that work without excluded actors; omit interactions that require them instead of inventing a substitute or transferring their actions. Use the approved identity names; aliases refer to the same participant. An approved NPC with explicit appearance data from RP POSTS or CONFIRMED NPC APPEARANCE AND CLOTHING is eligible, not mandatory: include them when physically present in the selected instant or depicted story beat and relevant to a coherent visible composition. A stored appearance record by itself is not evidence of physical presence. For each visible NPC, create exactly one separate character entry (a characters array object in structured JSON, or one pipe-delimited character section in legacy output); set the correct subject category and identity, copy established visible English appearance fragments directly, translate non-English facts faithfully, and use that NPC’s own current wardrobe, pose, expression and gaze. A leading single-subject count tag such as 1girl supplies the subject category, not an extra appearance trait. Never invent or use NESS_VIS or NESS_SKIN markers for NPCs without a matching prepared library record. Do not omit a relevant approved NPC just because they have no library macro. Do not add a character solely because they are mentioned in RP. Keep the selected profile, artistic composition, continuity, text mode and output schema. If the approved list is empty, make an environment-only illustration with no character entries or speech bubbles.';
+const APPROVED_CAST_RULE='\n\nFINAL APPROVED CAST — STRICT PRIORITY\nAPPROVED IMAGE CAST is the complete, exclusive list of participants permitted in the illustration. This list overrides RP mentions, composition wishes, sample characters, dialogue and additional artistic rules about who appears. Show only approved characters/personas and explicitly confirmed NPCs. Do not depict anyone else, even as a background person, silhouette, reflection, body part, inset, unnamed extra or renamed NPC. Do not describe excluded participants in opening, scene, borders, character actions, speech bubbles, lettering or terminal text. USER-EXCLUDED NPCS identifies explicit removals, even if RP POSTS still contains their names, appearance records, dialogue, actions or a composition suggestion involving them. Treat each removal as a hard visual exclusion: do not refer to that NPC by name, alias, role, pronoun, implied offscreen presence, body part or interaction. Remove dependent dialogue, gaze targets, contact, gestures and props in use by that NPC; retain independent setting and actions supported by the RP. Recompose the entire selected instant or beat around the approved cast, choosing a coherent crop, perspective and remaining established actions. If the original framing cannot work, choose a supported detail or reaction of approved participants. Never replace the excluded NPC with a generic extra, transfer their actions, or invent an interaction. An NPC manually added or retained in the confirmed NPC field is an affirmative permission and should be depicted when the selected established scene logically supports their presence; never disregard that field merely because a library ID is absent. Use the approved identity names; aliases refer to the same participant. An approved NPC with explicit appearance data from RP POSTS or CONFIRMED NPC APPEARANCE AND CLOTHING is eligible, not mandatory: include them when physically present in the selected instant or depicted story beat and relevant to a coherent visible composition. A stored appearance record by itself is not evidence of physical presence. For each visible NPC, create exactly one separate character entry (a characters array object in structured JSON, or one pipe-delimited character section in legacy output); set the correct subject category and identity, copy established visible English appearance fragments directly, translate non-English facts faithfully, and use that NPC’s own current wardrobe, pose, expression and gaze. A leading single-subject count tag such as 1girl supplies the subject category, not an extra appearance trait. Never invent or use NESS_VIS or NESS_SKIN markers for NPCs without a matching prepared library record. Do not omit a relevant approved NPC just because they have no library macro. Do not add a character solely because they are mentioned in RP. Keep the selected profile, artistic composition, continuity, text mode and output schema. If the approved list is empty, make an environment-only illustration with no character entries or speech bubbles.';
 // Wardrobe is keyed by its owner, not by whether the name occurs in RP.
 function splitCastWardrobe(text){
  const source=String(text||'');
@@ -2380,6 +2449,11 @@ async function manualPrepare(){
   nessGenerationTargets.delete(st.chat);
   const v = st.chatMetadata.variables ||= {};
   v.sp_imagen_manual_mode = true;
+  delete v.sp_imagen_npc_review_choice;
+  delete v.sp_imagen_npc_excluded;
+  delete v.sp_imagen_resume_review;
+  v.sp_imagen_npc_draft='';
+  v.sp_imagen_tracker_npcs='';
   delete v.sp_imagen_wardrobe_review;
   v.sp_imagen_preview_status = 'cancelled';
   v.sp_imagen_run_ticket = '';
@@ -2549,6 +2623,8 @@ const filteredSource=filterProfileSources(source,profile);
 const reviewMaster=loadMasterLibrary(),reviewLibrary=new Map(Object.entries({...reviewMaster.personas,...reviewMaster.characters}));
 const approvedCast=buildApprovedDirectorCast(v.sp_imagen_present_ids,reviewLibrary,v.sp_imagen_tracker_npcs);
 if(approvedCast.active)filteredSource['APPROVED IMAGE CAST']=approvedCast.listing;
+const rejectedNpcs=approvedCast.active?rejectedNpcNames(v.sp_imagen_npc_excluded||[],v.sp_imagen_tracker_npcs,approvedCast):[];
+if(rejectedNpcs.length)filteredSource['USER-EXCLUDED NPCS']=JSON.stringify(rejectedNpcs);
  const heightInformation=directorHeightInformation(reviewLibrary,approvedCast,director.structured===true&&!scrapbook&&profile?.parser?.options?.includeCharacters!==false);
  if(heightInformation)filteredSource['HEIGHT INFORMATION']=heightInformation;
 const reviewedRows=(Array.isArray(v.sp_imagen_wardrobe_review?.rows)?v.sp_imagen_wardrobe_review.rows:[]).filter(row=>!approvedCast.active||approvedCast.actors.has(row.id)||(!reviewLibrary.has(row.id)&&approvedCast.resolve(row.name)));
@@ -2611,6 +2687,7 @@ try{
   ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,transformWardrobe})
   :parseImageHtml(raw);
  verifyApprovedDirectorCast(parsedTransport.config.prompt,approvedCast);
+ verifyRejectedNpcNames(parsedTransport.config.prompt,rejectedNpcs,approvedCast);
  delete v.sp_imagen_last_director_error;
 }catch(error){
  v.sp_imagen_last_director_error=String(error?.message||error);
@@ -2650,6 +2727,8 @@ if(scrapbook&&/\[\[NESS_(?:VIS|SKIN)\b/i.test(config.prompt))throw Error('Scrapb
 // Personal composition rules are already included in the director's instructions.
 // Never prepend their raw text to the NAI5 image prompt.
 if(useDialogueSettings&&!experimental)config.prompt=limitComicDialogue(config.prompt,baseKind,runtimeSettings);
+verifyApprovedDirectorCast(config.prompt,approvedCast);
+verifyRejectedNpcNames(config.prompt,rejectedNpcs,approvedCast);
 validateImagePromptLayout(config.prompt,baseKind);
 verifyTextlessImagePrompt(config.prompt,baseKind,includeText);
 config.kind=kind;
@@ -2668,10 +2747,12 @@ rememberPostPrompts(st,targetIndex,{kind,finalPrompt:config.prompt});
 savePostDraft(st,targetIndex,{kind,stage:'prompt',final:{config:JSON.parse(JSON.stringify(config))}});
 if(config.appearanceWarnings?.length||(v.sp_imagen_skip_prompt_preview===undefined?runtimeSettings.previewEnabled:v.sp_imagen_skip_prompt_preview!==true)){
  progress.set('Проверка перед генерацией', 'Подтверди готовый промпт. Запрос на изображение ещё не отправлен.');
- const accepted=await previewFinalPrompt(config,{chat:beforeChat,id:beforeId,count:beforeCount,index:targetIndex,kind,message:target});
+ const accepted=await previewFinalPrompt(config,{chat:beforeChat,id:beforeId,count:beforeCount,index:targetIndex,kind,message:target,validatePrompt:prompt=>{verifyApprovedDirectorCast(prompt,approvedCast);verifyRejectedNpcNames(prompt,rejectedNpcs,approvedCast);}});
  if(!accepted){finished=true;progress.close();return 'Отправка отменена';}
 }
 validateImagePromptLayout(config.prompt,baseKind);
+verifyApprovedDirectorCast(config.prompt,approvedCast);
+verifyRejectedNpcNames(config.prompt,rejectedNpcs,approvedCast);
 const imagePrompt=config.prompt,cast=Array.isArray(v.sp_imagen_present_ids)?v.sp_imagen_present_ids:[];
 savePostDraft(st,targetIndex,{kind,stage:'prompt',final:{config:JSON.parse(JSON.stringify(config))}});
 const live = SillyTavern.getContext();
@@ -2762,8 +2843,16 @@ async function resumePost(request=null) {
       throw Error('Черновик содержит параметры подключения, которые нельзя хранить в чате. Сохрани новый черновик без API-ключа.');
     if(!spImagenExtension().directGenerationEnabled?.(config,true))throw Error('Проверь подключение провайдера сохранённого промпта в SP Imagen.');
     progress.set('Сохранённый промпт', 'Проверь сохранённый текст; режиссёр не вызывается.',{stoppable:false});
+    const savedReview=draft.review;
+    let validateSavedCast=null;
+    if(savedReview&&Array.isArray(savedReview.castIds)&&typeof savedReview.npc==='string'&&Array.isArray(savedReview.npcSeen)){
+     const master=loadMasterLibrary(),directory=new Map(Object.entries({...master.personas,...master.characters}));
+     const cast=buildApprovedDirectorCast(savedReview.castIds,directory,savedReview.npc);
+     const excluded=rejectedNpcNames(savedReview.npcSeen,savedReview.npc,cast);
+     validateSavedCast=prompt=>{verifyApprovedDirectorCast(prompt,cast);verifyRejectedNpcNames(prompt,excluded,cast);};
+    }
     const accepted=await previewFinalPrompt(config,{
-     chat:originalChat,id:originalId,count:originalChat.length,index:request.index,kind,message:post
+     chat:originalChat,id:originalId,count:originalChat.length,index:request.index,kind,message:post,validatePrompt:validateSavedCast
     });
     if(!accepted){progress.close();return 'Черновик оставлен на посте без отправки изображения.';}
     ensureOrigin();
@@ -2773,6 +2862,7 @@ async function resumePost(request=null) {
     await saveNessGenerationMetadata(st,'восстановленный финальный промпт');
     ensureOrigin();
     validateImagePromptLayout(config.prompt,kind);
+    validateSavedCast?.(config.prompt);
     progress.submitted();
     const output=await spImagenExtension().generateImage(config,{reuseSnapshot:true,signal:progress.signal});
     ensureOrigin();
