@@ -181,6 +181,7 @@ async function loadDirectorTextFiles(){
  return Object.fromEntries(pairs);
 }
 const EDITABLE_DIRECTOR_TEXTS=await loadDirectorTextFiles();
+export const hasLoadedDirectorText=(kind,includeText=true)=>Boolean(EDITABLE_DIRECTOR_TEXTS[kind==='snapshot'?'snapshot':kind+(includeText?'':'_no_text')]);
 
 export function experimentalDirectorPrompt(kind,{includeText=true,postCount=2,maxLines=2,maxWords=10,aspectRatio='auto'}={}){
  const options={includeText,postCount,maxLines,maxWords,aspectRatio};

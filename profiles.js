@@ -39,6 +39,7 @@ export function normalizeProfile(input){
     directorPrompt,
     visible:input.visible!==false,
     aspectRatio:normalizeProfileAspectRatio(input.aspectRatio),
+    includeText:kind==='snapshot'||input.includeText!==false,
     parser:{
       posts,
       instructions:String(parser.instructions||'').slice(0,10000),
@@ -159,7 +160,7 @@ export function parseCustomProfileImport(raw,existing=[],makeId=()=> 'custom_'+D
   if(parser!=null&&(typeof parser!=='object'||Array.isArray(parser)))throw Error('Некорректный разбор профиля № '+(i+1));
   if(parser?.instructions!=null&&typeof parser.instructions!=='string')throw Error('Некорректные инструкции разбора профиля № '+(i+1));
   if(parser?.options!=null&&(typeof parser.options!=='object'||Array.isArray(parser.options)))throw Error('Некорректные параметры разбора профиля № '+(i+1));
-  const profile=normalizeProfile({id:'custom_import_check',name:item.name,kind:item.kind,directorPrompt:item.directorPrompt,visible:item.visible,aspectRatio:item.aspectRatio,parser});
+  const profile=normalizeProfile({id:'custom_import_check',name:item.name,kind:item.kind,directorPrompt:item.directorPrompt,visible:item.visible,aspectRatio:item.aspectRatio,includeText:item.includeText,parser});
   if(!profile)throw Error('Некорректный пользовательский профиль № '+(i+1));
   return profile;
  });

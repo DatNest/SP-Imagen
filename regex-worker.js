@@ -27,9 +27,57 @@
   }
   return {text,pairs};
  }
+ 
+ // Bounded standard JS replacement. Matching runs off the chat thread.
+ // Cap output before joining the chunks, including contextual substitutions.
+ const MAX_REPLACE_TEXT=1000000;
+ function substitute(replacement,match,captures,offset,input,groups){
+  const parts=[];let size=0;
+  const add=part=>{size+=part.length;if(size>MAX_REPLACE_TEXT)throw Error('Замена создаёт слишком большой текст.');parts.push(part);};
+  for(let i=0;i<replacement.length;i++){
+   const ch=replacement[i],next=replacement[i+1];
+   if(ch!=='$'||next===undefined){add(ch);continue;}
+   if(next==='$'){add('$');i++;continue;}
+   if(next==='&'){add(match);i++;continue;}
+   if(next==='`'){add(input.slice(0,offset));i++;continue;}
+   if(next==="'"){add(input.slice(offset+match.length));i++;continue;}
+   if(next==='<'&&groups!==undefined){
+    const end=replacement.indexOf('>',i+2);
+    if(end!==-1){add(groups[replacement.slice(i+2,end)]??'');i=end;continue;}
+   }
+   if(/[0-9]/.test(next)){
+    const second=replacement[i+2];const pair=second!==undefined&&/[0-9]/.test(second)?Number(next+second):0;
+    if(pair>0&&pair<=captures.length){add(captures[pair-1]??'');i+=2;continue;}
+    const one=Number(next);if(one>0&&one<=captures.length){add(captures[one-1]??'');i++;continue;}
+   }
+   add('$');
+  }
+  return parts.join('');
+ }
+ function replaceText(text,rules){
+  if(typeof text!=='string'||text.length>MAX_REPLACE_TEXT)throw Error('Текст слишком большой для замены.');
+  if(!Array.isArray(rules)||rules.length>8)throw Error('Слишком много правил замены.');
+  for(const r of rules){
+   if(r.enabled===false)continue;
+   if(typeof r.pattern!=='string'||!r.pattern.length||r.pattern.length>4000||typeof r.replacement!=='string'||r.replacement.length>4000)throw Error('Некорректное правило замены.');
+   let size=text.length;
+   const bounded=(match,value)=>{size+=value.length-match.length;if(size>MAX_REPLACE_TEXT)throw Error('Замена создаёт слишком большой текст.');return value;};
+   if(r.mode==='literal'){
+    text=text.replaceAll(r.pattern,match=>bounded(match,r.replacement));
+   }else if(r.mode==='regex'){
+    const expression=new RegExp(r.pattern,r.flags);
+    text=text.replace(expression,(match,...args)=>{
+     const groups=typeof args.at(-1)==='object'?args.pop():undefined,input=args.pop(),offset=args.pop();
+     return bounded(match,substitute(r.replacement,match,args,offset,input,groups));
+    });
+   }else throw Error('Неизвестный способ замены.');
+  }
+  return text;
+ }
  self.onmessage=event=>{try{
   const {text,rule,operation}=event.data;let result;
-  if(operation==='preserve')result=preserve(text,rule.rules);
+  if(operation==='replace')result={text:replaceText(text,rule.rules||[])};
+  else if(operation==='preserve')result=preserve(text,rule.rules);
   else if(operation==='process'){result=preserve(text,rule.exceptions||[]);result.text=cleanup(result.text,rule.patterns||[]);}
   else if(operation==='cleanup')result={text:cleanup(text,rule.rules||[rule]),pairs:[]};
   else result=wardrobe(text,rule.rules||[rule]);

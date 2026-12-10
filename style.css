@@ -2171,3 +2171,39 @@ body:has(.spi-overlay:not(.spi-collapsed),#sp-imagen-review-overlay:not([data-mi
   .spi-hub .spi-hub-featured>svg {position:static;}
 }
 .spi-overlay.spi-collapsed>.spi-dialog.spi-hub .spi-dialog-head {border:0;padding:0;margin:0;}
+
+
+/* Compact built-in profile controls; the text variant is an editor selector. */
+.spi-profile-icons,.spi-profile-versions,.spi-profile-policy-row{display:flex;align-items:center;gap:6px;min-width:0}
+.spi-profile-icons{flex:none}
+.spi-profile-icon.menu_button,.spi-profile-question.menu_button{display:inline-grid;place-items:center;flex:none;width:30px;min-width:30px;height:30px;padding:0!important;margin:0!important;border-radius:7px}
+.spi-profile-icon[hidden],.spi-profile-help-popover[hidden]{display:none!important}
+.spi-profile-warning.menu_button{color:#d5a34d!important}
+.spi-profile-versions{justify-content:space-between;flex-wrap:wrap}
+.spi-profile-versions>.spi-profile-visible{margin-left:auto}
+.spi-profile-segment{display:inline-flex;flex-wrap:nowrap;min-width:0;gap:2px;padding:3px;border:1px solid var(--SmartThemeBorderColor,#777);border-radius:8px}
+.spi-profile-segment>.menu_button{margin:0!important;padding:5px 8px!important;min-height:28px;min-width:0;font-size:12px;white-space:nowrap;border:0!important;background:transparent!important;opacity:.72}
+.spi-profile-segment>.menu_button[aria-pressed="true"]{opacity:1;background:color-mix(in srgb,var(--SmartThemeQuoteColor,#b796d7) 18%,transparent)!important;color:var(--SmartThemeBodyColor,#eee)}
+.spi-profile-update-block{display:grid;gap:7px;padding-top:8px;border-top:1px solid var(--SmartThemeBorderColor,#777)}
+.spi-profile-reset.menu_button{width:100%;margin:0!important;min-height:34px}
+.spi-profile-policy-row{justify-content:flex-end;flex-wrap:wrap}
+.spi-profile-update-help{position:relative;flex:none}
+.spi-profile-help-popover{position:absolute;z-index:20;right:0;bottom:100%;width:min(300px,calc(100vw - 72px));box-sizing:border-box;padding:14px 16px;display:grid;gap:12px;line-height:1.55;font-size:12px;color:var(--SmartThemeBodyColor,#eee);background:var(--SmartThemeBlurTintColor,#29262e);border:1px solid var(--SmartThemeBorderColor,#777);border-radius:10px;box-shadow:0 6px 20px #0005;backdrop-filter:blur(16px)}
+.spi-profile-help-popover>div{display:grid;gap:5px;border-top:1px solid var(--SmartThemeBorderColor,#777);padding-top:9px}
+.spi-profile-help-popover p,.spi-director-warning-body p{margin:0;line-height:1.55}
+.spi-director-warning-body{padding:10px 6px;display:grid;gap:12px}
+.spi-director-warning-body ul{margin:0;padding-left:22px;line-height:1.55}
+@media(max-width:620px){.spi-profile-segment>.menu_button{padding:5px 6px!important;font-size:11px}.spi-profile-icons{gap:3px}.spi-profile-icon.menu_button{width:28px;min-width:28px}}
+
+
+/* Replacement controls: compact, padded help, readable result. */
+#sp-imagen-review-panel .ness-replace-help-wrap{position:relative;display:inline-flex;flex:none;margin-left:auto}
+#sp-imagen-review-panel .ness-replace-help-button.ness-button{width:28px;min-width:28px;height:28px;padding:0!important;border-radius:50%;margin:0!important}
+#sp-imagen-review-panel .ness-replace-help{position:absolute;z-index:25;right:0;top:100%;width:min(300px,calc(100vw - 80px));box-sizing:border-box;display:grid;gap:8px;padding:14px 16px;border:1px solid var(--ness-border);border-radius:11px;background:var(--ness-surface);color:var(--ness-text);font-size:12px;font-weight:400;line-height:1.55;box-shadow:0 6px 20px #0005;text-align:left;cursor:default}
+#sp-imagen-review-panel .ness-replace-help[hidden]{display:none!important}
+#sp-imagen-review-panel .ness-replace-help>strong{font-size:13px;font-weight:650}
+#sp-imagen-review-panel .ness-replace-help>p{margin:0}
+#sp-imagen-review-panel .ness-replace-help>strong:not(:first-child){padding-top:7px;border-top:1px solid var(--ness-border)}
+#sp-imagen-review-panel .ness-replace-rule-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#sp-imagen-review-panel .ness-replace-rule-head>strong{flex:1}
+#sp-imagen-review-panel .ness-replace-result{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border:1px solid var(--ness-border);border-radius:8px;max-height:250px;overflow:auto;background:var(--ness-bg)}

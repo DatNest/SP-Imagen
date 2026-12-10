@@ -18,8 +18,8 @@ import { createSpImagenLibraryRuntime } from './library-runtime.js';
 import { installSpImagenMediaSlots } from './media-slots.js';
 import { SP_IMAGEN_PROMPTS, SP_IMAGEN_RELEASE } from './official-prompts.js';
 import { pageTextEnabled } from './page-text-mode.js';
-import { experimentalProfileFor, experimentalDirectorPrompt, scrapbookDirectorPrompt, migrateScrapbookTemplates, SCRAPBOOK_PROFILE_MARKER } from './experimental-director.js';
-import { decidePromptUpdate } from './update-policy.js';
+import { experimentalProfileFor, experimentalDirectorPrompt, scrapbookDirectorPrompt, migrateScrapbookTemplates, SCRAPBOOK_PROFILE_MARKER, hasLoadedDirectorText } from './experimental-director.js';
+import { decidePromptUpdate, DIRECTOR_MECHANICS_REVISION, directorSlots, directorUpdateMode, directorMechanicsWarnings, synchronizeDirectorProfiles, setDirectorUpdateMode, resetDirectorProfile } from './update-policy.js';
 import { NAISTERA_MODELS, NAISTERA_ORIGIN, normalizeNaisteraSettings, validateNaisteraSettings, checkNaisteraConnection, generateNaistera, publicNaisteraSettings } from './naistera.js';
 import { NOVELAI_MODELS, NOVELAI_MODEL_CHOICES, QUALITY_PRESETS, UC_PRESETS, ASPECT_POLICIES, V5_FULL_MODEL, MEDIUM_MODEL, novelAIModelControls, novelAIModelFromControls, NOVELAI_SAMPLERS, checkNovelAISubscription, defaultNovelAISettings, generateNovelAI, normalizeNovelAISettings, cfgValidationErrors } from './novelai.js';
 import { TEXT_SAMPLING_FIELDS, defaultTextApiSettings, generateTextCompletion, listSillyTavernProfiles, normalizeTextApiSettings, reasoningRequestOptions, testSillyTavernProfile, testTextApi } from './text-api.js';
@@ -132,7 +132,8 @@ function snapshotBundledPrompts(state = settings()) {
         createdAt: new Date().toISOString(),
         bundle: state.appliedBundleSignature || '',
         prompts: clone(state.prompts || {}),
-        builtInDirectorOverrides: clone(state.builtInDirectorOverrides || {}),
+        builtInDirectorOverrides: clone({...state.directorFactoryTexts,...state.builtInDirectorOverrides}),
+        directorReviewedMechanics: clone(state.directorReviewedMechanics||{}),
         codePrompts: clone(state.codePrompts || {}),
     };
 }
@@ -154,6 +155,8 @@ function exchangePromptBackup(slot = 'manual') {
     // Copy only bundled official and system prompt values. Never touch customProfiles or activeProfiles.
     state.prompts = clone(previous.prompts);
     state.builtInDirectorOverrides = clone(previous.builtInDirectorOverrides || {});
+    state.directorReviewedMechanics=clone(previous.directorReviewedMechanics||{});
+    for(const name of Object.keys(PROFILE_LABELS))if(directorSlots(name).some(k=>state.builtInDirectorOverrides[k])&&!Number.isInteger(state.directorReviewedMechanics[name]))state.directorReviewedMechanics[name]=0;
     state.codePrompts = clone(previous.codePrompts);
     for (const [name, shipped] of Object.entries(SP_IMAGEN_PROMPTS))
         if (typeof state.prompts[name] !== 'string' || !state.prompts[name].trim()) state.prompts[name] = shipped;
@@ -162,10 +165,14 @@ function exchangePromptBackup(slot = 'manual') {
 }
 function resetAllBundledPrompts() {
     const state = settings();
+    const defaults=Object.fromEntries(Object.keys(PROFILE_LABELS).map(name=>[name,loadedDirectorDefaults(name)]));
+    if(!Object.entries(defaults).every(([name,texts])=>directorSlots(name).every(k=>texts[k])))throw Error('Не удалось загрузить все актуальные TXT. Обнови расширение и перезагрузи страницу.');
     state.promptBackups ??= {};
     state.promptBackups.manual = snapshotBundledPrompts(state);
     state.prompts = { ...SP_IMAGEN_PROMPTS };
     state.builtInDirectorOverrides = {};
+    state.directorReviewedMechanics=Object.fromEntries(Object.keys(PROFILE_LABELS).map(name=>[name,DIRECTOR_MECHANICS_REVISION]));
+    for(const name of Object.keys(PROFILE_LABELS))if(directorUpdateMode(state,name)==='keep')Object.assign(state.builtInDirectorOverrides,defaults[name]);
     state.codePrompts = {}; // Empty overrides resolve to packaged CODE_PROMPT_DEFAULTS.
     state.promptBases = {};
     state.pendingPrompts = {};
@@ -174,8 +181,11 @@ function resetAllBundledPrompts() {
 }
 async function synchronizePrompts() {
     const state = settings();
-    // Refresh packaged defaults and service instructions. User-edited built-in
-    // directors live in builtInDirectorOverrides and survive bundle updates.
+    // Sync actual editable TXT defaults independently of legacy service prompts.
+    const shipped=Object.fromEntries(Object.keys(PROFILE_LABELS).map(name=>[name,loadedDirectorDefaults(name)]));
+    const directors=synchronizeDirectorProfiles(state,shipped,DIRECTOR_MECHANICS_REVISION,()=>{
+        (state.promptBackups??={}).automatic=snapshotBundledPrompts(state);
+    });
     const signature = SP_IMAGEN_BUNDLE_VERSION + ':'
         + await hash(JSON.stringify(SP_IMAGEN_PROMPTS) + '\n' + JSON.stringify(CODE_PROMPT_DEFAULTS));
     const shippedNames = Object.keys(SP_IMAGEN_PROMPTS);
@@ -189,7 +199,7 @@ async function synchronizePrompts() {
     const installedHash = String(state.appliedBundleSignature || '').split(':').at(-1);
     const unchangedPrompts = installedHash === shippedHash && exactDirectors && !oldOverrides;
     if (unchangedPrompts) {
-        if (state.appliedBundleSignature !== signature) {
+        if (state.appliedBundleSignature !== signature || directors.changed) {
             state.appliedBundleSignature = signature;
             await Promise.resolve(context().saveSettingsDebounced?.());
         }
@@ -197,7 +207,7 @@ async function synchronizePrompts() {
     }
     const alreadyInstalled = Object.keys(state.prompts).length || Object.keys(state.codePrompts).length;
     state.promptBackups ??= {};
-    if (alreadyInstalled) state.promptBackups.automatic = snapshotBundledPrompts(state);
+    if (alreadyInstalled && !directors.backedUp) state.promptBackups.automatic = snapshotBundledPrompts(state);
     state.prompts = { ...SP_IMAGEN_PROMPTS };
     // Service prompts always resolve directly from this release.
     state.codePrompts = {};
@@ -225,7 +235,7 @@ async function getLibraryRuntime() {
 
 function hasNew() {
     const state = settings();
-    return state.seenRelease !== SP_IMAGEN_RELEASE || Object.keys(state.pendingPrompts).length > 0;
+    return state.seenRelease !== SP_IMAGEN_RELEASE || Object.keys(state.pendingPrompts).length > 0 || Object.keys(PROFILE_LABELS).some(name=>directorMechanicsWarnings(state,name).length>0);
 }
 
 function refreshNewIndicators() {
@@ -354,7 +364,8 @@ function builtInPromptOverride(name, includeText = true) {
 }
 function builtInPrompt(name, includeText = true) {
     const { kind } = builtInPromptSlot(name, includeText);
-    return builtInPromptOverride(name, includeText) ?? experimentalDirectorPrompt(kind, { includeText });
+    const {slot}=builtInPromptSlot(name,includeText);
+    return builtInPromptOverride(name, includeText) ?? (!hasLoadedDirectorText(kind,includeText)?settings().directorFactoryTexts?.[slot]:null) ?? experimentalDirectorPrompt(kind, { includeText });
 }
 function savePrompt(name, prompt, includeText = true) {
     const { slot } = builtInPromptSlot(name, includeText);
@@ -362,10 +373,67 @@ function savePrompt(name, prompt, includeText = true) {
     settings().builtInDirectorOverrides[slot] = prompt;
     saveSettings();
 }
-function resetBuiltInPrompt(name, includeText = true) {
-    const { slot } = builtInPromptSlot(name, includeText);
-    delete settings().builtInDirectorOverrides[slot];
-    saveSettings();
+function loadedDirectorDefaults(name){
+    const {kind}=builtInPromptSlot(name),out={};
+    for(const slot of directorSlots(name)){
+        const includeText=!slot.endsWith('_no_text');
+        if(hasLoadedDirectorText(kind,includeText))out[slot]=experimentalDirectorPrompt(kind,{includeText});
+    }
+    return out;
+}
+function currentDirectorTexts(name){
+    return Object.fromEntries(directorSlots(name).map(slot=>[slot,builtInPrompt(name,!slot.endsWith('_no_text'))]));
+}
+function resetDirectorToDefault(name){
+    const state=settings(),defaults=loadedDirectorDefaults(name);
+    if(!directorSlots(name).every(k=>defaults[k]))throw Error('Не удалось загрузить актуальные TXT. Обнови расширение и перезагрузи страницу.');
+    (state.promptBackups??={}).automatic=snapshotBundledPrompts(state);
+    const mode=directorUpdateMode(state,name);
+    resetDirectorProfile(state,name);
+    if(mode==='keep')Object.assign(state.builtInDirectorOverrides,defaults);
+    saveSettings();refreshNewIndicators();
+}
+function profileIconButton(parent,label,icon,onClick){
+    const node=button('',parent,onClick);node.classList.add('spi-profile-icon');
+    node.title=label;node.setAttribute('aria-label',label);
+    const glyph=document.createElement('i');glyph.className='fa-solid '+icon;glyph.setAttribute('aria-hidden','true');node.append(glyph);return node;
+}
+function profileSegment(parent,options,initial,onChange,label){
+    const group=document.createElement('div');group.className='spi-profile-segment';group.setAttribute('role','group');group.setAttribute('aria-label',label);
+    const nodes=options.map(([value,title])=>{const node=button(title,group,()=>{if(onChange(value)!==false)sync(value);});return [value,node];});
+    function sync(value){for(const [v,node] of nodes)node.setAttribute('aria-pressed',String(v===value));}
+    sync(initial);parent.append(group);return sync;
+}
+function profileUpdateHelp(parent){
+    const wrap=document.createElement('div');wrap.className='spi-profile-update-help';
+    const trigger=button('?',wrap,()=>setOpen(panel.hidden));trigger.classList.add('spi-profile-question');trigger.setAttribute('aria-label','Как работают обновления промпта');trigger.setAttribute('aria-expanded','false');
+    const panel=document.createElement('div');panel.className='spi-profile-help-popover';panel.hidden=true;
+    const heading=document.createElement('strong');heading.textContent='Обновление инструкций';panel.append(heading);
+    for(const [title,description] of [
+        ['Обновлять','При обновлении стандартного промпта или механики твоя инструкция заменяется актуальной. Предыдущий текст сохраняется в резервной копии.'],
+        ['Сохранять свой','Твои инструкции не заменяются автоматически. Если изменится совместимость механики, появится предупреждение.'],
+        ['Обновить до дефолта','Вручную заменить обе текстовые версии актуальными стандартными промптами. Настройка свитча сохраняется.']
+    ]){const section=document.createElement('div'),h=document.createElement('b'),p=document.createElement('p');h.textContent=title;p.textContent=description;section.append(h,p);panel.append(section);}
+    function setOpen(open){panel.hidden=!open;trigger.setAttribute('aria-expanded',String(open));}
+    wrap.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')setOpen(true);});
+    wrap.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')setOpen(false);});
+    wrap.addEventListener('keydown',e=>{if(e.key==='Escape'){setOpen(false);trigger.focus();}});
+    wrap.append(panel);parent.append(wrap);
+}
+function openDirectorMechanicsWarning(name,refresh,includeText=true){
+    const warnings=directorMechanicsWarnings(settings(),name);
+    if(!warnings.length)return;
+    const {dialog,close}=shell('SP Imagen · Изменилась механика','spi-director-warning');
+    const body=document.createElement('div');body.className='spi-director-warning-body';
+    const intro=document.createElement('p');intro.textContent='Твои инструкции сохранены. С момента последней проверки изменилось:';body.append(intro);
+    const list=document.createElement('ul');for(const item of warnings){const li=document.createElement('li');li.textContent=item.description;list.append(li);}body.append(list);
+    const note=document.createElement('p');note.textContent='Сделай резервную копию и проверь совместимость '+(directorSlots(name).length>1?'обеих версий инструкции':'инструкции')+' с актуальной механикой, чтобы избежать ошибок и слопа.';body.append(note);
+    const actions=document.createElement('div');actions.className='spi-dialog-actions';
+    button('Резервная копия',actions,()=>{saveManualPromptBackup();toastr.success('Копия сохранена.','SP Imagen');});
+    button('Пересмотреть промпт',actions,()=>{close();openPromptWindow(name,includeText);});
+    button('Закрыть',actions,close);
+    button('Уже проверено',actions,()=>{if(!confirm('Подтвердить, что ты проверила совместимость инструкции с актуальной механикой?'))return;(settings().directorReviewedMechanics??={})[name]=DIRECTOR_MECHANICS_REVISION;saveSettings();refreshNewIndicators();refresh();close();},true);
+    dialog.append(body,actions);
 }
 
 function downloadPromptJson(filename, data) {
@@ -505,12 +573,6 @@ function openPromptWindow(name, includeText = true) {
     note.textContent='Изменения сохраняются в этом встроенном профиле и применяются при следующих генерациях. Сохраняй формат ответа режиссёра.';
     const status = document.createElement('p'); status.className='spi-status'; status.setAttribute('role','status');
     const actions = document.createElement('div'); actions.className = 'spi-dialog-actions';
-    button('Вернуть исходный', actions, () => {
-        if (!confirm('Вернуть исходную инструкцию только для этого варианта?')) return;
-        resetBuiltInPrompt(name, includeText);
-        area.value = builtInPrompt(name, includeText);
-        status.textContent = 'Исходная инструкция восстановлена.';
-    });
     button('Закрыть', actions, close);
     button('Сохранить', actions, () => {
         try {
@@ -550,6 +612,7 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
     };
     heading('Встроенные профили',scroll);
     const list=document.createElement('div');list.className='spi-prompt-list';
+    const refreshBuiltinCards=[];
     for (const [key,label] of Object.entries(PROFILE_LABELS)) {
         const kind=key.replace(/^sp_ness_(snapshot|comic|story_page)_director$/,'$1');
         const row=document.createElement('div');row.className='spi-prompt-row spi-profile-card'+(pending.has(key)?' spi-conflict':'');
@@ -561,22 +624,36 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
         const span=document.createElement('span');span.textContent='✧ В меню';
         visible.append(check,span);
         check.onchange=()=>{settings().visibleBuiltIns[kind]=check.checked;saveSettings();mediaSlots?.refresh?.();};
-        head.append(title,visible);
-        const actions=document.createElement('div');actions.className='spi-dialog-actions spi-profile-card-actions';
-        button('Изменить',actions,()=>openPromptWindow(key)).classList.add('spi-profile-action');
-        if(kind!=='snapshot')button('Изменить без текста',actions,()=>openPromptWindow(key,false)).classList.add('spi-profile-action');
-        const copyHelp=document.createElement('div');actions.append(copyHelp);
-        button('Создать копию',copyHelp,()=>openCustomProfileEditor(null,renderCustom,{
-            name:'Копия · '+label,kind,directorPrompt:builtInDirectorTemplates()[key],aspectRatio:profileAspectRatio(settings(),kind),
+        let includeText=true;
+        const icons=document.createElement('div');icons.className='spi-profile-icons';
+        const warning=profileIconButton(icons,'Изменилась механика','fa-triangle-exclamation',()=>openDirectorMechanicsWarning(key,refreshCard,includeText));warning.classList.add('spi-profile-warning');
+        profileIconButton(icons,'Редактировать выбранную версию','fa-pencil',()=>openPromptWindow(key,includeText));
+        profileIconButton(icons,'Создать копию выбранной версии','fa-copy',()=>openCustomProfileEditor(null,renderCustom,{
+            name:'Копия · '+label+(includeText?'':' · Без текста'),kind,directorPrompt:builtInPrompt(key,includeText),aspectRatio:profileAspectRatio(settings(),kind),includeText,
             visible:true,parser:{posts:null,instructions:'',options:{}},
-        }),true).classList.add('spi-profile-action','spi-profile-action-copy');
-        helpButton(copyHelp,'Самостоятельная копия '+label,
-            'Создаётся НОВЫЙ независимый профиль, который не заменяет '+label+'. Он получит собственную строку в выборе по звёздочке и отдельную галерею.\n\nИзмени скопированную инструкцию и сохрани. Сразу после сохранения новый профиль доступен для генерации, если включено «Показывать по ✧». Исходный '+label+' продолжает работать без изменений. У копии можно отдельно задать число RP-постов, передаваемые источники и правила разбора.\n\nСохраняй JSON-схему и её поля: расширение само собирает секции персонажей, бабблы и Text:.');
-        row.append(head);
+        }));
+        head.append(title,icons);
+        const versions=document.createElement('div');versions.className='spi-profile-versions';
+        if(kind!=='snapshot')profileSegment(versions,[['text','С текстом'],['no_text','Без текста']],'text',v=>{includeText=v==='text';title.textContent=label+(includeText?'':' · Без текста');},'Текстовая версия для редактирования');
+        versions.append(visible);
+        row.append(head,versions);
         const aspect=select(PROFILE_ASPECT_RATIOS,profileAspectRatio(settings(),kind));
         formField(row,'Соотношение сторон',aspect,'Как в стиле — наследовать выбранный стиль. 🔒 — закрепить формат только за этим профилем, независимо от стиля.');
         aspect.onchange=()=>{const state=settings();state.builtInProfileAspectRatios??={};state.builtInProfileAspectRatios[kind]=normalizeProfileAspectRatio(aspect.value);saveSettings();};
-        row.append(actions);list.append(row);
+        const update=document.createElement('div');update.className='spi-profile-update-block';
+        const reset=button('↻ Обновить до дефолта',update,()=>{
+            if(!confirm('Заменить '+(kind==='snapshot'?'текущую инструкцию':'обе инструкции — с текстом и без текста')+' актуальными стандартными промптами? Твои правки будут удалены из действующих инструкций. Перед заменой создастся резервная копия. Остальные настройки профиля не изменятся.'))return;
+            try{resetDirectorToDefault(key);refreshCard();syncBackupButtons();toastr.success('Актуальные инструкции восстановлены.','SP Imagen');}catch(e){toastr.error(String(e.message||e),'SP Imagen');}
+        });reset.classList.add('spi-profile-reset');
+        const policyRow=document.createElement('div');policyRow.className='spi-profile-policy-row';
+        const syncMode=profileSegment(policyRow,[['update','Обновлять'],['keep','Сохранять свой']],directorUpdateMode(settings(),key),v=>{
+            const current=settings();if(directorUpdateMode(current,key)===v)return true;
+            if(v==='keep'&&!confirm('Сохранять текущие инструкции при обновлении расширения? Механика продолжит обновляться. Если появятся ошибки или слоп, сделай резервную копию и адаптируй промпты.'))return false;
+            try{setDirectorUpdateMode(current,key,v,currentDirectorTexts(key));saveSettings();refreshCard();refreshNewIndicators();return true;}catch(e){toastr.error(String(e.message||e),'SP Imagen');return false;}
+        },'Обновление промптов');
+        profileUpdateHelp(policyRow);update.append(policyRow);row.append(update);list.append(row);
+        function refreshCard(){const current=settings();syncMode(directorUpdateMode(current,key));warning.hidden=!directorMechanicsWarnings(current,key).length;}
+        refreshBuiltinCards.push(refreshCard);refreshCard();
     }
     const phoneRow=document.createElement('div');phoneRow.className='spi-prompt-row spi-profile-card';
     const phoneHead=document.createElement('div');phoneHead.className='spi-profile-card-head';
@@ -692,7 +769,7 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
     });
     const resetAll = button('↺ Сбросить все встроенные промпты', backups, () => {
         if (!confirm('Вернуть ВСЕ встроенные промпты из этой версии? Личные профили останутся нетронутыми. Текущие промпты сохранятся в ручную резервную копию.')) return;
-        resetAllBundledPrompts();
+        try{resetAllBundledPrompts();}catch(e){toastr.error(String(e.message||e),'SP Imagen');return;}
         backupInfo.textContent = 'Все встроенные промпты восстановлены. Предыдущую версию можно вернуть через «Моя копия / текущие».';
         syncBackupButtons();
     });
@@ -701,6 +778,7 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
         const slots = settings().promptBackups || {};
         manualSwap.disabled = !validPromptSnapshot(slots.manual);
         autoSwap.disabled = !validPromptSnapshot(slots.automatic);
+        for(const refresh of refreshBuiltinCards)refresh();
     }
     syncBackupButtons();
     // Maintenance controls are available on demand, not a wall of
@@ -749,7 +827,10 @@ function openCustomProfileEditor(existing=null,refresh=()=>{},template=null){
     formField(form,'Соотношение сторон',aspect,'Как в стиле — наследовать выбранный стиль. 🔒 — закрепить формат только за этим профилем, независимо от стиля.');
     const field=document.createElement('textarea');field.className='spi-custom-prompt spi-director-prompt';field.maxLength=100000;field.spellcheck=false;
     field.value=seed.directorPrompt||'';
-    const getTemplate=()=>experimentalDirectorPrompt(kind.value);
+    const textMode=select({yes:'С текстом',no:'Без текста'},seed.includeText===false?'no':'yes');
+    formField(form,'Текст на картинке',textMode,'Для собственного Comic и Story Page. Режим без текста запрещает бабблы и надписи.');
+    const syncTextMode=()=>{textMode.parentNode.hidden=kind.value==='snapshot';};kind.addEventListener('change',syncTextMode);syncTextMode();
+    const getTemplate=()=>experimentalDirectorPrompt(kind.value,{includeText:kind.value==='snapshot'||textMode.value!=='no'});
     if(!field.value)field.value=getTemplate();
     const templateActions=document.createElement('div');templateActions.className='spi-dialog-actions';
     button('Взять шаблон выбранного типа',templateActions,()=>{if(field.value.trim()&&!confirm('Заменить введённый текст промпта шаблоном '+PROFILE_KINDS[kind.value]+'?'))return;field.value=getTemplate();});
@@ -789,7 +870,7 @@ function openCustomProfileEditor(existing=null,refresh=()=>{},template=null){
         if(number!==null&&(!Number.isInteger(number)||number<1||number>20)){status.textContent='Количество постов: от 1 до 20.';return;}
         const profile=normalizeProfile({
             id:existing?.id||'custom_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8),
-            name:name.value,kind:kind.value,directorPrompt:field.value,visible:visible.checked,aspectRatio:aspect.value,
+            name:name.value,kind:kind.value,directorPrompt:field.value,visible:visible.checked,aspectRatio:aspect.value,includeText:kind.value==='snapshot'||textMode.value!=='no',
             parser:{posts:number,instructions:parser.value,options:Object.fromEntries(Object.entries(switches).map(([k,el])=>[k,el.checked]))}
         });
         if(!profile){status.textContent='Заполни название и инструкцию режиссёра.';return;}
@@ -1582,7 +1663,8 @@ function openLastPrompt() {
 function getDirector(kind,{includeText=true}={}) {
     const builtin=experimentalProfileFor(kind);
     if(builtin){
-        const override=builtInPromptOverride('sp_ness_'+builtin.kind+'_director',includeText);
+        const name='sp_ness_'+builtin.kind+'_director';
+        const override=builtInPromptOverride(name,includeText)??(!hasLoadedDirectorText(builtin.kind,includeText)?settings().directorFactoryTexts?.[builtInPromptSlot(name,includeText).slot]??null:null);
         // Reuse the existing user-authored director path so runtime uses the
         // saved prompt, with the appropriate JSON or legacy HTML parser.
         if(override!==null)return {name:builtin.name,prompt:override,source:'custom',baseKind:builtin.kind,structured:isStructuredDirectorPrompt(override)};

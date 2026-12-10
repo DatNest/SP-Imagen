@@ -35,6 +35,21 @@ function normalizeNessRegexRule(rule){
  if(!/^[gimsu]*$/.test(flags)||new Set(flags).size!==flags.length)throw Error('Допустимы флаги g, i, m, s, u без повторов.');
  new RegExp(pattern,flags);return {...rule,pattern,flags};
 }
+function normalizeNessReplacement(rule){
+ if(!rule||typeof rule!=='object'||!['literal','regex'].includes(rule.mode))throw Error('Выбери обычный текст или regex.');
+ if(typeof rule.pattern!=='string'||!rule.pattern.length||rule.pattern.length>4000)throw Error('Текст поиска: от 1 до 4000 символов.');
+ if(typeof rule.replacement!=='string'||rule.replacement.length>4000)throw Error('Текст замены: до 4000 символов.');
+ if(rule.enabled!==undefined&&typeof rule.enabled!=='boolean')throw Error('Некорректный переключатель правила замены.');
+ const normalized=rule.mode==='regex'?normalizeNessRegexRule({pattern:rule.pattern,flags:rule.flags??'gu'}):{pattern:rule.pattern,flags:''};
+ if(!normalized.pattern.length)throw Error('Выражение не должно быть пустым.');
+ return {mode:rule.mode,pattern:normalized.pattern,flags:normalized.flags,replacement:rule.replacement,enabled:rule.enabled!==false};
+}
+async function applyNessReplacements(text,rules){
+ const active=(rules||[]).filter(r=>r.enabled!==false);
+ if(!active.length)return text;
+ try{return (await regexWardrobe(text,{rules:active},'replace')).text;}
+ catch(error){const failure=Error('Замена текста: '+String(error?.message||error));failure.code='SP_IMAGEN_REPLACEMENT';throw failure;}
+}
 function validateWardrobeSettings(value){
  if(!value||value.version!==1||typeof value.keepDefault!=='boolean'||!Array.isArray(value.sources)||value.sources.length>8)throw Error('Неверные настройки гардероба');
  const settings=JSON.parse(JSON.stringify(value));
@@ -237,7 +252,7 @@ async function collectConfiguredRp(kind,settings,options=loadGen2Settings(),endI
   try{read=await readConfiguredWardrobe(raw,settings);}
   catch(e){warning='Гардероб: '+String(e?.message||e);read={text:stripWardrobeTags(raw),pairs:[]};}
   insertOutfits(read.pairs);
-  let text;try{text=await cleanConfiguredRp(read.text,options);}catch(e){warning='Очистка: '+String(e?.message||e);text=cleanRpVisualText(read.text);}
+  let text;try{text=await cleanConfiguredRp(read.text,options);}catch(e){if(e?.code==='SP_IMAGEN_REPLACEMENT')throw e;warning='Очистка: '+String(e?.message||e);text=await applyNessReplacements(cleanRpVisualText(read.text),options.cleanup.replacements);}
   if(text)recent.unshift({m,raw,text,index:i});
  }
  // Continue scanning backwards exclusively for wardrobe markers. Never append
@@ -281,7 +296,7 @@ async function collectConfiguredRp(kind,settings,options=loadGen2Settings(),endI
 }
 
 // Module: settings
-const GEN2_SETTINGS_DEFAULTS={version:1,wardrobe:{version:1,keepDefault:true,sources:[],card:{...DEFAULT_CARD_WARDROBE},persona:{...DEFAULT_PERSONA_WARDROBE}},posts:{snapshot:2,comic:2,story_page:5},cleanup:{serviceTags:true,comments:true,html:true,mawsFooter:true,customPatterns:[]},dialogue:{comicLines:2,comicWords:7,storyLines:3,storyWords:10},aspectRatio:{snapshot:'auto',comic:'auto',story_page:'auto'},previewEnabled:true};
+const GEN2_SETTINGS_DEFAULTS={version:1,wardrobe:{version:1,keepDefault:true,sources:[],card:{...DEFAULT_CARD_WARDROBE},persona:{...DEFAULT_PERSONA_WARDROBE}},posts:{snapshot:2,comic:2,story_page:5},cleanup:{serviceTags:true,comments:true,html:true,mawsFooter:true,customPatterns:[],replacements:[]},dialogue:{comicLines:2,comicWords:7,storyLines:3,storyWords:10},aspectRatio:{snapshot:'auto',comic:'auto',story_page:'auto'},previewEnabled:true};
 function validateGen2Settings(value){
  const s=JSON.parse(JSON.stringify(value));
  if(s.version!==1)throw Error('Неизвестная версия настроек');
@@ -289,6 +304,9 @@ function validateGen2Settings(value){
  for(const key of ['snapshot','comic','story_page'])if(!Number.isInteger(s.posts?.[key])||s.posts[key]<1||s.posts[key]>20)throw Error('Количество постов: от 1 до 20');
  for(const key of ['serviceTags','comments','html','mawsFooter'])if(typeof s.cleanup?.[key]!=='boolean')throw Error('Неверный переключатель очистки '+key);
  if(!Array.isArray(s.cleanup.customPatterns)||s.cleanup.customPatterns.length>8)throw Error('Разрешено до 8 дополнительных фильтров очистки');
+ s.cleanup.replacements??=[];
+ if(!Array.isArray(s.cleanup.replacements)||s.cleanup.replacements.length>8)throw Error('Разрешено до 8 правил замены текста');
+ s.cleanup.replacements=s.cleanup.replacements.map((r,i)=>{try{return normalizeNessReplacement(r);}catch(e){throw Error('Замена №'+(i+1)+': '+e.message);}});
  s.cleanup.exceptions??=[];
  if(!Array.isArray(s.cleanup.exceptions)||s.cleanup.exceptions.length>8)throw Error('Разрешено до 8 исключений очистки');
  for(const [section,rules]of [['Правило удаления',s.cleanup.customPatterns],['Исключение',s.cleanup.exceptions]])for(const [index,r]of rules.entries()){
@@ -327,6 +345,7 @@ function loadGen2Settings(){
   for(const kind of ['snapshot','comic','story_page'])if(['auto','1:1','2:3','3:2','9:16'].includes(source.aspectRatio?.[kind]))cloned.aspectRatio[kind]=source.aspectRatio[kind];
    for(const key of ['serviceTags','comments','html','mawsFooter'])if(typeof source.cleanup?.[key]==='boolean')cloned.cleanup[key]=source.cleanup[key];
   cloned.cleanup.exceptions??=[];
+  for(const rule of (Array.isArray(source.cleanup?.replacements)?source.cleanup.replacements:[]).slice(0,8)){try{cloned.cleanup.replacements.push(normalizeNessReplacement(rule));}catch{}}
   for(const kind of ['customPatterns','exceptions']){
    const list=Array.isArray(source.cleanup?.[kind])?source.cleanup[kind]:[];
    for(const rule of list.slice(0,8)){
@@ -390,7 +409,7 @@ async function cleanConfiguredRp(value,settings=loadGen2Settings()){
   const output=formatNessPreservedText(item);
   if(text.includes(item.token))text=text.split(item.token).join(output);else if(output)text+='\n'+output;
  }
- return text.replace(/\n{3,}/g,'\n\n').trim();
+ return await applyNessReplacements(text.replace(/\n{3,}/g,'\n\n').trim(),settings.cleanup.replacements);
 }
 function formatConfiguredPosts(recent){
  const st=SillyTavern.getContext();
@@ -568,17 +587,18 @@ function readNessSettingsProfile(text){
  object(value,'профиль');let settings=value;
  if(Object.hasOwn(value,'format')){if(value.format!==NESS_SETTINGS_PROFILE_FORMAT||value.version!==1)throw Error('Это другой тип или версия профиля. Выбери JSON, выгруженный кнопкой «Экспорт настроек».');keys(value,['format','version','settings'],'профиль');settings=value.settings;}
  keys(settings,['version','wardrobe','posts','cleanup','dialogue','aspectRatio','previewEnabled'],'настройки');
- keys(settings.wardrobe,['version','keepDefault','chatTags','sources','card','persona'],'одежда');if(settings.wardrobe.chatTags)keys(settings.wardrobe.chatTags,['mode','namePrefix','nameSuffix','outfitEnd'],'метки одежды в чате');keys(settings.posts,['snapshot','comic','story_page'],'последние посты');keys(settings.cleanup,['serviceTags','comments','html','mawsFooter','customPatterns','exceptions'],'очистка');keys(settings.dialogue,['comicLines','comicWords','storyLines','storyWords'],'текст на картинке');if(settings.aspectRatio!==undefined)keys(settings.aspectRatio,['snapshot','comic','story_page'],'формат изображения');
+ keys(settings.wardrobe,['version','keepDefault','chatTags','sources','card','persona'],'одежда');if(settings.wardrobe.chatTags)keys(settings.wardrobe.chatTags,['mode','namePrefix','nameSuffix','outfitEnd'],'метки одежды в чате');keys(settings.posts,['snapshot','comic','story_page'],'последние посты');keys(settings.cleanup,['serviceTags','comments','html','mawsFooter','customPatterns','exceptions','replacements'],'очистка');keys(settings.dialogue,['comicLines','comicWords','storyLines','storyWords'],'текст на картинке');if(settings.aspectRatio!==undefined)keys(settings.aspectRatio,['snapshot','comic','story_page'],'формат изображения');
  if(Array.isArray(settings.wardrobe.sources))for(const r of settings.wardrobe.sources){object(r,'источник одежды');keys(r,['type','enabled',...(r.type==='bounded'?['start','end','syntax','where']:Object.keys(WARDROBE_RULE_DEFAULTS[r.type]||{}))],'источник одежды');}
  if(Array.isArray(settings.cleanup.customPatterns))for(const r of settings.cleanup.customPatterns)keys(r,['pattern','flags','uiBounds'],'правило удаления');
  if(Array.isArray(settings.cleanup.exceptions))for(const r of settings.cleanup.exceptions)keys(r,['pattern','flags','group','label','uiBounds'],'исключение');
+ if(Array.isArray(settings.cleanup.replacements))for(const r of settings.cleanup.replacements)keys(r,['mode','pattern','flags','replacement','enabled'],'замена текста');
  return validateGen2Settings(settings);
 }
 function nessSettingsSummary(settings){
- return 'Формат: во вкладке «Стили» настроек NovelAI.\nОдежда: '+settings.wardrobe.sources.length+' своих правил. Удаление вставок: '+settings.cleanup.customPatterns.length+'. Исключения: '+(settings.cleanup.exceptions?.length||0)+'.\nПостов: Snapshot — '+settings.posts.snapshot+', Comic — '+settings.posts.comic+', Story Page — '+settings.posts.story_page+'.\nПроверка задания перед генерацией: '+(settings.previewEnabled?'включена':'выключена')+'.';
+ return 'Формат: во вкладке «Стили» настроек NovelAI.\nОдежда: '+settings.wardrobe.sources.length+' своих правил. Удаление вставок: '+settings.cleanup.customPatterns.length+'. Исключения: '+(settings.cleanup.exceptions?.length||0)+'. Замены: '+(settings.cleanup.replacements?.length||0)+'.\nПостов: Snapshot — '+settings.posts.snapshot+', Comic — '+settings.posts.comic+', Story Page — '+settings.posts.story_page+'.\nПроверка задания перед генерацией: '+(settings.previewEnabled?'включена':'выключена')+'.';
 }
 function makeNessSettingsAiInstruction(profile){
- return codePrompt('settings_export_assistant').replaceAll('{{currentProfile}}',JSON.stringify(profile,null,2));
+ return codePrompt('settings_export_assistant').replaceAll('{{currentProfile}}',JSON.stringify(profile,null,2))+'\n\nДополнение к схеме cleanup: разрешено поле replacements (до 8 правил). Каждое правило: {mode:"literal" или "regex",pattern:"",flags:"gu",replacement:"",enabled:true}. literal ищет все точные совпадения; regex использует JS-подстановки ($1, $<name>, $&) и указанные флаги, без g заменяет только первое совпадение. Сохраняй пробелы и переносы строк в pattern/replacement дословно. Пустая замена удаляет совпадение. Правила применяются сверху вниз после очистки и исключений. Не удаляй существующие правила без просьбы пользователя.';
 }
 function openNessSettingsTransfer(D,panel,{mode,profile,onApply,isCurrent=()=>true,onClose=()=>{}}){
  const dialog=createNessChildDialog(D,panel,{title:mode==='export'?'Экспорт настроек':'Импорт настроек',marker:'data-settings-transfer',onClose});
@@ -894,6 +914,45 @@ function createGen2SettingsPanel(D,initial,skipPreview,onDirty=()=>{}){
  el('p','Сохранит текст между границами и уберёт сами метки. При желании добавь короткую подпись.',exceptionScope,'ness-settings-lead');
  (initial.cleanup.exceptions||[]).forEach(value=>addSimpleRule('preserve',value));
  ui.button('+ Добавить правило',exceptionScope,()=>{const item=addSimpleRule('preserve');if(item){advanced.open=true;onDirty();}},'quiet');
+ const replaceScope=ui.section(advanced,'↔ Заменить текст',false),replaceRows=[],replaceList=el('div',undefined,replaceScope);
+ const helpWrap=el('span',undefined,replaceScope.firstElementChild,'ness-replace-help-wrap');
+ const helpButton=ui.button('?',helpWrap,null,'quiet');helpButton.classList.add('ness-replace-help-button');helpButton.setAttribute('aria-label','Как работает замена');helpButton.setAttribute('aria-expanded','false');
+ const explain=el('div',undefined,helpWrap,'ness-replace-help');explain.hidden=true;
+ const showHelp=show=>{explain.hidden=!show;helpButton.setAttribute('aria-expanded',String(show));};
+ helpWrap.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')showHelp(true);});helpWrap.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')showHelp(false);});
+ helpButton.onclick=e=>{e.preventDefault();e.stopPropagation();showHelp(explain.hidden);};helpWrap.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();});
+ el('strong','Замена текста',explain);
+ el('p','Правила меняют текст задания для режиссёра после извлечения одежды и очистки. Сообщения в самом чате остаются прежними. Правила применяются сверху вниз.',explain);
+ el('strong','Обычный текст',explain);el('p','Точное совпадение, все вхождения. Пробелы и переносы строк сохраняются.',explain);
+ el('strong','Regex',explain);el('p','JS-выражение, флаги g, i, m, s, u. Поддерживаются $1, $2, $<name>, $& и другие стандартные подстановки. Без g заменяется первое совпадение. Пустая замена удаляет совпадение.',explain);
+ function addReplacement(value={}){
+  if(replaceRows.length>=8){message.textContent='Можно сохранить до 8 правил замены.';return;}
+  const box=el('div',undefined,replaceList,'ness-friendly-rule'),head=el('div',undefined,box,'ness-replace-rule-head');
+  el('strong','Правило замены',head);
+  const enabled=checkbox(head,'Применять',value.enabled!==false);
+  const mode=field(box,'Способ поиска',choice([['literal','Обычный текст'],['regex','Regex']],value.mode||'literal'));
+  const pattern=field(box,'Что найти',area(value.pattern??''));
+  const flags=field(box,'Флаги regex',input(value.mode==='regex'?(value.flags??'gu'):'gu'));flags.placeholder='gu';
+  const replacement=field(box,'На что заменить',area(value.replacement??''));replacement.placeholder='Пусто — удалить совпадение';
+  pattern.rows=2;replacement.rows=2;
+  const sync=()=>{flags.parentNode.hidden=mode.value!=='regex';};mode.addEventListener('change',sync);sync();
+  const entry={box,getRule:()=>normalizeNessReplacement({mode:mode.value,pattern:pattern.value,flags:flags.value,replacement:replacement.value,enabled:enabled.checked})};
+  ui.button('Удалить',head,()=>{if(!window.confirm('Удалить это правило замены?'))return;replaceRows.splice(replaceRows.indexOf(entry),1);box.remove();onDirty();},'quiet');
+  replaceRows.push(entry);
+ }
+ (initial.cleanup.replacements||[]).forEach(addReplacement);
+ ui.button('+ Добавить правило',replaceScope,()=>{addReplacement();onDirty();},'quiet');
+ const testScope=ui.section(replaceScope,'Проверить на примере',false);
+ const sample=field(testScope,'Исходный текст',area('Несс посмотрела на Юкио.'));
+ sample.rows=3;
+ el('strong','После обработки',testScope,'ness-label');
+ const output=el('pre','',testScope,'ness-replace-result');output.setAttribute('aria-live','polite');
+ const testButton=ui.button('Проверить замену',testScope,async()=>{
+  testButton.disabled=true;output.textContent='Проверка…';
+  try{const result=await applyNessReplacements(sample.value,replaceRows.map(r=>r.getRule()));output.textContent=result||'(пустой текст)';}
+  catch(e){output.textContent=String(e?.message||e);}
+  finally{testButton.disabled=false;}
+ },'quiet');
  const ratioSection=el('p','Формат изображения: настройки NovelAI → Стили → Модель и формат.',left,'ness-settings-lead');
  const dialogue=section(left,'💬 Реплики на картинке','Текст на картинке'),dialogueFields={};
  for(const [mode,title]of [['comic','Комикс'],['story','Страница истории']]){
@@ -910,7 +969,7 @@ function createGen2SettingsPanel(D,initial,skipPreview,onDirty=()=>{}){
  grid.replaceChildren(posts,ratioSection,wardrobe,dialogue,previewSection,cleanup);
  root.appendChild(advanced);
  const number=e=>e.value.trim()?Number(e.value):NaN;
- function getValue(){return {version:1,wardrobe:{version:1,keepDefault:['default','both'].includes(chatMode.value),chatTags:{mode:chatMode.value,...Object.fromEntries(Object.entries(chatTagFields).map(([k,e])=>[k,e.value]))},sources:sourceRows.map(r=>r.getRule()),card:Object.fromEntries(['enabled','start','end'].map(k=>[k,k==='enabled'?cardControls.card[k].checked:cardControls.card[k].value])),persona:Object.fromEntries(['enabled','start','end'].map(k=>[k,k==='enabled'?cardControls.persona[k].checked:cardControls.persona[k].value]))},posts:Object.fromEntries(Object.entries(postFields).map(([k,e])=>[k,number(e)])),cleanup:{...Object.fromEntries(Object.entries(cleanFields).map(([k,e])=>[k,e.checked])),customPatterns:filterRows.map(r=>r.getRule()),exceptions:exceptionRows.map(r=>r.getRule())},dialogue:Object.fromEntries(Object.entries(dialogueFields).map(([k,e])=>[k,number(e)])),aspectRatio:{...initial.aspectRatio},previewEnabled:previewToggle.checked};}
+ function getValue(){return {version:1,wardrobe:{version:1,keepDefault:['default','both'].includes(chatMode.value),chatTags:{mode:chatMode.value,...Object.fromEntries(Object.entries(chatTagFields).map(([k,e])=>[k,e.value]))},sources:sourceRows.map(r=>r.getRule()),card:Object.fromEntries(['enabled','start','end'].map(k=>[k,k==='enabled'?cardControls.card[k].checked:cardControls.card[k].value])),persona:Object.fromEntries(['enabled','start','end'].map(k=>[k,k==='enabled'?cardControls.persona[k].checked:cardControls.persona[k].value]))},posts:Object.fromEntries(Object.entries(postFields).map(([k,e])=>[k,number(e)])),cleanup:{...Object.fromEntries(Object.entries(cleanFields).map(([k,e])=>[k,e.checked])),customPatterns:filterRows.map(r=>r.getRule()),exceptions:exceptionRows.map(r=>r.getRule()),replacements:replaceRows.map(r=>r.getRule())},dialogue:Object.fromEntries(Object.entries(dialogueFields).map(([k,e])=>[k,number(e)])),aspectRatio:{...initial.aspectRatio},previewEnabled:previewToggle.checked};}
  return {element:root,getValue,scope,dispose:()=>{}};
 }
 
@@ -1051,6 +1110,7 @@ function parserDraftFromVariables(v) {
   sourceCount:String(v.sp_imagen_rp_source_count||'')
  };
 }
+function configuredPageTextEnabled(kind,requested){return pageTextEnabled(kind,requested)&&getExtension?.()?.getActiveProfile?.(kind)?.includeText!==false;}
 function restoreParserToVariables(v,draft){
  const parsed=draft?.parser||{};
  v.sp_imagen_parsed_scene=String(parsed.parsedScene||'');
@@ -1060,7 +1120,7 @@ function restoreParserToVariables(v,draft){
  v.sp_imagen_npc_status=String(parsed.npcStatus||'');
  v.sp_imagen_rp_source_count=String(parsed.sourceCount||'');
  v.sp_imagen_active_kind=draft.kind;
- v.sp_imagen_page_text_enabled=pageTextEnabled(draft.kind,draft.includeText);
+ v.sp_imagen_page_text_enabled=configuredPageTextEnabled(draft.kind,draft.includeText);
  v.sp_imagen_manual_mode=draft.review?.manualMode===true;
  v.sp_imagen_preview_status='cancelled';
  v.sp_imagen_run_ticket='';
@@ -1527,7 +1587,7 @@ async function lastRpIndex(chat){
   }else body=stripWardrobeTags(raw);
   let clean='';
   try{clean=await cleanConfiguredRp(body,settings);}
-  catch{clean=cleanRpVisualText(body);}
+  catch(e){if(e?.code==='SP_IMAGEN_REPLACEMENT')throw e;clean=await applyNessReplacements(cleanRpVisualText(body),settings.cleanup.replacements);}
   if(clean)return index;
  }
  return -1;
@@ -1631,7 +1691,7 @@ const nessGenerationTargets=new WeakMap();
 async function prepareRp(kind,targetIndex=null,includeText=true){
 await libraryStore?.refresh();
 validateKind(kind);
-includeText=pageTextEnabled(kind,includeText);
+includeText=configuredPageTextEnabled(kind,includeText);
 
   const st = SillyTavern.getContext();
   if (!st?.chatMetadata||!Array.isArray(st.chat)) throw new Error('SillyTavern chat context недоступен');
@@ -2436,7 +2496,7 @@ v.sp_imagen_preview_status='cancelled';
 await saveNessGenerationMetadata(st,'запуск режиссёра');
 requireOrigin();
 const baseKind=validateKind(kind);
-const textAllowed=pageTextEnabled(kind,v.sp_imagen_page_text_enabled);
+const textAllowed=configuredPageTextEnabled(kind,v.sp_imagen_page_text_enabled);
 const director=getNessDirector(kind,textAllowed);
 const scrapbook=director.source==='custom'&&director.prompt.includes(SCRAPBOOK_PROFILE_MARKER);
 const includeText=textAllowed&&!scrapbook;
