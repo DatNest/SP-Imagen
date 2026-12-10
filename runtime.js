@@ -1,5 +1,5 @@
 import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe, partitionRegionalAppearance, normalizeCoverage, filterWardrobeForCoverage, deriveReviewMode, parseReviewAssessment } from './wardrobe-state.js';
-import { findCharacter, normalizeCharacterName } from './character-identity.js';
+import { findCharacter, normalizeCharacterName, characterNameKeys } from './character-identity.js';
 import { loadNessTheme, applyNessTheme, normalizeNessTheme, activeNessThemeForEditor, themeSettingsLocation, NESS_THEME_MODE_KEY, NESS_CUSTOM_THEME_KEY } from './theme-runtime.js';
 import { withOperationDeadline } from './operation-timeout.js';
 import { DEFAULT_CARD_WARDROBE, DEFAULT_PERSONA_WARDROBE, normalizeCardWardrobeSource, getCardPersonaWardrobe } from './wardrobe-card.js';
@@ -1476,6 +1476,35 @@ function normalizePhoneMessages(text) {
 }
 
 // Module: npc_cards
+// Read explicit appearance records from the cleaned RP parser, not arbitrary name mentions.
+function parserNpcCards(scene,directory){
+ const known=new Set([...directory].flatMap(([id,entry])=>[id,entry?.name,entry?.promptName,...(Array.isArray(entry?.aliases)?entry.aliases:[])].flatMap(characterNameKeys)));
+ const candidates=[];
+ let insideAppearance=false;
+ for(const line of String(scene||'').split(/\r?\n/u)){
+  if(/^ПОСТ \d+,.*:\s*$/u.test(line)){insideAppearance=false;continue;}
+  if(/^\s*\[ВНЕШНОСТЬ\]\s*$/iu.test(line)){insideAppearance=true;continue;}
+  if(/^\s*\[\/ВНЕШНОСТЬ\]\s*$/iu.test(line)){insideAppearance=false;continue;}
+  const marked=line.match(/^[ \t\u2007]*\[ВНЕШНОСТЬ:[ \t\u2007]*([^\]\r\n]{1,80})\][ \t\u2007]*(.+)$/iu);
+  const plain=marked?null:line.match(/^[ \t\u2007]*([\p{L}][\p{L}\p{M}\p{N} .’'_\-\u2007]{0,79})[ \t\u2007]*:[ \t\u2007]*(.+)$/u);
+  const match=marked||plain;if(!match)continue;
+  const name=match[1].replace(/\s+/gu,' ').trim(),appearance=match[2].trim();
+  if(!name||!appearance||appearance.length>3000||/[,;|]/u.test(name)||/^(?:none|unknown|null|нет|неизвестно|[-—])$/iu.test(appearance))continue;
+  // Outside an explicit appearance block, a plain name: description must begin
+  // with a supported single-subject tag to avoid treating dialogue as appearance.
+  if(!marked&&!insideAppearance&&!/^1(?:girl|boy|cat|dog|other)(?=$|[\s,;])/iu.test(appearance))continue;
+  const keys=characterNameKeys(name);
+  if(!keys.length||keys.some(key=>known.has(key)))continue;
+  candidates.push({name,appearance,keys});
+ }
+ const seen=new Set(),rows=[];
+ for(let i=candidates.length-1;i>=0&&rows.length<8;i--){
+  const row=candidates[i];if(row.keys.some(key=>seen.has(key)))continue;
+  for(const key of row.keys)seen.add(key);
+  rows.unshift(row);
+ }
+ return {count:rows.length,text:rows.map(row=>'NPC: '+row.name+'\nAppearance: '+row.appearance).join('\n\n')};
+}
 function createNpcCards(D,onChanged=()=>{}) {
  const ui=createUiKit(D);
  const element=D.createElement('div');element.className='ness-npc';
@@ -1996,8 +2025,11 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
   const castChecks=castManager.checks;
   view.castSlot.appendChild(castManager.element);
 
-  const npcInfo=ui.note(view.npcSlot,manualMode?'Впиши NPC вручную или предложи по постам.':String(v.sp_imagen_npc_status||'Проверь предложения NPC.'));
-  const npcEl=createNpcCards(document,()=>refreshWardrobe());npcEl.value=resumeReview?.npc??(manualMode?'':String(v.sp_imagen_npc_draft||''));view.npcSlot.appendChild(npcEl.element);
+  const detectedNpcs=manualMode||resumeReview?{count:0,text:''}:parserNpcCards(scene,new Map(castEntries));
+  const storedNpcDraft=String(v.sp_imagen_npc_draft||'');
+  const useParserNpcs=detectedNpcs.count>0&&!storedNpcDraft.trim();
+  const npcInfo=ui.note(view.npcSlot,manualMode?'Впиши NPC вручную или предложи по постам.':useParserNpcs?'NPC из описаний парсера: '+detectedNpcs.count+'. Режиссёр использует только подходящих сцене; лишних можно удалить.':String(v.sp_imagen_npc_status||'Проверь предложения NPC.'));
+  const npcEl=createNpcCards(document,()=>refreshWardrobe());npcEl.value=resumeReview?.npc??(manualMode?'':useParserNpcs?detectedNpcs.text:storedNpcDraft);view.npcSlot.appendChild(npcEl.element);
   const npcActions=ui.row(view.npcSlot);
   const npcAdd=ui.button('+ NPC',npcActions,()=>npcEl.add('','',true));
   const npcSuggest=ui.button('Предложить NPC по постам',npcActions);
@@ -2195,7 +2227,7 @@ function buildApprovedDirectorCast(presentIds,directory,npcText){
  })).join('\n');
  return {active,actors,resolve,npc,listing:listing||'(No approved participants.)'};
 }
-const APPROVED_CAST_RULE='\n\nFINAL APPROVED CAST — STRICT PRIORITY\nAPPROVED IMAGE CAST is the complete, exclusive list of participants permitted in the illustration. This list overrides RP mentions, composition wishes, sample characters, dialogue and additional artistic rules about who appears. Show only approved characters/personas and explicitly confirmed NPCs. Do not depict anyone else, even as a background person, silhouette, reflection, body part, inset, unnamed extra or renamed NPC. Do not describe excluded participants in opening, scene, borders, character actions or speech bubbles. Reframe the established scene around the approved cast: choose a coherent crop, perspective, gesture and setting that work without excluded actors; omit interactions that require them instead of inventing a substitute or transferring their actions. Use the approved identity names; aliases refer to the same participant. Do not add a character solely because they are mentioned in RP. Keep the selected profile, artistic composition, continuity, text mode and output schema. If the approved list is empty, make an environment-only illustration with no character entries or speech bubbles.';
+const APPROVED_CAST_RULE='\n\nFINAL APPROVED CAST — STRICT PRIORITY\nAPPROVED IMAGE CAST is the complete, exclusive list of participants permitted in the illustration. This list overrides RP mentions, composition wishes, sample characters, dialogue and additional artistic rules about who appears. Show only approved characters/personas and explicitly confirmed NPCs. Do not depict anyone else, even as a background person, silhouette, reflection, body part, inset, unnamed extra or renamed NPC. Do not describe excluded participants in opening, scene, borders, character actions or speech bubbles. Reframe the established scene around the approved cast: choose a coherent crop, perspective, gesture and setting that work without excluded actors; omit interactions that require them instead of inventing a substitute or transferring their actions. Use the approved identity names; aliases refer to the same participant. An approved NPC with explicit appearance data from RP POSTS or CONFIRMED NPC APPEARANCE AND CLOTHING is eligible, not mandatory: include them when physically present in the selected instant or depicted story beat and relevant to a coherent visible composition. A stored appearance record by itself is not evidence of physical presence. For each visible NPC, create exactly one separate character entry (a characters array object in structured JSON, or one pipe-delimited character section in legacy output); set the correct subject category and identity, copy established visible English appearance fragments directly, translate non-English facts faithfully, and use that NPC’s own current wardrobe, pose, expression and gaze. A leading single-subject count tag such as 1girl supplies the subject category, not an extra appearance trait. Never invent or use NESS_VIS or NESS_SKIN markers for NPCs without a matching prepared library record. Do not omit a relevant approved NPC just because they have no library macro. Do not add a character solely because they are mentioned in RP. Keep the selected profile, artistic composition, continuity, text mode and output schema. If the approved list is empty, make an environment-only illustration with no character entries or speech bubbles.';
 // Wardrobe is keyed by its owner, not by whether the name occurs in RP.
 function splitCastWardrobe(text){
  const source=String(text||'');
