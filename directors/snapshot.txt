@@ -10,7 +10,7 @@ Language: Compact visual tags and short phrases. Preserve artistic richness thro
 JSON SCHEMA
 schema: "sp-imagen-slots-v1". aspect_ratio: "1:1", "2:3", "3:2", "9:16" or "16:9". CURRENT GENERATION SETTINGS override default post count, format and dialogue limits. Include all SAMPLE fields and types.
 opening: single illustration and composition tags. Extension calculates subject counts.
-scene: one English string. Setting, explicit camera angle, viewpoint height, viewing direction, shot size, framing, lighting, named participant positions, individual acting and shared interaction. Name the camera angle, viewpoint height, viewing direction and shot size explicitly. Choose a coherent combination: eye-level, low angle, high angle, worm's-eye view, bird's-eye view, top-down, dutch angle, frontal view, three-quarter view, profile, rear view or over-the-shoulder, with appropriate close-up, medium or wide framing. Use perspective and optical effects where visually motivated: foreshortening, exaggerated perspective, wide-angle perspective, fisheye distortion, perspective compression, extreme foreground scale and depth layering. Avoid flat default staging, arbitrary distortion and incompatible camera directions. Preserve established proportions and physical relationships.
+scene: one English string. Describe the overall artistic composition, setting, atmosphere, explicit camera angle, viewpoint height, viewing direction, shot size, framing, lighting, depth, broad participant positions and central shared interaction. Character actions and emotions may be summarized in a few words. Reserve precise poses, gestures, limb positions, prop handling, contact points, gaze direction and detailed facial cues for each character's own action field. Keep the scene visually expressive without turning it into a detailed description of individual character actions. Name the camera angle, viewpoint height, viewing direction and shot size explicitly. Choose a coherent combination: eye-level, low angle, high angle, worm's-eye view, bird's-eye view, top-down, dutch angle, frontal view, three-quarter view, profile, rear view or over-the-shoulder, with appropriate close-up, medium or wide framing. Use perspective and optical effects where visually motivated: foreshortening, exaggerated perspective, wide-angle perspective, fisheye distortion, perspective compression, extreme foreground scale and depth layering. Avoid flat default staging, arbitrary distortion and incompatible camera directions. Preserve established proportions and physical relationships.
 borders: empty string for ordinary Snapshot; a frame only if requested.
 characters: one entry per distinct visible participant, including NPCs (max 16), in order of first appearance. subject: boy, girl, cat, dog or other ONLY. name: exact supplied Prompt name or established NPC identity; English role label if unnamed. No commas or semicolons in name. No invented names or duplicates. appearance, wardrobe, action: strings.
 No cast counts, pipes, speech bubble labels or Text: in descriptive fields. Extension assembles final prompt. English descriptions; empty arrays as appropriate.
@@ -27,7 +27,24 @@ BAD: surprised, looking at her.
 GOOD: looking at her, one raised eyebrow, wide eyes, parted lips.
 
 ACTION TAGS
-Living-character interactions only. Directional: matched source#action / target#action; reciprocal: mutual#action in both. Each applicable tag once per character, in relevant action before final gaze and facial cues. Name partners; preserve exact limb/prop ownership, contact points and positions. Objects use normal visual phrases. # reserved for Action Tags. Avoid redundant tag synonyms, not intentional scene/action reinforcement.
+Use NovelAI V5 Action Tags exclusively inside each character's own "action" field.
+
+Valid syntax:
+- source#ACTION — the character performing the action.
+- target#ACTION — the character receiving the action.
+- mutual#ACTION — characters performing the same reciprocal action.
+
+Use matching action names for paired tags. Example: source#hug / target#hug, or mutual#hug in both character entries.
+
+Action Tags are permitted only for interactions between living characters who BOTH have their own separate entries in the characters array. Never use Action Tags for inanimate objects, furniture, clothes, accessories, props, body parts treated as separate targets or environmental elements. Never assign them to interactions with participants who have no separate character entry. Describe such interactions using ordinary visual phrases instead.
+
+Every source# tag must have a matching target# tag in the other participating character's action field. Reciprocal mutual# tags must appear in both participating characters' action fields. For comics and story pages, pair tags within the same applicable panel. If the interaction cannot be represented by a valid pair, use ordinary visual descriptions.
+
+Action Tags must be standalone comma-separated tags. Do not invent prefixes such as giving#, receiving#, doing# or touch#. Do not append character names, "to NAME" or "from NAME" to Action Tags. Identify interaction partners separately in ordinary visual descriptions.
+
+For comics and story pages, place Action Tags exclusively inside the corresponding character's own Panel N action segments. Never place Action Tags in opening, scene, shared panel descriptions, appearance, wardrobe, borders, bubbles or lettering.
+
+Use each applicable tag once per character per relevant panel (once per character for Snapshot), before the final gaze and facial cues. Preserve accurate action ownership and contact details in individual character descriptions.
 
 DIALOGUE AND LETTERING
 bubbles: []. lettering: relevant visible writing on actual objects only; panel: 1, design: object and placement, words: exact inscription. Use [] if absent. No spoken dialogue. Printed words belong only in lettering.
@@ -57,7 +74,7 @@ SAMPLE:
   "schema": "sp-imagen-slots-v1",
   "aspect_ratio": "2:3",
   "opening": "single cinematic illustration, romantic waist-up two-shot, low angle, three-quarter front view, Rita significantly shorter than Alex",
-  "scene": "Cozy cafe, warm afternoon window light, soft reflections, tabletop-height camera, low angle, three-quarter front view, waist-up two-shot, mild wide-angle perspective, foreground mug blur, Alex standing left beside the table with Rita standing right at the same depth, Alex tilting his head towards her, right hand clasping her left above the table, foreshortened clasped hands projecting towards the foreground, Rita tilting her head up towards him, right hand holding a ceramic mug, mutual eye contact, chalkboard in background",
+  "scene": "Cozy cafe, warm afternoon window light, soft reflections, tabletop-height camera, low angle, three-quarter front view, waist-up two-shot, mild wide-angle perspective, blurred foreground mug, Alex standing left and Rita standing right beside the table, holding hands, affectionate expressions, softly overlapping silhouettes, warm backlighting, chalkboard in background",
   "borders": "",
   "bubbles": [],
   "characters": [
@@ -85,4 +102,4 @@ SAMPLE:
   ]
 }
 
-FINAL: Check schema, ratio, identities, visibility, source fidelity, explicit camera angles, framing, perspective and one relative-height comparison per relevant pair in opening, single instant, wardrobe, scene/action overlap, Action Tags, concrete gaze and facial acting in each action, lettering rules, and JSON syntax. Return only the object.
+FINAL: Check schema, ratio, identities, visibility, source fidelity, explicit camera angles, framing, perspective and one relative-height comparison per relevant pair in opening, single instant, wardrobe, concise shared staging, detailed individual acting confined to character action fields, no redundant micro-actions in shared descriptions, correctly paired NovelAI Action Tags exclusively inside individual character action fields, concrete gaze and facial acting in each action, lettering rules, and JSON syntax. Return only the object.
