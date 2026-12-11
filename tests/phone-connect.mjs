@@ -109,3 +109,30 @@ test('Phone canonicalizes singular subject aliases and exact library subjects wi
  mode='library';await api.generate('Fox portrait',null,null,options);assert.match(cfg.prompt,/^1other,/);
  mode='invalid';await assert.rejects(api.generate('Unknown portrait',null,null,options),/subject.*3girls/);assert.equal(paid,2);
 });
+
+
+test('Phone wardrobe preview is free of model calls; actual generation re-reads current source and selects only visible clothing',async()=>{
+ const state=make(),ctx={chat:[{mes:'older'},{mes:'latest'}],chatId:'live-wardrobe'};
+ let wear='blue sweater, black trousers',answer='[[PHONE_OUTFIT:1]]',reads=0,modelCalls=0,paid=0,config;
+ const master={personas:{ji:{name:'Джи',promptName:'Ji',base:'brown hair',subject:'girl'}}};
+ const api=createPhoneConnect({getState:()=>state,getContext:()=>ctx,readLibrary:async()=>master,
+  readWardrobe:async index=>{assert.equal(index,1);reads++;return {wardrobe:new Map([['Джи',wear],['NPC','hat']])};},
+  generateText:async()=>{modelCalls++;return output([{subject:'girl',name:'Ji',appearance:'brown hair',wardrobe:answer,action:'smiling'}]);},
+  generateImage:async c=>{config=c;paid++;return {src:'ok'};}});
+ const preview=await api.previewWardrobe({scene:'Ji portrait',subjects:['Ji','Unknown']});
+ assert.deepEqual(preview.rows,[{name:'Джи',outfit:wear}]);
+ assert.deepEqual(preview.missing,['Unknown']);
+ assert.equal(modelCalls,0);assert.equal(paid,0);
+ wear='green cardigan, red trousers';
+ const options={providerSettings:api.getSettings(),wardrobeScene:'Ji portrait'};
+ await api.generate('Ji portrait',null,null,{...options,wardrobeMode:'rp'});
+ assert.match(config.prompt,/green cardigan/);assert.doesNotMatch(config.prompt,/red trousers|blue sweater|PHONE_OUTFIT/);
+ answer='[[PHONE_OUTFIT:1]], white scarf';
+ await api.generate('Ji portrait',null,null,{...options,wardrobeMode:'merge'});
+ assert.match(config.prompt,/green cardigan, white scarf/);
+ answer='pink hoodie';const prior=reads;
+ await api.generate('Ji portrait',null,null,{...options,wardrobeMode:'description'});
+ assert.equal(reads,prior);assert.match(config.prompt,/pink hoodie/);
+ await assert.rejects(api.generate('Ji portrait',null,null,{...options,useLatestOutfit:true}),/нет в актуальной/);
+ assert.equal(paid,3);
+});
