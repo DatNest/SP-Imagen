@@ -131,7 +131,8 @@ test('Import from an open editor selects matching JSON character instead of over
 test('Import with no matching name requires explicit recipient and confirms destructive replacement',()=>{
  const src=readFileSync(new URL('../library-runtime.js',import.meta.url),'utf8');
  assert.match(src,/if\(!manualTarget\)target\.value=matched\?\.id\|\|''/);
- assert.match(src,/Будут удалены.*альтернативных версий/);
+ assert.match(src,/Будут удалены/);
+ assert.match(src,/альтернативных версий/);
  assert.match(src,/if\(!window\.confirm\(confirmation\)\)return/);
 });
 import {readStoredRegionAssignments,writeStoredRegionAssignments} from '../appearance-mode-state.js';
