@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createEntryExport,parseEntryImport,applyEntryImport,ENTRY_FORMAT,ENTRY_MAX_BYTES} from '../library-entry-transfer.js';
 import {createSpImagenLibraryRuntime} from '../library-runtime.js';
 import {MASTER_LIBRARY_KEY,MASTER_BACKUP_KEY} from '../shared-data.js';
+import {versionEntries} from '../library-versions.js';
 const card={name:'Example',base:'black hair, blue eyes',aliases:['Alias'],promptName:'Example',subject:'girl',appearanceFormat:'tags',libraryIconData:'data:image/png;base64,iVBORw0KGgo=',appearanceSelections:{head:[{start:0,end:10,text:'black hair'}]},appearanceCatalog:{tags:[{id:'b1',text:'black hair'}],sections:[{id:'s1',title:'Head',before:0}],modes:{base:{tags:[{id:'b1',text:'black hair'}],sections:[]},skin:{tags:[],sections:[]},nsfw:{tags:[],sections:[]}}},appearanceSkin:{tags:[{id:'skin1',text:'freckles'}],sections:[],selections:{arms:['skin1']}},customField:{keep:true}};
 const original=()=>({version:1,personas:{ness:{...structuredClone(card),name:'Ness',aliases:['Ness']}},characters:{clark:{name:'Clark',base:'dark hair',aliases:['Clark'],appearanceCatalog:{tags:[],sections:[]}},other:{name:'Other',base:'brown hair',shoulderMark:'legacy value'}},organizer:{version:3,tags:[{id:'t1',name:'Group',color:'#112233'}],characters:{clark:{tagIds:['t1'],custom:'local'}},filterTagId:'t1'},appearanceRules:{head:'Local rule'},catalogRevision:9,privateLibraryField:true});
 const payload=()=>JSON.stringify(createEntryExport('personas',card));
@@ -27,6 +28,22 @@ test('Replace across types retains target ID, group, organizer, unrelated record
  assert.deepEqual(draft.characters.clark,card);
  before.characters.clark=structuredClone(card);assert.deepEqual(draft,before);
  parsed.entry.name='Changed';assert.equal(draft.characters.clark.name,'Example');
+});
+
+test('Importing as an alternative version keeps the existing identity, versions and organizer metadata',()=>{
+ const draft=original(),before=structuredClone(draft);
+ const parsed=parseEntryImport(payload());
+ const result=applyEntryImport(draft,parsed,{targetId:'clark',asVersion:true,versionId:'version_new',versionLabel:'Avatar era'});
+ assert.deepEqual(result,{group:'characters',id:'clark',versionId:'version_new'});
+ assert.equal(draft.characters.clark.name,before.characters.clark.name);
+ assert.equal(draft.characters.clark.base,before.characters.clark.base);
+ assert.deepEqual(draft.characters.clark.aliases,before.characters.clark.aliases);
+ assert.deepEqual(draft.organizer,before.organizer);
+ assert.deepEqual(draft.characters.clark.versions.version_new.appearance.base,parsed.entry.base);
+ assert.equal(Object.hasOwn(draft.characters.clark.versions.version_new.appearance,'name'),false);
+ assert.equal(Object.hasOwn(draft.characters.clark.versions.version_new.appearance,'aliases'),false);
+ assert.throws(()=>applyEntryImport(draft,parsed,{targetId:'clark',asVersion:true,versionId:'another',versionLabel:' Avatar era '}),/уже существует/);
+ assert.equal(Object.hasOwn(draft.characters.clark.versions,'another'),false);
 });
 test('Invalid imports and colliding or missing targets never change the draft',()=>{
  const draft=original(),before=structuredClone(draft);
@@ -52,7 +69,8 @@ test('Explicit single-card save preserves unrelated legacy records and makes exa
 test('Card transfer is separate from master import and pending transfer requires explicit save',()=>{
  const source=readFileSync(new URL('../library-runtime.js',import.meta.url),'utf8');
  assert.match(source,/view\.entryImport\.onclick=\(\)=>openEntryImport/);
- assert.match(source,/applyEntryImport\(draft,parsed,replacing\?\{targetId:target\.value\}/);
+ assert.match(source,/const result=applyEntryImport\(draft,parsed,options\);/);
+ assert.match(source,/button\('Создать альтернативную версию'/);
  assert.match(source,/preserveUserFields:recoveryPending\|\|pendingEntryTransfer/);
  assert.match(source,/if\(dirty&&!pendingEntryTransfer&&!document\.querySelector/);
  assert.match(source,/if\(dirty&&pendingEntryTransfer\)\{if\(!window\.confirm/);
@@ -84,13 +102,13 @@ test('Import from a character locks the destination, never offers adding, and pr
   const events=[],nodes=[],dialog={body:{},actions:{},closed:false,finish(){this.closed=true;}};
   const make=(label='')=>{const node={label,value:'',disabled:false,appendChild(){},setAttribute(){},click(){this.onclick?.();}};nodes.push(node);return node;};
   dialog.body=make('body');
-  const create=new Function('draft','dialog','make','events','parseEntryImport','applyEntryImport','ENTRY_MAX_BYTES',
+  const create=new Function('draft','dialog','make','events','parseEntryImport','applyEntryImport','ENTRY_MAX_BYTES','versionEntries',
    'let busy=false,done=false,editor=null,entryTransferDialog=null,pendingEntryTransfer=false;const panel={querySelector:()=>null},document={},tryFlush=()=>true,status=text=>events.push(text),libraryEntries=d=>["personas","characters"].flatMap(group=>Object.entries(d[group]).map(([id,entry])=>({id,group,entry}))),createNessChildDialog=(doc,p,opts)=>{events.push(opts.title);return dialog;},el=(tag,text)=>{const n=make(tag);n.textContent=text;return n;},input=()=>make("file"),area=()=>make("textarea"),field=(p,label,n)=>{n.label=label;return n;},choice=(opts,value)=>{const n=make("select");n.value=value;return n;},button=(label,p,onclick)=>{const n=make(label);n.onclick=onclick;return n;},newLibraryId=()=>"character_new",closeTagPicker=()=>{},selected={clear(){}},view={resetEditor(){}},changed=()=>{},renderList=()=>{},editCharacter=(id,group)=>events.push("opened:"+id+":"+group);'+fn+'return openEntryImport;');
-  return {events,nodes,open:create(draft,dialog,make,events,parseEntryImport,applyEntryImport,ENTRY_MAX_BYTES)};
+  return {events,nodes,open:create(draft,dialog,make,events,parseEntryImport,applyEntryImport,ENTRY_MAX_BYTES,versionEntries)};
  }
  let draft=original(),before=structuredClone(draft),h=harness(draft);
  h.open('clark');
- assert.ok(h.events.includes('Замена карточки · Clark'));
+ assert.ok(h.events.includes('Импорт в карточку · Clark'));
  assert.equal(h.nodes.some(n=>n.label==='Добавить как новую'),false);
  assert.equal(h.nodes.some(n=>n.label==='Заменить существующую карточку'),false);
  const srcNode=h.nodes.find(n=>n.label==='JSON карточки'),replace=h.nodes.find(n=>n.label==='Заменить карточку');

@@ -1,6 +1,7 @@
 import { validateLibraryVersions } from './library-versions.js';
 // Portable single-record format. Local IDs and organizer data are deliberately excluded.
 import { safeLibraryId, cloneLibrary } from './shared-data.js';
+import { versionAppearance, versionEntries } from './library-versions.js';
 
 export const ENTRY_FORMAT='sp-imagen-library-entry';
 export const ENTRY_MAX_BYTES=2*1024*1024;
@@ -71,9 +72,10 @@ export function parseEntryImport(raw){
 }
 // The only mutation is the final assignment. No automatic name matching,
 // remapping of internal tag IDs, migration, or modification of organizer data.
-export function applyEntryImport(draft,parsed,{targetId=null,newId=null}={}){
+export function applyEntryImport(draft,parsed,{targetId=null,newId=null,asVersion=false,versionId=null,versionLabel=null}={}){
  if(!groups.includes(parsed?.group))throw Error('Неизвестный тип карточки.');
  const entry=cloneLibrary(validateEntryData(parsed.entry));
+ if(asVersion&&targetId===null)throw Error('Для альтернативной версии выбери существующую карточку.');
  let group,id;
  if(targetId!==null){
   if(typeof targetId!=='string'||!safeLibraryId(targetId))throw Error('Выбери существующего персонажа.');
@@ -83,6 +85,20 @@ export function applyEntryImport(draft,parsed,{targetId=null,newId=null}={}){
  }else{
   if(typeof newId!=='string'||!safeLibraryId(newId)||groups.some(g=>own(draft[g],newId))||own(draft.organizer?.characters||{},newId))throw Error('Не удалось создать уникальный ID карточки.');
   group=parsed.group;id=newId;
+ }
+ if(asVersion){
+  const record=draft[group][id];
+  const label=typeof versionLabel==='string'?versionLabel.trim():'';
+  if(!label||label.length>120)throw Error('Укажи название альтернативной версии (до 120 символов).');
+  if(typeof versionId!=='string'||!/^[a-z][a-z0-9_]*$/.test(versionId)||['main','constructor','prototype','__proto__'].includes(versionId))throw Error('Некорректный ID новой версии.');
+  if(own(record.versions||{},versionId))throw Error('Версия с таким ID уже существует.');
+  const normalized=name=>String(name||'').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
+  if(versionEntries(record).some(v=>normalized(v.label)===normalized(label)))throw Error('Версия с таким названием уже существует.');
+  const next=cloneLibrary(record);
+  next.versions={...(next.versions||{}),[versionId]:{label,appearance:versionAppearance(entry)}};
+  validateEntryData(next);
+  draft[group][id]=next;
+  return {group,id,versionId};
  }
  draft[group][id]=entry;
  return {group,id};
