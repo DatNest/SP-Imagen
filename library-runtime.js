@@ -1492,7 +1492,7 @@ async function openLibraryEditor(){
   const normName=name=>String(name||'').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
   const translit=name=>{
    const map={а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ж:'zh',з:'z',и:'i',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'kh',ц:'ts',ч:'ch',ш:'sh',щ:'sch',ы:'y',э:'e',ю:'yu',я:'ya',ь:'',ъ:''};
-   return [...normName(name)].map(c=>map[c]??c).join('').replace(/ph/g,'f').replace(/kh/g,'h').replace(/[\\s._-]+/g,'');
+   return [...normName(name)].map(c=>map[c]??c).join('').replace(/ph/g,'f').replace(/kh/g,'h').replace(/[\s._-]+/g,'');
   };
   const namesOf=entry=>[entry?.name,...(entry?.aliases||[]),entry?.promptName].filter(x=>typeof x==='string'&&x.trim());
   const sameName=(a,b)=>normName(a)===normName(b)||translit(a)===translit(b);
