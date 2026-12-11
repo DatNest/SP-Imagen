@@ -1472,54 +1472,63 @@ async function openLibraryEditor(){
  }
  function openEntryImport(targetId=''){
   if(busy||done||panel.querySelector('[data-ness-child-dialog]')||!tryFlush())return;
-  const records=libraryEntries(draft),fixedRecord=targetId?records.find(r=>r.id===targetId):null;
-  if(targetId&&!fixedRecord){status('Карточка не найдена.');return;}
-  const dialog=createNessChildDialog(document,panel,{title:fixedRecord?'Импорт в карточку · '+fixedRecord.entry.name:'Импорт одной карточки',onClose:()=>{entryTransferDialog=null;}});entryTransferDialog=dialog;
+  const records=libraryEntries(draft),initialRecord=targetId?records.find(r=>r.id===targetId):null;
+  if(targetId&&!initialRecord){status('Карточка не найдена.');return;}
+  const dialog=createNessChildDialog(document,panel,{title:'Импорт одной карточки',onClose:()=>{entryTransferDialog=null;}});entryTransferDialog=dialog;
   el('p','Выбери JSON одной карточки SP Imagen или вставь его текст. Импорт всей библиотеки здесь недоступен.',dialog.body,'ness-note');
   const file=input('','file');file.hidden=true;file.accept='.json,application/json';dialog.body.appendChild(file);
   button('Выбрать JSON',dialog.body,()=>file.click());
   const source=field(dialog.body,'JSON карточки',area(''));source.placeholder='Вставь JSON…';
   const preview=el('p','',dialog.body,'ness-status');preview.setAttribute('role','status');preview.setAttribute('aria-live','polite');
-  const target=fixedRecord?{value:fixedRecord.id}:field(dialog.body,'Существующая карточка для замены или альтернативной версии',choice([['','Выбери карточку…'],...records.map(r=>[r.id,r.entry.name+' · '+(r.group==='personas'?'Персона':'Персонаж')+' · '+r.id])],''));
-  if(fixedRecord)el('p','Открытая карточка: «'+fixedRecord.entry.name+'». Можно заменить её целиком или сохранить импорт как ещё одну версию внешности.',dialog.body,'ness-note');
-  el('p','Новая альтернативная версия сохраняет ID, имя, псевдонимы, тип и теги исходной карточки. Меняется только внешность выбранной версии. Замена перезаписывает целую карточку. Изменения вступят в силу после «Сохранить».',dialog.body,'ness-note');
+  const target=field(dialog.body,'Получатель: существующий персонаж',choice([['','Выбери карточку…'],...records.map(r=>[r.id,r.entry.name+' · '+(r.group==='personas'?'Персона':'Персонаж')+' · '+r.id])],initialRecord?.id||''));
+  el('p','Получатель всегда выбирается по содержимому JSON, а не по тому, чей редактор открыт. Проверь имя получателя перед заменой или добавлением версии. При отсутствии совпадения выбери карточку вручную.',dialog.body,'ness-note');
+  el('p','Альтернативная версия сохраняет ID, имя, другие версии и теги получателя. Замена полностью перезаписывает выбранную карточку. Изменения вступят в силу после «Сохранить».',dialog.body,'ness-note');
   const versionName=field(dialog.body,'Название новой альтернативной версии',input(''));versionName.maxLength=120;versionName.value='Импорт';
-  let parsed=null,readToken=0;
+  let parsed=null,readToken=0,manualTarget=false;
   button('Отмена',dialog.actions,dialog.finish);
-  const add=fixedRecord?null:button('Добавить как новую',dialog.actions,()=>apply('add'),'primary');
+  const add=button('Добавить как новую',dialog.actions,()=>apply('add'),'primary');
   const version=button('Создать альтернативную версию',dialog.actions,()=>apply('version'),'primary');
-  const replace=button(fixedRecord?'Заменить карточку':'Заменить выбранную',dialog.actions,()=>apply('replace'),'danger');
-  const sameName=(a,b)=>String(a||'').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g,'е').trim()===String(b||'').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
+  const replace=button('Заменить выбранную',dialog.actions,()=>apply('replace'),'danger');
+  const normName=name=>String(name||'').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
+  const translit=name=>{
+   const map={а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ж:'zh',з:'z',и:'i',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'kh',ц:'ts',ч:'ch',ш:'sh',щ:'sch',ы:'y',э:'e',ю:'yu',я:'ya',ь:'',ъ:''};
+   return [...normName(name)].map(c=>map[c]??c).join('').replace(/ph/g,'f').replace(/kh/g,'h').replace(/[\s._-]+/g,'');
+  };
+  const namesOf=entry=>[entry?.name,...(entry?.aliases||[]),entry?.promptName].filter(x=>typeof x==='string'&&x.trim());
+  const sameName=(a,b)=>normName(a)===normName(b)||translit(a)===translit(b);
+  const identityMatches=(a,b)=>namesOf(a).some(x=>namesOf(b).some(y=>sameName(x,y)));
+  function matchRecord(entry){
+   const sameType=records.filter(r=>r.group===parsed.group&&identityMatches(r.entry,entry));
+   return sameType.length===1?sameType[0]:null;
+  }
   function sync(){
    const existing=records.find(r=>r.id===target.value);
    const name=versionName.value.trim();
    const conflict=existing&&versionEntries(existing.entry).some(v=>sameName(v.label,name));
-   if(add)add.disabled=!parsed;
+   add.disabled=!parsed;
    replace.disabled=!parsed||!existing;
    version.disabled=!parsed||!existing||!name||name.length>120||!!conflict;
-   version.title=conflict?'Версия с таким названием уже существует. Введи другое название.':'Добавить внешность как новую альтернативную версию к существующему персонажу.';
+   version.title=conflict?'Версия с таким названием уже существует. Введи другое название.':'Добавить внешность как новую альтернативную версию к выбранному персонажу.';
   }
   function inspect(){
    parsed=null;
    if(source.value.trim())try{
     parsed=parseEntryImport(source.value);
     const e=parsed.entry;
-    if(!fixedRecord&&!target.value){
-     const matches=records.filter(r=>r.group===parsed.group&&sameName(r.entry.name,e.name));
-     if(matches.length===1)target.value=matches[0].id;
-    }
+    const matched=matchRecord(e);
+    if(!manualTarget)target.value=matched?.id||'';
     if(!versionName.dataset?.userEdited)versionName.value=('Импорт · '+e.name).slice(0,120);
     const selected=records.find(r=>r.id===target.value);
-    preview.textContent='Карточка: '+e.name+' · '+(parsed.group==='personas'?'Персона':'Персонаж')+(e.promptName?' · '+e.promptName:'')+(selected?' · Совпадение: '+selected.entry.name:'');
+    preview.textContent='Из JSON: '+e.name+' · '+(parsed.group==='personas'?'Персона':'Персонаж')+(selected?' · Получатель: '+selected.entry.name:(matched?'':' · Совпадение не найдено. Для версии или замены выбери получателя.'));
    }catch(e){preview.textContent=e.message;}else preview.textContent='';
    sync();
   }
-  source.oninput=()=>{readToken++;inspect();};
-  if(!fixedRecord)target.onchange=sync;
+  source.oninput=()=>{readToken++;manualTarget=false;inspect();};
+  target.onchange=()=>{manualTarget=true;inspect();};
   versionName.oninput=()=>{if(versionName.dataset)versionName.dataset.userEdited='1';sync();};
   file.onchange=async()=>{
    const selectedFile=file.files?.[0];file.value='';if(!selectedFile)return;
-   const token=++readToken;parsed=null;source.value='';preview.textContent='Читаю карточку…';sync();
+   const token=++readToken;parsed=null;source.value='';manualTarget=false;preview.textContent='Читаю карточку…';sync();
    try{
     if(selectedFile.size>ENTRY_MAX_BYTES)throw Error('Файл карточки больше 2 МБ.');
     const raw=await selectedFile.text();
@@ -1528,8 +1537,17 @@ async function openLibraryEditor(){
   };
   function apply(mode){
    const replacing=mode==='replace',asVersion=mode==='version',record=records.find(r=>r.id===target.value);
-   if(busy||done||dialog.closed||!parsed||(fixedRecord&&mode==='add')||((replacing||asVersion)&&!record))return;
+   if(busy||done||dialog.closed||!parsed||((replacing||asVersion)&&!record))return;
    try{
+    if(record&&(replacing||asVersion)&&!identityMatches(record.entry,parsed.entry)){
+     const confirmation='Внимание: JSON «'+parsed.entry.name+'» импортируется в «'+record.entry.name+'». Это разные имена. Продолжить?';
+     if(!window.confirm(confirmation))return;
+    }
+    if(replacing){
+     const n=versionEntries(record.entry).length-1;
+     const confirmation='Полностью заменить «'+record.entry.name+'» данными «'+parsed.entry.name+'»?'+(n?' Будут удалены '+n+' альтернативных версий внешности.':'')+' Действие заменит основную внешность и все данные карточки.';
+     if(!window.confirm(confirmation))return;
+    }
     const occupied=new Set([...libraryEntries(draft).map(r=>r.id),...Object.keys(draft.organizer.characters)]);
     const options=asVersion
      ?{targetId:record.id,asVersion:true,versionId:newLibraryId('version',new Set(Object.keys(record.entry.versions||{}))),versionLabel:versionName.value}
@@ -1600,6 +1618,6 @@ async function openLibraryEditor(){
 }
 
 // Module: library_exports
-return {bundleVersion:'2.9.96',openLibraryEditor,openFirstVisibleRecordForGuide:()=>guideOpenFirstRecord(),routeImages,utilities:{loadMasterLibrary,saveMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw,restoreLibraryBodyFields}};
+return {bundleVersion:'2.9.99',openLibraryEditor,openFirstVisibleRecordForGuide:()=>guideOpenFirstRecord(),routeImages,utilities:{loadMasterLibrary,saveMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw,restoreLibraryBodyFields}};
 
 }

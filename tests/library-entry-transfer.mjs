@@ -95,32 +95,46 @@ test('The same footer icons route to the current card or the full library, witho
  assert.match(source,/upload\.onchange=async\(\)=>\{if\(editor\)\{upload\.value='';status/);
  assert.doesNotMatch(source,/const entryActions=el\('div',undefined,promptTab/);
 });
-test('Import from a character locks the destination, never offers adding, and preserves the other records',()=>{
+test('Import from an open editor selects matching JSON character instead of overwriting editor owner',()=>{
  const src=readFileSync(new URL('../library-runtime.js',import.meta.url),'utf8');
  const fn=src.slice(src.indexOf(' function openEntryImport('),src.indexOf(' const upload=view.upload;'));
  function harness(draft){
   const events=[],nodes=[],dialog={body:{},actions:{},closed:false,finish(){this.closed=true;}};
-  const make=(label='')=>{const node={label,value:'',disabled:false,appendChild(){},setAttribute(){},click(){this.onclick?.();}};nodes.push(node);return node;};
-  dialog.body=make('body');
+  const make=(label='')=>{const node={label,value:'',disabled:false,dataset:{},appendChild(){},setAttribute(){},click(){this.onclick?.();}};nodes.push(node);return node;};
+  dialog.body=make('body');dialog.actions=make('actions');
   const create=new Function('draft','dialog','make','events','parseEntryImport','applyEntryImport','ENTRY_MAX_BYTES','versionEntries',
-   'let busy=false,done=false,editor=null,entryTransferDialog=null,pendingEntryTransfer=false;const panel={querySelector:()=>null},document={},tryFlush=()=>true,status=text=>events.push(text),libraryEntries=d=>["personas","characters"].flatMap(group=>Object.entries(d[group]).map(([id,entry])=>({id,group,entry}))),createNessChildDialog=(doc,p,opts)=>{events.push(opts.title);return dialog;},el=(tag,text)=>{const n=make(tag);n.textContent=text;return n;},input=()=>make("file"),area=()=>make("textarea"),field=(p,label,n)=>{n.label=label;return n;},choice=(opts,value)=>{const n=make("select");n.value=value;return n;},button=(label,p,onclick)=>{const n=make(label);n.onclick=onclick;return n;},newLibraryId=()=>"character_new",closeTagPicker=()=>{},selected={clear(){}},view={resetEditor(){}},changed=()=>{},renderList=()=>{},editCharacter=(id,group)=>events.push("opened:"+id+":"+group);'+fn+'return openEntryImport;');
+   'let busy=false,done=false,editor=null,entryTransferDialog=null,pendingEntryTransfer=false;const panel={querySelector:()=>null},document={},window={confirm:msg=>{events.push("confirm:"+msg);return true;}},tryFlush=()=>true,status=text=>events.push(text),libraryEntries=d=>["personas","characters"].flatMap(group=>Object.entries(d[group]).map(([id,entry])=>({id,group,entry}))),createNessChildDialog=(doc,p,opts)=>{events.push(opts.title);return dialog;},el=(tag,text)=>{const n=make(tag);n.textContent=text;return n;},input=()=>make("file"),area=()=>make("textarea"),field=(p,label,n)=>{n.label=label;return n;},choice=(opts,value)=>{const n=make("select");n.value=value;return n;},button=(label,p,onclick)=>{const n=make(label);n.onclick=onclick;return n;},newLibraryId=type=>type==="version"?"version_new":"character_new",closeTagPicker=()=>{},selected={clear(){}},view={resetEditor(){}},changed=()=>{},renderList=()=>{},editCharacter=(id,group,version)=>events.push("opened:"+id+":"+group+":"+version);'+fn+'return openEntryImport;');
   return {events,nodes,open:create(draft,dialog,make,events,parseEntryImport,applyEntryImport,ENTRY_MAX_BYTES,versionEntries)};
  }
- let draft=original(),before=structuredClone(draft),h=harness(draft);
+ const draft=original(),before=structuredClone(draft),h=harness(draft);
  h.open('clark');
- assert.ok(h.events.includes('Импорт в карточку · Clark'));
- assert.equal(h.nodes.some(n=>n.label==='Добавить как новую'),false);
- assert.equal(h.nodes.some(n=>n.label==='Заменить существующую карточку'),false);
- const srcNode=h.nodes.find(n=>n.label==='JSON карточки'),replace=h.nodes.find(n=>n.label==='Заменить карточку');
- assert.equal(replace.disabled,true);
- srcNode.value=payload();srcNode.oninput();assert.equal(replace.disabled,false);
- replace.click();before.characters.clark=structuredClone(card);assert.deepEqual(draft,before);
- assert.ok(h.events.includes('opened:clark:characters'));
- draft=original();h=harness(draft);h.open('');
+ assert.ok(h.events.includes('Импорт одной карточки'));
  assert.ok(h.nodes.some(n=>n.label==='Добавить как новую'));
- assert.ok(h.nodes.some(n=>n.label==='Заменить существующую карточку'));
+ const source=h.nodes.find(n=>n.label==='JSON карточки');
+ const target=h.nodes.find(n=>n.label==='Получатель: существующий персонаж');
+ const version=h.nodes.find(n=>n.label==='Создать альтернативную версию');
+ const replacement=h.nodes.find(n=>n.label==='Заменить выбранную');
+ assert.equal(target.value,'clark');
+ source.value=JSON.stringify(createEntryExport('characters',{name:'Other',base:'green eyes, dark hair',promptName:'Other',subject:'girl'}));
+ source.oninput();
+ assert.equal(target.value,'other','The JSON name overrides the previously opened editor');
+ assert.equal(version.disabled,false);
+ assert.equal(replacement.disabled,false);
+ version.click();
+ assert.equal(draft.characters.clark.base,before.characters.clark.base);
+ assert.equal(draft.characters.clark.versions,undefined);
+ assert.equal(draft.characters.other.base,before.characters.other.base);
+ assert.equal(draft.characters.other.versions.version_new.appearance.base,'green eyes, dark hair');
+ assert.ok(h.events.includes('opened:other:characters:version_new'));
+ assert.ok(!h.events.some(v=>v.startsWith('confirm:')),'Same-name match needs no warning');
 });
-
+test('Import with no matching name requires explicit recipient and confirms destructive replacement',()=>{
+ const src=readFileSync(new URL('../library-runtime.js',import.meta.url),'utf8');
+ assert.match(src,/if\(!manualTarget\)target\.value=matched\?\.id\|\|''/);
+ assert.match(src,/Будут удалены/);
+ assert.match(src,/альтернативных версий/);
+ assert.match(src,/if\(!window\.confirm\(confirmation\)\)return/);
+});
 import {readStoredRegionAssignments,writeStoredRegionAssignments} from '../appearance-mode-state.js';
 test('Shared assignment persistence and entry export preserve explicit clears and exact strings',()=>{
  const entry=structuredClone(card);
