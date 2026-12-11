@@ -1,3 +1,5 @@
+import { activeLibraryForChat, readLibraryPins, chosenLibraryVersion, versionEntries, saveLibraryPin, validateLibraryVersions, libraryVersionSignature } from './library-versions.js';
+import { validateEntryData } from './library-entry-transfer.js';
 import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe, partitionRegionalAppearance, normalizeCoverage, filterWardrobeForCoverage, deriveReviewMode, parseReviewAssessment } from './wardrobe-state.js';
 import { findCharacter, normalizeCharacterName, characterNameKeys } from './character-identity.js';
 import { loadNessTheme, applyNessTheme, normalizeNessTheme, activeNessThemeForEditor, themeSettingsLocation, NESS_THEME_MODE_KEY, NESS_CUSTOM_THEME_KEY } from './theme-runtime.js';
@@ -1019,7 +1021,7 @@ function createVirtualList(D,container,renderRow,{rowHeight=56,overscan=6,emptyT
 }
 
 // Module: cast_picker
-function createChatCastPicker(D,entries,initialIds,selectedIds,persist,organizer={},onChanged=()=>{}){
+function createChatCastPicker(D,entries,initialIds,selectedIds,persist,organizer={},onChanged=()=>{},versionControl=null){
  const ui=createUiKit(D),{el}=ui,norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').trim();
  const library=new Map(entries),valid=values=>[...new Set(values)].filter(id=>library.has(id));
  const index=entries.map(([id,entry])=>({id,entry,search:norm([id,entry.name,...(entry.aliases||[])].join('\n'))}));
@@ -1046,6 +1048,7 @@ function createChatCastPicker(D,entries,initialIds,selectedIds,persist,organizer
    const entry=library.get(id),row=el('div',undefined,undefined,'ness-chip');if(colors.has(id))row.style.borderLeft='5px solid '+colors.get(id);
    const label=el('label',undefined,row),cb=el('input',undefined,label);cb.type='checkbox';cb.checked=selected.has(id);cb.disabled=busy;el('span',String(entry.name||id),label);label.title='Включить '+String(entry.name||id)+' в текущую иллюстрацию. Внешность передаётся только отмеченным персонажам.';
    cb.addEventListener('change',onChanged);
+   if(versionControl&&versionEntries(entry).length>1)versionControl(row,id,entry,task=>{pending=pending.then(task,task).catch(e=>{if(!disposed)error.textContent=String(e?.message||e);});return pending;});
    const remove=ui.button('×',row,()=>update(ids.filter(x=>x!==id)), 'icon quiet');remove.title='Убрать из списка этого чата';remove.setAttribute('aria-label','Убрать '+String(entry.name||id)+' из списка чата');remove.disabled=busy;current.insertBefore(row,current.children[checks.length]||null);checks.push({id,cb,row,remove});
   }
   for(const old of existing.values())old.row.remove();
@@ -1053,9 +1056,9 @@ function createChatCastPicker(D,entries,initialIds,selectedIds,persist,organizer
  }
  function update(next,added){
   if(disposed||busy)return pending;syncChecks();const previous=ids.slice(),previousSelected=new Set(selected);ids=valid(next);if(added)selected.add(added);const roster=new Set(ids);selected=new Set([...selected].filter(id=>roster.has(id)));
-  busy=true;error.textContent='';render();pending=(async()=>{
+  busy=true;error.textContent='';render();const earlier=pending;pending=(async()=>{
    let failed=false;
-   try{await persist(ids.slice());}
+   try{await earlier;await persist(ids.slice());}
    catch(e){failed=true;ids=previous;selected=previousSelected;if(!disposed)error.textContent='Список не сохранился: '+String(e?.message||e);}
    finally{
     busy=false;
@@ -1734,6 +1737,7 @@ function validateMasterLibrary(input,{copy=true}={}){
  for(const {id,entry} of libraryEntries(data)){
   if(!safeLibraryId(id)||ids.has(id))throw Error('Некорректный или повторяющийся ключ персонажа: '+id);
   ids.add(id);
+  if(entry&&typeof entry==='object')validateLibraryVersions(entry,validateEntryData);
   if(!entry||typeof entry!=='object'||Array.isArray(entry)||typeof entry.name!=='string'||!entry.name.trim()||typeof entry.base!=='string'||!entry.base.trim())throw Error('Заполни имя и постоянную внешность: '+id);
   if(entry.aliases!==undefined&&(!Array.isArray(entry.aliases)||entry.aliases.some(a=>typeof a!=='string')))throw Error('Неверный список имён персонажа: '+id);
   if(entry.appearanceFormat!==undefined&&!['tags','prose'].includes(entry.appearanceFormat))throw Error('Неверный формат описания внешности для '+id);
@@ -1764,10 +1768,11 @@ function validateMasterLibrary(input,{copy=true}={}){
  return data;
 }
 function masterLibraryRaw(){return libraryStore?libraryStore.raw:(SillyTavern.getContext()?.extensionSettings?.variables?.global?.[MASTER_LIBRARY_KEY]??'');}
-function loadMasterLibrary(){
+function loadMasterLibrary({allVersions=false}={}){
  const raw=masterLibraryRaw();
- if(!raw)return validateMasterLibrary({version:1,personas:{},characters:{}});
- try{return typeof raw==='string'?validateMasterLibrary(JSON.parse(raw),{copy:false}):validateMasterLibrary(raw);}catch(e){throw Error('Не удалось прочитать библиотеку: '+String(e?.message||e));}
+ try{const data=raw?(typeof raw==='string'?validateMasterLibrary(JSON.parse(raw),{copy:false}):validateMasterLibrary(raw)):validateMasterLibrary({version:1,personas:{},characters:{}});
+ return allVersions?data:activeLibraryForChat(data,SillyTavern.getContext(),message=>globalThis.toastr?.warning?.(message,'SP Imagen'));
+ }catch(e){throw Error('Не удалось прочитать библиотеку: '+String(e?.message||e));}
 }
 
 // Module: prepare_rp
@@ -1945,7 +1950,7 @@ async function reviewSceneDialog(providedProgress=null){
   const scene = String(v.sp_imagen_parsed_scene || '');
   const resumeReview=v.sp_imagen_resume_review&&typeof v.sp_imagen_resume_review==='object'?v.sp_imagen_resume_review:null;
   if(!masterLibraryRaw())throw Error('Открой «Библиотека» и сохрани записи персонажей.');
-  const master=loadMasterLibrary();let done=false,committing=false;
+  const master=loadMasterLibrary({allVersions:true});let done=false,committing=false;
   let defaultComposition='', compositionExtra='', compositionCatalog={}, compositionMood='', compositionWarning='',sceneAssessment=null;
   if(!manualMode){
       const settings=loadCompositionSettings();
@@ -2078,7 +2083,11 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
   };
   let refreshWardrobe=()=>{};
   const selectedRoster=Array.isArray(resumeReview?.castIds)?resumeReview.castIds:mentioned;
-  const castManager=createChatCastPicker(document,castEntries,initialRoster,selectedRoster,persistRoster,master.organizer,()=>refreshWardrobe());
+  const castManager=createChatCastPicker(document,castEntries,initialRoster,selectedRoster,persistRoster,master.organizer,()=>refreshWardrobe(),(row,id,entry,enqueue)=>{
+   const current=()=>chosenLibraryVersion(entry,readLibraryPins(st)[id]);
+   const control=ui.choice(versionEntries(entry).map(ver=>[ver.id,ver.label]),current());control.classList.add('ness-cast-version');control.title='Версия внешности в этом чате';control.setAttribute('aria-label','Версия '+entry.name);row.append(control);
+   control.onchange=()=>{const value=control.value;control.disabled=true;void enqueue(async()=>{try{if(done)throw Error('Окно закрыто.');await libraryStore?.refresh();const live=SillyTavern.getContext();if(done||live.chat!==startChat||live.chatId!==startId)throw Error('Чат изменился.');const latest=loadMasterLibrary({allVersions:true});const record=latest.personas[id]||latest.characters[id];if(!record)throw Error('Карточка больше не существует.');await saveLibraryPin(live,()=>SillyTavern.getContext(),id,value,record);}finally{control.value=current();control.disabled=false;}});};
+  });
   const castChecks=castManager.checks;
   view.castSlot.appendChild(castManager.element);
 
@@ -2434,7 +2443,7 @@ if(npcText)lines.push('CONFIRMED NPC APPEARANCE AND CLOTHING — authoritative v
 
 v.sp_imagen_structured_library=lines.join('\n');
 v.sp_imagen_prepared_ticket=v.sp_imagen_run_ticket;
-nessPreparedVisibility.set(st.chat,{ticket:v.sp_imagen_prepared_ticket,records:visibility,rules:data.appearanceRules});
+nessPreparedVisibility.set(st.chat,{ticket:v.sp_imagen_prepared_ticket,records:visibility,rules:data.appearanceRules,versionSignature:libraryVersionSignature(data,v.sp_imagen_present_ids,readLibraryPins(st))});
 await saveNessGenerationMetadata(st,'подготовка внешности');return 'Внешность подготовлена';
 
 }
@@ -2620,7 +2629,10 @@ if(!visibility.size&&profile?.parser?.options?.includeCharacters!==false&&/^NESS
 const filteredSource=filterProfileSources(source,profile);
  const momentWishes=String(v.sp_imagen_moment_wishes||'').trim();
  if(momentWishes)filteredSource['MOMENT WISHES']=momentWishes;
+ await libraryStore?.refresh();
+ if(SillyTavern.getContext().chat!==lockedChat||SillyTavern.getContext().chatId!==beforeId)throw Error('Чат изменился.');
 const reviewMaster=loadMasterLibrary(),reviewLibrary=new Map(Object.entries({...reviewMaster.personas,...reviewMaster.characters}));
+ if(prepared?.versionSignature!==undefined&&prepared.versionSignature!==libraryVersionSignature(reviewMaster,v.sp_imagen_present_ids,readLibraryPins(st)))throw Error('Версия внешности изменилась после подготовки. Подготовь сцену заново.');
 const approvedCast=buildApprovedDirectorCast(v.sp_imagen_present_ids,reviewLibrary,v.sp_imagen_tracker_npcs);
 if(approvedCast.active)filteredSource['APPROVED IMAGE CAST']=approvedCast.listing;
 const rejectedNpcs=approvedCast.active?rejectedNpcNames(v.sp_imagen_npc_excluded||[],v.sp_imagen_tracker_npcs,approvedCast):[];

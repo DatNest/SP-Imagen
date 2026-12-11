@@ -21,7 +21,7 @@ test('Untrusted external image addresses cannot be stored as prompt/library icon
 
 test('Character icon data is not inserted into the prompt snapshot or generic text fields',()=>{
  const source=readFileSync(new URL('../library-runtime.js',import.meta.url),'utf8');
- assert.match(source,/entry:\{appearanceRanges,appearanceSelections,appearanceCatalog,libraryIconData,legacyBodyArchive,\.\.\.entry\}/);
+ assert.match(source,/entry:\{appearanceRanges,appearanceSelections,appearanceCatalog,libraryIconData,legacyBodyArchive,versions,\.\.\.entry\}/);
  assert.match(source,/key!=='libraryIconData'/);
  assert.match(source,/openCharacterIconEditor/);
 });
@@ -36,7 +36,7 @@ test('Saving an icon actually awaits persistence and never closes after a failed
  const library=readFileSync(new URL('../library-runtime.js',import.meta.url),'utf8');
  assert.match(library,/onSave:async data=>/);
  assert.match(library,/saveMasterLibrary\(stored,savedRaw,\{preserveUserFields:true\}\)/);
- assert.match(library,/entry=draft\[editor\.group\]\[id\]/);
+ assert.match(library,/entry=resolveLibraryEntry\(draft\[editor\.group\]\[id\],versionId\)/);
  assert.match(library,/MASTER_BACKUP_KEY/);
  assert.match(library,/if\(data\)entry\.libraryIconData=data/);
  assert.match(library,/if\(data\)editor\.original\.libraryIconData=data/);

@@ -2207,3 +2207,48 @@ body:has(.spi-overlay:not(.spi-collapsed),#sp-imagen-review-overlay:not([data-mi
 #sp-imagen-review-panel .ness-replace-rule-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 #sp-imagen-review-panel .ness-replace-rule-head>strong{flex:1}
 #sp-imagen-review-panel .ness-replace-result{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border:1px solid var(--ness-border);border-radius:8px;max-height:250px;overflow:auto;background:var(--ness-bg)}
+
+
+/* Library versions. Keep the existing virtual list row size; the menu is a
+   fixed-position sibling of the list and uses the existing theme popover. */
+#sp-imagen-review-panel[data-dialog=library] .ness-version-controls{
+ display:flex;align-items:center;gap:3px;flex:none;min-width:0;
+}
+#sp-imagen-review-panel[data-dialog=library] .ness-version-controls>.ness-button{
+ min-height:27px!important;height:27px;min-width:26px!important;padding:2px 6px!important;margin:0!important;
+ font-size:11px!important;white-space:nowrap;border-radius:7px!important;
+}
+#sp-imagen-review-panel[data-dialog=library] .ness-version-active{
+ flex:none;white-space:nowrap;font-size:10px;color:var(--ness-library-gold,var(--ness-muted));max-width:145px;overflow:hidden;text-overflow:ellipsis;
+}
+#sp-imagen-review-panel[data-dialog=library] .ness-version-active[hidden]{display:none!important}
+#sp-imagen-review-panel .ness-version-popover{
+ position:fixed;z-index:2147483600;width:340px;max-width:calc(100vw - 24px);
+ padding:12px;border-radius:12px;box-sizing:border-box;line-height:1.45;
+}
+#sp-imagen-review-panel .ness-version-choices{display:grid;gap:5px;max-height:300px;overflow:auto;overscroll-behavior:contain}
+#sp-imagen-review-panel .ness-version-row{display:flex;align-items:center;gap:5px;min-width:0;padding:7px;border:1px solid var(--ness-border);border-radius:9px}
+#sp-imagen-review-panel .ness-version-row[data-active=true]{border-color:var(--ness-accent);background:var(--ness-surface)}
+#sp-imagen-review-panel .ness-version-avatar{flex:none;width:34px;height:34px;display:grid;place-items:center;overflow:hidden;border:1px solid var(--ness-border);border-radius:7px;background:var(--ness-surface)}
+#sp-imagen-review-panel .ness-version-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+#sp-imagen-review-panel .ness-version-label{flex:1;min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}
+#sp-imagen-review-panel .ness-version-label strong{font-size:13px;font-weight:650}
+#sp-imagen-review-panel .ness-version-label small{font-size:10px;color:var(--ness-muted)}
+#sp-imagen-review-panel .ness-version-row>.ness-button{flex:none;min-width:26px!important;min-height:28px!important;padding:2px 5px!important;margin:0!important;font-size:13px!important}
+#sp-imagen-review-panel[data-dialog=library] .ness-version-editor-bar{
+ display:flex;align-items:center;gap:6px;flex:none;flex-wrap:wrap;padding:6px 8px;margin:3px 0 6px;
+ border:1px solid var(--ness-library-line,var(--ness-border));border-radius:9px;background:var(--ness-library-card,var(--ness-surface));
+}
+#sp-imagen-review-panel[data-dialog=library] .ness-version-editor-bar>.ness-input{flex:1;min-width:90px;max-width:220px;min-height:30px!important;padding:4px 7px!important}
+#sp-imagen-review-panel[data-dialog=library] .ness-version-editor-bar>.ness-button{min-height:30px!important;padding:4px 7px!important;flex:none;margin:0!important;font-size:11px!important}
+#sp-imagen-review-panel .ness-cast-version.ness-input{width:auto;max-width:150px;min-width:0;min-height:28px!important;padding:3px 6px!important;font-size:11px!important}
+@media(max-width:480px){
+ #sp-imagen-review-panel[data-dialog=library] .ness-version-controls{gap:2px}
+ #sp-imagen-review-panel[data-dialog=library] .ness-version-controls>.ness-button{padding:2px 4px!important;min-width:24px!important}
+ #sp-imagen-review-panel[data-dialog=library] .ness-version-editor-bar>.ness-label{display:none}
+ #sp-imagen-review-panel .ness-version-popover{padding:9px}
+}
+
+#sp-imagen-review-panel[data-dialog=library] .ness-version-count{display:inline-flex!important;align-items:center;justify-content:center;gap:3px}
+#sp-imagen-review-panel[data-dialog=library] .ness-version-count svg{width:13px;height:13px;flex:none}
+#sp-imagen-review-panel .ness-version-row>.ness-button svg{width:15px;height:15px}

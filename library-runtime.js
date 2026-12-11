@@ -1,3 +1,4 @@
+import { readLibraryPins, chosenLibraryVersion, versionEntries, resolveLibraryEntry, writeLibraryVersion, versionAppearance, setLibraryVersionIcon, validateLibraryVersions, saveLibraryPin } from './library-versions.js';
 import { loadNessTheme, applyNessTheme, normalizeNessTheme, activeNessThemeForEditor, themeSettingsLocation, NESS_THEME_MODE_KEY, NESS_CUSTOM_THEME_KEY } from './theme-runtime.js';
 import { duplicateWarningsEnabled, setDuplicateWarnings } from './appearance-overlap.js';
 import { addFieldHelp } from './onboarding.js';
@@ -11,7 +12,7 @@ import { applyCommittedIcon } from './library-persistence.js';
 import { auditLostTags, recoverLostTags, restoreStoredAssignments, RECOVERY_MODES } from './tag-recovery.js';
 import { readStoredRegionAssignments, writeStoredRegionAssignments, autoRegionAssignments } from './appearance-mode-state.js';
 import { bulkTagState, setBulkTag, deleteLibraryRecords } from './library-bulk-actions.js';
-import { ENTRY_MAX_BYTES, createEntryExport, parseEntryImport, applyEntryImport } from './library-entry-transfer.js';
+import { ENTRY_MAX_BYTES, createEntryExport, parseEntryImport, applyEntryImport, validateEntryData } from './library-entry-transfer.js';
 // Generated from NESS_GEN2_STUDIO/modules.
 export function createSpImagenLibraryRuntime({ getExtension, libraryStore } = {}){
 const NESS_RECOVERED_BODY={
@@ -472,6 +473,9 @@ const LIBRARY_ICONS={
  expand:'<path d="m6 9 6 6 6-6"/>',
  chat:'<path d="M4 4h16v12H9l-5 4zM8 9h8m-8 3h5"/>',
  clear:'<path d="m6 6 12 12M18 6 6 18"/>',
+ layers:'<path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
+ pencil:'<path d="m14 5 5 5M4 20l5-1L21 7l-4-4L5 15z"/>',
+ pin:'<path d="m16 3 5 5-4 3-1 5-8-8 5-1zM8 16l-5 5"/>',
 };
 function libraryIcon(node,key,label,withText=false){
  node.replaceChildren();
@@ -572,6 +576,7 @@ function validateMasterLibrary(input,{copy=true,preserveCurrent=false}={}){
  for(const {id,entry} of libraryEntries(data)){
   if(!safeLibraryId(id)||ids.has(id))throw Error('Некорректный или повторяющийся ключ персонажа: '+id);
   ids.add(id);
+  if(entry&&typeof entry==='object')validateLibraryVersions(entry,validateEntryData);
   if(!entry||typeof entry!=='object'||Array.isArray(entry)||typeof entry.name!=='string'||!entry.name.trim()||typeof entry.base!=='string'||!entry.base.trim())throw Error('Заполни имя и постоянную внешность: '+id);
   if(entry.aliases!==undefined&&(!Array.isArray(entry.aliases)||entry.aliases.some(a=>typeof a!=='string')))throw Error('Неверный список имён персонажа: '+id);
   if(entry.libraryIconData!==undefined&&(typeof entry.libraryIconData!=='string'||entry.libraryIconData.length>120000||!/^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(entry.libraryIconData)))throw Error('Некорректная иконка персонажа: '+id);
@@ -633,7 +638,7 @@ function loadMasterLibrary(){
 
 // Module: library_publish
 function librarySnapshot(data){
- return 'PERSONAL CHARACTER IDENTITY LIBRARY — fixed appearance data; use only people visible in the scene. Copy retained descriptions verbatim. Optional marks and anatomy apply only when uncovered and visible.\n'+JSON.stringify(libraryEntries(data).map(({id,group,entry:{appearanceRanges,appearanceSelections,appearanceCatalog,libraryIconData,legacyBodyArchive,...entry}})=>({id,type:group==='personas'?'persona':'character',...entry})),null,1);
+ return 'PERSONAL CHARACTER IDENTITY LIBRARY — fixed appearance data; use only people visible in the scene. Copy retained descriptions verbatim. Optional marks and anatomy apply only when uncovered and visible.\n'+JSON.stringify(libraryEntries(data).map(({id,group,entry:{appearanceRanges,appearanceSelections,appearanceCatalog,libraryIconData,legacyBodyArchive,versions,...entry}})=>({id,type:group==='personas'?'persona':'character',...entry})),null,1);
 }
 async function saveMasterLibrary(input,expectedRaw,{preserveUserFields=false}={}){
  const st=SillyTavern.getContext();
@@ -717,7 +722,7 @@ async function openLibraryEditor(){
  function flushEditor(){
   if(!editor)return;
   if(editor.visibility.flushPending?.()===false)throw Error('Исправь текст тегов перед сохранением.');
-  const {id,group,fields,aliases,kind,tagIds,visibility,appearanceFormat}=editor,entry=cloneLibrary(draft[group][id]);
+  const {id,group,versionId,fields,aliases,kind,tagIds,visibility,appearanceFormat}=editor,root=draft[group][id],entry=resolveLibraryEntry(root,versionId);
   if(appearanceFormat.value!==(entry.appearanceFormat||'tags'))entry.appearanceFormat=appearanceFormat.value;
   for(const [key,e] of Object.entries(fields)){const value=key==='base'?visibility.base:e.value;if(value!==''||Object.hasOwn(entry,key))entry[key]=value;}
   // Rendering the editor is read-only. Only explicit appearance changes may
@@ -749,7 +754,8 @@ async function openLibraryEditor(){
    if(!Object.keys(meta).length)meta=undefined;
   }
   if(meta)draft.organizer.characters[id]=meta;else delete draft.organizer.characters[id];
-  if(kind.value!==group){delete draft[group][id];draft[kind.value][id]=entry;editor.group=kind.value;}else draft[group][id]=entry;
+  const updated=writeLibraryVersion(root,versionId,entry);
+  if(kind.value!==group){delete draft[group][id];draft[kind.value][id]=updated;editor.group=kind.value;}else draft[group][id]=updated;
   if(JSON.stringify(entry)!==JSON.stringify(editor.original)||JSON.stringify(old)!==JSON.stringify(meta)||kind.value!==group)changed(entry.name!==editor.original.name||JSON.stringify(entry.aliases)!==JSON.stringify(editor.original.aliases)||kind.value!==group);
   editor.original=cloneLibrary(entry);editor.clearAppearanceEdited();
  }
@@ -955,6 +961,90 @@ async function openLibraryEditor(){
   closeTagPicker=()=>{box.remove();document.removeEventListener('pointerdown',outside,true);document.removeEventListener('scroll',scroll,true);closeTagPicker=()=>{};};
   paint();positionNessPopover(box,anchor,true);document.addEventListener('pointerdown',outside,true);document.addEventListener('scroll',scroll,true);
  }
+
+ // Version menus live outside virtualized rows. Reuse tag popover positioning,
+ // close-on-outside, Escape and chat-switch cleanup without changing row heights.
+ let versionAnchor=null,versionDialog=null;
+ const pinFor=id=>readLibraryPins(SillyTavern.getContext())[id];
+ const activeVersion=(id,entry)=>chosenLibraryVersion(entry,pinFor(id));
+ const activeIcon=(id,entry)=>{const v=activeVersion(id,entry);return v==='main'?entry.libraryIconData:entry.versions[v].appearance.libraryIconData;};
+ const findDraftRecord=id=>draft.personas[id]||draft.characters[id];
+ const findDraftGroup=id=>Object.hasOwn(draft.personas,id)?'personas':'characters';
+ function versionText(id,entry){
+  const selected=activeVersion(id,entry),requested=pinFor(id);
+  const label=versionEntries(entry).find(v=>v.id===selected)?.label||'Основная';
+  return requested&&selected!==requested?'⚠ Основная · версия недоступна':selected==='main'?'Основная': '📌 '+label;
+ }
+ async function pinVersion(id,version){
+  if(busy||done||!tryFlush())return;
+  const live=SillyTavern.getContext();if(live.chat!==originChat||live.chatId!==originId){status('Чат изменился.');return;}
+  setBusy(true);
+  try{
+   await libraryStore?.refresh();
+   if(done||SillyTavern.getContext().chat!==originChat||SillyTavern.getContext().chatId!==originId)return;
+   if(masterLibraryRaw()!==baseline)throw Error('Библиотека изменилась. Открой её заново.');
+   const storedLibrary=loadMasterLibrary(),stored=storedLibrary.personas[id]||storedLibrary.characters[id];
+   if(!stored||version!=='main'&&chosenLibraryVersion(stored,version)!==version)throw Error('Сначала сохрани новую версию в библиотеке.');
+   await saveLibraryPin(SillyTavern.getContext(),()=>SillyTavern.getContext(),id,version,stored);status(version==='main'?'Основная версия используется в этом чате.':'Версия закреплена в этом чате.');editor?.refreshVersion?.();
+  }catch(e){if(!done)status(e.message);}
+  finally{if(!done){setBusy(false);renderList();}}
+ }
+ function createVersion(id){
+  if(busy||done||!tryFlush())return;closeTagPicker();
+  const root=findDraftRecord(id);if(!root)return;
+  const dialog=createNessChildDialog(document,panel,{title:'Новая версия · '+root.name,onClose:()=>{versionDialog=null;}});versionDialog=dialog;
+  const title=field(dialog.body,'Название версии',input(''));title.maxLength=120;title.placeholder='Например, Детство';
+  const base=field(dialog.body,'Начать с',choice([['','Чистая внешность'],...versionEntries(root).map(v=>[v.id,'Копия · '+v.label])],''));
+  const info=el('p','Имя, псевдонимы и теги общие. Внешность, разметка и аватарка принадлежат только этой версии.',dialog.body,'ness-note');
+  button('Отмена',dialog.actions,dialog.finish);
+  button('Создать',dialog.actions,()=>{
+   const label=title.value.trim();if(!label){title.focus();return;}
+   if(versionEntries(root).some(v=>norm(v.label)===norm(label))){info.textContent='Версия с таким названием уже есть.';title.focus();return;}
+   const vid=newLibraryId('version',new Set(Object.keys(root.versions||{})));
+   const appearance=base.value?versionAppearance(resolveLibraryEntry(root,base.value)):{base:''};
+   root.versions={...root.versions,[vid]:{label,appearance}};
+   dialog.finish();changed(true);editCharacter(id,findDraftGroup(id),vid);
+  },'primary');
+ }
+ function deleteVersion(id,version){
+  if(version==='main'||busy||done||!tryFlush())return;closeTagPicker();
+  const root=findDraftRecord(id);if(!root?.versions?.[version])return;
+  if(!window.confirm('Удалить версию «'+root.versions[version].label+'»? В чатах, где она закреплена, будет использоваться основная внешность. Удаление вступит в силу после сохранения.'))return;
+  if(editor?.id===id){editor.visibility?.closeBoard?.();editor=null;view.resetEditor();}
+  delete root.versions[version];if(!Object.keys(root.versions).length)delete root.versions;
+  changed(true);renderList();status('Версия удалена в черновике. Нажми «Сохранить».');
+ }
+ function renameVersion(id,version){
+  if(version==='main'||!tryFlush())return;closeTagPicker();
+  const record=findDraftRecord(id),v=record?.versions?.[version];if(!v)return;
+  const label=window.prompt('Название версии',v.label)?.trim();
+  if(!label||label.length>120||versionEntries(record).some(x=>x.id!==version&&norm(x.label)===norm(label)))return;
+  v.label=label;changed(true);renderList();editor?.refreshVersion?.();
+ }
+ function openVersions(id,anchor){
+  if(versionAnchor===anchor){closeTagPicker();return;}
+  if(busy||!tryFlush())return;closeTagPicker();closeNessTooltip();
+  const entry=findDraftRecord(id);if(!entry)return;
+  const box=el('div',undefined,panel,'ness-record-tag-popover ness-version-popover');box.setAttribute('role','dialog');box.setAttribute('aria-label','Версии '+entry.name);applyNessTheme(box,loadNessTheme());
+  versionAnchor=anchor;anchor.setAttribute('aria-expanded','true');
+  const head=el('div',undefined,box,'ness-row');el('strong','Версии · '+entry.name,head);const add=button('+',head,()=>createVersion(id),'icon quiet');add.title='Добавить версию';add.setAttribute('aria-label',add.title);
+  const choices=el('div',undefined,box,'ness-version-choices');
+  for(const ver of versionEntries(entry)){
+   const row=el('div',undefined,choices,'ness-version-row'),resolved=resolveLibraryEntry(entry,ver.id);
+   row.dataset.active=String(activeVersion(id,entry)===ver.id);
+   const portrait=el('span',undefined,row,'ness-version-avatar');
+   if(resolved.libraryIconData){const img=el('img',undefined,portrait);img.src=resolved.libraryIconData;img.alt='';}else portrait.textContent='✦';
+   const label=el('div',undefined,row,'ness-version-label');el('strong',ver.label,label);el('small',activeVersion(id,entry)===ver.id?(ver.id==='main'?'По умолчанию':'Закреплено в чате'):'Дополнительная версия',label);
+   const edit=button('',row,()=>editCharacter(id,findDraftGroup(id),ver.id),'icon quiet');libraryIcon(edit,'pencil','Редактировать '+ver.label);
+   const pin=button('',row,()=>{closeTagPicker();void pinVersion(id,pinFor(id)===ver.id?'main':ver.id);},'icon quiet');libraryIcon(pin,activeVersion(id,entry)===ver.id?'saved':'pin',pinFor(id)===ver.id?'Открепить версию':'Использовать в этом чате');
+   if(ver.id!=='main'){const more=button('⋯',row,()=>{closeTagPicker();const dlg=createNessChildDialog(document,panel,{title:ver.label,onClose:()=>{versionDialog=null;}});versionDialog=dlg;button('Переименовать',dlg.body,()=>{dlg.finish();renameVersion(id,ver.id);});button('Удалить версию',dlg.body,()=>{dlg.finish();deleteVersion(id,ver.id);},'danger');button('Закрыть',dlg.actions,dlg.finish);},'icon quiet');more.title='Управление версией';more.setAttribute('aria-label',more.title);}
+  }
+  if(pinFor(id)&&activeVersion(id,entry)!==pinFor(id))el('p','Закреплённая версия недоступна. Используется основная.',box,'ness-note');
+  function outside(e){if(!box.contains(e.target)&&!anchor.contains(e.target))closeTagPicker();}
+  function scroll(e){if(box.contains(e.target))return;if(anchor.isConnected)positionNessPopover(box,anchor,true);else closeTagPicker();}
+  closeTagPicker=()=>{box.remove();anchor.setAttribute('aria-expanded','false');versionAnchor=null;document.removeEventListener('pointerdown',outside,true);document.removeEventListener('scroll',scroll,true);closeTagPicker=()=>{};};
+  positionNessPopover(box,anchor,true);document.addEventListener('pointerdown',outside,true);document.addEventListener('scroll',scroll,true);
+ }
  const recordTagScroll=new Map();
  const rowUpdates=new WeakMap();
  function renderLibraryRow({id,group,entry}){
@@ -963,25 +1053,31 @@ async function openLibraryEditor(){
   const cb=el('input',undefined,row);cb.type='checkbox';cb.checked=selected.has(id);cb.disabled=busy;cb.setAttribute('data-library-id',id);cb.setAttribute('aria-label','Выбрать '+entry.name+' для действий');cb.onclick=e=>e?.stopPropagation?.();
   cb.onchange=()=>{if(cb.checked)selected.add(id);else selected.delete(id);view.selection(selected.size);renderTags();};
   const portrait=el('span',undefined,row,'ness-library-row-icon');portrait.setAttribute('aria-hidden','true');
-  if(entry.libraryIconData){const img=el('img',undefined,portrait);img.src=entry.libraryIconData;img.alt='';img.loading='lazy';img.decoding='async';}else portrait.textContent='✦';
+  const initialIcon=activeIcon(id,entry);
+  if(initialIcon){const img=el('img',undefined,portrait);img.src=initialIcon;img.alt='';img.loading='lazy';img.decoding='async';}else portrait.textContent='✦';
   const content=el('div',undefined,row,'ness-record-content'),open=el('button',undefined,content,'ness-record-open');open.type='button';open.disabled=busy;open.title='Редактировать '+entry.name;open.setAttribute('aria-label','Открыть '+entry.name);open.setAttribute('data-open-record',id);open.onclick=e=>{e?.stopPropagation?.();editCharacter(id,group);};
   row.onclick=e=>{if(!busy&&e?.target!==cb)editCharacter(id,group);};
   const title=el('span',undefined,open,'ness-record-title');const recordName=el('span',entry.name,title,'ness-record-name'),recordType=el('span',group==='personas'?'Персона':'Персонаж',title,'ness-record-type');
+  const controls=el('span',undefined,row,'ness-version-controls');
+  const versions=button('',controls,e=>{e?.stopPropagation?.();openVersions(id,versions);},'quiet ness-version-count');libraryIcon(versions,'layers','Версии '+entry.name);const versionCount=el('span',String(versionEntries(entry).length),versions);versions.setAttribute('aria-expanded','false');
+  const plus=button('+',controls,e=>{e?.stopPropagation?.();createVersion(id);},'quiet ness-version-plus');plus.title='Создать версию внешности';plus.setAttribute('aria-label',plus.title);
   const tags=el('div',undefined,content,'ness-record-tags');
+  const versionLabel=el('span',versionText(id,entry),tags,'ness-version-active');versionLabel.hidden=versionEntries(entry).length===1&&!pinFor(id);
   view.wheelAlongX(tags);
   tags.addEventListener('scroll',()=>{if(tags.isConnected&&tags.clientWidth)recordTagScroll.set(id,tags.scrollLeft);},{passive:true});
   const add=el('button','+',tags,'ness-tag-add');add.type='button';add.disabled=busy;add.setAttribute('aria-label','Назначить теги: '+entry.name);add.setAttribute('data-row-tags',id);add.onclick=e=>{e?.stopPropagation?.();openRecordTags(id,add);};
-  let icon=entry.libraryIconData||'';
+  let icon=initialIcon||'';
   rowUpdates.set(cell,next=>{
    group=next.group;entry=next.entry;
    row.setAttribute('data-active',String(editor?.id===id));cb.checked=selected.has(id);cb.disabled=busy;open.disabled=busy;add.disabled=busy;
    cb.setAttribute('aria-label','Выбрать '+entry.name+' для действий');open.title='Редактировать '+entry.name;open.setAttribute('aria-label','Открыть '+entry.name);add.setAttribute('aria-label','Назначить теги: '+entry.name);
    if(recordName.textContent!==entry.name)recordName.textContent=entry.name;
    recordType.textContent=group==='personas'?'Персона':'Персонаж';
-   const nextIcon=entry.libraryIconData||'';
+   const nextIcon=activeIcon(id,entry)||'';
+   versionCount.textContent=String(versionEntries(entry).length);versions.disabled=busy;versions.title='Версии внешности · '+versionText(id,entry);versions.setAttribute('aria-label','Версии '+entry.name);plus.disabled=busy;versionLabel.textContent=versionText(id,entry);versionLabel.hidden=versionEntries(entry).length===1&&!pinFor(id);
    if(icon!==nextIcon){icon=nextIcon;clear(portrait);if(icon){const img=el('img',undefined,portrait);img.src=icon;img.alt='';img.loading='lazy';img.decoding='async';}else portrait.textContent='✦';}
    const existing=new Map([...tags.children].filter(node=>node.dataset.tagId).map(node=>[node.dataset.tagId,node]));
-   const ids=draft.organizer.characters[id]?.tagIds||[];let position=1;
+   const ids=draft.organizer.characters[id]?.tagIds||[];let position=2;
    for(const tag of draft.organizer.tags.filter(t=>ids.includes(t.id))){
     let chip=existing.get(tag.id);if(!chip){chip=el('button',tag.name,undefined,'ness-tag-badge');chip.type='button';chip.dataset.tagId=tag.id;chip.onclick=e=>{e?.stopPropagation?.();openRecordTags(id,chip);};}
     if(chip.textContent!==tag.name)chip.textContent=tag.name;chip.style.setProperty('--ness-tag-color',tag.color);chip.disabled=busy;
@@ -999,8 +1095,8 @@ async function openLibraryEditor(){
  let searchTimer=null;
  function searchNow(){closeTagPicker();if(searchTimer!==null)clearTimeout(searchTimer);searchTimer=null;if(!done)renderList(true);}
 
- function editCharacter(id,group){
-  if(!tryFlush())return;editor?.visibility?.closeBoard?.();closeTagPicker();clear(form);let entry=draft[group][id];const fields={};
+ function editCharacter(id,group,requestedVersion){
+  if(!tryFlush())return;editor?.visibility?.closeBoard?.();closeTagPicker();clear(form);group=findDraftGroup(id);const root=findDraftRecord(id);if(!root)return;const versionId=chosenLibraryVersion(root,requestedVersion??pinFor(id));let entry=resolveLibraryEntry(root,versionId);const fields={};
   const heading=el('div',undefined,form,'ness-editor-heading');
   const back=button('←',heading,()=>void leaveEditor(),'quiet ness-editor-back');back.title='К списку персонажей';back.setAttribute('aria-label',back.title);
   const identityCard=el('div',undefined,heading,'ness-editor-identity');
@@ -1008,6 +1104,7 @@ async function openLibraryEditor(){
    createDialog:createNessChildDialog,initial:entry.libraryIconData||'',
    restoreCandidate:(()=>{
     if(entry.libraryIconData)return '';
+    if(versionId!=='main')return ''; // Do not recover another version's portrait.
     const backup=SillyTavern.getContext()?.extensionSettings?.variables?.global?.[MASTER_BACKUP_KEY];
     try{
      const previous=typeof backup==='string'?JSON.parse(backup):backup;
@@ -1017,6 +1114,22 @@ async function openLibraryEditor(){
    })(),
    onSave:async data=>{
     if(pendingEntryTransfer)throw Error('Сначала сохрани импортированную карточку в библиотеке.');
+    if(versionId!=='main'){
+     if(!tryFlush())throw Error('Сначала исправь описание внешности.');
+     const current=findDraftRecord(id),stored=baseline?(typeof baseline==='string'?JSON.parse(baseline):cloneLibrary(baseline)):null,storedRecord=stored?.personas?.[id]||stored?.characters?.[id];
+     if(storedRecord?.versions?.[versionId]){
+      setLibraryVersionIcon(storedRecord,versionId,data);
+      const result=await saveMasterLibrary(stored,baseline,{preserveUserFields:true});baseline=result.raw;
+      setLibraryVersionIcon(current,versionId,data);draft.savedAt=result.data.savedAt;draft.catalogRevision=result.data.catalogRevision;
+     }else{
+      const previous=resolveLibraryEntry(current,versionId).libraryIconData;
+      setLibraryVersionIcon(current,versionId,data);changed();
+      if(!(await publishDraft(true))){setLibraryVersionIcon(findDraftRecord(id),versionId,previous);throw Error('Не удалось сохранить аватарку новой версии.');}
+     }
+     entry=resolveLibraryEntry(findDraftRecord(id),versionId);
+     if(data)editor.original.libraryIconData=data;else delete editor.original.libraryIconData;
+     drawEmblem();renderList();status(dirty?'Аватарка версии сохранена. Остальные изменения пока не сохранены.':'Аватарка версии сохранена.');return;
+    }
     const savedRaw=baseline;
     const original=entry.libraryIconData;
     const stored=savedRaw?(typeof savedRaw==='string'?JSON.parse(savedRaw):cloneLibrary(savedRaw)):null;
@@ -1045,7 +1158,7 @@ async function openLibraryEditor(){
       else delete entry.libraryIconData;
       throw Error('Не удалось сохранить иконку нового персонажа. Проверь состояние библиотеки.');
      }
-     entry=draft[editor.group][id];
+     entry=resolveLibraryEntry(draft[editor.group][id],versionId);
     }
     drawEmblem();
     status(dirty?'Иконка сохранена. Остальные изменения пока не сохранены.':'Иконка сохранена в библиотеке.');
@@ -1090,6 +1203,15 @@ async function openLibraryEditor(){
   const historyRedo=button('↷',toolbar,()=>runRedo(),'quiet ness-editor-history-button');
   historyRedo.title='Повторить изменение тегов';historyRedo.setAttribute('aria-label','Повторить изменение тегов');historyRedo.disabled=true;
 
+  const versionBar=el('div',undefined,form,'ness-version-editor-bar');
+  el('span','Версия внешности',versionBar,'ness-label');
+  const versionSelect=choice(versionEntries(root).map(v=>[v.id,v.label]),versionId);versionSelect.setAttribute('aria-label','Редактируемая версия');versionBar.append(versionSelect);
+  versionSelect.onchange=()=>{const next=versionSelect.value;if(!tryFlush()){versionSelect.value=versionId;return;}editCharacter(id,editor.group,next);};
+  const addVersion=button('+',versionBar,()=>createVersion(id),'icon quiet');addVersion.title='Создать версию';addVersion.setAttribute('aria-label',addVersion.title);
+  const pinned=button('',versionBar,()=>void pinVersion(id,pinFor(id)===versionId?'main':versionId),'quiet');
+  const refreshVersion=()=>{const rec=findDraftRecord(id);if(!rec)return;pinned.textContent=pinFor(id)===versionId?'📌 Открепить':activeVersion(id,rec)===versionId?'✓ В этом чате':'📌 Закрепить';pinned.title='Выбор версии только для этого чата';for(const opt of versionSelect.options){const ver=versionEntries(rec).find(v=>v.id===opt.value);if(ver)opt.textContent=ver.label;}};
+  refreshVersion();
+  const manage=button('⋯',versionBar,()=>openVersions(id,manage),'icon quiet');manage.title='Управление версиями';manage.setAttribute('aria-label',manage.title);
   let syncDrawerTab=()=>{};
   const tabs=createNessTabs({el,button},form,'Карточка персонажа',index=>syncDrawerTab(index));
   const appearance=tabs.add('Внешность');
@@ -1279,7 +1401,7 @@ async function openLibraryEditor(){
   const subjectDocs=el('a','Документация NovelAI: категории персонажей',promptTab,'ness-note');subjectDocs.href='https://docs.novelai.net/en/image/multiplecharacters/';subjectDocs.target='_blank';subjectDocs.rel='noopener noreferrer';
   const extra=Object.entries(entry).filter(([key,v])=>!fields[key]&&!Object.hasOwn(NSFW_PRESETS,key)&&!Object.hasOwn(LEGACY_BODY_FIELDS,key)&&key!=='aliases'&&key!=='appearanceFormat'&&key!=='libraryIconData'&&typeof v==='string');if(extra.length){const box=tabs.add('Дополнительно');for(const [key,value] of extra)fields[key]=field(box,key,area(value));}
   for(const e of Object.values(fields))if(e!==fields.base)e.oninput=changed;fields.name.oninput=()=>changed(true);
-  editor={id,group,fields,kind,aliases,visibility,appearanceFormat,bodyMigration:appearanceEntry,autoNsfwZones:Object.keys(autoNsfwZones),tagIds:new Set(draft.organizer.characters[id]?.tagIds||[]),original:cloneLibrary(entry),refreshMetaTags:renderHeaderTags,appearanceEdited:()=>appearanceEdited,clearAppearanceEdited:()=>{appearanceEdited=false;}};
+  editor={id,group,versionId,refreshVersion,fields,kind,aliases,visibility,appearanceFormat,bodyMigration:appearanceEntry,autoNsfwZones:Object.keys(autoNsfwZones),tagIds:new Set(draft.organizer.characters[id]?.tagIds||[]),original:cloneLibrary(entry),refreshMetaTags:renderHeaderTags,appearanceEdited:()=>appearanceEdited,clearAppearanceEdited:()=>{appearanceEdited=false;}};
   view.showEditor(drawers);renderList();back.focus({preventScroll:true});
  }
  guideOpenFirstRecord = () => {
@@ -1438,7 +1560,7 @@ async function openLibraryEditor(){
   finally{saving=false;setBusy(false);renderList();}
  }
  return await new Promise(resolve=>{
-  const finish=()=>{if(done)return;done=true;editor?.visibility?.closeBoard?.();guideOpenFirstRecord=()=>false;rulesDialog?.finish();deleteDialog?.finish();recoveryDialog?.finish();entryTransferDialog?.finish();closeTagPicker();if(searchTimer!==null)clearTimeout(searchTimer);virtualList.dispose();view.disposeView();document.removeEventListener('keydown',onKey,true);stopViewport();overlay.remove();previousFocus?.focus?.();resolve('Библиотека закрыта');};
+  const finish=()=>{if(done)return;done=true;editor?.visibility?.closeBoard?.();guideOpenFirstRecord=()=>false;rulesDialog?.finish();deleteDialog?.finish();recoveryDialog?.finish();entryTransferDialog?.finish();versionDialog?.finish();closeTagPicker();if(searchTimer!==null)clearTimeout(searchTimer);virtualList.dispose();view.disposeView();document.removeEventListener('keydown',onKey,true);stopViewport();overlay.remove();previousFocus?.focus?.();resolve('Библиотека закрыта');};
   onChatSwitch=()=>finish(); // Discard stale modal state when the chat changes.
   async function closeLibrary(){if(busy||done)return;
    if(document.querySelector('[data-spi-tour]')){if(dirty&&!discardAsked){discardAsked=true;status('Сохрани изменения или нажми «Закрыть» ещё раз, чтобы отменить их.');return;}finish();return;}

@@ -1,3 +1,4 @@
+import { activeLibraryForChat } from './library-versions.js';
 import { PHONE_DIRECTOR_NAME, phoneDirectorPrompt } from './phone-director.js';
 import { BRIDGE_KEY, createPhoneConnect, exposePhoneSettings, configurePhone } from './phone-adapter.js';
 import { startQuickGuide, stopQuickGuide, makeGuideSteps, addFieldHelp } from './onboarding.js';
@@ -1942,7 +1943,7 @@ const extensionApi = {
 // imports src/*, never a second copy of this UI or runtime.
 globalThis[BRIDGE_KEY]=createPhoneConnect({
     getState:settings,getContext:context,
-    readLibrary:async()=>{const raw=await libraryStore.refresh();return raw?JSON.parse(raw):{personas:{},characters:{}};},
+    readLibrary:async()=>{const origin=context();const raw=await libraryStore.refresh();if(context().chat!==origin.chat||context().chatId!==origin.chatId)throw Error('Чат изменился.');return activeLibraryForChat(raw?JSON.parse(raw):{personas:{},characters:{}},origin,message=>toastr.warning(message,'SP Imagen'));},
     generateText,generateImage,
     readWardrobe:async(endIndex)=>{const {utilities:u}=await getRuntime();const options=u.loadGen2Settings();return u.collectConfiguredRp('snapshot',options.wardrobe,options,endIndex,{chatOnly:true});},
     persistImage:async source=>{

@@ -1,3 +1,4 @@
+import { validateLibraryVersions } from './library-versions.js';
 // Portable single-record format. Local IDs and organizer data are deliberately excluded.
 import { safeLibraryId, cloneLibrary } from './shared-data.js';
 
@@ -50,6 +51,7 @@ export function validateEntryData(entry){
    for(const mode of Object.values(catalog.modes))checkCatalog(mode);
   }
  }
+ validateLibraryVersions(entry,validateEntryData);
  return entry;
 }
 export function createEntryExport(group,entry){
