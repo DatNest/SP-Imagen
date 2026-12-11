@@ -90,3 +90,22 @@ test('Phone default sends its own asset prompt, not Snapshot chronology; neutral
  assert.match(sys,/aspect_ratio "9:16"/);
  assert.equal(cfg.kind,PHONE_PROFILE);assert.equal(cfg.aspect_ratio,'9:16');assert.equal(state.novelai.activeStyleId,'one');
 });
+
+
+test('Phone canonicalizes singular subject aliases and exact library subjects without relaxing the shared director contract',async()=>{
+ const state=make(),ctx={chat:[],chatId:'phone-subject-test'};let cfg,system,user,paid=0,mode='aliases';
+ const actor=(subject,name,appearance='short hair')=>({subject,name,appearance,wardrobe:'sweater',action:'standing'});
+ const api=createPhoneConnect({getState:()=>state,getContext:()=>ctx,
+  readLibrary:async()=>({characters:{rita:{name:'Rita',promptName:'Rita',base:'brown hair',subject:'1girl'},fox:{name:'Fox',base:'orange fur',subject:'other'}}}),
+  generateText:async(id,m)=>{system=m[0].content;user=m[1].content;
+   return output(mode==='aliases'?[actor('adult man','Alex'),actor('1girl','Rita')]:mode==='library'?[actor('fox','Fox')]:[actor('3girls','Unknown')]);},
+  generateImage:async(c)=>{cfg=c;paid++;return {src:'ok'};}});
+ const options={providerSettings:api.getSettings()};
+ await api.generate('Alex and Rita photo',null,null,options);
+ assert.match(system,/subject MUST be exactly one lowercase value/);
+ assert.match(user,/prompt name: Rita; subject: girl;/);
+ assert.match(cfg.prompt,/^1boy, 1girl,/);
+ assert.match(cfg.prompt,/\| girl, Rita/);
+ mode='library';await api.generate('Fox portrait',null,null,options);assert.match(cfg.prompt,/^1other,/);
+ mode='invalid';await assert.rejects(api.generate('Unknown portrait',null,null,options),/subject.*3girls/);assert.equal(paid,2);
+});
