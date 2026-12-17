@@ -148,7 +148,8 @@ test('Only primary profiles appear in the star menu; legacy personal HTML remain
  assert.match(index,/source:'bundled',baseKind:builtin.kind,structured:true/);
  assert.match(index,/structured:isStructuredDirectorPrompt\(personal.directorPrompt\)/);
  assert.match(index,/createPromptJson\(builtInDirectorTemplates\(\)\)/);
- assert.match(index,/getTemplate=\(\)=>experimentalDirectorPrompt\(kind.value\)/);
+ // New custom profiles start from the same edited default as the built-in profile.
+ assert.match(index,/getTemplate=\(\)=>builtInPrompt\('sp_ness_'\+kind.value\+'_director',kind.value==='snapshot'\|\|textMode.value!=='no'\)/);
  assert.match(runtime,/director.source==='custom'\?\(ratioOverride==='auto'\?director.prompt/);
  assert.match(runtime,/if\(experimental\)config.structuredDirector=true/);
  assert.match(runtime,/parseExperimentalDirector\(raw/);

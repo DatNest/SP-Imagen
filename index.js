@@ -831,7 +831,9 @@ function openCustomProfileEditor(existing=null,refresh=()=>{},template=null){
     const textMode=select({yes:'С текстом',no:'Без текста'},seed.includeText===false?'no':'yes');
     formField(form,'Текст на картинке',textMode,'Для собственного Comic и Story Page. Режим без текста запрещает бабблы и надписи.');
     const syncTextMode=()=>{textMode.parentNode.hidden=kind.value==='snapshot';};kind.addEventListener('change',syncTextMode);syncTextMode();
-    const getTemplate=()=>experimentalDirectorPrompt(kind.value,{includeText:kind.value==='snapshot'||textMode.value!=='no'});
+    // Same source as the built-in profile and its «Копия» button: the user's edited
+    // default (NSFW/intimacy fixes included), falling back to the factory TXT.
+    const getTemplate=()=>builtInPrompt('sp_ness_'+kind.value+'_director',kind.value==='snapshot'||textMode.value!=='no');
     if(!field.value)field.value=getTemplate();
     const templateActions=document.createElement('div');templateActions.className='spi-dialog-actions';
     button('Взять шаблон выбранного типа',templateActions,()=>{if(field.value.trim()&&!confirm('Заменить введённый текст промпта шаблоном '+PROFILE_KINDS[kind.value]+'?'))return;field.value=getTemplate();});
