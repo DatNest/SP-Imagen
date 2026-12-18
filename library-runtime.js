@@ -835,7 +835,9 @@ async function openLibraryEditor(){
      const removedKeys=new Set(rows.map(rowKey));
      report.rows=report.rows.filter(row=>!removedKeys.has(rowKey(row)));
      changed(true);renderTags();renderList();updateTotals();draw();
-     status('Удалено тегов: '+removed+'. Нажми «Сохранить».');
+     status('Сохраняю удаление тегов…');
+     const saved=await publishDraft(true);
+     if(saved)status('Удалено и сохранено тегов: '+removed+'.');
     }catch(e){error.textContent=e.message;error.hidden=false;}
    },'danger quiet');
    const updateDeleteButton=()=>{
