@@ -186,10 +186,21 @@ function removeFromRecord(record,identity){
  cleanObjectFields(record);cleanObjectFields(record.legacyBodyArchive);
  const catalog=record.appearanceCatalog;
  if(catalog&&typeof catalog==='object'){
-  for(const tag of catalog.tags||[])if(key(tag?.text)===identity){tag.text='';changed=true;}
-  for(const mode of modes)for(const tag of catalog.modes?.[mode]?.tags||[])if(key(tag?.text)===identity){tag.text='';changed=true;}
-  if(Array.isArray(catalog.tags)){const before=catalog.tags.length;catalog.tags=catalog.tags.filter(tag=>key(tag?.text)!==identity);changed ||= before!==catalog.tags.length;}
-  for(const mode of modes)if(Array.isArray(catalog.modes?.[mode]?.tags)){const before=catalog.modes[mode].tags.length;catalog.modes[mode].tags=catalog.modes[mode].tags.filter(tag=>key(tag?.text)!==identity);changed ||= before!==catalog.modes[mode].tags.length;}
+  const filterTags=(tags,sections)=>{
+   if(!Array.isArray(tags))return;
+   const removedBefore=[];
+   tags.forEach((tag,index)=>{if(key(tag?.text)===identity)removedBefore.push(index);});
+   if(!removedBefore.length)return;
+   const before=tags.length;
+   if(Array.isArray(sections))for(const section of sections){
+    const position=Number(section.before)||0;
+    section.before=Math.max(0,position-removedBefore.filter(index=>index<position).length);
+   }
+   const kept=tags.filter(tag=>key(tag?.text)!==identity);
+   tags.splice(0,tags.length,...kept);changed ||= before!==tags.length;
+  };
+  filterTags(catalog.tags,catalog.sections);
+  for(const mode of modes)filterTags(catalog.modes?.[mode]?.tags,catalog.modes?.[mode]?.sections);
  }
  const skin=record.appearanceSkin;
  if(skin&&Array.isArray(skin.tags)){
