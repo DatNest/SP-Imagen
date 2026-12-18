@@ -9,7 +9,7 @@ import { createAppearanceBoard, normalizeSkinTags, normalizeAppearanceSections, 
 import { openCharacterIconEditor } from './character-icon-editor.js';
 import { LEGACY_BODY_FIELDS, prepareBodyAppearance } from './legacy-body-migration.js';
 import { applyCommittedIcon } from './library-persistence.js';
-import { auditLostTags, recoverLostTags, restoreStoredAssignments, RECOVERY_MODES } from './tag-recovery.js';
+import { auditLostTags, recoverLostTags, restoreStoredAssignments, deleteLostTag, RECOVERY_MODES } from './tag-recovery.js';
 import { readStoredRegionAssignments, writeStoredRegionAssignments, autoRegionAssignments } from './appearance-mode-state.js';
 import { bulkTagState, setBulkTag, deleteLibraryRecords } from './library-bulk-actions.js';
 import { ENTRY_MAX_BYTES, createEntryExport, parseEntryImport, applyEntryImport, validateEntryData } from './library-entry-transfer.js';
@@ -852,6 +852,19 @@ async function openLibraryEditor(){
      if(row.locations.length)el('small','Сейчас: '+row.locations.map(l=>RECOVERY_MODES[l.mode]+(l.assigned?' · назначен':' · без назначения')).join('; '),item,'ness-note');
      const source=el('details',undefined,item);el('summary','Источники ('+row.sources.length+')',source);
      for(const text of row.sources)el('small',text,source,'ness-recovery-source');
+     const remove=button('Удалить тег',item,()=>{
+      if(busy||done)return;
+      if(!window.confirm('Удалить тег «'+row.text+'» у «'+row.name+'»? Он будет убран из каталогов и назначений во всех версиях этой карточки. Там, где он использовался, останется пусто. Изменение вступит в силу после сохранения библиотеки.'))return;
+      try{
+       if(masterLibraryRaw()!==baseline)throw Error('Библиотека изменилась. Открой редактор заново.');
+       const result=deleteLostTag(draft,row);
+       if(!result.removed){status('В текущих данных этот тег уже не найден.');return;}
+       editor?.visibility?.closeBoard?.();editor=null;draft=result.data;view.resetEditor();recoveryPending=true;
+       changed(true);renderTags();renderList();dialog.finish();
+       status('Тег удалён у «'+row.name+'». Нажми «Сохранить».');
+      }catch(e){error.textContent=e.message;error.hidden=false;}
+     },'danger quiet');
+     remove.title='Удалить этот тег из всех полей, каталогов и назначений карточки';
     }
     if(max>0){
      const nav=el('div',undefined,list,'ness-row');
