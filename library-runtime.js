@@ -820,7 +820,7 @@ async function openLibraryEditor(){
     }catch(e){error.textContent=e.message;error.hidden=false;}
    },'primary');
    const error=el('p','',dialog.body,'ness-note');error.hidden=true;error.setAttribute('role','alert');
-   const removeSelected=button('🗑 Удалить выбранные (0)',dialog.actions,()=>{
+   const removeSelected=button('🗑 Удалить выбранные (0)',dialog.actions,async()=>{
     if(!deleteChosen.size||busy||done)return;
     const rows=[...deleteChosen.values()];
     const names=rows.length===1?'тег «'+rows[0].text+'» у «'+rows[0].name+'»':rows.length+' тегов';
