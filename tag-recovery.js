@@ -166,3 +166,52 @@ export function recoverLostTags(data,report,choices){
  for(const [id,state] of byId)if(state.catalog)find(next,id).appearanceCatalog=state.catalog;
  return {data:next,added};
 }
+
+function removeMatchingText(value,identity){
+ if(typeof value!=='string'||!value)return value;
+ const kept=value.split(',').filter(part=>key(part)!==identity);
+ return kept.join(',').replace(/^\\s*,+\\s*|\\s*,+\\s*$/gu,'').replace(/\\s{2,}/gu,' ').trim();
+}
+function removeFromRecord(record,identity){
+ if(!record||typeof record!=='object')return false;
+ let changed=false;
+ const cleanObjectFields=obj=>{
+  if(!obj||typeof obj!=='object')return;
+  for(const field of [...Object.keys(LEGACY_BODY_FIELDS),'base']){
+   if(typeof obj[field]!=='string')continue;
+   const next=removeMatchingText(obj[field],identity);
+   if(next!==obj[field]){obj[field]=next;changed=true;}
+  }
+ };
+ cleanObjectFields(record);cleanObjectFields(record.legacyBodyArchive);
+ const catalog=record.appearanceCatalog;
+ if(catalog&&typeof catalog==='object'){
+  for(const tag of catalog.tags||[])if(key(tag?.text)===identity){tag.text='';changed=true;}
+  for(const mode of modes)for(const tag of catalog.modes?.[mode]?.tags||[])if(key(tag?.text)===identity){tag.text='';changed=true;}
+  if(Array.isArray(catalog.tags)){const before=catalog.tags.length;catalog.tags=catalog.tags.filter(tag=>key(tag?.text)!==identity);changed ||= before!==catalog.tags.length;}
+  for(const mode of modes)if(Array.isArray(catalog.modes?.[mode]?.tags)){const before=catalog.modes[mode].tags.length;catalog.modes[mode].tags=catalog.modes[mode].tags.filter(tag=>key(tag?.text)!==identity);changed ||= before!==catalog.modes[mode].tags.length;}
+ }
+ const skin=record.appearanceSkin;
+ if(skin&&Array.isArray(skin.tags)){
+  const removed=new Set(skin.tags.filter(tag=>key(tag?.text)===identity).map(tag=>tag.id));
+  const before=skin.tags.length;skin.tags=skin.tags.filter(tag=>!removed.has(tag.id));changed ||= before!==skin.tags.length;
+  if(skin.selections&&typeof skin.selections==='object')for(const [field,ids] of Object.entries(skin.selections)){
+   if(!Array.isArray(ids))continue;
+   const next=ids.filter(id=>!removed.has(id));if(next.length!==ids.length){skin.selections[field]=next;changed=true;}
+  }
+ }
+ const assignments=readStoredRegionAssignments(record);let assignmentChanged=false;
+ for(const [field,value] of Object.entries(assignments)){
+  const next=removeMatchingText(value,identity);
+  if(next!==value){assignments[field]=next;assignmentChanged=true;}
+ }
+ if(assignmentChanged){writeStoredRegionAssignments(record,assignments);changed=true;}
+ return changed;
+}
+export function deleteLostTag(data,row){
+ if(!row||!row.id||!row.identity)return {data,removed:false};
+ const next=copy(data),root=find(next,row.id);if(!root)return {data,removed:false};
+ let removed=removeFromRecord(root,row.identity);
+ for(const version of Object.values(root.versions||{}))removed=removeFromRecord(version,row.identity)||removed;
+ return {data:next,removed};
+}
