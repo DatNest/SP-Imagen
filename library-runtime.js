@@ -816,7 +816,14 @@ async function openLibraryEditor(){
     }catch(e){error.textContent=e.message;error.hidden=false;}
    },'primary');
    const error=el('p','',dialog.body,'ness-note');error.hidden=true;error.setAttribute('role','alert');
-   const update=()=>{apply.disabled=!chosen.size;apply.textContent='Восстановить ('+chosen.size+')';};
+   const update=()=>{
+    const selectedCount=chosen.size;
+    const readyCount=[...chosen.values()].filter(choice=>RECOVERY_MODES[choice.mode]).length;
+    apply.disabled=!selectedCount||readyCount!==selectedCount;
+    apply.textContent=selectedCount&&readyCount!==selectedCount
+     ?'Выберите режим ('+readyCount+'/'+selectedCount+')'
+     :'Восстановить ('+readyCount+')';
+   };
    function draw(){
     clear(list);const q=query.value.trim().toLowerCase(),rows=report.rows.filter(row=>(filter.value==='all'||row.status===filter.value)&&(!q||(row.name+' '+row.text).toLowerCase().includes(q)));
     const size=60,max=Math.max(0,Math.ceil(rows.length/size)-1);page=Math.max(0,Math.min(page,max));
@@ -837,8 +844,7 @@ async function openLibraryEditor(){
       modeSelect.setAttribute('aria-label','Режим восстановления: '+row.text);item.appendChild(modeSelect);
       const sync=()=>{
        modeByRow.set(k,modeSelect.value);
-       if(check.checked&&modeSelect.value)chosen.set(k,{id:row.id,identity:row.identity,mode:modeSelect.value});else chosen.delete(k);
-       if(check.checked&&!modeSelect.value)check.checked=false;
+       if(check.checked)chosen.set(k,{id:row.id,identity:row.identity,mode:modeSelect.value});else chosen.delete(k);
        update();
       };
       check.onchange=sync;modeSelect.onchange=sync;
