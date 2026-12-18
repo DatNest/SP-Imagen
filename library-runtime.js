@@ -779,8 +779,12 @@ async function openLibraryEditor(){
    setBusy(false);
    const dialog=createNessChildDialog(document,panel,{title:'Проверка потерянных тегов',marker:'data-tag-recovery',onClose:()=>{recoveryDialog=null;}});
    recoveryDialog=dialog;
-   const totals=Object.fromEntries(['missing','elsewhere','unassigned','assigned'].map(k=>[k,report.rows.filter(x=>x.status===k).length]));
-   el('p','Отсутствуют: '+totals.missing+' · В другом режиме: '+totals.elsewhere+' · Без назначения: '+totals.unassigned+' · Уже назначены: '+totals.assigned,dialog.body,'ness-note');
+   const totalsLine=el('p','',dialog.body,'ness-note');
+   const updateTotals=()=>{
+    const totals=Object.fromEntries(['missing','elsewhere','unassigned','assigned'].map(k=>[k,report.rows.filter(x=>x.status===k).length]));
+    totalsLine.textContent='Отсутствуют: '+totals.missing+' · В другом режиме: '+totals.elsewhere+' · Без назначения: '+totals.unassigned+' · Уже назначены: '+totals.assigned;
+   };
+   updateTotals();
    el('p','Проверено копий: '+report.backupCount+(report.skipped?' · Не прочитано: '+report.skipped:'')+'. Старые удалённые теги тоже могут попасть в список. Ничего не выбрано автоматически.',dialog.body,'ness-note');
    if(report.assignmentRepairs.length){
     el('p','В копиях найдены прежние назначения: '+report.assignmentRepairs.length+'. Будут восстановлены только отсутствующие поля с уже существующими тегами. Неясные и явно очищенные поля не изменятся.',dialog.body,'ness-note');
@@ -801,7 +805,7 @@ async function openLibraryEditor(){
    const query=input('');query.placeholder='Имя или тег';query.setAttribute('aria-label','Поиск потерянных тегов');controls.appendChild(query);
    const filter=choice([['missing','Отсутствующие'],['elsewhere','В другом режиме'],['unassigned','Без назначения'],['assigned','Уже назначенные'],['all','Все результаты']],'missing');filter.setAttribute('aria-label','Состояние тегов');controls.appendChild(filter);
    const list=el('div',undefined,dialog.body,'ness-recovery-list');
-   const chosen=new Map(),modeByRow=new Map();let page=0;
+   const chosen=new Map(),modeByRow=new Map(),deleteChosen=new Map();let page=0;
    const rowKey=row=>JSON.stringify([row.id,row.identity]);
    const labels={missing:'Отсутствует',elsewhere:'В другом режиме',unassigned:'Без назначения',assigned:'Уже назначен'};
    const apply=button('Восстановить (0)',dialog.actions,()=>{
@@ -816,6 +820,28 @@ async function openLibraryEditor(){
     }catch(e){error.textContent=e.message;error.hidden=false;}
    },'primary');
    const error=el('p','',dialog.body,'ness-note');error.hidden=true;error.setAttribute('role','alert');
+   const removeSelected=button('🗑 Удалить выбранные (0)',dialog.actions,()=>{
+    if(!deleteChosen.size||busy||done)return;
+    const rows=[...deleteChosen.values()];
+    const names=rows.length===1?'тег «'+rows[0].text+'» у «'+rows[0].name+'»':rows.length+' тегов';
+    if(!window.confirm('Удалить '+names+'? Теги будут убраны из каталогов и назначений во всех версиях соответствующих карточек. На их месте останется пусто. Изменения вступят в силу после сохранения библиотеки.'))return;
+    try{
+     if(masterLibraryRaw()!==baseline)throw Error('Библиотека изменилась. Открой редактор заново.');
+     let next=draft,removed=0;
+     for(const row of rows){const result=deleteLostTag(next,row);if(result.removed){next=result.data;removed++;}}
+     if(!removed){status('Выбранные теги уже не найдены.');return;}
+     editor?.visibility?.closeBoard?.();editor=null;draft=next;view.resetEditor();recoveryPending=true;
+     for(const row of rows){const k=rowKey(row);deleteChosen.delete(k);chosen.delete(k);modeByRow.delete(k);}
+     const removedKeys=new Set(rows.map(rowKey));
+     report.rows=report.rows.filter(row=>!removedKeys.has(rowKey(row)));
+     changed(true);renderTags();renderList();updateTotals();draw();
+     status('Удалено тегов: '+removed+'. Нажми «Сохранить».');
+    }catch(e){error.textContent=e.message;error.hidden=false;}
+   },'danger quiet');
+   const updateDeleteButton=()=>{
+    removeSelected.disabled=!deleteChosen.size;
+    removeSelected.textContent='🗑 Удалить выбранные ('+deleteChosen.size+')';
+   };
    const update=()=>{
     const selectedCount=chosen.size;
     const readyCount=[...chosen.values()].filter(choice=>RECOVERY_MODES[choice.mode]).length;
@@ -833,10 +859,17 @@ async function openLibraryEditor(){
      if(previous!==row.id){el('strong',row.name,list,'ness-recovery-person');previous=row.id;}
      const item=el('div',undefined,list,'ness-recovery-item'),k=rowKey(row),selectable=['missing','elsewhere'].includes(row.status);
      const heading=el('div',undefined,item,'ness-recovery-item-head');
-     const label=el('label',undefined,heading,'ness-tag-warning-setting');
+     const deleteLabel=el('label',undefined,heading,'ness-tag-warning-setting');
+     const deleteCheck=el('input',undefined,deleteLabel);deleteCheck.type='checkbox';deleteCheck.checked=deleteChosen.has(k);
+     deleteCheck.setAttribute('aria-label','Выбрать тег для удаления: '+row.text);
+     el('span',row.text,deleteLabel);
+     deleteCheck.onchange=()=>{if(deleteCheck.checked)deleteChosen.set(k,row);else deleteChosen.delete(k);updateDeleteButton();};
      let check=null,modeSelect=null;
-     if(selectable){check=el('input',undefined,label);check.type='checkbox';check.checked=chosen.has(k);}
-     el('span',row.text,label);
+     if(selectable){
+      const restoreLabel=el('label',undefined,heading,'ness-tag-warning-setting');
+      check=el('input',undefined,restoreLabel);check.type='checkbox';check.checked=chosen.has(k);
+      el('span','Восстановить',restoreLabel);
+     }
      el('small',labels[row.status],heading,'ness-note');
      if(selectable){
       const initial=modeByRow.has(k)?modeByRow.get(k):row.needsMode?'':row.mode;
@@ -852,19 +885,7 @@ async function openLibraryEditor(){
      if(row.locations.length)el('small','Сейчас: '+row.locations.map(l=>RECOVERY_MODES[l.mode]+(l.assigned?' · назначен':' · без назначения')).join('; '),item,'ness-note');
      const source=el('details',undefined,item);el('summary','Источники ('+row.sources.length+')',source);
      for(const text of row.sources)el('small',text,source,'ness-recovery-source');
-     const remove=button('Удалить тег',item,()=>{
-      if(busy||done)return;
-      if(!window.confirm('Удалить тег «'+row.text+'» у «'+row.name+'»? Он будет убран из каталогов и назначений во всех версиях этой карточки. Там, где он использовался, останется пусто. Изменение вступит в силу после сохранения библиотеки.'))return;
-      try{
-       if(masterLibraryRaw()!==baseline)throw Error('Библиотека изменилась. Открой редактор заново.');
-       const result=deleteLostTag(draft,row);
-       if(!result.removed){status('В текущих данных этот тег уже не найден.');return;}
-       editor?.visibility?.closeBoard?.();editor=null;draft=result.data;view.resetEditor();recoveryPending=true;
-       changed(true);renderTags();renderList();dialog.finish();
-       status('Тег удалён у «'+row.name+'». Нажми «Сохранить».');
-      }catch(e){error.textContent=e.message;error.hidden=false;}
-     },'danger quiet');
-     remove.title='Удалить этот тег из всех полей, каталогов и назначений карточки';
+
     }
     if(max>0){
      const nav=el('div',undefined,list,'ness-row');
@@ -872,10 +893,11 @@ async function openLibraryEditor(){
      el('span',(page+1)+' / '+(max+1),nav,'ness-note');
      const next=button('›',nav,()=>{page++;draw();},'quiet');next.disabled=page===max;
     }
-    update();
+    update();updateDeleteButton();
    }
    query.oninput=()=>{page=0;draw();};filter.onchange=()=>{page=0;draw();};
-   button('Снять выбор',dialog.actions,()=>{chosen.clear();draw();},'quiet');
+   button('Снять выбор восстановления',dialog.actions,()=>{chosen.clear();draw();},'quiet');
+   button('Снять выбор удаления',dialog.actions,()=>{deleteChosen.clear();draw();},'quiet');
    button('Закрыть',dialog.actions,dialog.finish,'quiet');
    draw();
   }catch(e){status('Проверка не выполнена: '+e.message);}
