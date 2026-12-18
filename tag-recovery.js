@@ -169,8 +169,8 @@ export function recoverLostTags(data,report,choices){
 
 function removeMatchingText(value,identity){
  if(typeof value!=='string'||!value)return value;
- const kept=value.split(',').filter(part=>key(part)!==identity);
- return kept.join(',').replace(/^\\s*,+\\s*|\\s*,+\\s*$/gu,'').replace(/\\s{2,}/gu,' ').trim();
+ const parts=value.split(','),kept=parts.filter(part=>key(part)!==identity);
+ return kept.length===parts.length?value:kept.map(part=>part.trim()).filter(Boolean).join(', ');
 }
 function removeFromRecord(record,identity){
  if(!record||typeof record!=='object')return false;
