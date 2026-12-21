@@ -1,17 +1,18 @@
 import {normalizeNovelAISettings,sanitizeStylePreset,resolveSnapshotCfg,normalizeAspectPolicy} from './novelai.js';
 import {normalizeNaisteraSettings} from './naistera.js';
+import {normalizeUniversalApiSettings} from './universal-api.js';
 
 const directKeys=['model','mode','resolution','steps','cfgScale','cfgRescale','sampler','noiseSchedule','seed','skipCfgAboveSigma','negativePrompt','qualityPreset','ucPreset','aspectPolicy','complexity','transparentBackground'];
 const proxyKeys=['model','steps','cfgScale','cfgRescale','sampler','negativePrompt','aspectPolicy'];
-const providerOf=value=>value==='naistera'?'naistera':'novelai';
-const publicFields=(provider,settings)=>Object.fromEntries((provider==='naistera'?proxyKeys:directKeys).map(k=>[k,settings[k]]));
+const providerOf=value=>['naistera','universal'].includes(value)?value:'novelai';
+const publicFields=(provider,settings)=>provider==='universal'?{aspectPolicy:settings.aspectPolicy}:Object.fromEntries((provider==='naistera'?proxyKeys:directKeys).map(k=>[k,settings[k]]));
 export const activeGenerationStyle=state=>state.novelai.styles.find(s=>s.id===state.novelai.activeStyleId)||null;
 export function presetFromSettings(state,provider=state.imageProvider,overrides={}){
  provider=providerOf(provider);
  const source={...state[provider],...overrides};
  // Do not run full style normalization for every preset.
  delete source.styles;delete source.activeStyleId;
- const normalized=provider==='naistera'?normalizeNaisteraSettings(source):normalizeNovelAISettings(source);
+ const normalized=provider==='naistera'?normalizeNaisteraSettings(source):provider==='universal'?normalizeUniversalApiSettings(source):normalizeNovelAISettings(source);
  return {provider,settings:publicFields(provider,normalized)};
 }
 export function normalizeStylePresets(state){
@@ -36,7 +37,7 @@ export function resolveGenerationPreset(state,config,{reuseSnapshot=false,useAct
   merged.neverSpendAnlas=current.neverSpendAnlas;
   delete merged.styles;delete merged.activeStyleId;
  }
- const settings=provider==='naistera'?normalizeNaisteraSettings(merged):normalizeNovelAISettings(merged);
+ const settings=provider==='naistera'?normalizeNaisteraSettings(merged):provider==='universal'?normalizeUniversalApiSettings({...state.universalApi,...override}):normalizeNovelAISettings(merged);
  return {provider,settings,snapshot};
 }
 export function publicGenerationSettings(provider,settings){
