@@ -1152,11 +1152,11 @@ function renderUniversalApiConnection({dialog,close}) {
     const responsePath=field('Путь к base64 в ответе','responsePath','text','Например: data.0.b64_json. Оставь пустым, если ответ содержит изображение по URL или бинарно.');
     const imageUrlPath=field('Путь к URL изображения','imageUrlPath','text','Например: data.0.url. Если заполнен, используется вместо base64.');
     const values=()=>({endpoint:endpoint.value.trim(),apiKey:apiKey.value.trim(),model:model.value.trim(),authHeader:authHeader.value,authPrefix:authPrefix.value,extraHeaders:extraHeaders.value,bodyTemplate:bodyTemplate.value,responsePath:responsePath.value.trim(),imageUrlPath:imageUrlPath.value.trim()});
-    const initial=JSON.stringify(saved),dirty=()=>JSON.stringify(values())!==initial;
+    let initial=JSON.stringify(saved);const dirty=()=>JSON.stringify(values())!==initial;
     button('Сохранить настройки',actions,()=>{
         const next=normalizeUniversalApiSettings(values());
         if(!next.endpoint||!next.apiKey||!next.model){status.textContent='Заполни адрес API, ключ и модель.';return;}
-        state.universalApi=next;saveSettings();status.textContent='Настройки сохранены. Подключение проверяется обычным запросом генерации.';
+        state.universalApi=next;saveSettings();initial=JSON.stringify(next);status.textContent='Настройки сохранены. Подключение проверяется обычным запросом генерации.';
     },true);
     button('Отмена',actions,close);
     button('Сохранить',actions,()=>{state.universalApi=normalizeUniversalApiSettings(values());saveSettings();status.textContent='Настройки сохранены.';},true);
@@ -1257,7 +1257,8 @@ function openStyleLibrary({ back = false, host = null } = {}) {
     editor.append(editorStatus);
     const show=(control,on)=>{control.parentElement.hidden=!on;};
     function syncPresetFields(){
-      const direct=presetProvider.value==='novelai',proxy=presetProvider.value==='naistera',full=direct&&presetModel.value===V5_FULL_MODEL;
+      const direct=presetProvider.value==='novelai',proxy=presetProvider.value==='naistera',universal=presetProvider.value==='universal',full=direct&&presetModel.value===V5_FULL_MODEL;
+      samplingGrid.parentElement.hidden=universal;negativeGrid.hidden=universal;
       const medium=direct?novelAIModelFromControls(presetModel.value,effort.value)===MEDIUM_MODEL:proxyModel.value==='novelai-v5-medium';
       show(modelField,direct);show(modeField,direct);show(effortField,full);show(proxyModelField,proxy);
       show(resolutionField,direct);show(seedField,direct);
