@@ -25,6 +25,7 @@ import { NAISTERA_MODELS, NAISTERA_ORIGIN, normalizeNaisteraSettings, validateNa
 import { NOVELAI_MODELS, NOVELAI_MODEL_CHOICES, QUALITY_PRESETS, UC_PRESETS, ASPECT_POLICIES, V5_FULL_MODEL, MEDIUM_MODEL, novelAIModelControls, novelAIModelFromControls, NOVELAI_SAMPLERS, checkNovelAISubscription, defaultNovelAISettings, generateNovelAI, normalizeNovelAISettings, cfgValidationErrors } from './novelai.js';
 import { TEXT_SAMPLING_FIELDS, defaultTextApiSettings, generateTextCompletion, listSillyTavernProfiles, normalizeTextApiSettings, reasoningRequestOptions, testSillyTavernProfile, testTextApi } from './text-api.js';
 import { OFFICIAL_NOVELAI_ORIGIN, directTextOrigin, officialNovelAIEndpoint } from './security-network.js';
+import { normalizeUniversalApiSettings, generateUniversalImage } from './universal-api.js';
 
 const EXTENSION_KEY = 'spImagen';
 const SP_IMAGEN_FOLDER = new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
@@ -106,7 +107,8 @@ function settings() {
     value.seenRelease ??= 0;
     value.novelai = normalizeNovelAISettings(value.novelai);
     value.naistera = normalizeNaisteraSettings(value.naistera);
-    value.imageProvider = value.imageProvider === 'naistera' ? 'naistera' : 'novelai';
+    value.universalApi = normalizeUniversalApiSettings(value.universalApi);
+    value.imageProvider = ['naistera','universal'].includes(value.imageProvider) ? value.imageProvider : 'novelai';
     normalizeStylePresets(value);
     value.textApi = normalizeTextApiSettings(value.textApi);
     value.prompts ??= {};
@@ -1117,15 +1119,54 @@ function openNovelAISettings({back=false,tab='connection'}={}){
         for(const [id,node] of controls){node.setAttribute('aria-selected',String(id===next));node.tabIndex=id===next?0:-1;}
         body.setAttribute('aria-labelledby','spi-novelai-tab-'+next);
         if(next==='styles')openStyleLibrary({host:{dialog:body,closed:window.closed}});
+        else if(next==='universal')connectionDirty=renderUniversalApiConnection({dialog:body,close:window.close});
         else connectionDirty=renderNovelAIConnection({dialog:body,close:window.close,closed:window.closed,onSaved:()=>show('styles',true)});
     };
-    const controls=new Map([['connection','Подключение'],['styles','Стили']].map(([id,label])=>{
+    const controls=new Map([['connection','Подключение'],['universal','Универсальный API'],['styles','Стили']].map(([id,label])=>{
         const node=button(label,tabs,()=>show(id));node.setAttribute('role','tab');node.id='spi-novelai-tab-'+id;node.setAttribute('aria-controls',body.id);return [id,node];
     }));
-    tabs.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const next=e.key==='Home'?'connection':e.key==='End'?'styles':active==='connection'?'styles':'connection';show(next);controls.get(active)?.focus();}});
+    tabs.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const next=e.key==='Home'?'connection':e.key==='End'?'styles':(['connection','universal','styles'][( ['connection','universal','styles'].indexOf(active)+(e.key==='ArrowRight'?1:2))%3]);show(next);controls.get(active)?.focus();}});
     show(tab,true);
     return window.closed;
 }
+function renderUniversalApiConnection({dialog,close}) {
+    const state=settings();
+    const saved=normalizeUniversalApiSettings(state.universalApi);
+    const grid=document.createElement('div');grid.className='spi-form-grid';
+    const status=document.createElement('p');status.className='spi-status';status.setAttribute('role','status');
+    const actions=document.createElement('div');actions.className='spi-dialog-actions';
+    dialog.append(grid,status,actions);
+    const field=(label,key,kind='text',description='')=>{
+        const node=kind==='textarea'?document.createElement('textarea'):input(saved[key],kind);
+        if(kind==='textarea'){node.value=saved[key];node.rows=key==='bodyTemplate'?8:3;node.spellcheck=false;}
+        if(key==='apiKey')node.autocomplete='off';
+        formField(grid,label,node,description);return node;
+    };
+    const endpoint=field('Полный адрес endpoint','endpoint','url','Например, https://example.com/v1/images/generations');
+    const apiKey=field('API-ключ','apiKey','password');
+    const model=field('Модель','model');
+    const authHeader=field('Заголовок авторизации','authHeader','text','Обычно Authorization. Оставь пустым, если ключ передаётся иначе.');
+    const authPrefix=field('Префикс ключа','authPrefix','text','Обычно Bearer с пробелом в конце.');
+    const extraHeaders=field('Дополнительные заголовки (JSON)','extraHeaders','textarea');
+    const bodyTemplate=field('Тело POST-запроса (JSON)','bodyTemplate','textarea','Переменные: {{prompt}}, {{style}}, {{model}}, {{aspectRatio}}, {{size}}.');
+    const responsePath=field('Путь к base64 в ответе','responsePath','text','Например: data.0.b64_json. Оставь пустым, если ответ содержит изображение по URL или бинарно.');
+    const imageUrlPath=field('Путь к URL изображения','imageUrlPath','text','Например: data.0.url. Если заполнен, используется вместо base64.');
+    const values=()=>({endpoint:endpoint.value.trim(),apiKey:apiKey.value.trim(),model:model.value.trim(),authHeader:authHeader.value,authPrefix:authPrefix.value,extraHeaders:extraHeaders.value,bodyTemplate:bodyTemplate.value,responsePath:responsePath.value.trim(),imageUrlPath:imageUrlPath.value.trim()});
+    const initial=JSON.stringify(saved),dirty=()=>JSON.stringify(values())!==initial;
+    button('Проверить и сохранить',actions,async e=>{
+        const control=e.currentTarget;control.disabled=true;status.textContent='Отправляю тестовый запрос…';
+        try{
+            const next=normalizeUniversalApiSettings(values());
+            if(!next.endpoint||!next.apiKey||!next.model)throw Error('Заполни адрес API, ключ и модель.');
+            state.universalApi=next;saveSettings();
+            status.textContent='Настройки сохранены. Для проверки выполни обычную генерацию: тестовый запрос может расходовать средства API.';
+        }catch(error){status.textContent=String(error?.message||error);}finally{control.disabled=false;}
+    },true);
+    button('Отмена',actions,close);
+    button('Сохранить',actions,()=>{state.universalApi=normalizeUniversalApiSettings(values());saveSettings();status.textContent='Настройки сохранены.';},true);
+    return dirty;
+}
+
 function renderNovelAIConnection({dialog,close,onSaved}) {
     const state=settings();
     const grid=document.createElement('div');grid.className='spi-form-grid';
@@ -1191,7 +1232,7 @@ function openStyleLibrary({ back = false, host = null } = {}) {
     const presetGrid=section('Модель и формат');
     const aspect=select(ASPECT_POLICIES,'legacy');formField(presetGrid,'Соотношение сторон',aspect,'Ротация: форматы по очереди перед запросом к режиссёру.');
     const samplingGrid=section('Сэмплирование');
-    const presetProvider=select({novelai:'NovelAI напрямую',naistera:'NAISTERA'},rootSettings.imageProvider);
+    const presetProvider=select({novelai:'NovelAI напрямую',naistera:'NAISTERA',universal:'Универсальный API'},rootSettings.imageProvider);
     const providerField=formField(presetGrid,'Подключение',presetProvider);
     const presetModel=select(NOVELAI_MODEL_CHOICES,V5_FULL_MODEL);
     const modelField=formField(presetGrid,'Model',presetModel);
@@ -1220,9 +1261,9 @@ function openStyleLibrary({ back = false, host = null } = {}) {
     editor.append(editorStatus);
     const show=(control,on)=>{control.parentElement.hidden=!on;};
     function syncPresetFields(){
-      const direct=presetProvider.value==='novelai',full=direct&&presetModel.value===V5_FULL_MODEL;
+      const direct=presetProvider.value==='novelai',proxy=presetProvider.value==='naistera',full=direct&&presetModel.value===V5_FULL_MODEL;
       const medium=direct?novelAIModelFromControls(presetModel.value,effort.value)===MEDIUM_MODEL:proxyModel.value==='novelai-v5-medium';
-      show(modelField,direct);show(modeField,direct);show(effortField,full);show(proxyModelField,!direct);
+      show(modelField,direct);show(modeField,direct);show(effortField,full);show(proxyModelField,proxy);
       show(resolutionField,direct);show(seedField,direct);
       for(const field of [steps,rescale,sampler])field.disabled=medium;
       negative.disabled=medium;uc.disabled=medium;mediumNote.hidden=!medium;
@@ -1242,8 +1283,8 @@ function openStyleLibrary({ back = false, host = null } = {}) {
     }
     function readPreset(previous){
       const direct=presetProvider.value==='novelai',provider=presetProvider.value;
-      const model=direct?novelAIModelFromControls(presetModel.value,effort.value):proxyModel.value;
-      return presetFromSettings(rootSettings,provider,{...(previous?.provider===provider?previous.settings:{}),model,steps:Number(steps.value),cfgScale:cfg.value,cfgRescale:rescale.value,sampler:sampler.value,negativePrompt:negative.value,aspectPolicy:aspect.value,...(direct?{mode:presetMode.value,resolution:resolution.value,seed:Number(seed.value),qualityPreset:quality.value,ucPreset:uc.value,noiseSchedule:noise.value,skipCfgAboveSigma:Number(variety.value),complexity:complexity.value,transparentBackground:transparent.checked}:{})});
+      const model=direct?novelAIModelFromControls(presetModel.value,effort.value):provider==='naistera'?proxyModel.value:rootSettings.universalApi.model;
+      return provider==='universal'?{provider,settings:{aspectPolicy:aspect.value}}:presetFromSettings(rootSettings,provider,{...(previous?.provider===provider?previous.settings:{}),model,steps:Number(steps.value),cfgScale:cfg.value,cfgRescale:rescale.value,sampler:sampler.value,negativePrompt:negative.value,aspectPolicy:aspect.value,...(direct?{mode:presetMode.value,resolution:resolution.value,seed:Number(seed.value),qualityPreset:quality.value,ucPreset:uc.value,noiseSchedule:noise.value,skipCfgAboveSigma:Number(variety.value),complexity:complexity.value,transparentBackground:transparent.checked}:{})});
     }
     let selectedId = novelai.activeStyleId || novelai.styles[0]?.id || '';
 
@@ -1746,6 +1787,13 @@ async function generateImage(config, { reuseSnapshot = false, useActiveStyle = f
     const state=settings();
     const {provider,settings:requestSettings,snapshot}=resolveGenerationPreset(state,config,{reuseSnapshot,useActiveStyle});
     const saved=state.novelai;
+    if(provider==='universal'){
+        const profileId=config?.kind||config?.spImagenKind||context().chatMetadata?.variables?.sp_imagen_active_kind||'snapshot';
+        const profile=profileById(state,profileId);
+        const style=resolveImageStyle({activeStyle:activeStyle(saved),snapshotStyle:snapshot?.style,useActiveStyle,allowArtStyle:profile?.parser?.options?.useArtStyle!==false});
+        const result=await generateUniversalImage({settings:state.universalApi,prompt:config.prompt,style:style.value,aspectRatio:config.aspect_ratio||'2:3',signal});
+        return {src:result.src,config:{...config,spImagenDirect:{version:1,provider,style:clone(style),settings:{aspectPolicy:requestSettings.aspectPolicy||'legacy'}}}};
+    }
     if (!requestSettings.apiKey) throw new Error('Проверь подключение '+(provider==='naistera'?'NAISTERA':'NovelAI')+' в SP Imagen.');
     const profileId = config?.kind || config?.spImagenKind || context().chatMetadata?.variables?.sp_imagen_active_kind || 'snapshot';
     const profile = profileById(settings(),profileId);
