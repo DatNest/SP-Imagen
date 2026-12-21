@@ -1136,6 +1136,9 @@ function renderUniversalApiConnection({dialog,close}) {
     const status=document.createElement('p');status.className='spi-status';status.setAttribute('role','status');
     const actions=document.createElement('div');actions.className='spi-dialog-actions';
     dialog.append(grid,status,actions);
+    const provider=select({novelai:'NovelAI',naistera:'NAISTERA',universal:'Универсальный API'},state.imageProvider);
+    formField(grid,'Единое подключение для всех стилей',provider,'Провайдер выбирается здесь. Стили сохраняют только совместимые параметры генерации.');
+    provider.addEventListener('change',()=>{state.imageProvider=provider.value;saveSettings();status.textContent='Подключение для всех стилей изменено.';});
     const field=(label,key,kind='text',description='')=>{
         const node=kind==='textarea'?document.createElement('textarea'):input(saved[key],kind);
         if(kind==='textarea'){node.value=saved[key];node.rows=key==='bodyTemplate'?8:3;node.spellcheck=false;}
@@ -1249,8 +1252,8 @@ function openStyleLibrary({ back = false, host = null } = {}) {
     const presetGrid=section('Модель и формат');
     const aspect=select(ASPECT_POLICIES,'legacy');formField(presetGrid,'Соотношение сторон',aspect,'Ротация: форматы по очереди перед запросом к режиссёру.');
     const samplingGrid=section('Сэмплирование');
-    const presetProvider=select({novelai:'NovelAI напрямую',naistera:'NAISTERA',universal:'Универсальный API'},rootSettings.imageProvider);
-    const providerField=formField(presetGrid,'Подключение',presetProvider);
+    const presetProvider=select({novelai:'NovelAI',naistera:'NAISTERA',universal:'Универсальный API'},rootSettings.imageProvider);
+    const providerField=formField(presetGrid,'Подключение',presetProvider); providerField.hidden=true; presetProvider.disabled=true;
     const presetModel=select(NOVELAI_MODEL_CHOICES,V5_FULL_MODEL);
     const modelField=formField(presetGrid,'Model',presetModel);
     const presetMode=select({anime:'Anime',furry:'Furry'},'anime');
@@ -1291,16 +1294,17 @@ function openStyleLibrary({ back = false, host = null } = {}) {
     }
     function loadPreset(preset){
       const p=preset||presetFromSettings(rootSettings),v=p.settings;
-      presetProvider.value=p.provider;aspect.value=v.aspectPolicy||'legacy';
-      if(p.provider==='novelai'){
-       const controls=novelAIModelControls(v.model);presetModel.value=controls.model;effort.value=controls.effort;
-       presetMode.value=v.mode||'anime';resolution.value=v.resolution||'normal';seed.value=v.seed??-1;quality.value=v.qualityPreset||'none';uc.value=v.ucPreset||'none';noise.value=v.noiseSchedule||'karras';variety.value=v.skipCfgAboveSigma||0;complexity.value=v.complexity||'none';transparent.checked=v.transparentBackground===true;
-      }else if(p.provider==='naistera')proxyModel.value=v.model;
-      steps.value=v.steps;cfg.value=v.cfgScale;rescale.value=v.cfgRescale;sampler.value=v.sampler;negative.value=v.negativePrompt||'';
+      const activeProvider=rootSettings.imageProvider; presetProvider.value=activeProvider; const compatible=p.provider===activeProvider; aspect.value=v.aspectPolicy||'legacy';
+      const source=compatible?v:presetFromSettings(rootSettings,activeProvider).settings;
+      if(activeProvider==='novelai'){
+       const controls=novelAIModelControls(source.model);presetModel.value=controls.model;effort.value=controls.effort;
+       presetMode.value=source.mode||'anime';resolution.value=source.resolution||'normal';seed.value=source.seed??-1;quality.value=source.qualityPreset||'none';uc.value=source.ucPreset||'none';noise.value=source.noiseSchedule||'karras';variety.value=source.skipCfgAboveSigma||0;complexity.value=source.complexity||'none';transparent.checked=source.transparentBackground===true;
+      }else if(activeProvider==='naistera')proxyModel.value=source.model;
+      steps.value=source.steps??23;cfg.value=source.cfgScale??7;rescale.value=source.cfgRescale??0;sampler.value=source.sampler||'k_euler_ancestral';negative.value=source.negativePrompt||'';
       syncPresetFields();
     }
     function readPreset(previous){
-      const direct=presetProvider.value==='novelai',provider=presetProvider.value;
+      const provider=rootSettings.imageProvider,direct=provider==='novelai';
       const model=direct?novelAIModelFromControls(presetModel.value,effort.value):provider==='naistera'?proxyModel.value:rootSettings.universalApi.model;
       return provider==='universal'?{provider,settings:{aspectPolicy:aspect.value}}:presetFromSettings(rootSettings,provider,{...(previous?.provider===provider?previous.settings:{}),model,steps:Number(steps.value),cfgScale:cfg.value,cfgRescale:rescale.value,sampler:sampler.value,negativePrompt:negative.value,aspectPolicy:aspect.value,...(direct?{mode:presetMode.value,resolution:resolution.value,seed:Number(seed.value),qualityPreset:quality.value,ucPreset:uc.value,noiseSchedule:noise.value,skipCfgAboveSigma:Number(variety.value),complexity:complexity.value,transparentBackground:transparent.checked}:{})});
     }
@@ -1429,13 +1433,12 @@ function openStyleLibrary({ back = false, host = null } = {}) {
       if(errors.length){editorStatus.textContent=errors.join(' ');return;}
       if(style){style.preset=next;persist();}
       else{
-       rootSettings.imageProvider=next.provider;
        if(next.provider==='novelai')Object.assign(novelai,v);else if(next.provider==='naistera')rootSettings.naistera={...rootSettings.naistera,...v};else rootSettings.universalApi.aspectPolicy=v.aspectPolicy||'legacy';
        persist();
       }
       editorStatus.textContent='Настройки пресета сохранены.';
     };
-    presetProvider.onchange=()=>{const keepNegative=negative.value,keepAspect=aspect.value;loadPreset(presetFromSettings(rootSettings,presetProvider.value,{negativePrompt:keepNegative,aspectPolicy:keepAspect}));savePreset();};
+    presetProvider.onchange=null;
     for(const field of [presetModel,presetMode,effort,proxyModel,resolution,steps,cfg,rescale,sampler,seed,aspect,quality,uc,noise,variety,complexity,transparent]){
       field.addEventListener('change',()=>{syncPresetFields();savePreset();});
     }
