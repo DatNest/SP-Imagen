@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {tagSimilarity,compatibleAssignments,findTagConflicts,duplicateWarningsEnabled,setDuplicateWarnings} from '../appearance-overlap.js';
 import {normalizeAppearanceSelections,visibleAppearanceRanges,insertVisibleAppearance,createFinalAppearanceVisibility} from '../appearance-visibility.js';
@@ -95,6 +96,13 @@ test('Height tags are filtered from base fallback and mixed numeric prose fragme
  assert.match(result,/long legs/);assert.match(result,/freckles/);
 });
 
+
+test('Structured director height context remains connected to the original library',async()=>{
+ const runtime=await readFile(new URL('../runtime.js',import.meta.url),'utf8');
+ assert.ok(runtime.includes('directorHeightInformation(reviewLibrary,approvedCast,'));
+ assert.ok(runtime.includes("if(heightInformation)filteredSource['HEIGHT INFORMATION']=heightInformation;"));
+ assert.ok(runtime.includes('const finalVisibility=createFinalAppearanceVisibility(visibility);'));
+});
 
 test('Director height stays in source records but is excluded from final library insertion',()=>{
  const base='154 cm, {below average height}, long legs, slim build, blue eyes;';
