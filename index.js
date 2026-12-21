@@ -1114,7 +1114,7 @@ function openNovelAISettings({back=false,tab='connection'}={}){
     let active='',connectionDirty=()=>false;
     const show=(next,force=false)=>{
         if(active===next)return;
-        if(!force&&active==='connection'&&connectionDirty()&&!confirm('Перейти без сохранения изменений подключения?'))return;
+        if(!force&&active!=='styles'&&connectionDirty()&&!confirm('Перейти без сохранения изменений подключения?'))return;
         active=next;body.replaceChildren();
         for(const [id,node] of controls){node.setAttribute('aria-selected',String(id===next));node.tabIndex=id===next?0:-1;}
         body.setAttribute('aria-labelledby','spi-novelai-tab-'+next);
@@ -1159,7 +1159,6 @@ function renderUniversalApiConnection({dialog,close}) {
         state.universalApi=next;saveSettings();initial=JSON.stringify(next);status.textContent='Настройки сохранены. Подключение проверяется обычным запросом генерации.';
     },true);
     button('Отмена',actions,close);
-    button('Сохранить',actions,()=>{state.universalApi=normalizeUniversalApiSettings(values());saveSettings();status.textContent='Настройки сохранены.';},true);
     return dirty;
 }
 
