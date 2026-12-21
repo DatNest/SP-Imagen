@@ -1431,11 +1431,14 @@ export function insertSkinAppearance(prompt,records,baseMarkerPrompt='',{warning
   if(!chosen.length||chosen.some(p=>!Object.hasOwn(SKIN_PRESETS,p)))
    throw Error('Режиссёр выбрал неизвестную область кожи персонажа '+id+'.');
   if(describedParts(id,record).some(part=>!chosen.includes(part)))warn('«'+(record.name||id)+'»: часть открытых областей не подтверждена режиссёром. Проверь ракурс и перекрытие тела.');
-  let line=[formatSkinParts(record.skinTags,chosen),formatRegionalParts(record,chosen)].filter(Boolean).join(', ');
+  const skinLine=formatSkinParts(record.skinTags,chosen),regionalLine=formatRegionalParts(record,chosen);
+  let line=[skinLine,regionalLine].filter(Boolean).join(', ');
   // Skin-catalogue and regional assignments can describe the same physical mark.
-  // Deduplicate their merged fragments in one pass, regardless of which source is populated.
-  const lineKeys=new Set();
-  line=parseBaseTags(line).filter(t=>{const key=promptTagKey(t.text);if(!key||lineKeys.has(key))return false;lineKeys.add(key);return true;}).map(t=>t.text).join(', ');
+  // Parse only when regional fragments are present; the skin catalogue is already unique.
+  if(regionalLine){
+   const lineKeys=new Set();
+   line=parseBaseTags(line).filter(t=>{const key=promptTagKey(t.text);if(!key||lineKeys.has(key))return false;lineKeys.add(key);return true;}).map(t=>t.text).join(', ');
+  }
   const marker=[...String(baseMarkerPrompt||'').matchAll(/\[\[NESS_VIS:([a-z][a-z0-9_]*):([a-z_]+)\]\]/g)].find(m=>m[1]===id);
   if(marker&&marker[2]!=='none'&&record.appearanceFormat!=='prose'){
    const configured=hasConfiguredAppearanceViews({appearanceRanges:record.ranges,appearanceSelections:record.selections});
