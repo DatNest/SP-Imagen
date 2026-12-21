@@ -1441,7 +1441,7 @@ export function insertSkinAppearance(prompt,records,baseMarkerPrompt='',{warning
    const configured=hasConfiguredAppearanceViews({appearanceRanges:record.ranges,appearanceSelections:record.selections});
    const baseText=configured?visibleAppearanceRanges(record.ranges||[],marker[2],record.selections||{},true).map(r=>r.text).join(', '):record.base;
    const baseKeys=new Set(parseBaseTags(String(baseText||'')).map(t=>promptTagKey(t.text)).filter(Boolean));
-   line=parseBaseTags(line).filter(t=>!baseKeys.has(norm(t.text))).map(t=>t.text).join(', ');
+   line=parseBaseTags(line).filter(t=>!baseKeys.has(promptTagKey(t.text))).map(t=>t.text).join(', ');
   }
   return line?line+'; ':'';
  });
