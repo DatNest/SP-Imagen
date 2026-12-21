@@ -64,7 +64,7 @@ test('Open-skin fragments deduplicate across skin and regional sources despite i
 });
 
 test('Open-skin tags match base appearance despite zero-width characters and trailing separators',()=>{
- const base='skinTo\\u200BTAIL: long thick muscular tail;, blue eyes;';
+ const base='skinTo\u200BTAIL: long thick muscular tail;, blue eyes;';
  const record={base,ranges:[],selections:{},appearanceFormat:'tags',
   skinTags:{tags:[{id:'tail',text:'skinToTAIL: long thick muscular tail'}],selections:{upper_front:['tail']}},
   regionTags:{},reviewCoverage:{upper:'uncovered',lower:'covered'}};
