@@ -144,6 +144,26 @@ function isDirectorHeightFragment(fragment){
 function withoutDirectorHeight(text){
  return String(text||'').split(/(?<!\d),|,(?!\d)|[;\r\n]/u).filter(part=>!isDirectorHeightFragment(part)).join(', ');
 }
+export function createFinalAppearanceVisibility(records){
+ const finalRecords=new Map();
+ for(const [id,record] of records||[]){
+  if(!record||typeof record!=='object'){finalRecords.set(id,record);continue;}
+  const filterRanges=ranges=>Array.isArray(ranges)?ranges.filter(range=>!isDirectorHeightFragment(range?.text)):ranges;
+  const selections=Object.fromEntries(Object.entries(record.selections||{}).map(([key,ranges])=>[
+   key,Array.isArray(ranges)?filterRanges(ranges):ranges
+  ]));
+  // Keep the director's source records untouched. Only this derived view is
+  // used when library appearance is inserted into the final image prompt.
+  finalRecords.set(id,{
+   ...record,
+   base:withoutDirectorHeight(record.base),
+   ranges:filterRanges(record.ranges||[]),
+   selections
+  });
+ }
+ return finalRecords;
+}
+
 export function insertVisibleAppearance(prompt,records,{headOnly=false}={}){
  const missingPreset=new Set();
  // The director sometimes emits [[NESS_VIS:known_id]] without its view.
@@ -209,7 +229,7 @@ export function insertVisibleAppearance(prompt,records,{headOnly=false}={}){
   const candidates=ids.filter(([id,r])=>!seen.has(id)&&identityMatch(body,r));
   if(candidates.length!==1)return whole;
   const [id,record]=candidates[0];
-  const base=withoutDirectorHeight(String(record.base).trim()).replace(record.appearanceFormat==='prose'?/[.,;!?\s]+$/:/[;,\s]+$/,'');
+  const base=String(record.base).trim().replace(record.appearanceFormat==='prose'?/[.,;!?\s]+$/:/[;,\s]+$/);
   if(!base||body.includes(base))return whole;
   const matched=identityMatch(body,record);
   if(!matched)return whole;
