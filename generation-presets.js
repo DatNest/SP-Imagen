@@ -27,9 +27,11 @@ export function resolveGenerationPreset(state,config,{reuseSnapshot=false,useAct
  const snapshot=reuseSnapshot&&!useActiveStyle?config?.spImagenDirect:null;
  const style=activeGenerationStyle(state);
  const selected=style?.preset;
- const provider=snapshot?providerOf(snapshot.provider):providerOf(selected?.provider||state.imageProvider);
+ const provider=providerOf(state.imageProvider);
  const current=state[provider];
- const override=snapshot?{...(snapshot.settings||{}),...(provider==='novelai'?{mode:snapshot.settings?.mode||'anime',qualityPreset:snapshot.settings?.qualityPreset||'none',ucPreset:snapshot.settings?.ucPreset||'none',complexity:snapshot.settings?.complexity||'none',transparentBackground:snapshot.settings?.transparentBackground===true}:{})}:selected?.settings||{};
+ const captured=snapshot&&providerOf(snapshot.provider)===provider?snapshot.settings||{}:{};
+ const styled=selected&&providerOf(selected.provider)===provider?selected.settings||{}:{};
+ const override=snapshot?{...captured,...(provider==='novelai'?{mode:captured.mode||'anime',qualityPreset:captured.qualityPreset||'none',ucPreset:captured.ucPreset||'none',complexity:captured.complexity||'none',transparentBackground:captured.transparentBackground===true}:{})}:styled;
  const merged={...current,...resolveSnapshotCfg(current,override),apiKey:current.apiKey};
  if(provider==='novelai'){
   merged.endpoint=current.endpoint;merged.enabled=true;
