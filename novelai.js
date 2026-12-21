@@ -39,7 +39,7 @@ export const normalizeAspectPolicy=v=>Object.hasOwn(ASPECT_POLICIES,v)?v:'legacy
 const PRESET_KEYS=['model','mode','resolution','steps','cfgScale','cfgRescale','sampler','noiseSchedule','seed','skipCfgAboveSigma','negativePrompt','qualityPreset','ucPreset','aspectPolicy','complexity','transparentBackground'];
 export function sanitizeStylePreset(value){
     if(!value||typeof value!=='object'||!value.settings||typeof value.settings!=='object')return undefined;
-    const provider=value.provider==='naistera'?'naistera':'novelai';
+    const provider=['naistera','universal'].includes(value.provider)?value.provider:'novelai';
     const settings=Object.fromEntries(PRESET_KEYS.filter(k=>Object.hasOwn(value.settings,k)).map(k=>[k,value.settings[k]]));
     return {provider,settings};
 }
