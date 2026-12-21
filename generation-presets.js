@@ -28,18 +28,18 @@ export function resolveGenerationPreset(state,config,{reuseSnapshot=false,useAct
  const style=activeGenerationStyle(state);
  const selected=style?.preset;
  const provider=providerOf(state.imageProvider);
- const current=state[provider];
+ const current=state?.[provider]||{};
  const captured=snapshot&&providerOf(snapshot.provider)===provider?snapshot.settings||{}:{};
  const styled=selected&&providerOf(selected.provider)===provider?selected.settings||{}:{};
  const override=snapshot?{...captured,...(provider==='novelai'?{mode:captured.mode||'anime',qualityPreset:captured.qualityPreset||'none',ucPreset:captured.ucPreset||'none',complexity:captured.complexity||'none',transparentBackground:captured.transparentBackground===true}:{})}:styled;
- const merged={...current,...resolveSnapshotCfg(current,override),apiKey:current.apiKey};
+ const merged={...current,...resolveSnapshotCfg(current,override),apiKey:current?.apiKey||''};
  if(provider==='novelai'){
   merged.endpoint=current.endpoint;merged.enabled=true;
   // Safety is global, never changed by a style or by historical image metadata.
   merged.neverSpendAnlas=current.neverSpendAnlas;
   delete merged.styles;delete merged.activeStyleId;
  }
- const settings=provider==='naistera'?normalizeNaisteraSettings(merged):provider==='universal'?normalizeUniversalApiSettings({...state.universalApi,...override}):normalizeNovelAISettings(merged);
+ const settings=provider==='naistera'?normalizeNaisteraSettings(merged):provider==='universal'?normalizeUniversalApiSettings({...state?.universalApi,...override}):normalizeNovelAISettings(merged);
  return {provider,settings,snapshot};
 }
 export function publicGenerationSettings(provider,settings){
