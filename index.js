@@ -1153,10 +1153,32 @@ function renderUniversalApiConnection({dialog,close}) {
     const imageUrlPath=field('Путь к URL изображения','imageUrlPath','text','Например: data.0.url. Если заполнен, используется вместо base64.');
     const values=()=>({endpoint:endpoint.value.trim(),apiKey:apiKey.value.trim(),model:model.value.trim(),authHeader:authHeader.value,authPrefix:authPrefix.value,extraHeaders:extraHeaders.value,bodyTemplate:bodyTemplate.value,responsePath:responsePath.value.trim(),imageUrlPath:imageUrlPath.value.trim()});
     let initial=JSON.stringify(saved);const dirty=()=>JSON.stringify(values())!==initial;
+    button('Проверить связь',actions,async event=>{
+        const control=event.currentTarget;
+        control.disabled=true;
+        status.textContent='Проверяю доступность endpoint…';
+        try{
+            const current=normalizeUniversalApiSettings(values());
+            if(!current.endpoint)throw new Error('Сначала укажи адрес API.');
+            let url;
+            try{url=new URL(current.endpoint);}catch{throw new Error('Укажи полный адрес API, включая https://.');}
+            if(!['http:','https:'].includes(url.protocol))throw new Error('Поддерживаются только HTTP и HTTPS адреса.');
+            const controller=new AbortController();
+            const timer=setTimeout(()=>controller.abort(),10000);
+            let response;
+            try{response=await fetch(url.href,{method:'OPTIONS',mode:'cors',cache:'no-store',signal:controller.signal});}
+            finally{clearTimeout(timer);}
+            if(response.status>=200&&response.status<300)status.textContent='Связь есть: сервер доступен (HTTP '+response.status+'). Ключ и поддержку генерации проверит только реальный запрос.';
+            else if([401,403,405,404].includes(response.status))status.textContent='Сервер отвечает (HTTP '+response.status+'). Endpoint доступен, но проверка OPTIONS не подтверждает авторизацию или поддержку генерации.';
+            else status.textContent='Сервер ответил: HTTP '+response.status+'. Проверь endpoint и настройки API.';
+        }catch(error){
+            status.textContent=error?.name==='AbortError'?'Время ожидания истекло. Сервер не ответил за 10 секунд.':error instanceof TypeError?'Не удалось получить ответ. Проверь адрес, CORS и доступность сервера.':String(error?.message||error);
+        }finally{control.disabled=false;}
+    });
     button('Сохранить настройки',actions,()=>{
         const next=normalizeUniversalApiSettings(values());
         if(!next.endpoint||!next.apiKey||!next.model){status.textContent='Заполни адрес API, ключ и модель.';return;}
-        state.universalApi=next;saveSettings();initial=JSON.stringify(next);status.textContent='Настройки сохранены. Подключение проверяется обычным запросом генерации.';
+        state.universalApi=next;saveSettings();initial=JSON.stringify(next);status.textContent='Настройки сохранены.';
     },true);
     button('Отмена',actions,close);
     return dirty;
