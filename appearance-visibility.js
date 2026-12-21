@@ -120,6 +120,50 @@ export function resolveScrapbookAppearance(name,appearance,records){
  if(/NESS_VIS\s*:/i.test(appearance))throw Error('Scrapbook: не удалось однозначно определить персонажа «'+name+'» по библиотеке.');
  return String(appearance||'').replace(/\[\[NESS_SKIN:[^\]\r\n]*\]\]/g,'').trim();
 }
+// Height is supplied separately to the structured director so it can describe
+// relative stature in the opening. Do not inject the same height tags again
+// when the final prompt expands a character's fixed appearance.
+function isDirectorHeightFragment(fragment){
+ let value=String(fragment||'').trim();
+ for(let i=0;i<8;i++){
+  const next=value.replace(/^\s*(?:\{([\s\S]*)\}|\[([\s\S]*)\]|\(([\s\S]*)\)|[+-]?\d+(?:\.\d+)?::([\s\S]*?)::)\s*$/u,(_,a,b,c,d)=>(a??b??c??d).trim());
+  if(next===value)break;value=next;
+ }
+ const number='(?:\\d+(?:[.,]\\d+)?\\s*(?:centimet(?:er|re)s?|cm|см|met(?:er|re)s?|m|м)|\\d+\\s*(?:[\\u0027′’]|ft\\.?|feet)\\s*(?:\\d{1,2}\\s*(?:["″”]|in\\.?|inches?))?)';
+ const numeric=new RegExp('^(?:(?:height|рост)\\s*[:=]?\\s*)?'+number+'(?:\\s+(?:tall|in\\s+height))?[.!]?$','iu');
+ if(numeric.test(value))return true;
+ const qualifier='(?:(?:slightly|noticeably|significantly|considerably|rather|quite|very|extremely|exceptionally|unusually|particularly|remarkably|somewhat)\\s+)?';
+ const descriptive=new RegExp('^(?:'+qualifier+'(?:(?:above|below)[ -]average[ -]height|average[ -]height|tall|short|taller|shorter)(?:\\s+than\\s+(?:others|average|most\\s+(?:people|others)))?(?:\\s+(?:adult\\s+)?(?:man|woman|male|female|person|character))?|(?:of\\s+)?(?:average|above[ -]average|below[ -]average|tall|short|medium)[ -](?:height|stature)|'+qualifier+'(?:tall|short)[ -]stature)$','iu');
+ const clean=value.replace(/^(?:height|stature)\s*[:=]\s*/iu,'');
+ if(descriptive.test(clean))return true;
+ const stated=new RegExp('(?:\\bheight\\s*(?:is|of|[:=])?\\s*|\\bstands?\\s+(?:at\\s+)?|(?:^|\\s)рост\\s*[:=]?\\s*)'+number+'(?![\\p{L}\\d])|'+number+'\\s+(?:tall|in\\s+height)\\b','iu');
+ if(stated.test(value))return true;
+ const prose=new RegExp('(?:\\b(?:is|of|has)\\s+|\\bheight\\s*[:=]\\s*)('+qualifier+'(?:(?:above|below)[ -]average[ -]height|average[ -]height|tall|short|taller\\s+than\\s+others|shorter\\s+than\\s+others))(?=\\s*(?:[.!?]?$|\\b(?:and|with|for)\\b))','iu');
+ return prose.test(value);
+}
+function withoutDirectorHeight(text){
+ return String(text||'').split(/(?<!\d),|,(?!\d)|[;\r\n]/u).filter(part=>!isDirectorHeightFragment(part)).join(', ');
+}
+export function createFinalAppearanceVisibility(records){
+ const finalRecords=new Map();
+ for(const [id,record] of records||[]){
+  if(!record||typeof record!=='object'){finalRecords.set(id,record);continue;}
+  const filterRanges=ranges=>Array.isArray(ranges)?ranges.filter(range=>!isDirectorHeightFragment(range?.text)):ranges;
+  const selections=Object.fromEntries(Object.entries(record.selections||{}).map(([key,ranges])=>[
+   key,Array.isArray(ranges)?filterRanges(ranges):ranges
+  ]));
+  // Keep the director's source records untouched. Only this derived view is
+  // used when library appearance is inserted into the final image prompt.
+  finalRecords.set(id,{
+   ...record,
+   base:withoutDirectorHeight(record.base),
+   ranges:filterRanges(record.ranges||[]),
+   selections
+  });
+ }
+ return finalRecords;
+}
+
 export function insertVisibleAppearance(prompt,records,{headOnly=false}={}){
  const missingPreset=new Set();
  // The director sometimes emits [[NESS_VIS:known_id]] without its view.
@@ -185,7 +229,7 @@ export function insertVisibleAppearance(prompt,records,{headOnly=false}={}){
   const candidates=ids.filter(([id,r])=>!seen.has(id)&&identityMatch(body,r));
   if(candidates.length!==1)return whole;
   const [id,record]=candidates[0];
-  const base=String(record.base).trim().replace(record.appearanceFormat==='prose'?/[.,;!?\s]+$/:/[;,\s]+$/,'');
+  const base=String(record.base).trim().replace(record.appearanceFormat==='prose'?/[.,;!?\s]+$/:/[;,\s]+$/);
   if(!base||body.includes(base))return whole;
   const matched=identityMatch(body,record);
   if(!matched)return whole;
