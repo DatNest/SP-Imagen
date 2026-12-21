@@ -18,7 +18,7 @@ import { pageTextEnabled, verifyTextlessImagePrompt } from './page-text-mode.js'
 import { createSpImagenProgress } from './progress-ui.js';
 import { savePostDraft, readPostDraft, discardPostDraft, clearDraftsForOtherPost, postFingerprint } from './post-drafts.js';
 import { rememberPostPrompts } from './post-prompt-state.js';
-import { normalizeAppearanceRules, normalizeAppearanceRanges, normalizeAppearanceSelections, appearanceVisibilityInstruction, insertVisibleAppearance, hasConfiguredAppearanceViews, resolveScrapbookAppearance } from './appearance-visibility.js';
+import { normalizeAppearanceRules, normalizeAppearanceRanges, normalizeAppearanceSelections, appearanceVisibilityInstruction, insertVisibleAppearance, createFinalAppearanceVisibility, hasConfiguredAppearanceViews, resolveScrapbookAppearance } from './appearance-visibility.js';
 import { hasSkinSelections, skinAppearanceInstruction, insertSkinAppearance } from './appearance-board.js';
 import { prepareBodyAppearance } from './legacy-body-migration.js';
 import { withAutoRegionAssignments } from './appearance-mode-state.js';
@@ -2727,11 +2727,14 @@ if(npcLanguage&&!experimental){
 }
 if(visibility.size && profile?.parser?.options?.includeCharacters!==false){
  const baseMarkerPrompt=config.prompt;
- if(scrapbook)config.prompt=insertVisibleAppearance(config.prompt,visibility,{headOnly:true});
+ // Keep the full library records for skin deduplication and director context.
+ // Height-free copies are used only for final NESS_VIS expansion.
+ const finalVisibility=createFinalAppearanceVisibility(visibility);
+ if(scrapbook)config.prompt=insertVisibleAppearance(config.prompt,finalVisibility,{headOnly:true});
  else{
  const warnings=[];
  config.prompt=insertSkinAppearance(config.prompt,visibility,baseMarkerPrompt,{warnings});
- config.prompt=insertVisibleAppearance(config.prompt,visibility);
+ config.prompt=insertVisibleAppearance(config.prompt,finalVisibility);
  if(warnings.length)config.appearanceWarnings=warnings;
  }
 }
