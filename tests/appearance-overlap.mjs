@@ -81,7 +81,7 @@ test('Height tags are kept out of final visibility expansion while body proporti
  const tags=parseBaseTags(base);
  const records=new Map([['example',{base,ranges:tags,selections:{full_front:tags},appearanceFormat:'tags'}]]);
  const result=insertVisibleAppearance('1girl | girl, Example, [[NESS_VIS:example:full_front]], shirt',records);
- assert.doesNotMatch(result,/180 cm|\\btall\\b|above-average height/);
+ assert.doesNotMatch(result,/180 cm|above-average height/);assert.ok(!result.split(/[,; ]+/).includes('tall'));
  assert.match(result,/long legs/);assert.match(result,/slim build/);assert.match(result,/blue eyes/);
 });
 
