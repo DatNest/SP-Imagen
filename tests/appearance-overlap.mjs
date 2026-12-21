@@ -89,7 +89,8 @@ test('Height tags are kept out of final visibility expansion while body proporti
 test('Height tags are filtered from base fallback and mixed numeric prose fragments',()=>{
  const base='height: 5\u00272\u0022, long legs, height is 158 cm, short stature, freckles;';
  const records=new Map([['example',{base,ranges:[],selections:{},appearanceFormat:'tags'}]]);
- const result=insertVisibleAppearance('1girl | girl, Example, [[NESS_VIS:example:full_front]], shirt',records);
+ const finalRecords=createFinalAppearanceVisibility(records);
+ const result=insertVisibleAppearance('1girl | girl, Example, [[NESS_VIS:example:full_front]], shirt',finalRecords);
  assert.doesNotMatch(result,/5\u00272\u0022|158 cm|short stature/);
  assert.match(result,/long legs/);assert.match(result,/freckles/);
 });
