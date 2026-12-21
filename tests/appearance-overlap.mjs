@@ -48,3 +48,29 @@ test('Same exact base and skin tag is injected once, without altering source dat
  assert.equal(result.match(/shoulder freckles/g).length,1);
  assert.match(result,/small scar/);assert.equal(JSON.stringify([...records]),before);
 });
+
+
+test('Open-skin fragments deduplicate across skin and regional sources despite invisible formatting',()=>{
+ const base='blue eyes, black hair;';
+ const record={base,ranges:[],selections:{},appearanceFormat:'tags',
+  skinTags:{tags:[{id:'skin',text:'shoulder freckles'}],selections:{upper_front:['skin']}},
+  regionTags:{upper_front:'shoulder freck\u200Bles'},
+  reviewCoverage:{upper:'uncovered',lower:'covered'}};
+ const records=new Map([['example',record]]);
+ const original='1girl | girl, Example, [[NESS_VIS:example:full_front]] [[NESS_SKIN:example:upper_front]], shirt';
+ const withSkin=insertSkinAppearance(original,records,original);
+ const result=insertVisibleAppearance(withSkin,records);
+ assert.equal(result.replace(/\\u200B/g,'').match(/shoulder freckles/g)?.length,1);
+});
+
+test('Open-skin tags match base appearance despite zero-width characters and trailing separators',()=>{
+ const base='skinTo\\u200BTAIL: long thick muscular tail;, blue eyes;';
+ const record={base,ranges:[],selections:{},appearanceFormat:'tags',
+  skinTags:{tags:[{id:'tail',text:'skinToTAIL: long thick muscular tail'}],selections:{upper_front:['tail']}},
+  regionTags:{},reviewCoverage:{upper:'uncovered',lower:'covered'}};
+ const records=new Map([['example',record]]);
+ const original='1girl | girl, Example, [[NESS_VIS:example:full_front]] [[NESS_SKIN:example:upper_front]], shirt';
+ const withSkin=insertSkinAppearance(original,records,original);
+ const result=insertVisibleAppearance(withSkin,records);
+ assert.equal(result.replace(/\\u200B/g,'').match(/skinToTAIL: long thick muscular tail/g)?.length,1);
+});
