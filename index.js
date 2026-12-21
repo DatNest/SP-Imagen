@@ -1933,7 +1933,7 @@ function drawQuickStyleList(){
         const title=document.createElement('strong');title.textContent=style.name;
         const detail=document.createElement('small');const p=style.preset;
         const model=p?.settings?.model;
-        detail.textContent=p?.provider==='universal'?'Универсальный API':p?.provider==='naistera'?'NAISTERA · '+(NAISTERA_MODELS[model]||model): (NOVELAI_MODELS[model]||'NovelAI')+' · '+(p?.settings?.mode==='furry'?'Furry':'Anime');
+        detail.textContent=state.imageProvider==='universal'?'Универсальный API':state.imageProvider==='naistera'?'NAISTERA · '+(p?.provider==='naistera'?(NAISTERA_MODELS[model]||model):'общие настройки'):(p?.provider==='novelai'?(NOVELAI_MODELS[model]||'NovelAI')+' · '+(p?.settings?.mode==='furry'?'Furry':'Anime'):'NovelAI · общие настройки');
         row.append(title,detail);
     }
 }
