@@ -60,7 +60,7 @@ test('Open-skin fragments deduplicate across skin and regional sources despite i
  const original='1girl | girl, Example, [[NESS_VIS:example:full_front]] [[NESS_SKIN:example:upper_front]], shirt';
  const withSkin=insertSkinAppearance(original,records,original);
  const result=insertVisibleAppearance(withSkin,records);
- assert.equal(result.replace(/\\u200B/g,'').match(/shoulder freckles/g)?.length,1);
+ assert.equal(result.replace(/\u200B/g,'').match(/shoulder freckles/g)?.length,1);
 });
 
 test('Open-skin tags match base appearance despite zero-width characters and trailing separators',()=>{
@@ -72,5 +72,5 @@ test('Open-skin tags match base appearance despite zero-width characters and tra
  const original='1girl | girl, Example, [[NESS_VIS:example:full_front]] [[NESS_SKIN:example:upper_front]], shirt';
  const withSkin=insertSkinAppearance(original,records,original);
  const result=insertVisibleAppearance(withSkin,records);
- assert.equal(result.replace(/\\u200B/g,'').match(/skinToTAIL: long thick muscular tail/g)?.length,1);
+ assert.equal(result.replace(/\u200B/g,'').match(/skinToTAIL: long thick muscular tail/g)?.length,1);
 });
