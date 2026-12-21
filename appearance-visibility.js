@@ -120,6 +120,190 @@ export function resolveScrapbookAppearance(name,appearance,records){
  if(/NESS_VIS\s*:/i.test(appearance))throw Error('Scrapbook: не удалось однозначно определить персонажа «'+name+'» по библиотеке.');
  return String(appearance||'').replace(/\[\[NESS_SKIN:[^\]\r\n]*\]\]/g,'').trim();
 }
+// Height is supplied separately to the structured director so it can describe
+// relative stature in the opening. Do not inject the same height tags again
+// when the final prompt expands a character's fixed appearance.
+function isDirectorHeightFragment(fragment){
+ let value=String(fragment||'').trim();
+ for(let i=0;i<8;i++){
+  const next=value.replace(/^\\s*(?:\\{([\\s\\S]*)\\}|\\[([\\s\\S]*)\\]|\\(([\\s\\S]*)\\)|[+-]?\\d+(?:\\.\\d+)?::([\\s\\S]*?)::)\\s*$/u,(_,a,b,c,d)=>(a??b??c??d).trim());
+  if(next===value)break;value=next;
+ }
+ const number='(?:\\d+(?:[.,]\\d+)?\\s*(?:centimet(?:er|re)s?|cm|см|met(?:er|re)s?|m|м)|\\d+\\s*(?:[\\u0027′’]|ft\\.?|feet)\\s*(?:\\d{1,2}\\s*(?:["″”]|in\\.?|inches?))?)';
+ const numeric=new RegExp('^(?:(?:height|рост)\\s*[:=]?\\s*)?'+number+'(?:\\s+(?:tall|in\\s+height))?[.!]?
+ const missingPreset=new Set();
+ // The director sometimes emits [[NESS_VIS:known_id]] without its view.
+ // Recover only this unambiguous omission. Never guess that a full-body,
+ // front, back, or face-specific view was actually visible.
+ const repaired=String(prompt||'').replace(/\[\[NESS_VIS:([a-z][a-z0-9_]*):?[ \t]*\]\]/g,(marker,id)=>{
+  if(!records.has(id))throw Error('Метка БАЗОВОЙ внешности с неизвестным ID «'+id+'»: персонаж не найден в подготовленной библиотеке.');
+  if(headOnly)return '[[NESS_VIS:'+id+':head]]';
+  missingPreset.add(id);
+  return '[[NESS_VIS:'+id+':full_front]]'; // Canonical syntax for validation only.
+ });
+ validateVisibilityMarkers(repaired,records);
+ const seen=new Set();
+ const result=repaired.replace(/([ \t]*,[ \t]*)?\[\[NESS_VIS:([a-z][a-z0-9_]*):([^\]\r\n]+)\]\]([ \t]*[,;])?/g,(_,before,id,spec,after)=>{
+  if(!records.has(id)||seen.has(id))throw Error('Некорректная метка ракурса для «'+id+'». Запусти режиссёра заново.');
+  seen.add(id);
+  if(spec!=='none'&&!Object.hasOwn(NESS_APPEARANCE_PRESETS,spec))throw Error('Режиссёр должен выбрать один ракурс для «'+id+'». Запусти генерацию заново.');
+  const {base,ranges=[],selections={},appearanceFormat='tags'}=records.get(id);
+  if(headOnly){
+   const head=visibleAppearanceRanges(ranges,'head',{...selections,[NESS_APPEARANCE_ALWAYS]:[]},true);
+   if(!head.length)throw Error('Scrapbook: у персонажа «'+(records.get(id).name||id)+'» не настроен ракурс «Голова целиком». Отметь теги головы в библиотеке.');
+   const text=withoutDirectorHeight(head.map(r=>r.text.trim()).filter(Boolean).map(x=>x.replace(/[,;]+$/,'')).join(appearanceFormat==='prose'?' ':', '));
+   return text?(before||'')+text+';':after||'';
+  }
+  if(spec==='none')return after||'';
+  const prose=appearanceFormat==='prose';
+  const useBase=missingPreset.has(id);
+  const view=useBase?[]:visibleAppearanceRanges(ranges,spec,selections,false);
+  const configured=hasConfiguredAppearanceViews({appearanceRanges:ranges,appearanceSelections:selections});
+  // Even when this particular preset has no selected tags, globally enabled
+  // "Always" tags still apply. A deliberately empty preset must NEVER cause
+  // the entire base description to leak into a close-up or detail view.
+  const fragments=!useBase&&(view.length||configured)
+   ? visibleAppearanceRanges(ranges,spec,selections,true).map(r=>r.text.trim()).filter(Boolean).filter(x=>!isDirectorHeightFragment(x))
+   : [];
+  // Missing view: there is no safe way to infer framing, so retain the exact
+  // original base. Skin-only characters without view tags also need the base.
+  const text=(useBase||!configured
+   ? withoutDirectorHeight(String(base||'').trim())
+   : prose?fragments.join(' '):fragments.map(x=>x.replace(/[,;]+$/,'')).join(', '))
+    .replace(prose?/[.,;!?\s]+$/:/[;,\s]+$/,'');
+  return text?(before||'')+text+';':after||'';
+ });
+ if(result.includes('[[NESS_VIS:'))throw Error('В промпте осталась неподставленная [[NESS_VIS]] базовой внешности. Проверь ID, выбранный ракурс и закрывающие скобки; это НЕ маркер одежды. NovelAI не запускался.');
+ if(missingPreset.size)console.warn('[SP Imagen] Отсутствует ракурс в NESS_VIS. Безопасно использована исходная внешность из библиотеки для: '+[...missingPreset].map(id=>records.get(id)?.name||id).join(', '));
+ // A director can accidentally omit a visibility marker. If a known library character
+ // is explicitly named at the start of its own section, use the base as a safe fallback
+ // rather than silently generating a generic look-alike. Never create a new character.
+ if(headOnly)return result;
+ const ids=[...records].filter(([id,record])=>!seen.has(id)&&String(record.base||'').trim());
+ if(!ids.length)return result;
+ const escapeRegex=value=>String(value).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+ const identityMatch=(body,record)=>{
+  const names=[record.promptName,record.name,...(record.aliases||[])]
+   .map(name=>String(name||'').trim()).filter(name=>name.length>=2).sort((a,b)=>b.length-a.length);
+  for(const name of names){
+   const matched=body.match(new RegExp('^[ \t]*'+escapeRegex(name)+'(?=[ \t]*[,;]|$)','iu'));
+   if(matched)return matched[0];
+  }
+  return '';
+ };
+ return result.replace(/(\|[ \t]*(?:girl|boy|cat|dog|other)[ \t]*,)([^|\n]*)/gi,(whole,prefix,body)=>{
+  const candidates=ids.filter(([id,r])=>!seen.has(id)&&identityMatch(body,r));
+  if(candidates.length!==1)return whole;
+  const [id,record]=candidates[0];
+  const base=String(record.base).trim().replace(record.appearanceFormat==='prose'?/[.,;!?\s]+$/:/[;,\s]+$/,'');
+  if(!base||body.includes(base))return whole;
+  const matched=identityMatch(body,record);
+  if(!matched)return whole;
+  seen.add(id);
+  // Keep the identity immediately after subject; appearance follows once.
+  return prefix+body.slice(0,matched.length)+', '+base+'; '+body.slice(matched.length).replace(/^[ \t]*[,;]?[ \t]*/,'');
+ });
+}
+
+
+// Empty selections are metadata, not usable appearance tags.
+export function hasConfiguredAppearanceViews(entry){
+ return Boolean(entry?.appearanceRanges?.length)||Object.entries(entry?.appearanceSelections||{}).some(([id,ranges])=>!id.startsWith('exclude_')&&id!=='inheritance_v1'&&Array.isArray(ranges)&&ranges.length>0);
+}
+,'iu');
+ if(numeric.test(value))return true;
+ const qualifier='(?:(?:slightly|noticeably|significantly|considerably|rather|quite|very|extremely|exceptionally|unusually|particularly|remarkably|somewhat)\\s+)?';
+ const descriptive=new RegExp('^(?:'+qualifier+'(?:(?:above|below)[ -]average[ -]height|average[ -]height|tall|short|taller|shorter)(?:\\s+than\\s+(?:others|average|most\\s+(?:people|others)))?(?:\\s+(?:adult\\s+)?(?:man|woman|male|female|person|character))?|(?:of\\s+)?(?:average|above[ -]average|below[ -]average|tall|short|medium)[ -](?:height|stature)|'+qualifier+'(?:tall|short)[ -]stature)
+ const missingPreset=new Set();
+ // The director sometimes emits [[NESS_VIS:known_id]] without its view.
+ // Recover only this unambiguous omission. Never guess that a full-body,
+ // front, back, or face-specific view was actually visible.
+ const repaired=String(prompt||'').replace(/\[\[NESS_VIS:([a-z][a-z0-9_]*):?[ \t]*\]\]/g,(marker,id)=>{
+  if(!records.has(id))throw Error('Метка БАЗОВОЙ внешности с неизвестным ID «'+id+'»: персонаж не найден в подготовленной библиотеке.');
+  if(headOnly)return '[[NESS_VIS:'+id+':head]]';
+  missingPreset.add(id);
+  return '[[NESS_VIS:'+id+':full_front]]'; // Canonical syntax for validation only.
+ });
+ validateVisibilityMarkers(repaired,records);
+ const seen=new Set();
+ const result=repaired.replace(/([ \t]*,[ \t]*)?\[\[NESS_VIS:([a-z][a-z0-9_]*):([^\]\r\n]+)\]\]([ \t]*[,;])?/g,(_,before,id,spec,after)=>{
+  if(!records.has(id)||seen.has(id))throw Error('Некорректная метка ракурса для «'+id+'». Запусти режиссёра заново.');
+  seen.add(id);
+  if(spec!=='none'&&!Object.hasOwn(NESS_APPEARANCE_PRESETS,spec))throw Error('Режиссёр должен выбрать один ракурс для «'+id+'». Запусти генерацию заново.');
+  const {base,ranges=[],selections={},appearanceFormat='tags'}=records.get(id);
+  if(headOnly){
+   const head=visibleAppearanceRanges(ranges,'head',{...selections,[NESS_APPEARANCE_ALWAYS]:[]},true);
+   if(!head.length)throw Error('Scrapbook: у персонажа «'+(records.get(id).name||id)+'» не настроен ракурс «Голова целиком». Отметь теги головы в библиотеке.');
+   const text=head.map(r=>r.text.trim()).filter(Boolean).map(x=>x.replace(/[,;]+$/,'')).join(appearanceFormat==='prose'?' ':', ');
+   return text?(before||'')+text+';':after||'';
+  }
+  if(spec==='none')return after||'';
+  const prose=appearanceFormat==='prose';
+  const useBase=missingPreset.has(id);
+  const view=useBase?[]:visibleAppearanceRanges(ranges,spec,selections,false);
+  const configured=hasConfiguredAppearanceViews({appearanceRanges:ranges,appearanceSelections:selections});
+  // Even when this particular preset has no selected tags, globally enabled
+  // "Always" tags still apply. A deliberately empty preset must NEVER cause
+  // the entire base description to leak into a close-up or detail view.
+  const fragments=!useBase&&(view.length||configured)
+   ? visibleAppearanceRanges(ranges,spec,selections,true).map(r=>r.text.trim()).filter(Boolean)
+   : [];
+  // Missing view: there is no safe way to infer framing, so retain the exact
+  // original base. Skin-only characters without view tags also need the base.
+  const text=(useBase||!configured
+   ? String(base||'').trim()
+   : prose?fragments.join(' '):fragments.map(x=>x.replace(/[,;]+$/,'')).join(', '))
+    .replace(prose?/[.,;!?\s]+$/:/[;,\s]+$/,'');
+  return text?(before||'')+text+';':after||'';
+ });
+ if(result.includes('[[NESS_VIS:'))throw Error('В промпте осталась неподставленная [[NESS_VIS]] базовой внешности. Проверь ID, выбранный ракурс и закрывающие скобки; это НЕ маркер одежды. NovelAI не запускался.');
+ if(missingPreset.size)console.warn('[SP Imagen] Отсутствует ракурс в NESS_VIS. Безопасно использована исходная внешность из библиотеки для: '+[...missingPreset].map(id=>records.get(id)?.name||id).join(', '));
+ // A director can accidentally omit a visibility marker. If a known library character
+ // is explicitly named at the start of its own section, use the base as a safe fallback
+ // rather than silently generating a generic look-alike. Never create a new character.
+ if(headOnly)return result;
+ const ids=[...records].filter(([id,record])=>!seen.has(id)&&String(record.base||'').trim());
+ if(!ids.length)return result;
+ const escapeRegex=value=>String(value).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+ const identityMatch=(body,record)=>{
+  const names=[record.promptName,record.name,...(record.aliases||[])]
+   .map(name=>String(name||'').trim()).filter(name=>name.length>=2).sort((a,b)=>b.length-a.length);
+  for(const name of names){
+   const matched=body.match(new RegExp('^[ \t]*'+escapeRegex(name)+'(?=[ \t]*[,;]|$)','iu'));
+   if(matched)return matched[0];
+  }
+  return '';
+ };
+ return result.replace(/(\|[ \t]*(?:girl|boy|cat|dog|other)[ \t]*,)([^|\n]*)/gi,(whole,prefix,body)=>{
+  const candidates=ids.filter(([id,r])=>!seen.has(id)&&identityMatch(body,r));
+  if(candidates.length!==1)return whole;
+  const [id,record]=candidates[0];
+  const base=String(record.base).trim().replace(record.appearanceFormat==='prose'?/[.,;!?\s]+$/:/[;,\s]+$/,'');
+  if(!base||body.includes(base))return whole;
+  const matched=identityMatch(body,record);
+  if(!matched)return whole;
+  seen.add(id);
+  // Keep the identity immediately after subject; appearance follows once.
+  return prefix+body.slice(0,matched.length)+', '+base+'; '+body.slice(matched.length).replace(/^[ \t]*[,;]?[ \t]*/,'');
+ });
+}
+
+
+// Empty selections are metadata, not usable appearance tags.
+export function hasConfiguredAppearanceViews(entry){
+ return Boolean(entry?.appearanceRanges?.length)||Object.entries(entry?.appearanceSelections||{}).some(([id,ranges])=>!id.startsWith('exclude_')&&id!=='inheritance_v1'&&Array.isArray(ranges)&&ranges.length>0);
+}
+,'iu');
+ const clean=value.replace(/^(?:height|stature)\\s*[:=]\\s*/iu,'');
+ if(descriptive.test(clean))return true;
+ const stated=new RegExp('(?:\\bheight\\s*(?:is|of|[:=])?\\s*|\\bstands?\\s+(?:at\\s+)?|(?:^|\\s)рост\\s*[:=]?\\s*)'+number+'(?![\\p{L}\\d])|'+number+'\\s+(?:tall|in\\s+height)\\b','iu');
+ if(stated.test(value))return true;
+ const prose=new RegExp('(?:\\b(?:is|of|has)\\s+|\\bheight\\s*[:=]\\s*)('+qualifier+'(?:(?:above|below)[ -]average[ -]height|average[ -]height|tall|short|taller\\s+than\\s+others|shorter\\s+than\\s+others))(?=\\s*(?:[.!?]?$|\\b(?:and|with|for)\\b))','iu');
+ return prose.test(value);
+}
+function withoutDirectorHeight(text){
+ return String(text||'').split(/(?<!\\d),|,(?!\\d)|[;\\r\\n]/u).filter(part=>!isDirectorHeightFragment(part)).join(', ');
+}
 export function insertVisibleAppearance(prompt,records,{headOnly=false}={}){
  const missingPreset=new Set();
  // The director sometimes emits [[NESS_VIS:known_id]] without its view.
