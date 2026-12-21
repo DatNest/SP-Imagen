@@ -78,9 +78,9 @@ export async function generateUniversalImage({settings: input,prompt,style='',as
     }
     if (/text\/plain/i.test(type)) {
         const raw=(await response.text()).trim();
-        const match=raw.match(/^data:(image\/[\\w.+-]+);base64,(.+)$/s);
+        const match=raw.match(/^data:(image\/[\w.+-]+);base64,(.+)$/s);
         const encoded=match?match[2]:raw;
-        if (/^[A-Za-z0-9+/=\\r\\n]+$/.test(encoded)) return {src:match?raw:'data:image/png;base64,'+encoded.replace(/\\s/g,''),seed:null,settings:s};
+        if (/^[A-Za-z0-9+/=\r\n]+$/.test(encoded)) return {src:match?raw:'data:image/png;base64,'+encoded.replace(/\s/g,''),seed:null,settings:s};
         throw new Error('API вернул текст вместо изображения.');
     }
     if (!/json/i.test(type)) throw new Error('API вернул неподдерживаемый тип ответа: '+type);
