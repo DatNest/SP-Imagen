@@ -74,3 +74,21 @@ test('Open-skin tags match base appearance despite zero-width characters and tra
  const result=insertVisibleAppearance(withSkin,records);
  assert.equal(result.replace(/\u200B/g,'').match(/skinToTAIL: long thick muscular tail/g)?.length,1);
 });
+
+
+test('Height tags are kept out of final visibility expansion while body proportions remain',()=>{
+ const base='180 cm, tall, above-average height, long legs, slim build, blue eyes;';
+ const tags=parseBaseTags(base);
+ const records=new Map([['example',{base,ranges:tags,selections:{full_front:tags},appearanceFormat:'tags'}]]);
+ const result=insertVisibleAppearance('1girl | girl, Example, [[NESS_VIS:example:full_front]], shirt',records);
+ assert.doesNotMatch(result,/180 cm|\\btall\\b|above-average height/);
+ assert.match(result,/long legs/);assert.match(result,/slim build/);assert.match(result,/blue eyes/);
+});
+
+test('Height tags are filtered from base fallback and mixed numeric prose fragments',()=>{
+ const base='height: 5\u00272\u0022, long legs, height is 158 cm, short stature, freckles;';
+ const records=new Map([['example',{base,ranges:[],selections:{},appearanceFormat:'tags'}]]);
+ const result=insertVisibleAppearance('1girl | girl, Example, [[NESS_VIS:example:full_front]], shirt',records);
+ assert.doesNotMatch(result,/5\u00272\u0022|158 cm|short stature/);
+ assert.match(result,/long legs/);assert.match(result,/freckles/);
+});
