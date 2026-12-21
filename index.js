@@ -1107,7 +1107,7 @@ function openTextApiSettings({ back = false } = {}) {
 }
 
 function openNovelAISettings({back=false,tab='connection'}={}){
-    const window=shell('SP Imagen · Настройки NovelAI','spi-connection-window spi-style-window spi-novelai-tabs',{back});
+    const window=shell('SP Imagen · Настройки генерации','spi-connection-window spi-style-window spi-novelai-tabs',{back});
     const tabs=document.createElement('div');tabs.className='spi-novelai-tabbar';tabs.setAttribute('role','tablist');
     const body=document.createElement('div');body.className='spi-novelai-tabbody';
     window.dialog.append(tabs,body);body.id='spi-novelai-tabpanel';body.setAttribute('role','tabpanel');
@@ -1153,14 +1153,10 @@ function renderUniversalApiConnection({dialog,close}) {
     const imageUrlPath=field('Путь к URL изображения','imageUrlPath','text','Например: data.0.url. Если заполнен, используется вместо base64.');
     const values=()=>({endpoint:endpoint.value.trim(),apiKey:apiKey.value.trim(),model:model.value.trim(),authHeader:authHeader.value,authPrefix:authPrefix.value,extraHeaders:extraHeaders.value,bodyTemplate:bodyTemplate.value,responsePath:responsePath.value.trim(),imageUrlPath:imageUrlPath.value.trim()});
     const initial=JSON.stringify(saved),dirty=()=>JSON.stringify(values())!==initial;
-    button('Проверить и сохранить',actions,async e=>{
-        const control=e.currentTarget;control.disabled=true;status.textContent='Отправляю тестовый запрос…';
-        try{
-            const next=normalizeUniversalApiSettings(values());
-            if(!next.endpoint||!next.apiKey||!next.model)throw Error('Заполни адрес API, ключ и модель.');
-            state.universalApi=next;saveSettings();
-            status.textContent='Настройки сохранены. Для проверки выполни обычную генерацию: тестовый запрос может расходовать средства API.';
-        }catch(error){status.textContent=String(error?.message||error);}finally{control.disabled=false;}
+    button('Сохранить настройки',actions,()=>{
+        const next=normalizeUniversalApiSettings(values());
+        if(!next.endpoint||!next.apiKey||!next.model){status.textContent='Заполни адрес API, ключ и модель.';return;}
+        state.universalApi=next;saveSettings();status.textContent='Настройки сохранены. Подключение проверяется обычным запросом генерации.';
     },true);
     button('Отмена',actions,close);
     button('Сохранить',actions,()=>{state.universalApi=normalizeUniversalApiSettings(values());saveSettings();status.textContent='Настройки сохранены.';},true);
@@ -1277,7 +1273,7 @@ function openStyleLibrary({ back = false, host = null } = {}) {
       if(p.provider==='novelai'){
        const controls=novelAIModelControls(v.model);presetModel.value=controls.model;effort.value=controls.effort;
        presetMode.value=v.mode||'anime';resolution.value=v.resolution||'normal';seed.value=v.seed??-1;quality.value=v.qualityPreset||'none';uc.value=v.ucPreset||'none';noise.value=v.noiseSchedule||'karras';variety.value=v.skipCfgAboveSigma||0;complexity.value=v.complexity||'none';transparent.checked=v.transparentBackground===true;
-      }else proxyModel.value=v.model;
+      }else if(p.provider==='naistera')proxyModel.value=v.model;
       steps.value=v.steps;cfg.value=v.cfgScale;rescale.value=v.cfgRescale;sampler.value=v.sampler;negative.value=v.negativePrompt||'';
       syncPresetFields();
     }
