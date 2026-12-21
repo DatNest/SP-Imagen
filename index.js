@@ -1400,15 +1400,15 @@ function openStyleLibrary({ back = false, host = null } = {}) {
     const savePreset=()=>{
       const style=current(),previous=style?.preset||presetFromSettings(rootSettings);
       const next=readPreset(previous),v=next.settings;
-      const errors=cfgValidationErrors(v);
-      if(!Number.isInteger(v.steps)||v.steps<1||v.steps>50)errors.push('Steps: 1–50.');
+      const errors=next.provider==='universal'?[]:cfgValidationErrors(v);
+      if(next.provider!=='universal'&&(!Number.isInteger(v.steps)||v.steps<1||v.steps>50))errors.push('Steps: 1–50.');
       if(next.provider==='novelai'&&(!Number.isFinite(v.skipCfgAboveSigma)||v.skipCfgAboveSigma<0))errors.push('Skip CFG sigma: неотрицательное число.');
       if(next.provider==='novelai'&&(!Number.isInteger(v.seed)||v.seed< -1||v.seed>4294967295))errors.push('Seed: -1 или до 4294967295.');
       if(errors.length){editorStatus.textContent=errors.join(' ');return;}
       if(style){style.preset=next;persist();}
       else{
        rootSettings.imageProvider=next.provider;
-       if(next.provider==='novelai')Object.assign(novelai,v);else rootSettings.naistera={...rootSettings.naistera,...v};
+       if(next.provider==='novelai')Object.assign(novelai,v);else if(next.provider==='naistera')rootSettings.naistera={...rootSettings.naistera,...v};else rootSettings.universalApi.aspectPolicy=v.aspectPolicy||'legacy';
        persist();
       }
       editorStatus.textContent='Настройки пресета сохранены.';
