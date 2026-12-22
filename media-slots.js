@@ -673,7 +673,10 @@ export async function installSpImagenMediaSlots(options) {
     const isDirty = () => promptArea.value !== initialPrompt || styleInput.value !== initialStyleText
       || String(chosenStyle.id || '') !== String(initialStyle.id || '')
       || String(chosenStyle.name || '') !== String(initialStyle.name || '');
-    rerun.addEventListener('click', async () => {
+    rerun.addEventListener('click', async event => {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
       if (previewOnly || guideDemo) {
         note.textContent = 'В обычном режиме появится новая версия картинки. Здесь это только пример, без генерации.';
         return;
