@@ -1,0 +1,338 @@
+// The photo wardrobe ("Гардероб"). Pure data rules: no DOM, no network, no SillyTavern globals.
+// An outfit is a list of separate garments, so one piece can be taken off without
+// rewriting a description. Worn outfits are stored per chat, the outfits themselves globally.
+import { characterNameKeys, normalizeCharacterName } from './character-identity.js';
+import { filterWardrobeForCoverage, wardrobeCoverage } from './wardrobe-state.js';
+import { OUTER, SHOES, WEAR_REQUEST, cleanPieceText, logName, readStory } from './wardrobe-story.js';
+export { cleanPieceText };
+
+export const CLOSET_FOLDER = 'sp-imagen-wardrobe';
+export const WORN_KEY = 'sp_imagen_closet';
+export const MAX_PIECES = 24;
+export const MAX_OUTFITS = 600;
+// The review window silently drops a wardrobe record longer than 1800 characters.
+const MAX_WORN_TEXT = 1700;
+
+export const CLOSET_SLOTS = Object.freeze({
+    outer: 'Верхняя одежда',
+    full: 'Платье, комбинезон',
+    top: 'Верх',
+    bottom: 'Низ',
+    under: 'Бельё, чулки',
+    shoes: 'Обувь',
+    head: 'Голова',
+    acc: 'Аксессуары',
+});
+export const CLOSET_TYPES = Object.freeze({
+    casual: 'Каждый день',
+    formal: 'Нарядное',
+    work: 'Работа, форма',
+    home: 'Дом и сон',
+    sport: 'Спорт',
+    beach: 'Пляж',
+    outer: 'На улицу',
+    costume: 'Костюм',
+    other: 'Другое',
+});
+
+const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const list = value => Array.isArray(value) ? value : [];
+const own = (object, key) => Object.hasOwn(object, key);
+export const closetId = (prefix = 'o') => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+export function normalizePiece(raw) {
+    if (!plain(raw)) return null;
+    const text = cleanPieceText(raw.text), label = cleanPieceText(raw.label);
+    if (!text && !label) return null;
+    return {
+        id: typeof raw.id === 'string' && raw.id ? raw.id : closetId('p'),
+        slot: own(CLOSET_SLOTS, raw.slot) ? raw.slot : 'acc',
+        text: text || label,
+        label: label || text,
+    };
+}
+
+export function normalizeOutfit(raw) {
+    if (!plain(raw) || typeof raw.id !== 'string' || !raw.id) return null;
+    const path = value => ownedClosetPath(value) ? String(value) : '';
+    return {
+        id: raw.id,
+        owner: typeof raw.owner === 'string' ? raw.owner : '',
+        ownerName: String(raw.ownerName || '').slice(0, 140),
+        name: String(raw.name || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Без названия',
+        type: own(CLOSET_TYPES, raw.type) ? raw.type : 'other',
+        photo: path(raw.photo),
+        // A shared outfit looks different on everyone, so try-on pictures are kept per person.
+        tryOns: Object.fromEntries(Object.entries(plain(raw.tryOns) ? raw.tryOns : {}).filter(([, file]) => ownedClosetPath(file))),
+        partial: raw.partial === true,
+        pieces: list(raw.pieces).map(normalizePiece).filter(Boolean).slice(0, MAX_PIECES),
+        createdAt: Number(raw.createdAt) || 0,
+        wornAt: Number(raw.wornAt) || 0,
+    };
+}
+
+export function defaultCloset() {
+    return {
+        version: 1,
+        outfits: [],
+        favourites: {},
+        // Pictures for the image service are opt-in: they cost input tokens and leave the computer.
+        options: { autoDescribe: true, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, track: 'marker' },
+        vision: { mode: 'director', profileId: '', endpoint: '', approvedOrigin: '', apiKey: '', model: '' },
+    };
+}
+
+/** Repairs in place, so references held by an open window stay valid. */
+export function ensureCloset(state) {
+    const base = defaultCloset();
+    if (!plain(state.closet)) state.closet = base;
+    const closet = state.closet;
+    closet.version = 1;
+    if (!Array.isArray(closet.outfits)) closet.outfits = [];
+    if (!plain(closet.favourites)) closet.favourites = {};
+    closet.options = { ...base.options, ...(plain(closet.options) ? closet.options : {}) };
+    if (!['closet', 'chat'].includes(closet.options.priority)) closet.options.priority = 'closet';
+    // How the condition of the clothes is followed: a hidden line of the model, the user's own info block, not at all.
+    if (!['marker', 'chat', 'off'].includes(closet.options.track)) closet.options.track = 'marker';
+    for (const key of ['autoDescribe', 'tellModel']) closet.options[key] = closet.options[key] !== false;
+    for (const key of ['sendPhotos', 'sendPortraits']) closet.options[key] = closet.options[key] === true;
+    closet.vision = { ...base.vision, ...(plain(closet.vision) ? closet.vision : {}) };
+    if (!['director', 'st', 'direct'].includes(closet.vision.mode)) closet.vision.mode = 'director';
+    return closet;
+}
+
+export function repairOutfits(closet) {
+    const seen = new Set();
+    closet.outfits = closet.outfits.map(normalizeOutfit).filter(item => item && !seen.has(item.id) && seen.add(item.id));
+    return closet;
+}
+
+// People -------------------------------------------------------------------
+
+const personKeys = person => new Set([person.name, ...list(person.aliases)].flatMap(characterNameKeys).filter(Boolean));
+export const looseOwnerKey = name => 'name:' + normalizeCharacterName(name);
+
+/**
+ * Everyone who may own clothes: library cards first, then people of the current chat
+ * who have no card yet, then owners who are neither (a deleted card must not hide outfits).
+ */
+export function closetPeople({ library = {}, present = [], outfits = [] } = {}) {
+    const people = [];
+    for (const [group, role] of [['personas', 'persona'], ['characters', 'character']])
+        for (const [id, entry] of Object.entries(library?.[group] || {})) {
+            if (!plain(entry) || !String(entry.name || '').trim()) continue;
+            people.push({
+                key: id, name: String(entry.name).trim(), role, icon: entry.libraryIconData || '',
+                aliases: [entry.promptName, ...list(entry.aliases)].filter(Boolean).map(String),
+                inLibrary: true, active: false,
+            });
+        }
+    // The name itself says more than an alias. Several cards with one name are all here: dressedPeople() picks one.
+    const match = name => {
+        const wanted = characterNameKeys(name), known = people.filter(person => person.inLibrary);
+        const exact = known.filter(person => normalizeCharacterName(person.name) === wanted[0]);
+        if (exact.length) return exact;
+        const found = known.filter(person => { const keys = personKeys(person); return wanted.some(key => keys.has(key)); });
+        return found.length === 1 ? found : [];
+    };
+    for (const item of list(present)) {
+        const name = String(item?.name || '').trim();
+        if (!normalizeCharacterName(name)) continue;
+        const known = match(name);
+        for (const person of known) { person.active = true; person.icon ||= item.icon || ''; }
+        if (known.length) continue;
+        if (!people.some(person => person.key === looseOwnerKey(name)))
+            people.push({ key: looseOwnerKey(name), name, role: item.role || 'character', icon: item.icon || '', aliases: [], inLibrary: false, active: true });
+    }
+    for (const outfit of list(outfits)) {
+        if (!outfit.owner || people.some(person => ownsOutfit(person, outfit))) continue;
+        people.push({ key: outfit.owner, name: outfit.ownerName || 'Без карточки', role: 'character', icon: '', aliases: [], inLibrary: false, active: false });
+    }
+    return people.map((person, index) => ({ person, index }))
+        .sort((a, b) => Number(b.person.active) - Number(a.person.active) || a.index - b.index)
+        .map(item => item.person);
+}
+
+/** A person without a card keeps their clothes after the card is created. */
+export function ownsOutfit(person, outfit) {
+    if (!outfit.owner) return false;
+    if (outfit.owner === person.key) return true;
+    return outfit.owner.startsWith('name:') && [...personKeys(person)].some(key => 'name:' + key === outfit.owner);
+}
+export const outfitsFor = (closet, person) => closet.outfits.filter(outfit => !outfit.owner || ownsOutfit(person, outfit));
+
+// Worn state ---------------------------------------------------------------
+
+const choiceKey = (worn, person) => plain(worn) ? [person.key, ...[...personKeys(person)].map(name => 'name:' + name)].find(key => own(worn, key)) : undefined;
+function storedChoice(worn, person) {
+    const key = choiceKey(worn, person);
+    return key === undefined ? undefined : worn[key];
+}
+
+/**
+ * null — nothing from the wardrobe. `auto` marks the favourite outfit nobody chose explicitly in this chat.
+ * story: { chat, follow, until } — the messages that may have changed the clothes since.
+ */
+export function wornOutfit(closet, worn, person, story = {}) {
+    const choice = storedChoice(worn, person);
+    const dressed = (outfit, entry, auto) => ({ outfit, auto, entry, ...readStory({ outfit, entry, names: [person.name, ...list(person.aliases)], ...story }) });
+    if (choice === null) return null;
+    if (choice !== undefined) {
+        const outfit = closet.outfits.find(item => item.id === choice?.id);
+        if (outfit) return dressed(outfit, choice, false);
+        // The outfit was deleted: fall through to the favourite, as in a chat without a choice.
+        // What the story did before that outfit was put on still does not concern anybody.
+    }
+    const at = plain(choice?.at) ? { off: [], at: choice.at } : null;
+    const id = storedChoice(closet.favourites, person);
+    const favourite = id && closet.outfits.find(item => item.id === id);
+    return favourite ? dressed(favourite, at && { id, ...at }, true) : null;
+}
+
+export function setWorn(worn, person, value) {
+    const next = plain(worn) ? { ...worn } : {};
+    for (const key of [...personKeys(person)].map(name => 'name:' + name)) delete next[key];
+    next[person.key] = value;
+    return next;
+}
+
+/** A garment touched by hand. The rest of the entry stays, a favourite becomes an explicit choice. */
+export function markWorn(wear, id, change, at) {
+    const entry = wear.entry || { id: wear.outfit.id, off: [] };
+    const now = { off: wear.off.has(id), note: wear.notes.get(id) || '' };
+    return { ...entry, marks: { ...(plain(entry.marks) ? entry.marks : {}), [id]: { ...now, ...change, at } } };
+}
+
+/** Garments that are on, each with its condition in `note`. Clothes from the story stand in for the outfit. */
+export const visiblePieces = wear => [
+    ...(wear.change ? wear.change.pieces : wear.outfit.pieces).filter(piece => !wear.off.has(piece.id)).map(piece => wear.notes.has(piece.id) ? { ...piece, note: wear.notes.get(piece.id) } : piece),
+    ...wear.extras,
+];
+/** The story dressed someone in clothes that hang on no hanger. No id and no photo: nothing to attach. */
+const storyOutfit = change => ({ id: '', name: 'Одежда из чата', partial: false, photo: '', tryOns: {}, pieces: change.pieces });
+
+/**
+ * Who is dressed right now. A favourite counts only for people who are really in the scene.
+ * `everyone`: the caller picks the people itself, as the phone does.
+ * `bare`: also people who have taken everything off, for the note to the role-play model.
+ */
+export function dressedPeople({ closet, worn, people, scene = '', everyone = false, bare = false, story = {} }) {
+    const text = ' ' + normalizeCharacterName(scene) + ' ';
+    const mentioned = person => [...personKeys(person)].some(key => key.length >= 2 && text.includes(' ' + key + ' '));
+    // Two cards with one name are one person for the scene: the one with a choice in this chat, then the one who is here.
+    const best = new Map(), keys = new Set(list(people).map(person => person.key)), byName = new Set(list(people).flatMap(person => characterNameKeys(person.name)));
+    for (const person of list(people)) {
+        const from = choiceKey(worn, person), name = normalizeCharacterName(person.name);
+        // An alias of this person is the real name of somebody else: the clothes were chosen for that one.
+        const alias = from !== undefined && from !== person.key ? from.slice('name:'.length) : '';
+        if (alias && !characterNameKeys(person.name).includes(alias) && (keys.has(from) || byName.has(alias))) continue;
+        const weight = (from !== undefined ? 4 : 0) + (person.active ? 2 : 0) + (choiceKey(closet.favourites, person) !== undefined ? 1 : 0);
+        if (weight > (best.get(name)?.weight ?? -1)) best.set(name, { person, weight });
+    }
+    const chosen = new Set([...best.values()].map(item => item.person));
+    const result = [];
+    for (const person of list(people)) {
+        if (!chosen.has(person)) continue;
+        const wear = wornOutfit(closet, worn, person, story);
+        // A persona that was switched off, or somebody who has left, keeps the clothes but not the place in the scene.
+        const guest = person.role === 'persona' || !person.inLibrary;
+        if (!wear || ((wear.auto || guest) && !everyone && !person.active && !mentioned(person))) continue;
+        const pieces = visiblePieces(wear);
+        // No pieces means "not described yet" or "everything taken off". Neither may
+        // become an explicit "no clothing" record: the chat stays the source then.
+        if (!pieces.length && !(bare && wear.outfit.pieces.length)) continue;
+        const outfit = wear.change ? storyOutfit(wear.change) : wear.outfit;
+        result.push({ person, outfit, pieces, auto: wear.auto, change: wear.change, off: outfit.pieces.filter(piece => wear.off.has(piece.id)) });
+    }
+    return result;
+}
+
+/** The condition stands in brackets, so commas inside it do not split the garment. */
+const pieceWords = piece => piece.note ? piece.text + ' (' + piece.note + ')' : piece.text;
+
+/** English garment phrases for the director, one comma-separated field per garment. */
+export function wornText(outfit, pieces, chatRecord) {
+    let text = '';
+    for (const piece of pieces) {
+        const next = text ? text + ', ' + pieceWords(piece) : pieceWords(piece);
+        if (next.length > MAX_WORN_TEXT) break;
+        text = next;
+    }
+    if (!outfit.partial) return text;
+    // Separate garments: the chat record keeps dressing everything they do not replace.
+    // A coat goes over the dress from the chat, a skirt replaces the trousers.
+    const nude = chatRecord === 'no clothing';
+    if (chatRecord && !nude) {
+        const has = slot => pieces.some(piece => piece.slot === slot);
+        const rest = filterWardrobeForCoverage(chatRecord, {
+            upper: has('top') || has('full') ? 'uncovered' : 'covered',
+            lower: has('bottom') || has('full') ? 'uncovered' : 'covered',
+        }).split(',').filter(part => part.trim() && !(has('shoes') && SHOES.test(part)) && !(has('outer') && OUTER.test(part))).join(',').trim();
+        const joined = rest ? text + ', ' + rest : text;
+        if (joined.length <= MAX_WORN_TEXT) text = joined;
+    }
+    if (nude) return text;
+    // Nothing is known about the other half. Say so, instead of letting it read as bare skin.
+    const covered = wardrobeCoverage(text);
+    if (covered.upper === 'uncovered') text += ', simple matching top';
+    if (covered.lower === 'uncovered') text += ', simple matching bottoms';
+    return text;
+}
+
+/** A jacket alone says nothing about the trousers: such a photo is a separate garment, not an outfit. */
+export function looksPartial(type, pieces) {
+    if (type === 'beach' || pieces.some(piece => piece.slot === 'under')) return false;
+    const covered = wardrobeCoverage(pieces.map(piece => piece.text).join(', '));
+    return covered.upper === 'uncovered' || covered.lower === 'uncovered';
+}
+
+/**
+ * Puts the worn outfits into the wardrobe map that already holds the chat and card records.
+ * `keepRecords`: also return the replaced records, the condition of the clothes is read from them.
+ */
+export function applyClosetToWardrobe(wardrobe, dressed, { priority = 'closet', canonical = name => name, keepRecords = false } = {}) {
+    const used = [];
+    for (const { person, outfit, pieces } of dressed) {
+        const name = canonical(person.name);
+        const record = wardrobe.get(name);
+        if (priority === 'chat' && record !== undefined) continue;
+        wardrobe.set(name, wornText(outfit, pieces, record));
+        used.push({ name, outfit: outfit.name, ...(keepRecords && record && record !== 'no clothing' ? { record } : {}) });
+    }
+    return used;
+}
+
+/**
+ * A short note for the role-play model. Empty when nobody is dressed from the wardrobe.
+ * `log`: also ask for a hidden line whenever the story changes these clothes.
+ */
+export function closetNote(dressed, { log = false } = {}) {
+    if (!dressed.length) return '';
+    const words = piece => logName(piece.label) + (piece.note ? ' (' + piece.note + ')' : '');
+    return '[Current clothing, chosen by the user. Keep it consistent; it changes only when the story changes it.\n'
+        + dressed.map(({ person, outfit, pieces, off = [] }) => logName(person.name) + (!pieces.length ? ' has taken everything off' : (outfit.partial ? ' has on, among other clothes: ' : ' is wearing: ')
+            + pieces.map(words).join(', ')) + (log && off.length ? '; not worn now: ' + off.map(words).join(', ') : '')).join('\n')
+        + (log ? '\n\n' + WEAR_REQUEST : '') + ']';
+}
+
+// Files --------------------------------------------------------------------
+
+export const outfitFiles = outfit => [outfit.photo, ...Object.values(outfit.tryOns || {})].filter(Boolean);
+
+/** Only files this module has written itself may ever be deleted. */
+export function ownedClosetPath(source) {
+    if (typeof source !== 'string') return null;
+    const path = source.trim().replace(/^\/+/, '');
+    return /^user\/images\/sp-imagen-wardrobe\/wear_[a-z\d]{6,40}\.(?:png|webp|jpe?g)$/i.test(path) ? path : null;
+}
+
+// Try-on -------------------------------------------------------------------
+
+export function tryOnPrompt({ entry, outfit, pieces }) {
+    const subject = /^(?:girl|boy|cat|dog|other)$/i.test(String(entry?.subject || '').trim()) ? entry.subject.trim().toLowerCase() : '';
+    const appearance = String(entry?.base || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/[\s,]+$/, '').trim();
+    const clothes = wornText({ ...outfit, partial: false }, pieces);
+    return 'solo, ' + (subject && subject !== 'other' ? '1' + subject + ', ' : '')
+        + 'full body, standing, looking at viewer, simple background | '
+        + [subject || 'other', appearance, clothes].filter(Boolean).join(', ');
+}

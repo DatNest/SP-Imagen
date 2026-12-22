@@ -65,13 +65,13 @@ test('Unified settings has two real tabs, one menu entry and matching guide targ
  const src=readFileSync(new URL('../index.js',import.meta.url),'utf8'),guide=readFileSync(new URL('../onboarding.js',import.meta.url),'utf8');
  assert.match(src,/\['connection','Подключение'\],\['styles','Стили'\]/);
  assert.equal((src.match(/hubMenuAction\(tools,\{id:'novelai',title:'Настройки NovelAI'/g)||[]).length,1);
- assert.doesNotMatch(src,/hubMenuAction\([^,]+,\{id:'styles'/);
+ assert.match(src,/hubMenuAction\(main,\{id:'styles'.*openNovelAISettings\(\{back:true,tab:'styles'\}\)/);
  assert.doesNotMatch(src,/button\('Стили', body/);
  assert.match(src,/openStyleLibrary\(\{host:\{dialog:body,closed:window.closed\}\}\)/);
  const connection=src.slice(src.indexOf('function renderNovelAIConnection'),src.indexOf('function openStyleLibrary'));
  assert.doesNotMatch(connection,/presetFromSettings|CFG scale|Sampler|Effort|Model|negativePrompt/);
  assert.match(connection,/root\.novelai\.apiKey=token\.value\.trim\(\)/);
- assert.doesNotMatch(guide,/data-spi-action="styles"/);
+ assert.match(guide,/data-spi-action="styles"/);
  assert.match(guide,/selector:'\.spi-novelai-tabbar'/);
  assert.match(guide,/selector:'\.spi-quick-style-setting'/);
  assert.match(src,/classList\.add\('spi-quick-style-setting'\)/);

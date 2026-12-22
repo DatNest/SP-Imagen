@@ -77,7 +77,7 @@ test('Phone-only default is a shipped director and never a post menu/gallery pro
  assert.match(phoneDirectorPrompt('9:16'),/aspect_ratio "9:16"/);
  for(const phrase of ['photographer','recipient','Stick','Memes','Catalog item','characters: []','NESS_VIS','exact supplied caption'])assert.ok(p.directorPrompt.toLowerCase().includes(phrase.toLowerCase()),phrase);
  const src=readFileSync(new URL('../index.js',import.meta.url),'utf8');
- assert.match(src,/phoneLabel\.textContent='Только телефон'/);
+ assert.match(src,/phoneLabel\.textContent='[^']*телефона'/);
  assert.match(src,/area\.value=phoneDirectorPrompt\(\)/);
 });
 test('Phone default sends its own asset prompt, not Snapshot chronology; neutral facade avoids forced Booru',async()=>{

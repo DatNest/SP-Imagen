@@ -91,7 +91,7 @@ function libraryRecords(master,scene,enabled){
  return {records,lines};
 }
 function abortCheck(signal){if(signal?.aborted)throw signal.reason||new DOMException('Отменено','AbortError');}
-export function createPhoneConnect({getState,getContext,readLibrary,generateText,generateImage,persistImage,readWardrobe}){
+export function createPhoneConnect({getState,getContext,readLibrary,generateText,generateImage,persistImage,readWardrobe,closetLooks=()=>[]}){
  let tail=Promise.resolve();
  async function previewWardrobe({scene='',subjects=[]}={}){
   const origin=getContext(),chat=origin.chat,chatId=origin.chatId,endIndex=chat.length-1;
@@ -153,6 +153,8 @@ export function createPhoneConnect({getState,getContext,readLibrary,generateText
     ensure();
     const parsed=structured?parseExperimentalDirector(raw,{kind:profile.kind,includeText:!scrapbook,resolveSubject:(actor,index)=>resolvePhoneSubject(actor,index,records),...(wardrobe.length?{transformWardrobe:(name,wear)=>resolvePhoneWardrobe(wardrobe,name,wear,wardrobeMode)}:{}),...(scrapbook?{resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,records)}:{})}):parseImageHtml(raw);
     const config={...parsed.config,aspect_ratio:ratio,kind:profile.id,structuredDirector:structured,spImagenDirect:snapshot};
+    const looks=wardrobe.length?closetLooks(wardrobe.map(row=>[row.name,row.outfit])):[];
+    if(looks.length)config.spImagenLooks=looks;
     validateImagePromptLayout(config.prompt,profile.kind);
     if(!structured)config.prompt=normalizeImagePrompt(config.prompt);
     const markerPrompt=config.prompt;

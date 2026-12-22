@@ -1,0 +1,131 @@
+// Turning a clothing photo into separate garments with a vision-capable text model.
+// The photo goes only to the connection the user picked; nothing is retried automatically.
+import { normalizeTextApiSettings, generateTextCompletion } from './text-api.js';
+import { CLOSET_SLOTS, CLOSET_TYPES, MAX_PIECES, cleanPieceText, normalizePiece, looksPartial } from './wardrobe-closet.js';
+
+export const VISION_PROMPT = [
+    'You catalogue clothes for an illustrator. Look at the image and list every garment, shoe and accessory that is clearly visible.',
+    'Describe only the clothes. Ignore the person, face, hair, body, pose, background, watermarks and any text in the image.',
+    'If several people are shown, describe the most prominent one. Never guess garments hidden by the frame or by other clothes.',
+    'Return one JSON object and nothing else:',
+    '{"name":"short outfit name in Russian, 2-4 words","type":"casual","complete":true,"items":[{"slot":"top","en":"oversized cream cable-knit sweater with wide turtleneck","ru":"кремовый свитер крупной вязки"}]}',
+    'type: one of ' + Object.keys(CLOSET_TYPES).join(', ') + '.',
+    'complete: true when the image shows a whole outfit, false when it shows only separate garments (for example just a jacket or just shoes).',
+    'slot: one of ' + Object.keys(CLOSET_SLOTS).join(', ') + '. outer = coats and jackets; full = dresses, jumpsuits, one-piece swimsuits; under = underwear, tights, stockings, socks; head = hats and hair accessories; acc = everything else.',
+    'en: one compact English phrase per garment, starting with fit and exact colour, then fabric, pattern, cut and distinctive details. Name the garment itself (shirt, skirt, boots). No commas, no sentences.',
+    'ru: the same garment in Russian, 2-6 words.',
+    'Order items from the outermost and largest to the smallest. At most 14 items.',
+].join('\n');
+
+export function visionMessages(imageDataUrl, hint = '') {
+    const note = String(hint || '').trim();
+    return [{
+        role: 'user',
+        content: [
+            { type: 'text', text: VISION_PROMPT + (note ? '\nThe user adds: ' + note.slice(0, 400) : '') },
+            { type: 'image_url', image_url: { url: imageDataUrl } },
+        ],
+    }];
+}
+
+function jsonCandidates(raw) {
+    const text = String(raw || '').replace(/<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?\s*>/gi, ' ');
+    const out = [];
+    // Balanced objects, longest first: a model may add a preface with its own braces.
+    for (let start = text.indexOf('{'); start >= 0 && out.length < 20; start = text.indexOf('{', start + 1)) {
+        let depth = 0, quoted = false;
+        for (let i = start; i < text.length; i++) {
+            const char = text[i];
+            if (quoted) { if (char === '\\') i++; else if (char === '"') quoted = false; continue; }
+            if (char === '"') quoted = true;
+            else if (char === '{') depth++;
+            else if (char === '}' && --depth === 0) { out.push(text.slice(start, i + 1)); break; }
+        }
+    }
+    return out.sort((a, b) => b.length - a.length);
+}
+
+/** Returns {name,type,partial,pieces} or throws a message that is safe to show. */
+export function parseVisionOutfit(raw) {
+    for (const candidate of jsonCandidates(raw)) {
+        let data;
+        try { data = JSON.parse(candidate.replace(/,\s*([}\]])/g, '$1')); } catch { continue; }
+        if (!data || !Array.isArray(data.items)) continue;
+        const seen = new Set(), pieces = [];
+        for (const item of data.items) {
+            const slot = String(item?.slot || '').trim().toLowerCase();
+            const piece = normalizePiece({
+                slot, text: cleanPieceText(String(item?.en || '').replace(/[,;]+/g, ' ')), label: item?.ru,
+            });
+            const key = piece?.text.toLowerCase();
+            if (!piece || seen.has(key)) continue;
+            seen.add(key); pieces.push(piece);
+            if (pieces.length >= MAX_PIECES) break;
+        }
+        if (!pieces.length) throw new Error('Модель не нашла на фото одежды. Попробуй другой кадр или добавь вещи вручную.');
+        const type = String(data.type || '').trim().toLowerCase();
+        const kind = Object.hasOwn(CLOSET_TYPES, type) ? type : 'other';
+        return {
+            name: String(data.name || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+            type: kind,
+            partial: data.complete === false || looksPartial(kind, pieces),
+            pieces,
+        };
+    }
+    const answer = String(raw || '').replace(/\s+/g, ' ').trim();
+    throw new Error('Модель ответила не списком вещей' + (answer ? ': «' + answer.slice(0, 140) + (answer.length > 140 ? '…' : '') + '»' : '') + '. Проверь, что она умеет смотреть картинки.');
+}
+
+/** The request settings for a photo: the director's own model or a separate connection. */
+export function visionSettings(vision, textApi) {
+    const base = normalizeTextApiSettings(textApi);
+    // These options belong to the director's text format and can break a picture request.
+    const quiet = { streaming: false, jsonMode: false, jailbreak: false, maxTokens: Math.min(base.maxTokens, 8000) };
+    if (vision?.mode === 'st') return normalizeTextApiSettings({ ...quiet, mode: 'st', profileId: vision.profileId });
+    if (vision?.mode === 'direct') return normalizeTextApiSettings({
+        ...quiet, mode: 'direct', endpoint: vision.endpoint, approvedOrigin: vision.approvedOrigin, apiKey: vision.apiKey, model: vision.model,
+    });
+    return { ...base, ...quiet };
+}
+
+export function visionReady(settings) {
+    return settings.mode === 'st' ? Boolean(settings.profileId) : Boolean(settings.endpoint && settings.apiKey && settings.model);
+}
+
+export async function describeClothes({ imageDataUrl, hint = '', vision, textApi, context, signal, generate = generateTextCompletion }) {
+    const settings = visionSettings(vision, textApi);
+    if (!visionReady(settings)) throw new Error('Не выбрано, какая модель смотрит на фото. Открой настройки гардероба.');
+    if (settings.mode === 'st') {
+        const service = context?.ConnectionManagerRequestService;
+        const kind = (() => { try { return service?.validateProfile?.(service.getProfile(settings.profileId))?.selected; } catch { return undefined; } })();
+        if (kind && kind !== 'openai') throw new Error('Этот профиль работает с обычным текстом и не принимает картинки. Выбери профиль Chat Completion.');
+    }
+    let answer;
+    try { answer = await generate(settings, visionMessages(imageDataUrl, hint), signal, context); }
+    catch (error) {
+        if (signal?.aborted) throw error;
+        // SillyTavern hides the provider's reason in `cause`.
+        const reason = String(error?.cause?.message || error?.message || error).slice(0, 260);
+        const blind = /HTTP (?:400|404|415|422)\b|Bad Request|API request failed/.test(reason) ? ' Скорее всего, эта модель не принимает картинки: выбери другую в настройках гардероба.' : '';
+        throw new Error('Модель не посмотрела фото: ' + reason + blind, { cause: error });
+    }
+    return parseVisionOutfit(answer);
+}
+
+export const needsTranslation = pieces => pieces.some(piece => /\p{Script=Cyrillic}/u.test(piece.text));
+
+/** The image model reads English. Hand-written garments are translated once, before a try-on. */
+export async function translatePieces({ pieces, textApi, context, signal, generate = generateTextCompletion }) {
+    const settings = visionSettings(null, textApi);
+    if (!visionReady(settings)) throw new Error('Вещи записаны по-русски, а художник понимает английский. Подключи текстовую модель в настройках SP Imagen или впиши перевод вручную.');
+    const answer = String(await generate(settings, [{
+        role: 'user',
+        content: 'Translate each garment into one compact English phrase for an illustrator. Keep every detail, add nothing, no commas inside a phrase. '
+            + 'Return only a JSON array of strings in the same order.\n' + JSON.stringify(pieces.map(piece => piece.text)),
+    }], signal, context));
+    let list = null;
+    try { list = JSON.parse(answer.slice(answer.indexOf('['), answer.lastIndexOf(']') + 1)); } catch { /* reported below */ }
+    if (!Array.isArray(list) || list.length !== pieces.length || list.some(text => typeof text !== 'string' || !cleanPieceText(text)))
+        throw new Error('Не получилось перевести вещи на английский. Попробуй ещё раз или впиши перевод вручную.');
+    return pieces.map((piece, index) => ({ ...piece, text: cleanPieceText(list[index].replace(/[,;]+/g, ' ')) }));
+}

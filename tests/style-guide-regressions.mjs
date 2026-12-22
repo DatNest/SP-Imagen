@@ -5,12 +5,39 @@ import {resolveImageStyle,NO_IMAGE_STYLE} from '../image-style-selection.js';
 import {defaultNovelAISettings,generateNovelAI,normalizeNovelAISettings,NOVELAI_MODEL_CHOICES,QUALITY_PRESETS,UC_PRESETS,ASPECT_POLICIES,V5_FULL_MODEL,MEDIUM_MODEL,NOVELAI_SAMPLERS,novelAIModelControls,novelAIModelFromControls,cfgValidationErrors} from '../novelai.js';
 import {NAISTERA_MODELS,normalizeNaisteraSettings} from '../naistera.js';
 import {normalizeStylePresets,presetFromSettings} from '../generation-presets.js';
-import {makeGuideSteps} from '../onboarding.js';
+import {guideRoutes,makeGuideSteps} from '../onboarding.js';
 import {readableNessColor} from '../theme-runtime.js';
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const oldStyle={id:'old',name:'Старый',value:'old ink drawing'};
 const latestStyle={id:'new',name:'Акварель',value:'warm watercolor, textured paper'};
+
+test('The guide shows the wardrobe, all pictures, the file switch and the styles row, and every view it opens is handled',()=>{
+ const steps=makeGuideSteps(true),index=read('index.js'),has=(view,part)=>steps.some(s=>s.view===view&&s.selector?.includes(part));
+ assert.ok(has('home','.sph-route')&&has('home','data-spi-action="styles"')&&has('home','data-spi-action="wardrobe"')&&has('home','.sph-pictures'));
+ for(const part of ['.spw-add','.spw-mirror','.spw-gear'])assert.ok(has('wardrobe',part)&&read('wardrobe-window.js').includes(part.slice(1)),part);
+ assert.ok(has('pictures','.spi-pictures')&&has('settings','data-spi-clean-files'));
+ assert.match(index,/else if \(view === 'wardrobe'\) void wardrobe\.open\(\)/);
+ assert.match(index,/else if \(view === 'pictures'\) pictures\.open\(\)/);
+ assert.match(index,/dataset\.spiCleanFiles=''/);
+ assert.equal(steps.at(-1).view,'finish');
+});
+
+test('The guide offers a quick start, separate sections and everything; no step is lost between them',()=>{
+ for(const known of [true,false]){
+  const steps=makeGuideSteps(known),routes=guideRoutes(steps),by=id=>routes.find(r=>r.id===id).steps;
+  assert.deepEqual(routes.map(r=>r.id),['quick','models','library','wardrobe','styles','profiles','post','pictures','phone','all']);
+  const sections=routes.filter(r=>!['quick','all'].includes(r.id)).flatMap(r=>r.steps);
+  assert.deepEqual(by('all'),steps);
+  assert.deepEqual(new Set(sections),new Set(steps.filter(s=>s.title!=='Познакомимся с SP Imagen'&&s.view!=='finish')));
+  assert.equal(new Set(sections).size,sections.length);
+  assert.ok(routes.every(r=>r.steps.length>=3));
+  assert.ok(by('quick').length<=12&&by('quick').at(-1).view==='finish');
+  // The menu under the star opens by a real press, so the star comes right before the formats.
+  const views=by('quick').map(s=>s.view);assert.equal(views.indexOf('post-formats'),views.indexOf('post-star')+1);
+  assert.equal(by('post')[0].view,'post-star');
+ }
+});
 
 test('An ordinary ↻ repeat takes the current active global style, not the saved snapshot style',()=>{
  const selected=resolveImageStyle({activeStyle:latestStyle,snapshotStyle:oldStyle,useActiveStyle:true});
@@ -448,10 +475,10 @@ test('Hub redesign retains real navigation actions, guide anchors and all settin
  const document={createElement:tag=>new Node(tag),createElementNS:(ns,tag)=>new Node(tag),createTextNode:text=>({textContent:text})};
  const events=[],dialog=new Node('dialog'),overlay=new Node('overlay'),heading=new Node('h2'),backButton=new Node('button');
  const run= new Function('document','events','dialog','overlay','heading','backButton',
- 'let activeHub=null,hubChildOpen=false;const migratePreviousChatData=()=>{},shell=()=>({overlay,dialog,heading,backButton,close(){},setCollapsed(){}}),button=(label,parent,action)=>{const n=document.createElement("button");n.click=action;parent.append(n);return n;},hasNew=()=>true,applyNessTheme=()=>events.push("theme"),loadNessTheme=()=>null,activeNessThemeForEditor=()=>({}),openPromptCenter=()=>events.push("profiles"),openAllCodePrompts=()=>events.push("all"),openLastPrompt=()=>events.push("last"),openLibrary=()=>events.push("library"),getRuntime=()=>Promise.resolve({openSettings:()=>events.push("generation")}),openTextApiSettings=()=>events.push("text"),openNovelAISettings=()=>events.push("novelai"),launchQuickGuide=()=>events.push("guide");'+body+';openHub();');
+ 'const decorateHub=()=>{},addPictureFilesSwitch=()=>{};let activeHub=null,hubChildOpen=false;const migratePreviousChatData=()=>{},shell=()=>({overlay,dialog,heading,backButton,close(){},setCollapsed(){}}),button=(label,parent,action)=>{const n=document.createElement("button");n.click=action;parent.append(n);return n;},hasNew=()=>true,applyNessTheme=()=>events.push("theme"),loadNessTheme=()=>null,activeNessThemeForEditor=()=>({}),openPromptCenter=()=>events.push("profiles"),openAllCodePrompts=()=>events.push("all"),openLastPrompt=()=>events.push("last"),openLibrary=()=>events.push("library"),getRuntime=()=>Promise.resolve({openSettings:()=>events.push("generation")}),openTextApiSettings=()=>events.push("text"),openNovelAISettings=()=>events.push("novelai"),launchQuickGuide=()=>events.push("guide");'+body+';openHub();');
  run(document,events,dialog,overlay,heading,backButton);
  const walk=n=>[n,...(n.children||[]).flatMap(walk)],find=id=>walk(dialog).find(n=>n.dataset?.spiAction===id);
- assert.deepEqual(['prompts','library','settings','all-prompts','last-prompt'].map(id=>!!find(id)),[true,true,true,true,true]);
+ assert.deepEqual(['prompts','styles','library','settings','all-prompts','last-prompt'].map(id=>!!find(id)),[true,true,true,true,true,true]);
  assert.equal(find('prompts').dataset.spiPrompts,'');
  find('prompts').click();find('all-prompts').click();find('last-prompt').click();find('settings').click();
  assert.deepEqual(['generation','text-api','novelai','connect'].map(id=>!!find(id)),[true,true,true,true]);

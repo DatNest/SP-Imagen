@@ -4,8 +4,10 @@ import { readPostDraft, discardPostDraft, subscribePostDraftChanges } from './po
 import { collectPostPrompts } from './post-prompt-state.js';
 import { openExplanation } from './onboarding.js';
 import { getRequestHeaders } from '../../../../script.js';
-import { spImagenOwnedImagePath, isReferencedInCurrentChat, deleteSpImagenOwnedFile } from './gallery-file-cleanup.js';
+import { spImagenOwnedImagePath, isReferencedInCurrentChat, deleteSpImagenOwnedFile, chatPictures, forgetPicture } from './gallery-file-cleanup.js';
+import { createPostPictureCleanup, picturesInOtherChats } from './post-picture-cleanup.js';
 import { isLocalGalleryImage } from './security-network.js';
+import { followShape, formatGlyph, FORMAT_HINTS } from './studio-view.js';
 export async function installSpImagenMediaSlots(options) {
   'use strict';
   const { getExtension } = options || {};
@@ -141,13 +143,13 @@ export async function installSpImagenMediaSlots(options) {
       position: fixed !important;
       inset: var(--ms-top, 0px) auto auto var(--ms-left, 0px) !important;
       z-index: 2147482000 !important;
-      inline-size: min(15em, var(--ms-max-width));
+      inline-size: min(340px, var(--ms-max-width));
       max-block-size: var(--ms-max-height);
       overflow: auto;
       overscroll-behavior: contain;
-      padding: .25em;
+      padding: 6px;
       border: 1px solid var(--ms-line);
-      border-radius: .6em;
+      border-radius: 15px;
       background: var(--ms-panel);
       backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px));
       box-shadow: 0 4px 16px color-mix(in srgb, var(--SmartThemeShadowColor, CanvasText), transparent 70%);
@@ -273,6 +275,24 @@ export async function installSpImagenMediaSlots(options) {
       text-align: center;
     }
     .image-viewer-close:hover { background: rgba(18,14,18,.95); }
+    .has-tools { grid-template-rows: minmax(0,1fr) auto; gap: 10px; }
+    .has-tools .image-viewer-stage .image-viewer-image { max-block-size: calc(100dvh - 104px); min-inline-size: 200px; min-block-size: 120px; color: #fff; font: 500 15px/1.5 system-ui,sans-serif; }
+    .image-viewer-arrow {
+      position: absolute; top: calc(50% - 54px); display: grid; place-items: center;
+      inline-size: 46px; block-size: 64px; border: 0; border-radius: 14px;
+      background: rgba(18,14,18,.72); color: #fff; font-size: 32px; line-height: 1; cursor: pointer;
+    }
+    .image-viewer-arrow.is-back { left: 12px; } .image-viewer-arrow.is-next { right: 12px; }
+    .image-viewer-arrow:disabled { visibility: hidden; }
+    .image-viewer-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; max-inline-size: 100%; cursor: default; }
+    .image-viewer-caption { padding-inline: 6px; color: #fff; font: 500 14px/1.4 system-ui,sans-serif; text-align: center; font-variant-numeric: tabular-nums; }
+    .image-viewer-action {
+      min-block-size: 44px; padding: 8px 18px; border: 1px solid rgba(255,255,255,.4); border-radius: 12px;
+      background: rgba(18,14,18,.75); color: #fff; font: 600 14px/1.2 system-ui,sans-serif; cursor: pointer;
+    }
+    .image-viewer-action.is-danger { border-color: #ff9d9d; color: #ffb8b8; }
+    @media (max-width: 430px) { .image-viewer-caption { flex: 1 0 100%; } }
+    @media (hover: hover) { .image-viewer-arrow:hover, .image-viewer-action:hover { background: rgba(70,60,70,.95); } }
     *, *::before, *::after { box-sizing: border-box; }
     button {
       appearance: none;
@@ -304,7 +324,7 @@ export async function installSpImagenMediaSlots(options) {
     .generate[aria-expanded="true"], .generate:focus-visible { opacity: 1; }
     .generate, .tool { min-inline-size: 32px; min-block-size: 32px; text-align: center; }
     .menu-empty {font-size:12px;line-height:1.45;opacity:.85;padding:8px;}
-    .recovery-option {font-weight:600;border:1px solid var(--ms-line);margin-block-end:.2em;}
+    .option.recovery-option {margin-block-end:4px;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,currentColor 7%,transparent);font-size:13px;font-weight:550;}
     .option-row {display:flex;align-items:center;min-inline-size:0;gap:.25em;}
     .option-row>.option {flex:1 1 auto;min-inline-size:0;}
     .menu-help {flex:none;display:inline-grid;place-items:center;inline-size:30px;block-size:30px;padding:0;border:1px solid var(--ms-line);border-radius:50%;color:inherit;background:transparent;font-weight:700;cursor:pointer;}
@@ -320,6 +340,15 @@ export async function installSpImagenMediaSlots(options) {
     .text-mode-toggle input:checked+.text-track::after {transform:translateX(10px);}
     .text-mode-toggle:focus-within {outline:2px solid currentColor;outline-offset:-2px;}
     @media (prefers-reduced-motion: reduce) {.text-mode-toggle .text-track::after {transition:none;}}
+    .option.format-option { display:flex; align-items:center; gap:10px; padding:7px 9px; border-radius:10px; }
+    .format-sign { display:grid; place-items:center; flex:none; inline-size:36px; block-size:36px; border-radius:9px;
+      background:color-mix(in srgb,currentColor 9%,transparent); transition:background-color 140ms ease; }
+    .format-words { display:grid; gap:1px; min-inline-size:0; }
+    .format-words strong { font-weight:650; }
+    .format-words small { font-size:12px; opacity:.72; }
+    @media (hover: hover) {
+      .format-option:hover .format-sign { background:color-mix(in srgb,var(--SmartThemeQuoteColor,currentColor) 30%,transparent); }
+    }
     .option {
       display: block;
       inline-size: 100%;
@@ -352,7 +381,7 @@ export async function installSpImagenMediaSlots(options) {
     .frame {
       display: grid;
       inline-size: 100%;
-      aspect-ratio: 2 / 3;
+      aspect-ratio: var(--shape, 2 / 3);
       max-block-size: 72vh;
       max-block-size: 72dvh;
       border-radius: .4em;
@@ -360,11 +389,10 @@ export async function installSpImagenMediaSlots(options) {
       background: color-mix(in srgb, currentColor 5%, transparent);
       cursor: zoom-in;
     }
-    .frame[data-aspect="1:1"] { aspect-ratio: 1; }
-    .frame[data-aspect="9:16"] { aspect-ratio: 9 / 16; }
     img { display: block; inline-size: 100%; block-size: 100%; min-block-size: 0; object-fit: contain; }
     .bar, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .2em; }
-    .bar { justify-content: space-between; padding-block-start: .35em; }
+    /* The Tavern's own swipe arrow of the last post lies over this corner: the bin must not be under it. */
+    .bar { justify-content: space-between; padding-block-start: .35em; padding-inline-end: 26px; }
     .count { padding-inline: .15em; font-variant-numeric: tabular-nums; white-space: nowrap; }
     @media (pointer: coarse) {
       .generate, .tool { min-inline-size: 44px; min-block-size: 44px; }
@@ -398,7 +426,7 @@ export async function installSpImagenMediaSlots(options) {
     previous?.node.remove();
     if(previous?.anchor?.isConnected)previous.anchor.focus({preventScroll:true});
   }
-  function showImageViewer(anchor,src,label) {
+  function showImageViewer(anchor,src,label,gallery=null) {
     if(!safeUrl(src))return;
     closeToolsMenu();
     closeImageViewer();
@@ -415,8 +443,63 @@ export async function installSpImagenMediaSlots(options) {
     close.addEventListener('click',closeImageViewer);
     backdrop.addEventListener('click',event=>{if(event.target===backdrop)closeImageViewer();});
     stage.append(image,close);backdrop.append(stage);root.append(backdrop);
-    doc.body.append(node);imageViewer={node,anchor};
+    if(gallery)addViewerTools({node,root,backdrop,stage,image},gallery);
+    // Next to the SP Imagen windows: on phones the page body is a layer of its own, below them.
+    (doc.documentElement||doc.body).append(node);imageViewer={node,anchor};
     close.focus({preventScroll:true});
+  }
+
+  // Arrows to the other pictures of the chat, and what can be done with this one.
+  function addViewerTools({node,root,backdrop,stage,image},gallery) {
+    const items=gallery.items.slice();let at=gallery.start,working=false;
+    backdrop.classList.add('has-tools');
+    const bar=element('div','image-viewer-bar'),caption=element('span','image-viewer-caption');
+    caption.setAttribute('role','status');
+    const arrow=(text,title,step)=>{
+      const button=element('button','image-viewer-arrow '+(step<0?'is-back':'is-next'),text);
+      button.title=title;button.setAttribute('aria-label',title);
+      button.addEventListener('click',()=>move(step));return button;
+    };
+    const back=arrow('‹','Предыдущая картинка',-1),next=arrow('›','Следующая картинка',1);
+    function draw(){
+      const item=items[at];image.src=item.src;image.alt=item.label;
+      caption.textContent=item.label+' · '+(at+1)+' из '+items.length;
+      back.disabled=at===0;next.disabled=at===items.length-1;
+    }
+    function move(step){
+      const to=at+step;if(to<0||to>=items.length)return;
+      const focused=root.activeElement;at=to;draw();
+      if(focused?.disabled)(back.disabled?next:back).focus({preventScroll:true});
+    }
+    image.addEventListener('error',()=>{image.alt='Файла этой картинки уже нет';});
+    const drop=()=>{items.splice(at,1);if(!items.length){closeImageViewer();return;}at=Math.min(at,items.length-1);draw();};
+    bar.append(caption);
+    for(const action of gallery.actions||[]){
+      const button=element('button','image-viewer-action'+(action.danger?' is-danger':''),action.title);
+      button.addEventListener('click',async()=>{
+        if(working)return;working=true;
+        try{await action.run(items[at],closeImageViewer,drop);}
+        catch(error){host.toastr?.error?.(String(error?.message||error),'SP Imagen');}
+        finally{working=false;}
+      });
+      bar.append(button);
+    }
+    backdrop.append(back,next,bar);
+    node.addEventListener('keydown',event=>{
+      if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();event.stopPropagation();move(event.key==='ArrowLeft'?-1:1);return;}
+      if(event.key!=='Tab')return;
+      const nodes=[...root.querySelectorAll('button')].filter(button=>!button.disabled),now=nodes.indexOf(root.activeElement);
+      event.preventDefault();event.stopPropagation();
+      nodes[(now+(event.shiftKey?-1:1)+nodes.length)%nodes.length]?.focus();
+    });
+    let from=null;
+    stage.addEventListener('touchstart',event=>{from=event.touches.length===1?{x:event.touches[0].clientX,y:event.touches[0].clientY}:null;},{passive:true});
+    stage.addEventListener('touchend',event=>{
+      if(!from)return;
+      const x=event.changedTouches[0].clientX-from.x,y=event.changedTouches[0].clientY-from.y;from=null;
+      if(Math.abs(x)>48&&Math.abs(x)>Math.abs(y)*1.5)move(x<0?1:-1);
+    },{passive:true});
+    draw();
   }
 
   function closeToolsMenu(restoreFocus = false) {
@@ -753,7 +836,11 @@ export async function installSpImagenMediaSlots(options) {
       // It has no listeners outside this menu and never writes chat settings.
       const toggleable = (item.builtIn !== false) && ['comic','story_page'].includes(item.baseKind||kind);
       const row = toggleable ? element('div','option-row') : root;
-      const option = element('button', 'option', item.name||LABEL[kind]);
+      const option = element('button', 'option format-option');
+      const sign = element('span','format-sign');sign.append(formatGlyph(item.builtIn===false?'custom':(item.baseKind||kind),22));
+      const words = element('span','format-words');
+      words.append(element('strong','',item.name||LABEL[kind]),element('small','',FORMAT_HINTS[item.builtIn===false?'':(item.baseKind||kind)]||'Свой профиль'));
+      option.append(sign,words);
       let showText = true;
       option.addEventListener('click', () => {
         closeToolsMenu(true);
@@ -855,12 +942,13 @@ export async function installSpImagenMediaSlots(options) {
       if(name.textContent!==displayName)name.textContent=displayName;
       if(headingCount.textContent!==position)headingCount.textContent=position;
       chevron.textContent=collapsed?'▸':'▾';frame.hidden=collapsed;bar.hidden=collapsed;frame.dataset.aspect=item.config?.aspect_ratio||'2:3';
+      if(source!==item.src)followShape(frame,null,frame.dataset.aspect);
       if(source!==item.src||!media){
         source=item.src;const safe=safeUrl(source);
         if(!media||((media.tagName==='IMG')!==Boolean(safe))){
           media?.remove();
           media=safe?element('img'):element('span','external-image-warning');frame.append(media);
-          if(safe)media.loading='lazy';
+          if(safe){media.loading='lazy';followShape(frame,media);}
         }
         if(safe)media.src=source;
         else media.textContent=remoteImage(source)?'Внешнее изображение скрыто · Нажми, чтобы открыть ссылку':'Недопустимый источник изображения · исходная запись сохранена';
@@ -1028,6 +1116,7 @@ export async function installSpImagenMediaSlots(options) {
       }
       updatePost(view, slots, current.chatId);
     }
+    postCleanup.remember();
   }
 
   // Guide UI is transient DOM only. No chat metadata, message extras, network calls or real generation.
@@ -1185,6 +1274,8 @@ export async function installSpImagenMediaSlots(options) {
       return button;
     }
     if (section === 'post-editor') {
+      // Coming back from a later step: the editor is closed by then.
+      if (!promptPopup) guideResult(view).querySelector('.prompt-edit:not(:disabled)')?.click();
       return promptPopup?.node ?? null;
     }
     return view.toggle;
@@ -1307,12 +1398,15 @@ export async function installSpImagenMediaSlots(options) {
     const oldSelected = slot.selected;
     const legacy = Array.isArray(message.extra?.sp_imagen_embeds) ? message.extra.sp_imagen_embeds : null;
     const legacyBefore = legacy ? legacy.slice() : null;
+    let undoSwipes = null;
     try {
       // Remove the legacy copy too, or migration would resurrect the deleted card.
       if (legacy) message.extra.sp_imagen_embeds = legacy.filter(item =>
         !(item?.kind === kind && item?.src === selectedImage.src));
       slot.versions.splice(selected, 1);
       slot.selected = Math.min(selected, Math.max(0, slot.versions.length - 1));
+      // The other swipes hold copies of this list: without this the picture comes back as an empty frame.
+      undoSwipes = forgetPicture(message, selectedImage.src, { swipesOnly: true });
       paintPost(index);
       try {
         await current.saveChat();
@@ -1320,12 +1414,14 @@ export async function installSpImagenMediaSlots(options) {
         slot.versions = before;
         slot.selected = oldSelected;
         if (legacyBefore) message.extra.sp_imagen_embeds = legacyBefore;
+        undoSwipes?.();
         paintPost(index);
         throw error;
       }
       // Never delete an owned file still used by another version or RP message.
       // Other chat files are not available for inspection from this active session.
       if (!ownedPath) return;
+      postCleanup.forget([selectedImage.src]);
       if (isReferencedInCurrentChat(chat, selectedImage.src)) {
         host.toastr?.info?.('Запись удалена. Файл оставлен на сервере: он всё ещё используется в текущем чате.', 'SP Imagen');
         return;
@@ -1337,6 +1433,7 @@ export async function installSpImagenMediaSlots(options) {
           headers: getRequestHeaders(),
         });
         host.toastr?.success?.('Изображение удалено из галереи и файлов SillyTavern.', 'SP Imagen');
+        getExtension?.()?.picturesDeleted?.();
       } catch (error) {
         // Do not restore a possibly deleted image when the network state is unknown.
         host.toastr?.warning?.('Запись в галерее удалена, но удаление файла не подтверждено: '+String(error?.message||error), 'SP Imagen');
@@ -1345,6 +1442,70 @@ export async function installSpImagenMediaSlots(options) {
       busy.delete(lock);
       paintPost(index);
     }
+  }
+
+  function listPictures() {
+    const profiles = generationProfiles();
+    return chatPictures(context().chat).map(item => {
+      const format = (KINDS.includes(item.kind) ? LABEL[item.kind] : profiles.find(p => p.id === item.kind)?.name) || item.name || 'Картинка';
+      const place = 'Пост ' + (item.index + 1) + (item.swipe === null ? '' : ', свайп ' + (item.swipe + 1));
+      return { ...item, format, place, label: place + ' · ' + format, local: Boolean(safeUrl(item.src)) };
+    });
+  }
+
+  /** Delete pictures from every post and swipe of this chat, then their files. */
+  async function deletePictures(sources) {
+    const current = context(), chat = current.chat, chatId = current.chatId;
+    if ([...busy].some(lock => lock.startsWith(chatId + '|'))) throw new Error('Сейчас рисуется картинка. Дождись её и повтори удаление.');
+    const wanted = [...new Set(sources)], undo = [], removed = [];
+    for (const source of wanted) {
+      const steps = chat.map(message => forgetPicture(message, source)).filter(Boolean);
+      if (steps.length) { undo.unshift(...steps); removed.push(source); }
+    }
+    if (!removed.length) return { removed: 0, erased: 0, kept: 0, outside: 0, failed: 0 };
+    postCleanup.forget(removed);
+    paint();
+    try { await current.saveChat(); }
+    catch (error) { for (const step of undo) step(); paint(); throw error; }
+    const result = await eraseFiles(chat, removed);
+    if (result.erased) getExtension?.()?.picturesDeleted?.();
+    return { removed: removed.length, ...result };
+  }
+
+  async function eraseFiles(chat, sources) {
+    const result = { erased: 0, kept: 0, outside: 0, failed: 0 };
+    const erase = async source => {
+      if (!spImagenOwnedImagePath(source, host.location?.origin)) { result.outside++; return; }
+      if (isReferencedInCurrentChat(chat, source)) { result.kept++; return; }
+      try {
+        await deleteSpImagenOwnedFile(source, { origin: host.location?.origin, fetchImpl: host.fetch.bind(host), headers: getRequestHeaders() });
+        result.erased++;
+      } catch (error) { console.warn('[SP Imagen] picture file', error); result.failed++; }
+    };
+    for (let at = 0; at < sources.length; at += 4) await Promise.all(sources.slice(at, at + 4).map(erase));
+    return result;
+  }
+
+  const postCleanup = createPostPictureCleanup({
+    getContext: context,
+    enabled: () => getExtension?.()?.cleanPostFiles === true,
+    generating: () => doc.body.dataset.generating === 'true' || busy.size > 0,
+    usedElsewhere: sources => picturesInOtherChats(sources, { context: context(), fetchImpl: host.fetch.bind(host), headers: getRequestHeaders() }),
+    erase: eraseFiles,
+    report: count => host.toastr?.info?.('Вместе с постом стёрты файлы картинок: ' + count, 'SP Imagen'),
+  });
+
+  /** Open this very picture under its post. */
+  async function revealPicture({ index, kind, src, swipe }) {
+    const current = context(), slot = slotsOf(current.chat?.[index], false)?.[kind];
+    const at = slot?.versions?.findIndex(item => item.src === src) ?? -1;
+    if (swipe !== null || at < 0) return;
+    const changed = slot.selected !== at || slot.collapsed !== false;
+    slot.selected = at;
+    slot.collapsed = false;
+    paint();
+    mounted.get(index)?.cards.get(kind)?.node.scrollIntoView({ block: 'center' });
+    if (changed) await current.saveChat();
   }
 
   async function saveSelected(index, kind) {
@@ -1455,6 +1616,7 @@ export async function installSpImagenMediaSlots(options) {
     const isNew = Boolean(getExtension?.()?.hasNew);
     for (const [command, label] of [
       ['sp_imagen_menu', `✧ SP Imagen${isNew ? '  NEW!' : ''}`],
+      ['sp_imagen_wardrobe', '✧ Гардероб'],
     ]) {
       const entry = element('button', 'option', label);
       entry.addEventListener('click', () => void executeCommand(command));
@@ -1502,17 +1664,21 @@ export async function installSpImagenMediaSlots(options) {
   host.addEventListener('resize', viewportChanged);
   host.visualViewport?.addEventListener('resize', viewportChanged);
   host.visualViewport?.addEventListener('scroll', viewportChanged);
-  const chatChanged = () => { endGuideDemo(); closeToolsMenu(); closePromptPopup(); closeImageViewer(); migrateTail(); installMenuCommands(); paint(); };
+  const chatChanged = () => { endGuideDemo(); closeToolsMenu(); closePromptPopup(); closeImageViewer(); postCleanup.reset(); migrateTail(); installMenuCommands(); paint(); };
   const messageChanged = () => paint();
   subscribe('CHAT_CHANGED', chatChanged);
   for (const name of ['CHARACTER_MESSAGE_RENDERED', 'USER_MESSAGE_RENDERED', 'MESSAGE_EDITED', 'MESSAGE_UPDATED', 'MESSAGE_SWIPED', 'MESSAGE_DELETED']) {
     subscribe(name, messageChanged);
   }
+  for (const name of ['MESSAGE_DELETED', 'MESSAGE_SWIPE_DELETED']) subscribe(name, postCleanup.deleted);
+  subscribe('GENERATION_STARTED', postCleanup.generationStarted);
+  subscribe('MESSAGE_RECEIVED', postCleanup.received);
 
   const unsubscribeDrafts=subscribePostDraftChanges(onDraftChanged);
 
   function dispose() {
     unsubscribeDrafts();
+    postCleanup.reset();
     endGuideDemo();
     closeToolsMenu();
     closePromptPopup();
@@ -1540,6 +1706,11 @@ export async function installSpImagenMediaSlots(options) {
     bundleVersion: '2.9.105',
     guideStep,
     endGuideDemo,
+    viewImage: showImageViewer,
+    closeImage: closeImageViewer,
+    listPictures,
+    deletePictures,
+    revealPicture,
     get supportedKinds(){return availableKinds();},
     publish,
     focus,

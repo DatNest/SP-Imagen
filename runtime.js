@@ -1,7 +1,9 @@
+import { glyph } from './studio-view.js';
 import { activeLibraryForChat, readLibraryPins, chosenLibraryVersion, versionEntries, saveLibraryPin, validateLibraryVersions, libraryVersionSignature } from './library-versions.js';
 import { validateEntryData } from './library-entry-transfer.js';
 import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe, partitionRegionalAppearance, normalizeCoverage, filterWardrobeForCoverage, deriveReviewMode, parseReviewAssessment } from './wardrobe-state.js';
 import { findCharacter, normalizeCharacterName, characterNameKeys } from './character-identity.js';
+import { stripWear } from './wardrobe-story.js';
 import { loadNessTheme, applyNessTheme, normalizeNessTheme, activeNessThemeForEditor, themeSettingsLocation, NESS_THEME_MODE_KEY, NESS_CUSTOM_THEME_KEY } from './theme-runtime.js';
 import { withOperationDeadline } from './operation-timeout.js';
 import { DEFAULT_CARD_WARDROBE, DEFAULT_PERSONA_WARDROBE, normalizeCardWardrobeSource, getCardPersonaWardrobe } from './wardrobe-card.js';
@@ -220,9 +222,9 @@ async function collectConfiguredRp(kind,settings,options=loadGen2Settings(),endI
  const last=endIndex===null?history.length-1:Math.min(endIndex,history.length-1);
  // Canonical names (including aliases) are resolved before merging the wardrobe history.
  // This prevents an older entry under a different alias from overriding the latest outfit.
- let libraryNames=[];
+ let libraryNames=[],closetLibrary={};
  try {
-  const master=loadMasterLibrary();
+  const master=closetLibrary=loadMasterLibrary();
   libraryNames=Object.values({...master.personas,...master.characters}).map(e=>({
    canonical:String(e.name||'').trim(),
    variants:[e.name,e.promptName,...(Array.isArray(e.aliases)?e.aliases:[])].map(x=>String(x||'').normalize('NFKC').toLocaleLowerCase().replace(/ё/g,'е').trim()).filter(Boolean)
@@ -270,8 +272,13 @@ async function collectConfiguredRp(kind,settings,options=loadGen2Settings(),endI
   try{insertOutfits((await readConfiguredWardrobe(raw,settings)).pairs);}
   catch(e){warning='Гардероб: '+String(e?.message||e);}
  }
- // Phone wardrobe is an opt-in snapshot of actual RP records, never card defaults.
- if(chatOnly)return {recent,wardrobe,warning};
+ // Outfits chosen in the photo wardrobe. They are applied last, over the records found in the chat.
+ const dress=()=>{
+  try{return getExtension?.()?.dressFromCloset?.(wardrobe,{canonical:canonicalWardrobeName,library:closetLibrary,everyone:chatOnly,until:last,scene:recent.map(r=>r.text).join('\n')})||[];}
+  catch(e){warning='Гардероб: '+String(e?.message||e);return [];}
+ };
+ // Phone wardrobe is an opt-in snapshot of what is really worn now, never card defaults.
+ if(chatOnly)return {closet:dress(),recent,wardrobe,warning};
  // Facts written in the RP take precedence; card/persona outfit is a fallback.
  insertOutfits(getCardPersonaWardrobe(st,settings));
  // Custom literal boundaries can independently target the current card or persona.
@@ -294,7 +301,7 @@ async function collectConfiguredRp(kind,settings,options=loadGen2Settings(),endI
   }
  }
 
- return {recent,wardrobe,warning};
+ return {closet:dress(),recent,wardrobe,warning};
 }
 
 // Module: settings
@@ -750,6 +757,7 @@ function compileNessRule({text,goal='cleanup',format='auto',start='',end='',name
  }
  throw Error('Формат неоднозначен. Выбери «Готовый regex», «Обычный текст» или «Между двумя метками». Автоформат ждёт один полный пример метки или HTML-блока.');
 }
+const SETTINGS_SIGNS={'Количество постов':'scene','Текст на картинке':'talk','Источники одежды':'wear','Очистка постов':'hide','Точные правила поиска':'rules'};
 function createGen2SettingsPanel(D,initial,skipPreview,onDirty=()=>{}){
  const ui=createUiKit(D),{el,input,area,field,checkbox,choice,clear}=ui,root=el('div');root.className='ness-settings-form';root.oninput=onDirty;root.onchange=onDirty;
  const top=el('div',undefined,root,'ness-settings-top'),scope=field(top,'Где сохранить?',choice([['chat','Только этот чат'],['global','Все чаты']],'chat'));
@@ -768,13 +776,13 @@ function createGen2SettingsPanel(D,initial,skipPreview,onDirty=()=>{}){
   'Точные правила поиска':'Свои форматы, правила удаления и исключения',
  };
  const section=(parent,label,help,open=false)=>{
-  const box=ui.section(parent,label,open),summary=box.firstElementChild,description=summaries[help];
-  if(description){box.classList.add('ness-settings-card');summary.textContent='';el('span',label,summary,'ness-settings-card-title');el('span',description,summary,'ness-settings-card-desc');}
+  const mark=SETTINGS_SIGNS[help],box=ui.section(parent,label,open),summary=box.firstElementChild,description=summaries[help];
+  if(description){box.classList.add('ness-settings-card');summary.textContent='';if(mark)el('span',undefined,summary,'ness-settings-sign').appendChild(glyph(mark,22));el('span',label,summary,'ness-settings-card-title');el('span',description,summary,'ness-settings-card-desc');}
   ui.help(summary,help||label);return box;
  },message=ui.note(root,'');
- const advanced=section(root,'⚙ Свои правила','Точные правила поиска',false);
+ const advanced=section(root,'Свои правила','Точные правила поиска',false);
  el('p','Заполняй только метки, которые видишь в своих постах. Все остальные настройки работают автоматически.',advanced,'ness-settings-mini-note');
- const wardrobe=section(right,'👕 Откуда брать одежду','Источники одежды');
+ const wardrobe=section(right,'Откуда брать одежду','Источники одежды');
  el('p','Готовые метки можно включить здесь. Свои записи настраиваются ниже: выбери источник и скопируй две границы прямо из текста.',wardrobe,'ness-settings-lead');
  function copySample(sample){try{const action=navigator.clipboard?.writeText?.(sample);if(!action)throw Error('no clipboard');Promise.resolve(action).then(()=>message.textContent='Пример скопирован.').catch(()=>message.textContent='Выдели пример вручную.');}catch{message.textContent='Выдели пример вручную.';}}
  const chatOptions=initial.wardrobe.chatTags||DEFAULT_CHAT_TAGS;
@@ -855,11 +863,11 @@ function createGen2SettingsPanel(D,initial,skipPreview,onDirty=()=>{}){
  }
  initial.wardrobe.sources.forEach(addSource);
  ui.button('+ Добавить правило',customSources,()=>{const item=addSource();if(item){advanced.open=true;onDirty();}},'quiet');
- const posts=section(left,'📖 История чата','Количество постов'),numbers=el('div',undefined,posts,'ness-numbers'),postFields={};
+ const posts=section(left,'История чата','Количество постов'),numbers=el('div',undefined,posts,'ness-numbers'),postFields={};
  for(const [key,title,help]of [['snapshot','Кадр','Snapshot'],['comic','Комикс','Comic'],['story_page','Страница','Story Page']]){
   const control=input(initial.posts[key],'number');control.min='1';control.max='20';control.inputMode='numeric';control.setAttribute('data-setting','posts.'+key);postFields[key]=field(numbers,title,control,help);
  }
- const cleanup=section(right,'🧹 Что скрывать от режиссёра','Очистка постов'),cleanFields={};
+ const cleanup=section(right,'Что скрывать от режиссёра','Очистка постов'),cleanFields={};
  el('p','SP Imagen читает копию сообщений. Эти галочки убирают из неё технические вставки, чтобы режиссёр не пытался нарисовать их. Сами сообщения в чате не меняются.',cleanup,'ness-settings-lead');
  const cleanOptions=[
   ['serviceTags','Метки служебных данных','Например, ⟦SCORE:12⟧ или [MAWS_RESULT:...] — это данные расширения, а не действие персонажа.','«Джи улыбнулась. ⟦SCORE:12⟧»','«Джи улыбнулась.»'],
@@ -955,8 +963,8 @@ function createGen2SettingsPanel(D,initial,skipPreview,onDirty=()=>{}){
   catch(e){output.textContent=String(e?.message||e);}
   finally{testButton.disabled=false;}
  },'quiet');
- const ratioSection=el('p','Формат изображения: настройки NovelAI → Стили → Модель и формат.',left,'ness-settings-lead');
- const dialogue=section(left,'💬 Реплики на картинке','Текст на картинке'),dialogueFields={};
+ const ratioSection=el('p','Размер картинки выбирается в другом месте: Настройки → Художник → Стили → Модель и формат.',left,'ness-settings-lead');
+ const dialogue=section(left,'Реплики на картинке','Текст на картинке'),dialogueFields={};
  for(const [mode,title]of [['comic','Комикс'],['story','Страница истории']]){
   const row=el('div',undefined,dialogue,'ness-dialogue-row');el('strong',title,row,'ness-dialogue-title');
   for(const [suffix,label,help,max]of [['Lines','Сколько реплик','Реплик',8],['Words','Слов в реплике','Слов',40]]){
@@ -964,11 +972,11 @@ function createGen2SettingsPanel(D,initial,skipPreview,onDirty=()=>{}){
   }
  }
  const previewSection=el('div',undefined,left,'ness-settings-inline'),previewText=el('div',undefined,previewSection,'ness-settings-inline-text');
- el('strong','👁 Посмотреть итоговый промпт перед отправкой в NovelAI',previewText);
+ el('strong','Показывать промпт перед рисованием',previewText);
  el('p','Показывать готовое описание картинки, чтобы прочитать и при необходимости поправить его до генерации.',previewText,'ness-step-desc');
  const previewToggle=checkbox(previewSection,'Показывать',skipPreview===undefined?initial.previewEnabled:!skipPreview);previewToggle.setAttribute('data-setting','previewEnabled');ui.help(previewText,'Показывать промпт перед отправкой');
  // The cards follow the same learning order on phone and desktop.
- grid.replaceChildren(posts,ratioSection,wardrobe,dialogue,previewSection,cleanup);
+ grid.replaceChildren(posts,wardrobe,dialogue,cleanup,previewSection,ratioSection);
  root.appendChild(advanced);
  const number=e=>e.value.trim()?Number(e.value):NaN;
  function getValue(){return {version:1,wardrobe:{version:1,keepDefault:['default','both'].includes(chatMode.value),chatTags:{mode:chatMode.value,...Object.fromEntries(Object.entries(chatTagFields).map(([k,e])=>[k,e.value]))},sources:sourceRows.map(r=>r.getRule()),card:Object.fromEntries(['enabled','start','end'].map(k=>[k,k==='enabled'?cardControls.card[k].checked:cardControls.card[k].value])),persona:Object.fromEntries(['enabled','start','end'].map(k=>[k,k==='enabled'?cardControls.persona[k].checked:cardControls.persona[k].value]))},posts:Object.fromEntries(Object.entries(postFields).map(([k,e])=>[k,number(e)])),cleanup:{...Object.fromEntries(Object.entries(cleanFields).map(([k,e])=>[k,e.checked])),customPatterns:filterRows.map(r=>r.getRule()),exceptions:exceptionRows.map(r=>r.getRule()),replacements:replaceRows.map(r=>r.getRule())},dialogue:Object.fromEntries(Object.entries(dialogueFields).map(([k,e])=>[k,number(e)])),aspectRatio:{...initial.aspectRatio},previewEnabled:previewToggle.checked};}
@@ -1134,6 +1142,7 @@ function restoreParserToVariables(v,draft){
  delete v.sp_imagen_npc_excluded;
  v.sp_imagen_moment_wishes=String(draft.review?.momentWishes||'');
  delete v.sp_imagen_wardrobe_review;
+ delete v.sp_imagen_closet_used;
 }
 // Module: dialogs
 function createDialogShell(kind='review'){
@@ -1342,11 +1351,11 @@ async function openSettings(){
  const st=SillyTavern.getContext();
  if(!st?.chatMetadata)throw Error('Открой чат, чтобы настроить генерацию.');
  const startChat=st.chat,startId=st.chatId,ui=createUiKit(document),{overlay,panel}=createDialogShell('settings');
- createNessHeader(document,panel,'Настройки генерации','Как SP Imagen собирает описание картинки','SP Imagen');
+ createNessHeader(document,panel,'Сцена','Что SP Imagen читает из чата перед рисованием','SP Imagen');
  const scroll=ui.el('div',undefined,panel);scroll.setAttribute('data-review-scroll','');
  const transferBar=ui.el('div',undefined,scroll,'ness-settings-transferbar');
  const importSettings=ui.button('↥ Импорт настроек',transferBar),exportSettings=ui.button('↧ Экспорт настроек',transferBar);
- const settingsMount=ui.el('div',undefined,scroll);
+ const settingsMount=ui.el('div',undefined,scroll);scroll.appendChild(transferBar);
  const actions=ui.el('footer',undefined,panel);actions.setAttribute('data-review-actions','');
  const message=ui.el('p','',actions,'ness-status');message.setAttribute('role','status');message.setAttribute('aria-live','polite');
  const close=ui.button(spImagenExtension().hubChildOpen?'← Назад':'Закрыть',actions),save=ui.button('Сохранить настройки',actions,undefined,'primary');
@@ -1698,7 +1707,8 @@ function stripWardrobeTags(text) {
   function getCarrierRpText(m,preserveHidden=false) {
     if (!m || m.is_system) return '';
     if (m.name === 'GlassPhone' || m.extra?.model === 'GlassPhone' || m.extra?.isSmsSilent === true) return '';
-    const raw = String(m.mes ?? '');
+    // The hidden line about the clothes is read by the wardrobe, the scene does not need it.
+    const raw = stripWear(m.mes);
     if (!raw.trim()) return '';
     if (/^\s*<!--\s*tel:log\s*-->/i.test(raw)) return '';
     if (/^\s*\[Событие мира\s*[—–-]\s*(?:соцсети|телефон)/i.test(raw)) return '';
@@ -1801,6 +1811,7 @@ includeText=configuredPageTextEnabled(kind,includeText);
   v.sp_imagen_moment_wishes = '';
   delete v.sp_imagen_resume_review;
   delete v.sp_imagen_wardrobe_review;
+  delete v.sp_imagen_closet_used;
 
   if(targetIndex===null)nessGenerationTargets.delete(chat);
   else nessGenerationTargets.set(chat,{index:targetIndex,message:chat[targetIndex],text:chat[targetIndex].mes,chatId:id});
@@ -1813,6 +1824,7 @@ includeText=configuredPageTextEnabled(kind,includeText);
   if(!recent.length)throw Error('Нет настоящих RP-постов');
   v.sp_imagen_parser_warning=[collected.warning,gen2SettingsWarnings.get(chat)].filter(Boolean).join(' | ');
   v.sp_imagen_rp_outfits=[...collected.wardrobe].map(([name,wear])=>name+'_outfit: '+wear).join('\n');
+  if(collected.closet.length)v.sp_imagen_closet_used=collected.closet;
   v.sp_imagen_parsed_scene=formatConfiguredPosts(recent);
   v.sp_imagen_active_kind=kind;
   v.sp_imagen_page_text_enabled=includeText;
@@ -2050,6 +2062,8 @@ if (!manualMode) {
   wardrobeStatus = wardrobeCount
     ? 'Найдены описания одежды: ' + wardrobeCount + ' персонаж(ей)'
     : wardrobeStatus;
+  const fromCloset=Array.isArray(v.sp_imagen_closet_used)?v.sp_imagen_closet_used:[];
+  if (fromCloset.length) wardrobeStatus += '. Из гардероба: ' + fromCloset.map(row=>row.name+' («'+row.outfit+'»)').join(', ');
 }
 v.sp_imagen_wardrobe_status = wardrobeStatus;
 v.sp_imagen_wardrobe_count = String(wardrobeCount);
@@ -2652,6 +2666,10 @@ else if(filteredSource['CURRENT WARDROBE'])filteredSource['CURRENT WARDROBE']=fi
  const next=transformWardrobe(name,wear);if(next===wear)return whole;
  return name+'_outfit: '+next;
 });
+// The info block of the user already describes the condition of the clothes the wardrobe has replaced.
+const chatRecords=(Array.isArray(v.sp_imagen_closet_used)?v.sp_imagen_closet_used:[]).filter(row=>row.record).map(row=>row.name+'_outfit: '+row.record).join('\n');
+const conditionRecords=filteredSource['CURRENT WARDROBE']?approvedCast.active?approvedWardrobeText(chatRecords,approvedCast,transformWardrobe):chatRecords:'';
+if(conditionRecords)filteredSource['CLOTHING CONDITION RECORDS']='Records from the posts, only for the condition of the clothes. CURRENT WARDROBE alone decides which garments are worn. If a record says that one of those garments is torn, wet, stained, open, displaced or taken off, add this condition in English right after the garment, or omit the garment that is taken off. Ignore garments that appear only here.\n'+conditionRecords;
 filteredSource['REVIEWED WARDROBE AND IMAGE RATING']=['Image rating: '+reviewMode.toUpperCase()+'.',reviewMode==='sfw'?'Use non-explicit framing and omit intimate library detail; keep established wardrobe facts.':'Respect the selected image rating and established wardrobe facts.',...reviewedRows.map(row=>row.name+': upper='+normalizeCoverage(row.coverage).upper+'; lower='+normalizeCoverage(row.coverage).lower+'. These confirmed states override conflicting wardrobe assumptions; retain accessories and never invent clothing for an uncovered region.')].join('\n');
 const identityInstruction=/^(?:Prompt name|Subject):/m.test(filteredSource['FIXED CHARACTER APPEARANCE']) ? codePrompt('identity_fields') : '';
 const appearancePunctuation=codePrompt('appearance_punctuation');
@@ -2751,6 +2769,10 @@ config.kind=kind;
 if(experimental)config.structuredDirector=true;
 config.profileName=getExtension?.()?.getGenerationProfileLabel?.(kind)||kind;
 if(generationPreset)config.spImagenDirect=generationPreset;
+try{
+ const looks=getExtension?.()?.closetLooks?.(readReviewedWardrobe(filteredSource['CURRENT WARDROBE']),{until:nessGenerationTargets.get(beforeChat)?.index})||[];
+ if(looks.length)config.spImagenLooks=looks;
+}catch(error){console.warn('[SP Imagen] wardrobe photos:',error);}
 requireOrigin();
 const selected=nessGenerationTargets.get(beforeChat);
 if(selected&&(selected.chatId!==beforeId||beforeChat[selected.index]!==selected.message||selected.message.mes!==selected.text))throw Error('Выбранный пост изменился. Подготовь картинку заново.');

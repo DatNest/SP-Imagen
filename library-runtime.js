@@ -1096,8 +1096,10 @@ async function openLibraryEditor(){
   const cb=el('input',undefined,row);cb.type='checkbox';cb.checked=selected.has(id);cb.disabled=busy;cb.setAttribute('data-library-id',id);cb.setAttribute('aria-label','Выбрать '+entry.name+' для действий');cb.onclick=e=>e?.stopPropagation?.();
   cb.onchange=()=>{if(cb.checked)selected.add(id);else selected.delete(id);view.selection(selected.size);renderTags();};
   const portrait=el('span',undefined,row,'ness-library-row-icon');portrait.setAttribute('aria-hidden','true');
-  const initialIcon=activeIcon(id,entry);
-  if(initialIcon){const img=el('img',undefined,portrait);img.src=initialIcon;img.alt='';img.loading='lazy';img.decoding='async';}else portrait.textContent='✦';
+  // Own icon first, then the face of the Tavern card with this name, then the first letter.
+  const faceOf=()=>activeIcon(id,entry)||getExtension?.()?.libraryFace?.(entry.name,group)||'';
+  const showFace=src=>{const letter=()=>{clear(portrait);portrait.textContent=[...String(entry.name||'').trim()][0]?.toUpperCase()||'✦';};if(!src)return letter();clear(portrait);const img=el('img',undefined,portrait);img.alt='';img.loading='lazy';img.decoding='async';img.onerror=letter;img.src=src;};
+  const initialIcon=faceOf();showFace(initialIcon);
   const content=el('div',undefined,row,'ness-record-content'),open=el('button',undefined,content,'ness-record-open');open.type='button';open.disabled=busy;open.title='Редактировать '+entry.name;open.setAttribute('aria-label','Открыть '+entry.name);open.setAttribute('data-open-record',id);open.onclick=e=>{e?.stopPropagation?.();editCharacter(id,group);};
   row.onclick=e=>{if(!busy&&e?.target!==cb)editCharacter(id,group);};
   const title=el('span',undefined,open,'ness-record-title');const recordName=el('span',entry.name,title,'ness-record-name'),recordType=el('span',group==='personas'?'Персона':'Персонаж',title,'ness-record-type');
@@ -1116,9 +1118,10 @@ async function openLibraryEditor(){
    cb.setAttribute('aria-label','Выбрать '+entry.name+' для действий');open.title='Редактировать '+entry.name;open.setAttribute('aria-label','Открыть '+entry.name);add.setAttribute('aria-label','Назначить теги: '+entry.name);
    if(recordName.textContent!==entry.name)recordName.textContent=entry.name;
    recordType.textContent=group==='personas'?'Персона':'Персонаж';
-   const nextIcon=activeIcon(id,entry)||'';
+   const nextIcon=faceOf();
    versionCount.textContent=String(versionEntries(entry).length);versions.disabled=busy;versions.title='Версии внешности · '+versionText(id,entry);versions.setAttribute('aria-label','Версии '+entry.name);plus.disabled=busy;versionLabel.textContent=versionText(id,entry);versionLabel.hidden=versionEntries(entry).length===1&&!pinFor(id);
-   if(icon!==nextIcon){icon=nextIcon;clear(portrait);if(icon){const img=el('img',undefined,portrait);img.src=icon;img.alt='';img.loading='lazy';img.decoding='async';}else portrait.textContent='✦';}
+   const letterChanged=!nextIcon&&portrait.textContent!==[...String(entry.name||'').trim()][0]?.toUpperCase();
+   if(icon!==nextIcon||letterChanged){icon=nextIcon;showFace(icon);}
    const existing=new Map([...tags.children].filter(node=>node.dataset.tagId).map(node=>[node.dataset.tagId,node]));
    const ids=draft.organizer.characters[id]?.tagIds||[];let position=2;
    for(const tag of draft.organizer.tags.filter(t=>ids.includes(t.id))){
@@ -1212,7 +1215,10 @@ async function openLibraryEditor(){
   function drawEmblem(){
    clear(emblem);
    if(entry.libraryIconData){const img=el('img',undefined,emblem,'ness-editor-portrait');img.src=entry.libraryIconData;img.alt='';}
-   else emblem.textContent='✦';
+   else{
+    const letter=()=>{clear(emblem);emblem.textContent=[...String(entry.name||'').trim()][0]?.toUpperCase()||'✦';},face=getExtension?.()?.libraryFace?.(entry.name,editor?.group)||'';
+    if(face){const img=el('img',undefined,emblem,'ness-editor-portrait');img.alt='';img.onerror=letter;img.src=face;}else letter();
+   }
   }
   drawEmblem();
   view.help(identityCard,'Иконка персонажа',emblem);

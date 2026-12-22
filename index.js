@@ -24,8 +24,16 @@ import { decidePromptUpdate, DIRECTOR_MECHANICS_REVISION, directorSlots, directo
 import { NAISTERA_MODELS, NAISTERA_ORIGIN, normalizeNaisteraSettings, validateNaisteraSettings, checkNaisteraConnection, generateNaistera, publicNaisteraSettings } from './naistera.js';
 import { NOVELAI_MODELS, NOVELAI_MODEL_CHOICES, QUALITY_PRESETS, UC_PRESETS, ASPECT_POLICIES, V5_FULL_MODEL, MEDIUM_MODEL, novelAIModelControls, novelAIModelFromControls, NOVELAI_SAMPLERS, checkNovelAISubscription, defaultNovelAISettings, generateNovelAI, normalizeNovelAISettings, cfgValidationErrors } from './novelai.js';
 import { TEXT_SAMPLING_FIELDS, defaultTextApiSettings, generateTextCompletion, listSillyTavernProfiles, normalizeTextApiSettings, reasoningRequestOptions, testSillyTavernProfile, testTextApi } from './text-api.js';
-import { OFFICIAL_NOVELAI_ORIGIN, directTextOrigin, officialNovelAIEndpoint } from './security-network.js';
-import { normalizeUniversalApiSettings, generateUniversalImage } from './universal-api.js';
+import { OFFICIAL_NOVELAI_ORIGIN, directTextOrigin, officialNovelAIEndpoint, isLocalGalleryImage } from './security-network.js';
+import { normalizeUniversalApiSettings, generateUniversalImage, universalReferences, universalEndpoint, UNIVERSAL_PRESETS } from './universal-api.js';
+import { closetLooks, picturedNames, planReferences, referenceInstruction } from './image-references.js';
+import { chatDates, settleAnchors, stripWear } from './wardrobe-story.js';
+import { paintChanges } from './wardrobe-post.js';
+import { CLOSET_FOLDER, WORN_KEY, ensureCloset, closetPeople, dressedPeople, applyClosetToWardrobe, closetNote, ownedClosetPath } from './wardrobe-closet.js';
+import { characterNameKeys } from './character-identity.js';
+import { createWardrobe, shrinkPhoto } from './wardrobe-window.js';
+import { choiceCards, glyph, formatGlyph, FORMAT_HINTS, paintStudio } from './studio-view.js';
+import { createPictureGallery } from './picture-gallery.js';
 
 const EXTENSION_KEY = 'spImagen';
 const SP_IMAGEN_FOLDER = new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
@@ -116,6 +124,7 @@ function settings() {
     value.codePrompts ??= {};
     value.customProfiles ??= [];
     value.activeProfiles ??= {};
+    ensureCloset(value);
     const migrated=migrateLegacyProfiles(value);
     const promoted=promoteBuiltInProfiles(value);
     const scrapbookUpdated=migrateScrapbookTemplates(value);
@@ -244,9 +253,7 @@ function hasNew() {
 function refreshNewIndicators() {
     const value = hasNew();
     document.querySelectorAll('[data-spi-new]').forEach(node => { node.hidden = !value; });
-    document.querySelectorAll('[data-spi-prompts]').forEach(node => {
-        node.textContent = `Профили${value ? '  NEW!' : ''}`;
-    });
+    if (!value) document.querySelectorAll('[data-spi-prompts] .spi-hub-new').forEach(node => node.remove());
     mediaSlots?.refresh?.();
     mediaSlots?.refreshMenu?.();
 }
@@ -268,7 +275,7 @@ function shell(title, className = '', options = {}) {
     backButton.setAttribute('aria-label', 'Назад');
     backButton.hidden = !options.back;
     const heading = document.createElement('h2');
-    heading.textContent = title;
+    heading.textContent = title.replace('SP Imagen · ', '');
     const minimizeButton = document.createElement('button');
     minimizeButton.type = 'button';
     minimizeButton.className = 'menu_button spi-minimize';
@@ -287,6 +294,7 @@ function shell(title, className = '', options = {}) {
     overlay.append(dialog);
     const previous = document.activeElement;
     const stopViewport = mountViewportOverlay(overlay);
+    applyNessTheme(dialog, loadNessTheme() || activeNessThemeForEditor());
     expandedDialogs.add(overlay);
     syncModalBackground();
     let closed = false;
@@ -320,14 +328,17 @@ function shell(title, className = '', options = {}) {
         if (reason !== 'chat') previous?.focus?.();
         options.onClose?.(reason);
         resolveClosed();
+        activeHub?.refresh?.();
     };
     const onChatChanged = () => close('chat');
     if (event_types.CHAT_CHANGED) eventSource.on?.(event_types.CHAT_CHANGED, onChatChanged);
     closeButton.addEventListener('click', () => close());
     backButton.addEventListener('click', () => typeof options.back === 'function' ? options.back() : close());
     const onKey = event => {
-        if (document.querySelector('.spi-onboarding,.spi-guide-explain-overlay')) return;
+        if (document.querySelector('.spi-onboarding,.spi-guide-explain-overlay,[data-ms="image-viewer"]')) return;
         if (overlay.inert || [...document.querySelectorAll('.spi-overlay')].at(-1) !== overlay) return;
+        // This Escape has already closed something above the window, such as the big picture.
+        if (event.key === 'Escape' && event.defaultPrevented) return;
         if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); close(); return; }
         if (event.key !== 'Tab') return;
         const nodes = [...dialog.querySelectorAll('button,textarea,input,select')].filter(node => !node.disabled && node.getClientRects().length);
@@ -344,7 +355,7 @@ function shell(title, className = '', options = {}) {
 function button(label, parent, action, primary = false) {
     const node = document.createElement('button');
     node.type = 'button';
-    node.className = `menu_button${primary ? ' interactable' : ''}`;
+    node.className = `menu_button${primary ? ' interactable spi-primary' : ''}`;
     node.textContent = label;
     node.addEventListener('click', action);
     parent.append(node);
@@ -620,12 +631,15 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
         const kind=key.replace(/^sp_ness_(snapshot|comic|story_page)_director$/,'$1');
         const row=document.createElement('div');row.className='spi-prompt-row spi-profile-card'+(pending.has(key)?' spi-conflict':'');
         const head=document.createElement('div');head.className='spi-profile-card-head';
+        const info=document.createElement('div');info.className='spi-profile-card-info';
         const title=document.createElement('strong');title.textContent=label;
+        const about=document.createElement('small');about.textContent=FORMAT_HINTS[kind]||'';info.append(title,about);
         const visible=document.createElement('label');visible.className='spi-profile-visible';
         visible.title='Показывать профиль в меню генерации по звёздочке';
         const check=document.createElement('input');check.type='checkbox';check.checked=settings().visibleBuiltIns?.[kind]!==false;
-        const span=document.createElement('span');span.textContent='✧ В меню';
-        visible.append(check,span);
+        check.setAttribute('aria-label','В меню ✧: '+label);
+        const span=document.createElement('span');span.textContent='В меню ✧';
+        visible.append(span,check);
         check.onchange=()=>{settings().visibleBuiltIns[kind]=check.checked;saveSettings();mediaSlots?.refresh?.();};
         let includeText=true;
         const icons=document.createElement('div');icons.className='spi-profile-icons';
@@ -635,14 +649,19 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
             name:'Копия · '+label+(includeText?'':' · Без текста'),kind,directorPrompt:builtInPrompt(key,includeText),aspectRatio:profileAspectRatio(settings(),kind),includeText,
             visible:true,parser:{posts:null,instructions:'',options:{}},
         }));
-        head.append(title,icons);
+        const face=document.createElement('span');face.className='spi-profile-face';face.append(formatGlyph(kind,26));
+        head.append(face,info,visible);
         const versions=document.createElement('div');versions.className='spi-profile-versions';
         if(kind!=='snapshot')profileSegment(versions,[['text','С текстом'],['no_text','Без текста']],'text',v=>{includeText=v==='text';title.textContent=label+(includeText?'':' · Без текста');},'Текстовая версия для редактирования');
-        versions.append(visible);
+        versions.append(icons);
         row.append(head,versions);
+        const more=document.createElement('details');more.className='spi-fold spi-profile-more';
+        const moreTitle=document.createElement('summary');moreTitle.textContent='Размер и обновления';
+        const moreNote=document.createElement('small');moreTitle.append(moreNote);more.append(moreTitle);
+        const describe=()=>{moreNote.textContent=(aspect.selectedOptions?.[0]?.textContent||'')+' · '+(directorUpdateMode(settings(),key)==='keep'?'свой текст':'обновляется само');};
         const aspect=select(PROFILE_ASPECT_RATIOS,profileAspectRatio(settings(),kind));
-        formField(row,'Соотношение сторон',aspect,'Как в стиле — наследовать выбранный стиль. 🔒 — закрепить формат только за этим профилем, независимо от стиля.');
-        aspect.onchange=()=>{const state=settings();state.builtInProfileAspectRatios??={};state.builtInProfileAspectRatios[kind]=normalizeProfileAspectRatio(aspect.value);saveSettings();};
+        formField(more,'Соотношение сторон',aspect,'Как в стиле — наследовать выбранный стиль. 🔒 — закрепить формат только за этим профилем, независимо от стиля.');
+        aspect.onchange=()=>{const state=settings();state.builtInProfileAspectRatios??={};state.builtInProfileAspectRatios[kind]=normalizeProfileAspectRatio(aspect.value);saveSettings();describe();};
         const update=document.createElement('div');update.className='spi-profile-update-block';
         const reset=button('↻ Обновить до дефолта',update,()=>{
             if(!confirm('Заменить '+(kind==='snapshot'?'текущую инструкцию':'обе инструкции — с текстом и без текста')+' актуальными стандартными промптами? Твои правки будут удалены из действующих инструкций. Перед заменой создастся резервная копия. Остальные настройки профиля не изменятся.'))return;
@@ -654,14 +673,16 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
             if(v==='keep'&&!confirm('Сохранять текущие инструкции при обновлении расширения? Механика продолжит обновляться. Если появятся ошибки или слоп, сделай резервную копию и адаптируй промпты.'))return false;
             try{setDirectorUpdateMode(current,key,v,currentDirectorTexts(key));saveSettings();refreshCard();refreshNewIndicators();return true;}catch(e){toastr.error(String(e.message||e),'SP Imagen');return false;}
         },'Обновление промптов');
-        profileUpdateHelp(policyRow);update.append(policyRow);row.append(update);list.append(row);
-        function refreshCard(){const current=settings();syncMode(directorUpdateMode(current,key));warning.hidden=!directorMechanicsWarnings(current,key).length;}
+        profileUpdateHelp(policyRow);update.append(policyRow);more.append(update);row.append(more);list.append(row);
+        function refreshCard(){const current=settings();syncMode(directorUpdateMode(current,key));describe();warning.hidden=!directorMechanicsWarnings(current,key).length;}
         refreshBuiltinCards.push(refreshCard);refreshCard();
     }
     const phoneRow=document.createElement('div');phoneRow.className='spi-prompt-row spi-profile-card';
     const phoneHead=document.createElement('div');phoneHead.className='spi-profile-card-head';
     const phoneTitle=document.createElement('strong');phoneTitle.textContent=PHONE_DIRECTOR_NAME;
-    const phoneLabel=document.createElement('small');phoneLabel.textContent='Только телефон';phoneHead.append(phoneTitle,phoneLabel);
+    const phoneFace=document.createElement('span');phoneFace.className='spi-profile-face';phoneFace.append(formatGlyph('phone',26));
+    const phoneInfo=document.createElement('div');phoneInfo.className='spi-profile-card-info';
+    const phoneLabel=document.createElement('small');phoneLabel.textContent='Фото, аватарки и мемы для телефона';phoneInfo.append(phoneTitle,phoneLabel);phoneHead.append(phoneFace,phoneInfo);
     const phoneHelp=document.createElement('p');phoneHelp.className='spi-profile-hint';phoneHelp.textContent='Встроенный режиссёр для фотографий, аватарок, мемов и стикеров телефона. В меню звёздочки не появляется.';
     const phoneActions=document.createElement('div');phoneActions.className='spi-dialog-actions spi-profile-card-actions';
     button('Просмотр',phoneActions,()=>openPhoneDirectorPrompt()).classList.add('spi-profile-action');
@@ -690,7 +711,7 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
     const rulesList=document.createElement('div');rulesList.className='spi-extra-rules-list';scroll.append(rulesList);
     const addActions=document.createElement('div');addActions.className='spi-dialog-actions';
     const addRow=document.createElement('div');addActions.append(addRow);
-    const addButton=button('＋ Добавить промпт',addRow,()=>openExtraRuleEditor(null,renderCustom),true);
+    const addButton=button('＋ Добавить промпт',addRow,()=>openExtraRuleEditor(null,renderCustom));
     addButton.classList.add('spi-prompt-add','spi-profile-add-button');
     helpButton(addRow,'Добавить дополнительный промпт',
         'Впиши название и текст правила. После сохранения оно будет добавляться ДОСЛОВНО в инструкции режиссёра для Snapshot, Comic, Story Page и всех собственных профилей.\n\nНапример: «Framing: always use a close or medium shot». Режиссёр получит эту инструкцию как написано и будет применять её к описанию сцены. Сам текст НЕ вставляется механически перед тегами 1girl/1boy в финальный промпт NAI5.\n\nМожно создавать несколько правил: все включённые работают вместе. Галочка возле каждого правила управляет его применением. «Изменить» меняет текст для следующих генераций; исходные режиссёры от этого не переписываются.');
@@ -710,9 +731,11 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
             info.append(title,meta);
             const toggle=document.createElement('label');toggle.className='spi-profile-visible';toggle.title='Показывать профиль в меню генерации по звёздочке';
             const check=document.createElement('input');check.type='checkbox';check.checked=profile.visible;
-            toggle.append(check,document.createTextNode('✧ В меню'));
+            check.setAttribute('aria-label','В меню ✧: '+profile.name);
+            toggle.append(document.createTextNode('В меню ✧'),check);
             check.onchange=()=>{const target=settings().customProfiles.find(p=>p.id===profile.id);if(target){target.visible=check.checked;profile.visible=check.checked;row.dataset.signature=JSON.stringify(profile);saveSettings();mediaSlots?.refresh?.();}};
-            head.append(info,toggle);
+            const face=document.createElement('span');face.className='spi-profile-face';face.append(formatGlyph('custom',26));
+            head.append(face,info,toggle);
             const actions=document.createElement('div');actions.className='spi-dialog-actions spi-profile-card-actions';
             button('Изменить',actions,()=>openCustomProfileEditor(profile,renderCustom)).classList.add('spi-profile-action');
             button('Экспорт JSON',actions,()=>downloadCustomProfiles([profile],'SP_IMAGEN_'+(profile.name.replace(/[^\p{L}\p{N}_-]+/gu,'_').slice(0,80)||'profile')+'.json')).classList.add('spi-profile-action');
@@ -731,7 +754,7 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
             const title=document.createElement('strong');title.textContent=rule.name;
             const active=document.createElement('label');active.className='spi-profile-visible';active.title='Применять правило ко всем режиссёрам';
             const check=document.createElement('input');check.type='checkbox';check.checked=rule.enabled;
-            active.append(check,document.createTextNode('Применять'));
+            active.append(document.createTextNode('Применять'),check);
             check.onchange=()=>{const r=settings().extraPrompts.find(x=>x.id===rule.id);if(r){r.enabled=check.checked;rule.enabled=check.checked;row.dataset.signature=JSON.stringify(rule);saveSettings();}};
             head.append(title,active);
             const actions=document.createElement('div');actions.className='spi-dialog-actions spi-profile-card-actions';
@@ -747,7 +770,7 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
     button('Закрыть', footer, () => {
         if (!Object.keys(state.pendingPrompts).length) state.seenRelease = SP_IMAGEN_RELEASE;
         saveSettings(); close();
-    }, true);
+    });
     const transfer = document.createElement('div');
     transfer.className = 'spi-dialog-actions spi-prompt-transfer';
     button('↥ ↧ Импорт / экспорт JSON', transfer, openPromptJsonTransfer);
@@ -893,14 +916,15 @@ function openAllCodePrompts() {
     for (const [key,label] of Object.entries(CODE_PROMPT_LABELS)) {
         const details=document.createElement('details');details.className='spi-code-prompt';
         const summary=document.createElement('summary');summary.textContent=label;details.append(summary);
+        const mark=()=>{const own=settings().codePrompts?.[key];details.dataset.changed=String(typeof own==='string'&&own!==CODE_PROMPT_DEFAULTS[key]);};mark();
         const area=document.createElement('textarea');area.value=resolveCodePrompt(settings().codePrompts,key);area.className='spi-code-prompt-area';area.spellcheck=false;
         const actions=document.createElement('div');actions.className='spi-dialog-actions';
         const status=document.createElement('span');status.className='spi-status';
-        button('Вернуть исходный',actions,()=>{if(!confirm('Вернуть исходную инструкцию?'))return;delete settings().codePrompts[key];area.value=CODE_PROMPT_DEFAULTS[key];saveSettings();status.textContent='Восстановлено.';});
-        button('Сохранить',actions,()=>{if(!area.value.trim()){status.textContent='Пустую инструкцию сохранить нельзя.';return;}settings().codePrompts[key]=area.value;saveSettings();status.textContent='Сохранено.';},true);
+        button('Вернуть исходный',actions,()=>{if(!confirm('Вернуть исходную инструкцию?'))return;delete settings().codePrompts[key];area.value=CODE_PROMPT_DEFAULTS[key];saveSettings();mark();status.textContent='Восстановлено.';});
+        button('Сохранить',actions,()=>{if(!area.value.trim()){status.textContent='Пустую инструкцию сохранить нельзя.';return;}settings().codePrompts[key]=area.value;saveSettings();mark();status.textContent='Сохранено.';},true);
         details.append(area,actions,status);list.append(details);
     }
-    const footer=document.createElement('div');footer.className='spi-dialog-actions';button('Закрыть',footer,close,true);
+    const footer=document.createElement('div');footer.className='spi-dialog-actions';button('Закрыть',footer,close);
     dialog.append(intro,list,footer);
 }
 
@@ -933,25 +957,36 @@ function select(options, value) {
 
 function openTextApiSettings({ back = false } = {}) {
     const draft = clone(settings().textApi || defaultTextApiSettings());
-    const { dialog, close, closed } = shell('SP Imagen · Текстовая модель', 'spi-connection-window', { back });
+    const { dialog, close, closed } = shell('SP Imagen · Режиссёр', 'spi-connection-window', { back });
     const grid = document.createElement('div'); grid.className = 'spi-form-grid';
     const status = document.createElement('p'); status.className = 'spi-status'; status.setAttribute('role', 'status');
     const actions = document.createElement('div'); actions.className = 'spi-dialog-actions';
     // Mount the complete dialog before any asynchronous profile discovery.
     dialog.append(grid, status, actions);
     const mode = select({ st: 'Профиль подключения SillyTavern', direct: 'Прямой OpenAI-совместимый API' }, draft.mode);
-    formField(grid, 'Откуда брать модель', mode);
+    const source = choiceCards(mode, [
+        { value: 'st', title: 'Профиль Таверны', text: 'Подключение, которое уже настроено в SillyTavern', glyph: 'scene' },
+        { value: 'direct', title: 'Свой API', text: 'Адрес, модель и ключ отдельно от чата', glyph: 'director' },
+    ], 'Откуда брать модель');
+    addFieldHelp(source.head, 'Откуда брать модель');
+    grid.append(source.root);
+    const fine = document.createElement('details'); fine.className = 'spi-fold';
+    const fineTitle = document.createElement('summary'); fineTitle.textContent = 'Тонкая настройка ответа';
+    const fineNote = document.createElement('small'); fineNote.textContent = 'Температура, длина, потоковый ответ, рассуждения. Можно не трогать';
+    fineTitle.append(fineNote);
+    const tune = document.createElement('div'); tune.className = 'spi-form-grid';
+    fine.append(fineTitle, tune); grid.after(fine);
     const profile = document.createElement('select');
     const profileControl = formField(grid, 'Профиль SillyTavern', profile, 'Основной RP-чат не переключается.');
     const refreshProfilesButton = button('↻ Обновить профили', grid, () => void refreshProfiles());
     refreshProfilesButton.classList.add('spi-refresh-profiles');
-    const endpoint = input(draft.endpoint); const endpointControl = formField(grid, 'Endpoint', endpoint, 'Адрес до /v1; SP Imagen добавит /chat/completions.');
+    const endpoint = input(draft.endpoint); const endpointControl = formField(grid, 'Endpoint', endpoint, 'Не подключается или модель не находится? Допиши в конце адреса /v1, чтобы получилось как https://example.com/v1. Остальное SP Imagen добавит сам.');
     const model = input(draft.model); const modelControl = formField(grid, 'Модель', model, 'Точное ID модели вашего API.');
     const token = input(draft.apiKey, 'password'); token.autocomplete = 'off';
     const tokenWrap = document.createElement('div'); tokenWrap.className = 'spi-token-row'; tokenWrap.append(token);
     button('Показать', tokenWrap, () => { token.type = token.type === 'password' ? 'text' : 'password'; tokenWrap.lastElementChild.textContent = token.type === 'password' ? 'Показать' : 'Скрыть'; });
     const tokenControl = formField(grid, 'API-ключ', tokenWrap, 'Не попадает в экспорты SP Imagen.');
-    const temperature = input(draft.temperature, 'number'); temperature.min = '0'; temperature.max = '2'; temperature.step = '0.01'; formField(grid, 'Temperature · прямой API', temperature);
+    const temperature = input(draft.temperature, 'number'); temperature.min = '0'; temperature.max = '2'; temperature.step = '0.01'; formField(tune, 'Temperature · прямой API', temperature);
     const sampling = {};
     const samplingNotes = {
       stTemperature:'Пусто — температура из выбранного пресета ST. Меньше — предсказуемее, больше — разнообразнее.',
@@ -963,27 +998,28 @@ function openTextApiSettings({ back = false } = {}) {
       const control=input(draft[key]??'','number');
       control.min=String(limits.min);control.max=String(limits.max);control.step=String(limits.step);
       control.placeholder='Как в пресете / API';
-      formField(grid,limits.label+(key==='stTemperature'?' · профиль ST':''),control,samplingNotes[key]);
+      formField(tune,limits.label+(key==='stTemperature'?' · профиль ST':''),control,samplingNotes[key]);
       sampling[key]=control;
     }
-    const maxTokens = input(draft.maxTokens, 'number'); maxTokens.min = '1000'; maxTokens.max = '100000'; maxTokens.step = '1000'; formField(grid, 'Максимум токенов', maxTokens);
+    const maxTokens = input(draft.maxTokens, 'number'); maxTokens.min = '1000'; maxTokens.max = '100000'; maxTokens.step = '1000'; formField(tune, 'Максимум токенов', maxTokens);
     const streaming=input('','checkbox');streaming.checked=draft.streaming;
-    formField(grid,'Streaming · потоковый ответ',streaming,'Режиссёр получает готовый результат после завершения потока.');
+    formField(tune,'Streaming · потоковый ответ',streaming,'Режиссёр получает готовый результат после завершения потока.');
     const jsonMode=input('','checkbox');jsonMode.checked=draft.jsonMode;
-    formField(grid,'JSON Mode · прямой API',jsonMode,'Включай только если модель поддерживает response_format: json_object. Для профилей SillyTavern настройка не применяется.');
+    formField(tune,'JSON Mode · прямой API',jsonMode,'Включай только если модель поддерживает response_format: json_object. Для профилей SillyTavern настройка не применяется.');
     const jailbreak=input('','checkbox');jailbreak.checked=draft.jailbreak;
-    formField(grid,'Jailbreak · дополнительная system-инструкция',jailbreak,'Необязательная собственная инструкция. Может повлиять на строгий формат HTML.');
+    formField(tune,'Jailbreak · дополнительная system-инструкция',jailbreak,'Необязательная собственная инструкция. Может повлиять на строгий формат HTML.');
     const jailbreakText=document.createElement('textarea');jailbreakText.className='spi-short-area';jailbreakText.value=draft.jailbreakText;
-    const jailbreakControl=formField(grid,'Текст Jailbreak',jailbreakText,'Включается только галочкой.');
+    const jailbreakControl=formField(tune,'Текст Jailbreak',jailbreakText,'Включается только галочкой.');
     const reasoningMode=select({inherit:'Как в профиле / по умолчанию',off:'Отключить (если модель поддерживает)',effort:'Уровень reasoning',budget:'Бюджет reasoning'},draft.reasoningMode);
-    formField(grid,'Reasoning',reasoningMode);
+    formField(tune,'Reasoning',reasoningMode);
     const reasoningProtocol=select({auto:'Определить по провайдеру',openrouter:'OpenRouter',openai:'OpenAI'},draft.reasoningProtocol);
-    const protocolControl=formField(grid,'Протокол reasoning',reasoningProtocol,'Для нестандартного прокси укажи протокол вручную.');
+    const protocolControl=formField(tune,'Протокол reasoning',reasoningProtocol,'Для нестандартного прокси укажи протокол вручную.');
     const reasoningEffort=select({minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'XHigh'},draft.reasoningEffort);
-    const effortControl=formField(grid,'Уровень',reasoningEffort,'Доступные уровни зависят от конкретной модели.');
+    const effortControl=formField(tune,'Уровень',reasoningEffort,'Доступные уровни зависят от конкретной модели.');
     const reasoningBudget=input(draft.reasoningBudget,'number');reasoningBudget.min='128';reasoningBudget.max='100000';reasoningBudget.step='128';
-    const budgetControl=formField(grid,'Бюджет токенов',reasoningBudget,'Только прямой API OpenRouter.');
+    const budgetControl=formField(tune,'Бюджет токенов',reasoningBudget,'Только прямой API OpenRouter.');
     const readDraft = () => {
+      if([temperature,maxTokens,...Object.values(sampling)].some(node=>!node.checkValidity()))fine.open=true;
       const overrides={};
       for(const [key,control] of Object.entries(sampling)){
         const limits=TEXT_SAMPLING_FIELDS[key],value=control.value.trim();
@@ -1028,6 +1064,7 @@ function openTextApiSettings({ back = false } = {}) {
         budgetControl.parentElement.hidden=reasoningMode.value!=='budget';
     };
     for(const control of [mode,reasoningMode,jailbreak])control.addEventListener('change',refreshMode);
+    mode.addEventListener('change',()=>{status.textContent='';if(mode.value==='st')void refreshProfiles();});
     const fillProfiles = (profiles, selected) => {
         const choices=[['','Выбери профиль'],...profiles.map(item=>[String(item.id),item.name])];
         // The saved choice is preserved if discovery fails or the profile was renamed.
@@ -1046,7 +1083,7 @@ function openTextApiSettings({ back = false } = {}) {
     async function refreshProfiles() {
         const currentRun = ++discoverRun;
         refreshProfilesButton.disabled = true;
-        status.textContent = 'Загружаю профили SillyTavern…';
+        if (mode.value === 'st') status.textContent = 'Загружаю профили SillyTavern…';
         try {
             let timer;
             const timeout = new Promise((_, reject) => {
@@ -1057,7 +1094,7 @@ function openTextApiSettings({ back = false } = {}) {
             finally { clearTimeout(timer); }
             if (disposed || currentRun !== discoverRun) return;
             fillProfiles(profiles, profile.value);
-            status.textContent = profiles.length ? `Найдено профилей: ${profiles.length}.` : 'Список профилей пуст. Проверь Connection Manager SillyTavern или выбери прямой API.';
+            status.textContent = mode.value !== 'st' ? '' : profiles.length ? `Найдено профилей: ${profiles.length}.` : 'Список профилей пуст. Проверь Connection Manager SillyTavern или выбери прямой API.';
         } catch (error) {
             if (disposed || currentRun !== discoverRun) return;
             status.textContent = String(error?.message || error);
@@ -1106,23 +1143,41 @@ function openTextApiSettings({ back = false } = {}) {
     return closed;
 }
 
-function openNovelAISettings({back=false,tab='connection'}={}){
-    const window=shell('SP Imagen · Настройки генерации','spi-connection-window spi-style-window spi-novelai-tabs',{back});
+function openNovelAISettings({back=false,tab=settings().imageProvider==='universal'?'universal':'connection'}={}){
+    const window=shell('SP Imagen · Художник','spi-connection-window spi-style-window spi-novelai-tabs',{back});
+    const root=settings(),ready=key=>key?'Ключ сохранён':'Нужен ключ';
+    const provider=select({novelai:'NovelAI',naistera:'NAISTERA',universal:'Универсальный API'},root.imageProvider);
+    const artists=choiceCards(provider,[
+        {value:'novelai',title:'NovelAI',text:ready(root.novelai.apiKey),glyph:'artist'},
+        {value:'naistera',title:'NAISTERA',text:ready(root.naistera.apiKey),glyph:'artist'},
+        {value:'universal',title:'Свой сервис',text:root.universalApi?.model||'Любой API для картинок',glyph:'custom'},
+    ],'Кто рисует картинки');
+    const atOnce=document.createElement('small');atOnce.textContent='меняется сразу';artists.head.append(atOnce);
+    addFieldHelp(artists.head,'Единое подключение для всех стилей','Выбор действует сразу и для всех стилей. Стили сохраняют только совместимые параметры генерации.');
+    provider.addEventListener('change',()=>{
+        const state=settings(),target=provider.value==='universal'?'universal':'connection';
+        if(active!=='styles')show(target);
+        // Unsaved changes were kept: the window stays, and so does the artist.
+        if(active!=='styles'&&active!==target){provider.value=state.imageProvider;return;}
+        state.imageProvider=provider.value;saveSettings();
+    });
     const tabs=document.createElement('div');tabs.className='spi-novelai-tabbar';tabs.setAttribute('role','tablist');
     const body=document.createElement('div');body.className='spi-novelai-tabbody';
-    window.dialog.append(tabs,body);body.id='spi-novelai-tabpanel';body.setAttribute('role','tabpanel');
+    window.dialog.append(artists.root,tabs,body);body.id='spi-novelai-tabpanel';body.setAttribute('role','tabpanel');
     let active='',connectionDirty=()=>false;
     const show=(next,force=false)=>{
         if(active===next)return;
         if(!force&&active!=='styles'&&connectionDirty()&&!confirm('Перейти без сохранения изменений подключения?'))return;
         active=next;body.replaceChildren();
+        const saved=settings();
+        artists.setText('novelai',ready(saved.novelai.apiKey));artists.setText('naistera',ready(saved.naistera.apiKey));artists.setText('universal',saved.universalApi?.model||'Любой API для картинок');
         for(const [id,node] of controls){node.setAttribute('aria-selected',String(id===next));node.tabIndex=id===next?0:-1;}
         body.setAttribute('aria-labelledby','spi-novelai-tab-'+next);
         if(next==='styles')openStyleLibrary({host:{dialog:body,closed:window.closed}});
         else if(next==='universal')connectionDirty=renderUniversalApiConnection({dialog:body,close:window.close});
         else connectionDirty=renderNovelAIConnection({dialog:body,close:window.close,closed:window.closed,onSaved:()=>show('styles',true)});
     };
-    const controls=new Map([['connection','Подключение'],['universal','Универсальный API'],['styles','Стили']].map(([id,label])=>{
+    const controls=new Map([['connection','Ключи'],['universal','Свой сервис'],['styles','Стили']].map(([id,label])=>{
         const node=button(label,tabs,()=>show(id));node.setAttribute('role','tab');node.id='spi-novelai-tab-'+id;node.setAttribute('aria-controls',body.id);return [id,node];
     }));
     tabs.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const next=e.key==='Home'?'connection':e.key==='End'?'styles':(['connection','universal','styles'][( ['connection','universal','styles'].indexOf(active)+(e.key==='ArrowRight'?1:2))%3]);show(next);controls.get(active)?.focus();}});
@@ -1136,26 +1191,48 @@ function renderUniversalApiConnection({dialog,close}) {
     const status=document.createElement('p');status.className='spi-status';status.setAttribute('role','status');
     const actions=document.createElement('div');actions.className='spi-dialog-actions';
     dialog.append(grid,status,actions);
-    const provider=select({novelai:'NovelAI',naistera:'NAISTERA',universal:'Универсальный API'},state.imageProvider);
-    formField(grid,'Единое подключение для всех стилей',provider,'Провайдер выбирается здесь. Стили сохраняют только совместимые параметры генерации.');
-    provider.addEventListener('change',()=>{state.imageProvider=provider.value;saveSettings();status.textContent='Подключение для всех стилей изменено.';});
+    const preset=select({'':'Выбери, если настраиваешь с нуля',...Object.fromEntries(Object.entries(UNIVERSAL_PRESETS).map(([id,item])=>[id,item.label]))},'');
+    formField(grid,'Готовая заготовка',preset,'Заполнит адрес, модель и шаблон запроса. Останется вписать ключ.');
+    const fine=document.createElement('details');fine.className='spi-fold';
+    const fineTitle=document.createElement('summary');fineTitle.textContent='Как отправлять запрос';
+    const fineNote=document.createElement('small');fineNote.textContent='Заголовки, тело запроса и где искать картинку в ответе. Заготовка заполняет это сама';
+    fineTitle.append(fineNote);const tune=document.createElement('div');tune.className='spi-form-grid';fine.append(fineTitle,tune);grid.after(fine);
     const field=(label,key,kind='text',description='')=>{
         const node=kind==='textarea'?document.createElement('textarea'):input(saved[key],kind);
         if(kind==='textarea'){node.value=saved[key];node.rows=key==='bodyTemplate'?8:3;node.spellcheck=false;}
         if(key==='apiKey')node.autocomplete='off';
-        formField(grid,label,node,description);return node;
+        formField(['endpoint','apiKey','model'].includes(key)?grid:tune,label,node,description);return node;
     };
-    const endpoint=field('Полный адрес endpoint','endpoint','url','Например, https://example.com/v1/images/generations');
+    const endpoint=field('Полный адрес endpoint','endpoint','url','Нужен весь адрес целиком: https://example.com/v1/images/generations. Не подключается или модель не находится? Проверь, есть ли внутри /v1: его часто забывают. Если в адресе есть имя модели, напиши на его месте {{model}}.');
     const apiKey=field('API-ключ','apiKey','password');
     const model=field('Модель','model');
     const authHeader=field('Заголовок авторизации','authHeader','text','Обычно Authorization. Оставь пустым, если ключ передаётся иначе.');
     const authPrefix=field('Префикс ключа','authPrefix','text','Обычно Bearer с пробелом в конце.');
     const extraHeaders=field('Дополнительные заголовки (JSON)','extraHeaders','textarea');
-    const bodyTemplate=field('Тело POST-запроса (JSON)','bodyTemplate','textarea','Переменные: {{prompt}}, {{style}}, {{model}}, {{aspectRatio}}, {{size}}.');
-    const responsePath=field('Путь к base64 в ответе','responsePath','text','Например: data.0.b64_json. Оставь пустым, если ответ содержит изображение по URL или бинарно.');
+    const bodyTemplate=field('Тело POST-запроса (JSON)','bodyTemplate','textarea','Переменные: {{prompt}}, {{style}}, {{model}}, {{aspectRatio}}, {{size}}. Для необычных сервисов: "{{references}}" на месте списка фото-образцов.');
+    const responsePath=field('Путь к base64 в ответе','responsePath','text','Например: data.0.b64_json. Если оставить пустым, SP Imagen поищет картинку в ответе сам.');
     const imageUrlPath=field('Путь к URL изображения','imageUrlPath','text','Например: data.0.url. Если заполнен, используется вместо base64.');
     const values=()=>({endpoint:endpoint.value.trim(),apiKey:apiKey.value.trim(),model:model.value.trim(),authHeader:authHeader.value,authPrefix:authPrefix.value,extraHeaders:extraHeaders.value,bodyTemplate:bodyTemplate.value,responsePath:responsePath.value.trim(),imageUrlPath:imageUrlPath.value.trim()});
-    let initial=JSON.stringify(saved);const dirty=()=>JSON.stringify(values())!==initial;
+    const fields={endpoint,apiKey,model,authHeader,authPrefix,extraHeaders,bodyTemplate,responsePath,imageUrlPath};
+    const photos=document.createElement('p');photos.className='spi-status spi-photo-route';grid.after(photos);
+    const showRoute=()=>{
+        const next=values(),route=universalReferences(next);
+        photos.textContent=!next.endpoint?'':route.kind?'Фото-образцы: подключение их отправит, до '+route.limit+' за раз.'+(route.known?'':' Умеет ли эта модель смотреть на фото, проверь у сервиса.')+' Включаются в настройках гардероба.'
+            :'Фото-образцы: с таким запросом не отправляются, картинка рисуется по описанию.';
+    };
+    const originOf=value=>{try{return new URL(universalEndpoint(value)).origin;}catch{return '';}};
+    preset.addEventListener('change',()=>{
+        const chosen=UNIVERSAL_PRESETS[preset.value];if(!chosen)return;
+        const before=originOf(values());
+        for(const [key,value] of Object.entries(chosen.values))fields[key].value=value;
+        // A key of one service must not travel to another one.
+        const moved=apiKey.value&&before!==originOf(values());if(moved)apiKey.value='';
+        status.textContent='Заполнено: '+chosen.label+'. '+(chosen.values.endpoint?'':'Впиши адрес и модель. ')+(moved?'Ключ прежнего сервиса убран, впиши новый. ':'')+'До сохранения действуют прежние настройки.';
+        showRoute();
+    });
+    for(const node of [endpoint,model,bodyTemplate])node.addEventListener('input',showRoute);
+    showRoute();
+    let initial=JSON.stringify(saved);const dirty=()=>JSON.stringify(normalizeUniversalApiSettings({...values(),aspectPolicy:saved.aspectPolicy}))!==initial;
     button('Проверить связь',actions,async event=>{
         const control=event.currentTarget;
         control.disabled=true;
@@ -1164,7 +1241,7 @@ function renderUniversalApiConnection({dialog,close}) {
             const current=normalizeUniversalApiSettings(values());
             if(!current.endpoint)throw new Error('Сначала укажи адрес API.');
             let url;
-            try{url=new URL(current.endpoint);}catch{throw new Error('Укажи полный адрес API, включая https://.');}
+            try{url=new URL(universalEndpoint(current));}catch{throw new Error('Укажи полный адрес API, включая https://.');}
             if(!['http:','https:'].includes(url.protocol))throw new Error('Поддерживаются только HTTP и HTTPS адреса.');
             const controller=new AbortController();
             const timer=setTimeout(()=>controller.abort(),10000);
@@ -1178,12 +1255,12 @@ function renderUniversalApiConnection({dialog,close}) {
             status.textContent=error?.name==='AbortError'?'Время ожидания истекло. Сервер не ответил за 10 секунд.':error instanceof TypeError?'Не удалось получить ответ. Проверь адрес, CORS и доступность сервера.':String(error?.message||error);
         }finally{control.disabled=false;}
     });
+    button('Отмена',actions,close);
     button('Сохранить настройки',actions,()=>{
-        const next=normalizeUniversalApiSettings(values());
+        const next=normalizeUniversalApiSettings({...values(),aspectPolicy:saved.aspectPolicy});
         if(!next.endpoint||!next.apiKey||!next.model){status.textContent='Заполни адрес API, ключ и модель.';return;}
         state.universalApi=next;saveSettings();initial=JSON.stringify(next);status.textContent='Настройки сохранены.';
     },true);
-    button('Отмена',actions,close);
     return dirty;
 }
 
@@ -1455,15 +1532,259 @@ async function openLibrary() {
 }
 
 
+// Photo wardrobe. The worn outfit lives in the chat, the outfits live in the extension settings.
+const CLOSET_PROMPT_KEY='sp_imagen_wardrobe';
+let closetLibraryCache={raw:'',data:{}};
+function closetLibrary(){
+    const raw=libraryStore.raw;
+    if(raw!==closetLibraryCache.raw)closetLibraryCache={raw,data:raw?JSON.parse(raw):{}};
+    return closetLibraryCache.data;
+}
+function presentPeople(st=context()){
+    const face=avatar=>avatar&&avatar!=='none'?'/thumbnail?type=avatar&file='+encodeURIComponent(avatar):'';
+    const people=[];
+    if(st.chatId){
+        const group=st.groupId?(st.groups||[]).find(item=>item.id===st.groupId):null;
+        const characters=group?(st.characters||[]).filter(item=>(group.members||[]).includes(item.avatar)):[st.characters?.[st.characterId]];
+        for(const item of characters)if(item?.name)people.push({name:item.name,role:'character',icon:face(item.avatar)});
+    }
+    const persona=document.querySelector('#user_avatar_block .avatar-container.selected')?.dataset?.avatarId;
+    if(st.name1)people.push({name:st.name1,role:'persona',icon:persona?'/thumbnail?type=persona&file='+encodeURIComponent(persona):''});
+    return people;
+}
+function dressedNow({library=closetLibrary(),scene='',everyone=false,bare=false,chat=context().chat,until}={}){
+    const closet=settings().closet;
+    if(!closet.outfits.length)return [];
+    return dressedPeople({closet,scene,everyone,bare,story:{chat,until,follow:closet.options.track==='marker'},worn:context().chatMetadata?.variables?.[WORN_KEY],
+        people:closetPeople({library,present:presentPeople(),outfits:closet.outfits})});
+}
+let closetLog=true;
+function refreshClosetNote(type){
+    try{
+        const st=context(),{options}=settings().closet;
+        // Service requests of other extensions and "write for me" must not be asked for a hidden line.
+        if(typeof type==='string')closetLog=!['quiet','impersonate'].includes(type);
+        const log=options.track==='marker';
+        // The reply that is about to be replaced must not tell its own future.
+        const replaced=['swipe','regenerate'].includes(type)&&st.chat?.length&&!st.chat.at(-1).is_user;
+        const chat=replaced?st.chat.slice(0,-1):st.chat||[];
+        const scene=chat.slice(-4).map(message=>message.name+' '+stripWear(message.mes)).join(' ');
+        const note=options.tellModel&&st.chatId?closetNote(dressedNow({bare:log,chat,scene}),{log:log&&closetLog}):'';
+        // Position 1 is "in chat". Two messages deep, so that the latest post stays the freshest text.
+        st.setExtensionPrompt?.(CLOSET_PROMPT_KEY,note,1,2,false,0);
+    }catch(error){console.warn('[SP Imagen] wardrobe note:',error);}
+}
+/** Under the post where someone changed clothes, until the user has decided what to wear. */
+function paintClothesChanges(){
+    try{
+        const changes=context().chatId?dressedNow({everyone:true}).filter(row=>row.change):[];
+        paintChanges(changes,{
+            onPick:person=>wardrobe.open({person:person.key}),
+            onCreate:person=>wardrobe.open({person:person.key,create:true}),
+            onKeep:person=>wardrobe.keep(person),
+        });
+    }catch(error){console.warn('[SP Imagen] clothes in the chat:',error);}
+}
+function refreshCloset(){refreshClosetNote();paintClothesChanges();}
+// Dates of the messages as they were at the last event: after a deletion they tell what has gone.
+let chatSeen={id:'',dates:[]};
+function followClothes({deleted=false}={}){
+    if(!initialized)return;
+    const st=context(),chat=st.chat||[];
+    if(chat.length||deleted)settleAnchors(st.chatMetadata?.variables?.[WORN_KEY],chat,deleted&&chatSeen.id===st.chatId?chatSeen.dates:null);
+    chatSeen={id:st.chatId,dates:chatDates(chat)};
+    refreshCloset();wardrobe.update();
+}
+/** A stopped swipe goes back silently and redraws the post, the buttons under it must return. */
+function repaintAfterReply(){
+    let left=25;
+    const look=()=>{if(document.body.dataset.swiping&&left-->0)setTimeout(look,200);else if(initialized)followClothes();};
+    setTimeout(look,300);
+}
+// Pictures for image models that can look at a photo. Off by default, see the wardrobe settings.
+function referenceTarget(){
+    const state=settings();
+    if(state.imageProvider!=='universal')return {provider:state.imageProvider,kind:'',limit:0,known:false,model:''};
+    return {provider:'universal',...universalReferences(state.universalApi)};
+}
+/** The Tavern's own small picture for a name without an icon. Two cards with one name: no picture. */
+function tavernFace(name,role){
+    try{
+        return withPortrait({name:String(name||''),aliases:[],role,inLibrary:false,icon:''}).portrait
+            .replace(/^\/characters\//,'/thumbnail?type=avatar&file=').replace(/^\/User Avatars\//,'/thumbnail?type=persona&file=');
+    }catch{return '';}
+}
+/** The card or persona picture is larger than the library icon; the icon is the reserve. */
+function withPortrait(person){
+    const st=context(),names=new Set([person.name,...person.aliases].flatMap(characterNameKeys));
+    const same=name=>characterNameKeys(name).some(key=>names.has(key));
+    const cards=(st.characters||[]).filter(item=>item?.avatar&&item.avatar!=='none'&&same(item.name)).map(item=>'/characters/'+encodeURIComponent(item.avatar));
+    const personas=Object.entries(st.powerUserSettings?.personas||{}).filter(([,name])=>same(name)).map(([file])=>'/User Avatars/'+encodeURIComponent(file));
+    const found=person.role==='persona'&&personas.length?personas:cards.length?cards:personas;
+    // Several cards with one name: nobody knows which face is right.
+    const big=found.length===1?found[0]:'';
+    return {...person,portrait:big||(person.inLibrary?person.icon:'')};
+}
+async function loadReferences(config,pictured,signal){
+    const {closet}=settings(),target=referenceTarget();
+    if(!target.kind||!(closet.options.sendPhotos||closet.options.sendPortraits))return null;
+    const names=pictured||picturedNames(config.prompt);
+    if(!names.length)return null;
+    const people=closet.options.sendPortraits?closetPeople({library:closetLibrary(),present:presentPeople(),outfits:closet.outfits}).map(withPortrait):[];
+    const plan=planReferences({looks:config.spImagenLooks,outfits:closet.outfits,people,pictured:names,options:closet.options,limit:target.limit});
+    const ready=[],lost=[];
+    for(const item of plan){
+        try{
+            const response=await fetch(item.source,{credentials:'same-origin',signal});
+            if(!response.ok)throw Error('HTTP '+response.status);
+            ready.push({item,image:await shrinkPhoto(await response.blob())});
+        }catch(error){
+            if(signal?.aborted)throw error;
+            lost.push((item.kind==='portrait'?'портрет ':'одежда ')+item.name);
+        }
+    }
+    if(lost.length)toastr.warning('Не открылось фото-образец: '+lost.join(', ')+'. Рисую без него, по описанию.','SP Imagen');
+    return ready.length?{images:ready.map(row=>row.image),instruction:referenceInstruction(ready.map(row=>row.item))}:null;
+}
+async function dropClosetImage(source){
+    const path=ownedClosetPath(source);
+    if(!path)return;
+    const response=await fetch('/api/images/delete',{method:'POST',credentials:'same-origin',redirect:'error',headers:getRequestHeaders(),body:JSON.stringify({path})});
+    if(!response.ok&&response.status!==404)throw Error('HTTP '+response.status);
+}
+const wardrobe=createWardrobe({
+    shell,theme:dialog=>applyNessTheme(dialog,loadNessTheme()||activeNessThemeForEditor()),
+    getState:settings,saveState:saveSettings,getContext:context,presentPeople,faceOf:tavernFace,openLibrary,
+    readLibrary:async()=>{const raw=await libraryStore.refresh();return raw?activeLibraryForChat(JSON.parse(raw),context(),message=>toastr.warning(message,'SP Imagen')):{};},
+    drawImage:async(prompt,signal,look)=>(await generateImage({prompt,aspect_ratio:'2:3',kind:'snapshot',spImagenLooks:[look]},{signal,pictured:[look.name]})).src,
+    referenceTarget,openConnection:()=>openNovelAISettings({back:true,tab:'universal'}),
+    storeImage:async source=>{
+        const match=String(source).match(/^data:image\/jpeg;base64,([a-z\d+/=]+)$/i);
+        if(!match)throw Error('Не удалось подготовить картинку.');
+        return await saveBase64AsFile(match[1],CLOSET_FOLDER,'wear_'+Date.now().toString(36)+Math.random().toString(36).slice(2,8),'jpeg');
+    },
+    dropImage:dropClosetImage,
+    approveOrigin:(endpoint,approved)=>{
+        const origin=directTextOrigin(endpoint);
+        if(origin!==approved&&!window.confirm('Этот сервер получит твой ключ и фото одежды.\n\nАдрес: '+origin+'\n\nРазрешить передачу только этому серверу?'))throw Error('Подключение не разрешено.');
+        return origin;
+    },
+    listProfiles:()=>listSillyTavernProfiles(context()),
+    onWornChange:refreshCloset,
+    notify:message=>toastr.error(message,'SP Imagen · Гардероб'),
+});
+
+const pictures=createPictureGallery({
+    shell,slots:()=>mediaSlots,notify:(kind,message)=>toastr[kind](message,'SP Imagen'),
+    onChange:()=>activeHub?.refresh?.(),
+    jump:async item=>{
+        activeHub?.close?.();
+        await context().executeSlashCommandsWithOptions?.('/chat-jump '+item.index);
+        // The Tavern scrolls smoothly to the top of the post, the picture itself is lower.
+        await new Promise(resolve=>setTimeout(resolve,700));
+        await mediaSlots?.revealPicture?.(item);
+    },
+});
+
+const CLEAN_FILES_LABEL='Стирать файлы картинок вместе с постом';
+function setCleanPostFiles(on){
+    const state=settings();
+    state.cleanPostFiles=on;state.cleanPostFilesAsked=true;saveSettings();
+    // From this moment the pictures of the open chat are remembered.
+    mediaSlots?.refresh?.();
+}
+function addPictureFilesSwitch(body){
+    const section=hubMenuGroup(body,'Картинки');
+    const toggle=input('','checkbox');toggle.checked=settings().cleanPostFiles===true;
+    formField(section,CLEAN_FILES_LABEL,toggle,'Удаляешь пост или свайп, и файлы его картинок стираются навсегда. Если картинка есть ещё и в ветке этого чата, файл останется.');
+    toggle.closest('.spi-field').dataset.spiCleanFiles='';
+    toggle.addEventListener('change',()=>setCleanPostFiles(toggle.checked));
+}
+/** Shown once in a lifetime, after the first picture deleted together with its file. */
+function offerPictureCleanup(){
+    const state=settings();
+    if(state.cleanPostFilesAsked||state.cleanPostFiles)return;
+    state.cleanPostFilesAsked=true;saveSettings();
+    setTimeout(()=>{
+        // The big picture lies above every window.
+        mediaSlots?.closeImage?.();
+        const {dialog,close}=shell('SP Imagen · Стирать файлы вместе с постом?','spi-offer');
+        const text=line=>{const node=document.createElement('p');node.textContent=line;dialog.append(node);return node;};
+        text('Картинка удалена вместе с файлом. Но если удалить целый пост, файлы его картинок останутся в папке Таверны и будут занимать место. SP Imagen может стирать их сам.');
+        text('Стёртое не вернуть. Но если картинка есть ещё и в ветке этого чата, файл останется.');
+        const actions=document.createElement('div');actions.className='spi-dialog-actions';dialog.append(actions);
+        const yes=button('Да, стирать',actions,()=>{setCleanPostFiles(true);close();toastr.success('Включено. Поменять можно в настройках SP Imagen.','SP Imagen');},true);
+        button('Нет, оставлять',actions,()=>close());
+        const where=text('Передумать можно в любой момент: меню SP Imagen → Настройки → «'+CLEAN_FILES_LABEL+'».');where.className='spi-offer-where';
+        yes.focus();
+    },350);
+}
+
+/** What the main menu shows: only things that are already set or saved, nothing is requested. */
+function studioState() {
+    const root=settings(),st=context(),text=root.textApi||{},nai=root.novelai||{};
+    const direct=text.mode==='direct';
+    let profile=null;
+    if(!direct&&text.profileId)try{profile=st.ConnectionManagerRequestService?.getProfile?.(text.profileId);}catch{}
+    const directorReady=direct?Boolean(text.endpoint&&text.apiKey&&text.model):Boolean(text.profileId);
+    const provider=root.imageProvider,own=root.universalApi||{};
+    const artistReady=provider==='universal'?Boolean(own.endpoint&&own.apiKey&&own.model):provider==='naistera'?Boolean(root.naistera?.apiKey):Boolean(nai.apiKey);
+    const artist=provider==='universal'?(own.model||'Свой сервис'):provider==='naistera'?'NAISTERA':'NovelAI';
+    const style=activeStyle(nai)?.name;
+    const formats=generationFormats(root,{visibleOnly:true}).map(item=>({kind:item.builtIn?item.baseKind:'custom',name:item.name})),names=new Map(generationFormats(root).map(item=>[item.id,item.name]));
+    const shots=[],chat=st.chat||[];
+    for(let index=chat.length-1;index>=0&&shots.length<5;index--){
+        for(const [kind,slot] of Object.entries(chat[index]?.extra?.ness_media_slots_v2||{})){
+            const shown=slot?.versions?.[slot.selected],src=shown?.src;
+            if(shots.length<5&&isLocalGalleryImage(src,location.origin))shots.push({src,aspect:shown.config?.aspect_ratio||'',label:(names.get(kind)||PROFILE_KINDS[kind]||'Картинка')+' · пост '+(index+1)});
+        }
+    }
+    let library={},wear=[];
+    try{library=closetLibrary();}catch{}
+    try{wear=dressedNow({everyone:true}).filter(item=>item.person.active!==false);}catch{}
+    const known=Object.keys(library?.characters||{}).length+Object.keys(library?.personas||{}).length;
+    const here=presentPeople(st),count=root.closet?.outfits?.length||0;
+    return {
+        shots,formats,people:here,
+        allText:pictures.count()>1?'Все картинки чата: '+pictures.count():shots.length?'Все картинки чата':'',
+        styleText:style?'Сейчас: '+style:nai.styles?.length?'Сейчас без стиля. Готовых: '+nai.styles.length:'Манера рисунка для всех картинок',
+        libraryText:known?'Внешность записана: '+known:'Запиши внешность, чтобы лица не менялись',
+        wearText:wear.length?wear.slice(0,2).map(item=>item.person.name+': '+item.outfit.name).join(' · '):count?'Вещей: '+count+', сейчас ни на ком':'Добавь одежду по фото',
+        wearPhotos:wear.map(item=>item.outfit.photo).filter(Boolean),
+        stages:[
+            {id:'scene',glyph:'scene',title:'Сцена',value:'Что читать из чата',ready:true,hint:'Сколько постов читать и откуда брать одежду'},
+            {id:'director',glyph:'director',title:'Режиссёр',value:directorReady?(direct?text.model:profile?.name||'Профиль Таверны'):'Подключить',ready:directorReady,hint:'Текстовая модель: читает сцену и описывает кадр'},
+            {id:'artist',glyph:'artist',title:'Художник',value:artistReady?artist:'Подключить '+(provider==='universal'?'свой сервис':artist),ready:artistReady,hint:'Сервис, который рисует картинку, и его стиль'},
+        ],
+    };
+}
+const studioSeen=new WeakMap();
+function decorateHub(body,page,openChild){
+    let state;
+    // The menu itself must open even when some saved value is broken.
+    try{state=studioState();}catch(error){console.warn('SP Imagen: menu details are unavailable',error);return;}
+    const sign=page+JSON.stringify(state);
+    if(studioSeen.get(body)===sign)return;
+    studioSeen.set(body,sign);
+    paintStudio(body,page,state,{
+        view:(anchor,shot)=>pictures.view(anchor,shot.src),
+        all:()=>void openChild(()=>pictures.open({back:true})),
+        go:id=>id==='scene'?void openChild(()=>getRuntime().then(api=>api.openSettings())):id==='director'?void openTextApiSettings({back:true}):void openNovelAISettings({back:true}),
+    });
+}
+
 const HUB_ICONS = Object.freeze({
+    wardrobe: '<path d="M10 5.2a2.2 2.2 0 1 1 3.3 1.9c-.9.5-1.3 1-1.3 1.9v.8"/><path d="M12 9.8 2.6 17c-.8.7-.4 2 .7 2h17.4c1.1 0 1.5-1.3.7-2z"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="8"/>',
+    styles: '<path d="M19.500 3.500c-4 1.700-8.200 5.300-10 9l2.500 2.500c3.700-1.800 6.800-6.700 7.500-11.500z"/><path d="M8.300 13.600c-2.400 0-3.300 1.600-3.500 3.200-.1 1.200-.7 2.200-1.800 2.900 4 1.200 8.200.2 8.200-3.400"/>',
     profiles: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
     library: '<path d="M4 4h5v16H4zm5 0h5v16H9zm5 1 4-1 4 15-4 1zM4 8h5m0 0h5"/>',
     prompts: '<path d="M6 3h9l5 5v13H6zM15 3v6h5M9 13h8m-8 4h6"/>',
     last: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
-    generation: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="2"/><path d="m3 17 5-5 4 4 4-6 5 7"/>',
-    text: '<path d="M4 5h16M4 10h12M4 15h16M4 20h10"/>',
-    novelai: '<path d="m12 2 2.8 7.2L22 12l-7.2 2.8L12 22l-2.8-7.2L2 12l7.2-2.8z"/>',
+    generation: '<path d="M4 5.5h16v10.5h-9L6.5 20v-4H4z"/><path d="M8 9.2h8M8 12.3h5"/>',
+    text: '<path d="M4 9.5h16V20H4zM4 9.5 5 5.2l15-1.7.4 3.4z"/><path d="M9 4.8 11 8.8M14.2 4.2l2 4"/>',
+    novelai: '<path d="M12 3.5c-5 0-8.5 3.6-8.5 8.2 0 4.8 3.8 8.8 8.3 8.8 1.4 0 2.1-.9 2.1-1.9 0-1.4-1.2-1.7-1.2-2.8 0-.9.7-1.5 1.8-1.5h2.2c2.300 0 3.800-1.600 3.800-3.900 0-4-3.700-6.900-8.500-6.900z"/><path d="M7.600 11.500h.01M10 7.900h.01M14.300 7.900h.01"/>',
+    phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
     guide: '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3h.01"/>',
     arrow: '<path d="m9 6 6 6-6 6"/>',
 });
@@ -1505,18 +1826,20 @@ function openHub(page = 'home') {
         currentPage = nextPage;
         body.replaceChildren();
         backButton.hidden = currentPage === 'home';
-        heading.textContent = currentPage === 'home' ? 'SP Imagen' : 'SP Imagen · Настройки';
+        heading.textContent = currentPage === 'home' ? 'SP Imagen' : 'Настройки';
         if (currentPage === 'home') {
             const main=hubMenuGroup(body,'Творческая студия',true);
-            const prompts=hubMenuAction(main,{id:'prompts',title:'Профили',description:'Режиссёры и форматы',icon:'profiles',featured:true,fresh:hasNew()},()=>void openPromptCenter({backToHub:true}));
+            const prompts=hubMenuAction(main,{id:'prompts',title:'Профили',description:'Форматы картинок',icon:'profiles',featured:true,fresh:hasNew()},()=>void openPromptCenter({backToHub:true}));
             prompts.dataset.spiPrompts='';
+            hubMenuAction(main,{id:'styles',title:'Стили',description:'Манера рисунка',icon:'styles',featured:true},()=>void openNovelAISettings({back:true,tab:'styles'}));
             hubMenuAction(main,{id:'library',title:'Библиотека',description:'Внешность персонажей',icon:'library',featured:true},()=>void openRuntimeChild(openLibrary));
+            hubMenuAction(main,{id:'wardrobe',title:'Гардероб',description:'Одежда по фото',icon:'wardrobe',featured:true},()=>void openRuntimeChild(()=>wardrobe.open())).classList.add('spi-hub-wide');
             const tools=hubMenuGroup(body,'Управление');
             hubMenuAction(tools,{id:'settings',title:'Настройки',description:'Модели и генерация',icon:'settings'},()=>render('settings'));
             hubMenuAction(tools,{id:'all-prompts',title:'Все промпты',description:'Системные инструкции',icon:'prompts'},openAllCodePrompts);
             hubMenuAction(tools,{id:'last-prompt',title:'Последний промпт',description:'Просмотр результата режиссёра',icon:'last'},openLastPrompt);
         } else if(currentPage==='connect'){
-            heading.textContent='SP Imagen · Телефон';
+            heading.textContent='Телефон';
             const section=hubMenuGroup(body,'Подключение');
             const help=document.createElement('p');help.textContent='Один раз подключи любой Кошка-телефон или Ness Fork. Телефон описывает снимок, SP Imagen составляет промпт и рисует с твоей библиотекой и стилем.';section.append(help);
             const steps=document.createElement('ol');steps.dataset.spiPhoneSteps='';
@@ -1533,17 +1856,19 @@ function openHub(page = 'home') {
             }catch(error){status.textContent=String(error?.message||error);}},true);connectButton.dataset.spiPhoneConnect='';section.append(status);
         } else {
             const tools=hubMenuGroup(body,'Настройки студии');
-            hubMenuAction(tools,{id:'generation',title:'Генерация',description:'Контекст и подготовка сцены',icon:'generation'},()=>void openRuntimeChild(()=>getRuntime().then(api=>api.openSettings())));
-            hubMenuAction(tools,{id:'text-api',title:'Текстовая модель',description:'Подключение режиссёра',icon:'text'},()=>void openTextApiSettings({back:true}));
-            hubMenuAction(tools,{id:'novelai',title:'Настройки NovelAI',description:'Художник и стили',icon:'novelai'},()=>void openNovelAISettings({back:true}));
-            hubMenuAction(tools,{id:'connect',title:'Подключить телефон',description:'Кошка-телефон и Ness Fork',icon:'settings'},()=>render('connect'));
+            hubMenuAction(tools,{id:'generation',title:'Сцена · что читать',description:'Сколько постов читать, откуда одежда и реплики',icon:'generation'},()=>void openRuntimeChild(()=>getRuntime().then(api=>api.openSettings())));
+            hubMenuAction(tools,{id:'text-api',title:'Режиссёр · текстовая модель',description:'Подключение режиссёра',icon:'text'},()=>void openTextApiSettings({back:true}));
+            hubMenuAction(tools,{id:'novelai',title:'Художник · кто рисует',description:'Художник и стили',icon:'novelai'},()=>void openNovelAISettings({back:true}));
+            hubMenuAction(tools,{id:'connect',title:'Подключить телефон',description:'Кошка-телефон и Ness Fork',icon:'phone'},()=>render('connect'));
+            addPictureFilesSwitch(body);
         }
         const quick=document.createElement('button');
         quick.type='button';quick.className='spi-guide-link spi-hub-guide';
         quick.append(hubIcon('guide'),document.createTextNode('Быстрый гайд'));
-        quick.title='Небольшая экскурсия для первого знакомства с SP Imagen';
+        quick.title='Короткая экскурсия: быстрый старт или любой раздел на выбор';
         quick.addEventListener('click',()=>void launchQuickGuide());
         body.append(quick);
+        decorateHub(body,currentPage,openRuntimeChild);
         body.querySelector('button')?.focus();
     };
     const { overlay, dialog, close, heading, backButton, setCollapsed } = shell('SP Imagen', 'spi-hub', {
@@ -1557,6 +1882,9 @@ function openHub(page = 'home') {
     body.className = 'spi-hub-menu';
     body.setAttribute('aria-label', 'Разделы SP Imagen');
     dialog.append(body);
+    // Settings change in the windows above this one: refresh when they close or the focus comes back.
+    activeHub.refresh = () => decorateHub(body, currentPage, openRuntimeChild);
+    dialog.addEventListener?.('focusin', activeHub.refresh);
     const openRuntimeChild = async opener => {
         if (overlay.inert) return;
         overlay.inert = true;
@@ -1565,7 +1893,7 @@ function openHub(page = 'home') {
         catch (error) { toastr.error(String(error?.message || error), 'SP Imagen'); }
         finally {
             hubChildOpen = false;
-            if (overlay.isConnected) { overlay.inert = false; body.querySelector('button')?.focus(); }
+            if (overlay.isConnected) { overlay.inert = false; decorateHub(body, currentPage, openRuntimeChild); body.querySelector('button')?.focus(); }
         }
     };
     render(currentPage);
@@ -1578,8 +1906,9 @@ function openHub(page = 'home') {
 // Navigate actual SP Imagen screens. Keep the library mounted while introducing its fields.
 async function showGuideSection(view) {
     if (view.startsWith('post-')) {
-        if (view === 'post-star') {
+        if (view === 'post-star' || document.querySelector('.spi-overlay')) {
             // Leave all editing dialogs using their normal close handlers before touring the chat.
+            // The steps after the post open windows again: «Назад» has to close them too.
             for (const overlay of [...document.querySelectorAll('.spi-overlay')].reverse()) {
                 overlay.querySelector('.spi-close')?.click();
             }
@@ -1587,6 +1916,9 @@ async function showGuideSection(view) {
         }
         return mediaSlots?.guideStep?.(view) ?? null;
     }
+    // The practice buttons under the post belong only to the steps about the post.
+    mediaSlots?.endGuideDemo?.();
+    if(view==='wardrobe'&&document.querySelector('.spi-wardrobe:not(.spi-wardrobe-options)'))return;
     const isLibrary = view === 'library' || view.startsWith('library-');
     const libraryOverlay = document.querySelector('#sp-imagen-review-overlay');
     if (isLibrary && libraryOverlay) {
@@ -1647,8 +1979,10 @@ async function showGuideSection(view) {
     else activeHub?.render('home');
     if (view === 'home' || view === 'settings') return;
     if (view === 'prompts') openPromptCenter();
+    else if (view === 'wardrobe') void wardrobe.open().catch(error => console.warn('[SP Imagen] guide wardrobe:',error));
+    else if (view === 'pictures') pictures.open();
     else if (view === 'text-api') void openTextApiSettings().catch(error => console.warn('[SP Imagen] guide text API:',error));
-    else if (view === 'novelai') void openNovelAISettings().catch(error => console.warn('[SP Imagen] guide NovelAI:',error));
+    else if (view === 'novelai') void openNovelAISettings({tab:'connection'}).catch(error => console.warn('[SP Imagen] guide NovelAI:',error));
     else if (view === 'styles') void openNovelAISettings({tab:'styles'}).catch(error => console.warn('[SP Imagen] guide styles:',error));
     else if (isLibrary) {
         const api = await getLibraryRuntime();
@@ -1673,7 +2007,7 @@ function launchQuickGuide() {
         const api = libraryRuntime ?? createSpImagenLibraryRuntime({getExtension:()=>extensionApi,libraryStore});
         hasCharacters = api.utilities.libraryEntries(api.utilities.loadMasterLibrary()).length > 0;
     } catch (error) { console.warn('[SP Imagen] library guide availability:',error); }
-    return startQuickGuide({ navigate: showGuideSection, steps: makeGuideSteps(hasCharacters), onExit: () => mediaSlots?.endGuideDemo?.() });
+    return startQuickGuide({ navigate: showGuideSection, steps: makeGuideSteps(hasCharacters), onExit: () => mediaSlots?.endGuideDemo?.(), icon: name => name==='post'?glyph('custom'):name==='pictures'?glyph('frame'):hubIcon(name) });
 }
 
 function openLastPrompt() {
@@ -1804,7 +2138,7 @@ function chooseGenerationRatio(state,kind,legacy,{advance=false}={}){
     return ratio;
 }
 
-async function generateImage(config, { reuseSnapshot = false, useActiveStyle = false, signal } = {}) {
+async function generateImage(config, { reuseSnapshot = false, useActiveStyle = false, signal, pictured = null } = {}) {
     const state=settings();
     const {provider,settings:requestSettings,snapshot}=resolveGenerationPreset(state,config,{reuseSnapshot,useActiveStyle});
     const saved=state.novelai;
@@ -1812,7 +2146,8 @@ async function generateImage(config, { reuseSnapshot = false, useActiveStyle = f
         const profileId=config?.kind||config?.spImagenKind||context().chatMetadata?.variables?.sp_imagen_active_kind||'snapshot';
         const profile=profileById(state,profileId);
         const style=resolveImageStyle({activeStyle:activeStyle(saved),snapshotStyle:snapshot?.style,useActiveStyle,allowArtStyle:profile?.parser?.options?.useArtStyle!==false});
-        const result=await generateUniversalImage({settings:state.universalApi,prompt:config.prompt,style:style.value,aspectRatio:config.aspect_ratio||'2:3',signal});
+        const references=await loadReferences(config,pictured,signal);
+        const result=await generateUniversalImage({settings:state.universalApi,prompt:config.prompt,style:style.value,aspectRatio:config.aspect_ratio||'2:3',references,signal});
         return {src:result.src,config:{...config,spImagenDirect:{version:1,provider,style:clone(style),settings:{aspectPolicy:requestSettings.aspectPolicy||'legacy'}}}};
     }
     if (!requestSettings.apiKey) throw new Error('Проверь подключение '+(provider==='naistera'?'NAISTERA':'NovelAI')+' в SP Imagen.');
@@ -1874,6 +2209,7 @@ async function run(command, kind, request = null) {
     const api = await getRuntime();
     const calls = {
         sp_imagen_menu: () => openHub(),
+        sp_imagen_wardrobe: () => wardrobe.open(),
         sp_imagen_quick_guide: () => launchQuickGuide(),
         sp_ness_generate_at: () => api.generateAt(request),
         sp_ness_resume_post: () => api.resumePost(request),
@@ -1970,6 +2306,10 @@ async function initialize() {
         refreshNewIndicators();
         initialized = true;
         refreshQuickStyleSwitch();
+        // Hidden lines stay hidden even where SillyTavern shows tags as text.
+        const formatter=context().messageFormatter;
+        if(typeof formatter?.addHook==='function')formatter.addHook(stripWear,{stage:formatter.stage?.BEFORE_REGEX||'beforeRegex'});
+        followClothes();
         if (Object.keys(settings().pendingPrompts).length) setTimeout(() => openPromptCenter({ askUpdates: true }), 800);
     } catch (error) {
         console.error('[SP Imagen]', error);
@@ -1986,6 +2326,7 @@ const extensionApi = {
     version: SP_IMAGEN_BUNDLE_VERSION,
     get hasNew() { return hasNew(); },
     get hubChildOpen() { return hubChildOpen; },
+    libraryFace:(name,group)=>tavernFace(name,group==='personas'?'persona':'character'),
     run,
     openHub,
     openLibrary,
@@ -2001,6 +2342,8 @@ const extensionApi = {
     saveImageStyle,
     getDirector,
     getActiveProfile: kind => experimentalProfileFor(kind)||profileById(settings(),kind),
+    get cleanPostFiles(){return settings().cleanPostFiles===true;},
+    picturesDeleted: offerPictureCleanup,
     getProfileBaseKind: kind => baseKindFor(settings(),kind),
     getGenerationProfiles: () => generationFormats(settings()),
     getVisibleGenerationProfiles: () => generationFormats(settings(),{visibleOnly:true}),
@@ -2008,6 +2351,9 @@ const extensionApi = {
     getGlobalDirectorRules: () => normalizeProfileStore(settings()).rules.filter(r=>r.enabled),
     getCodePrompt: key => resolveCodePrompt(settings().codePrompts,key),
     generateText,
+    // Remembered with the picture, so that a repeat uses the clothes it was made with.
+    closetLooks: (records,{until}={}) => closetLooks({dressed:dressedNow({everyone:true,until}),records}),
+    dressFromCloset: (records,{canonical,library,scene,everyone,until}={}) => applyClosetToWardrobe(records,dressedNow({library,scene,everyone,until}),{priority:settings().closet.options.priority,canonical,keepRecords:settings().closet.options.track==='chat'}),
 };
 
 // Publish a single module-independent compatibility entry point. The phone
@@ -2016,6 +2362,7 @@ globalThis[BRIDGE_KEY]=createPhoneConnect({
     getState:settings,getContext:context,
     readLibrary:async()=>{const origin=context();const raw=await libraryStore.refresh();if(context().chat!==origin.chat||context().chatId!==origin.chatId)throw Error('Чат изменился.');return activeLibraryForChat(raw?JSON.parse(raw):{personas:{},characters:{}},origin,message=>toastr.warning(message,'SP Imagen'));},
     generateText,generateImage,
+    closetLooks:records=>closetLooks({dressed:dressedNow({everyone:true}),records}),
     readWardrobe:async(endIndex)=>{const {utilities:u}=await getRuntime();const options=u.loadGen2Settings();return u.collectConfiguredRp('snapshot',options.wardrobe,options,endIndex,{chatOnly:true});},
     persistImage:async source=>{
         const match=String(source||'').match(/^data:image\/(png|jpe?g|webp);base64,([a-z\d+/=]+)$/i);
@@ -2025,5 +2372,11 @@ globalThis[BRIDGE_KEY]=createPhoneConnect({
     },
 });
 eventSource.on(event_types.APP_READY, initialize);
+// Recomputed right before a request too: the persona or the library may have changed since.
+if(event_types.GENERATION_AFTER_COMMANDS)eventSource.on(event_types.GENERATION_AFTER_COMMANDS,(type,_options,dryRun)=>{if(initialized&&!dryRun)refreshClosetNote(String(type||'normal'));});
+if(event_types.PERSONA_CHANGED)eventSource.on(event_types.PERSONA_CHANGED,()=>followClothes());
+if(event_types.MESSAGE_DELETED)eventSource.on(event_types.MESSAGE_DELETED,()=>followClothes({deleted:true}));
+for(const name of ['GENERATION_ENDED','GENERATION_STOPPED'])if(event_types[name])eventSource.on(event_types[name],repaintAfterReply);
+for(const name of ['CHAT_CHANGED','MESSAGE_RECEIVED','CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','MESSAGE_EDITED','MESSAGE_UPDATED','MESSAGE_SWIPED','MESSAGE_SWIPE_DELETED','MORE_MESSAGES_LOADED'])if(event_types[name])eventSource.on(event_types[name],()=>followClothes());
 if (event_types.CHAT_CHANGED) eventSource.on(event_types.CHAT_CHANGED, ()=>{stopQuickGuide();const list=quickStyleRoot?.querySelector('.spi-quick-style-list');if(list)list.hidden=true;quickStyleRoot?.querySelector('.spi-quick-style-trigger')?.setAttribute('aria-expanded','false');refreshQuickStyleSwitch();});
 if (document.readyState !== 'loading') void initialize();
