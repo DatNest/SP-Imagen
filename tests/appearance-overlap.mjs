@@ -166,3 +166,14 @@ test('Unknown wardrobe coverage preserves explicit director visibility decisions
  const result=insertSkinAppearance(prompt,records,prompt);
  assert.match(result,/shoulder scar/);
 });
+
+test('Coverage filtering does not misclassify arms or legs as torso regions',()=>{
+ const record={base:'blue eyes;',ranges:[],selections:{},appearanceFormat:'tags',
+  skinTags:{tags:[{id:'arm',text:'arm freckles'},{id:'leg',text:'leg scar'}],selections:{arms:['arm'],legs:['leg']}},
+  regionTags:{},reviewCoverage:{upper:'covered',lower:'covered'}};
+ const records=new Map([['example',record]]);
+ const prompt='1girl | girl, Example, [[NESS_VIS:example:full_front]] [[NESS_SKIN:example:arms,legs]], coat';
+ const result=insertSkinAppearance(prompt,records,prompt);
+ assert.match(result,/arm freckles/);
+ assert.match(result,/leg scar/);
+});
