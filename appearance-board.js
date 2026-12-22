@@ -1436,9 +1436,10 @@ export function insertSkinAppearance(prompt,records,baseMarkerPrompt='',{warning
   if(!chosen.length||chosen.some(p=>!Object.hasOwn(SKIN_PRESETS,p)))
    throw Error('Режиссёр выбрал неизвестную область кожи персонажа '+id+'.');
   if(describedParts(id,record).some(part=>!chosen.includes(part)))warn('«'+(record.name||id)+'»: часть открытых областей не подтверждена режиссёром. Проверь ракурс и перекрытие тела.');
-  const covered=chosen.filter(part=>(part.startsWith('upper_')?record.reviewCoverage?.upper:record.reviewCoverage?.lower)==='covered');
+  const coverageFor=part=>part.startsWith('upper_')?record.reviewCoverage?.upper:part.startsWith('lower_')?record.reviewCoverage?.lower:'unknown';
+  const covered=chosen.filter(part=>coverageFor(part)==='covered');
   if(covered.length)warn('«'+(record.name||id)+'»: отметки для участков, закрытых одеждой, не добавлены.');
-  const visibleChosen=chosen.filter(part=>(part.startsWith('upper_')?record.reviewCoverage?.upper:record.reviewCoverage?.lower)!=='covered');
+  const visibleChosen=chosen.filter(part=>coverageFor(part)!=='covered');
   if(!visibleChosen.length)return '';
   const skinLine=formatSkinParts(record.skinTags,visibleChosen),regionalLine=formatRegionalParts(record,visibleChosen);
   let line=[skinLine,regionalLine].filter(Boolean).join(', ');
