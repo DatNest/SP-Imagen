@@ -18,7 +18,7 @@ import { pageTextEnabled, verifyTextlessImagePrompt } from './page-text-mode.js'
 import { createSpImagenProgress } from './progress-ui.js';
 import { savePostDraft, readPostDraft, discardPostDraft, clearDraftsForOtherPost, postFingerprint } from './post-drafts.js';
 import { rememberPostPrompts } from './post-prompt-state.js';
-import { normalizeAppearanceRules, normalizeAppearanceRanges, normalizeAppearanceSelections, appearanceVisibilityInstruction, insertVisibleAppearance, createFinalAppearanceVisibility, hasConfiguredAppearanceViews, resolveScrapbookAppearance } from './appearance-visibility.js';
+import { normalizeAppearanceRules, normalizeAppearanceRanges, normalizeAppearanceSelections, appearanceVisibilityInstruction, insertVisibleAppearance, createFinalAppearanceVisibility, removeDirectorHeightFromCharacterSections, hasConfiguredAppearanceViews, resolveScrapbookAppearance } from './appearance-visibility.js';
 import { hasSkinSelections, skinAppearanceInstruction, insertSkinAppearance } from './appearance-board.js';
 import { prepareBodyAppearance } from './legacy-body-migration.js';
 import { withAutoRegionAssignments } from './appearance-mode-state.js';
@@ -2738,6 +2738,7 @@ if(visibility.size && profile?.parser?.options?.includeCharacters!==false){
  if(warnings.length)config.appearanceWarnings=warnings;
  }
 }
+if(heightInformation)config.prompt=removeDirectorHeightFromCharacterSections(config.prompt);
 if(scrapbook&&/\[\[NESS_(?:VIS|SKIN)\b/i.test(config.prompt))throw Error('Scrapbook: режиссёр оставил лишнюю служебную метку. Запусти подготовку заново.');
 // Personal composition rules are already included in the director's instructions.
 // Never prepend their raw text to the NAI5 image prompt.
