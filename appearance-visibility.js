@@ -145,7 +145,7 @@ function withoutDirectorHeight(text){
  return String(text||'').split(/(?<!\d),|,(?!\d)|[;\r\n]/u).filter(part=>!isDirectorHeightFragment(part)).join(', ');
 }
 export function removeDirectorHeightFromCharacterSections(prompt){
- return String(prompt||'').replace(/(\\|[ \\t]*(?:girl|boy|cat|dog|other)[ \\t]*,)([^|\\n]*)/giu,(_,prefix,body)=>{
+ return String(prompt||'').replace(/(\|[ \t]*(?:girl|boy|cat|dog|other)[ \t]*,)([^|\n]*)/giu,(_,prefix,body)=>{
   const separator=body.indexOf(';');
   const appearance=separator<0?body:body.slice(0,separator);
   const tail=separator<0?'':body.slice(separator);
