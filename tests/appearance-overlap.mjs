@@ -2,7 +2,7 @@ import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {tagSimilarity,compatibleAssignments,findTagConflicts,duplicateWarningsEnabled,setDuplicateWarnings} from '../appearance-overlap.js';
-import {normalizeAppearanceSelections,visibleAppearanceRanges,insertVisibleAppearance,createFinalAppearanceVisibility} from '../appearance-visibility.js';
+import {normalizeAppearanceSelections,visibleAppearanceRanges,insertVisibleAppearance,createFinalAppearanceVisibility,removeDirectorHeightFromCharacterSections} from '../appearance-visibility.js';
 import {parseBaseTags,insertSkinAppearance} from '../appearance-board.js';
 
 test('Similarity ignores a generic shared noun but detects complete and meaningful partial matches',()=>{
@@ -102,6 +102,7 @@ test('Structured director height context remains connected to the original libra
  assert.ok(runtime.includes('directorHeightInformation(reviewLibrary,approvedCast,'));
  assert.ok(runtime.includes("if(heightInformation)filteredSource['HEIGHT INFORMATION']=heightInformation;"));
  assert.ok(runtime.includes('const finalVisibility=createFinalAppearanceVisibility(visibility);'));
+ assert.ok(runtime.includes('if(heightInformation)config.prompt=removeDirectorHeightFromCharacterSections(config.prompt);'));
 });
 
 test('Director height stays in source records but is excluded from final library insertion',()=>{
@@ -121,4 +122,58 @@ test('Director height stays in source records but is excluded from final library
  assert.match(result,/long legs/);
  assert.match(result,/slim build/);
  assert.match(result,/blue eyes/);
+});
+
+
+test('Height tags are removed from every character section, including characters without visibility markers',()=>{
+ const prompt=`1girl | girl, Ji, 154 cm, below average height, long legs; wearing a coat
+1boy | boy, Alex, 6'2", tall, broad shoulders; wearing a shirt`;
+ const result=removeDirectorHeightFromCharacterSections(prompt);
+ assert.doesNotMatch(result,/154 cm|below average height|6'2"|, tall,/);
+ assert.match(result,/Ji, long legs; wearing a coat/);
+ assert.match(result,/Alex, broad shoulders; wearing a shirt/);
+});
+
+test('Prose-format open-skin tags already present in fixed appearance are not inserted twice',()=>{
+ const record={base:'A woman with freckles on shoulders and bright blue eyes;',ranges:[],selections:{},appearanceFormat:'prose',
+  skinTags:{tags:[{id:'freckles',text:'freckles on shoulders'}],selections:{upper_front:['freckles']}},
+  regionTags:{},reviewCoverage:{upper:'uncovered',lower:'covered'}};
+ const records=new Map([['example',record]]);
+ const prompt='1girl | girl, Example, [[NESS_VIS:example:full_front]] [[NESS_SKIN:example:upper_front]], shirt';
+ const withSkin=insertSkinAppearance(prompt,records,prompt);
+ const result=insertVisibleAppearance(withSkin,records);
+ assert.equal((result.match(/freckles on shoulders/gi)||[]).length,1);
+});
+
+test('Skin tags are never inserted into a region explicitly covered by clothing',()=>{
+ const record={base:'blue eyes, black hair;',ranges:[],selections:{},appearanceFormat:'tags',
+  skinTags:{tags:[{id:'tattoo',text:'shoulder tattoo'}],selections:{upper_front:['tattoo']}},
+  regionTags:{},reviewCoverage:{upper:'covered',lower:'uncovered'}};
+ const records=new Map([['example',record]]);
+ const prompt='1girl | girl, Example, [[NESS_VIS:example:full_front]] [[NESS_SKIN:example:upper_front]], shirt';
+ const warnings=[];
+ const result=insertSkinAppearance(prompt,records,prompt,{warnings});
+ assert.doesNotMatch(result,/shoulder tattoo/);
+ assert.ok(warnings.some(x=>x.includes('закрытых одеждой')));
+});
+
+test('Unknown wardrobe coverage preserves explicit director visibility decisions',()=>{
+ const record={base:'blue eyes;',ranges:[],selections:{},appearanceFormat:'tags',
+  skinTags:{tags:[{id:'scar',text:'shoulder scar'}],selections:{upper_front:['scar']}},
+  regionTags:{},reviewCoverage:{upper:'unknown',lower:'unknown'}};
+ const records=new Map([['example',record]]);
+ const prompt='1girl | girl, Example, [[NESS_VIS:example:full_front]] [[NESS_SKIN:example:upper_front]], shirt';
+ const result=insertSkinAppearance(prompt,records,prompt);
+ assert.match(result,/shoulder scar/);
+});
+
+test('Coverage filtering does not misclassify arms or legs as torso regions',()=>{
+ const record={base:'blue eyes;',ranges:[],selections:{},appearanceFormat:'tags',
+  skinTags:{tags:[{id:'arm',text:'arm freckles'},{id:'leg',text:'leg scar'}],selections:{arms:['arm'],legs:['leg']}},
+  regionTags:{},reviewCoverage:{upper:'covered',lower:'covered'}};
+ const records=new Map([['example',record]]);
+ const prompt='1girl | girl, Example, [[NESS_VIS:example:full_front]] [[NESS_SKIN:example:arms,legs]], coat';
+ const result=insertSkinAppearance(prompt,records,prompt);
+ assert.match(result,/arm freckles/);
+ assert.match(result,/leg scar/);
 });

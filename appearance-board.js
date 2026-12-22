@@ -24,6 +24,11 @@ const copy=x=>JSON.parse(JSON.stringify(x));
 const norm=s=>String(s||'').normalize('NFKC').replace(/[\u200B\u200C\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g,'').trim().replace(/\s+/g,' ').toLowerCase();
 // Prompt identity ignores invisible formatting and trailing tag separators, but keeps the original text untouched.
 const promptTagKey=s=>String(s||'').normalize('NFKC').replace(/[\u200B\u200C\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g,'').replace(/[,;\s]+$/u,'').replace(/\s+/gu,' ').trim().toLowerCase();
+const promptPhraseKey=s=>String(s||'').normalize('NFKC').replace(/[\u200B\u200C\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const promptPhrasePresent=(source,phrase)=>{
+ const whole=promptPhraseKey(source),part=promptPhraseKey(phrase);
+ return Boolean(part&&(' '+whole+' ').includes(' '+part+' '));
+};
 const validLabel=s=>String(s||'').trim().slice(0,50);
 const keyOK=id=>id===SKIN_ALWAYS||Object.hasOwn(SKIN_PRESETS,id);
 export function normalizeSkinTags(raw){
@@ -1431,7 +1436,12 @@ export function insertSkinAppearance(prompt,records,baseMarkerPrompt='',{warning
   if(!chosen.length||chosen.some(p=>!Object.hasOwn(SKIN_PRESETS,p)))
    throw Error('Режиссёр выбрал неизвестную область кожи персонажа '+id+'.');
   if(describedParts(id,record).some(part=>!chosen.includes(part)))warn('«'+(record.name||id)+'»: часть открытых областей не подтверждена режиссёром. Проверь ракурс и перекрытие тела.');
-  const skinLine=formatSkinParts(record.skinTags,chosen),regionalLine=formatRegionalParts(record,chosen);
+  const coverageFor=part=>part.startsWith('upper_')?record.reviewCoverage?.upper:part.startsWith('lower_')?record.reviewCoverage?.lower:'unknown';
+  const covered=chosen.filter(part=>coverageFor(part)==='covered');
+  if(covered.length)warn('«'+(record.name||id)+'»: отметки для участков, закрытых одеждой, не добавлены.');
+  const visibleChosen=chosen.filter(part=>coverageFor(part)!=='covered');
+  if(!visibleChosen.length)return '';
+  const skinLine=formatSkinParts(record.skinTags,visibleChosen),regionalLine=formatRegionalParts(record,visibleChosen);
   let line=[skinLine,regionalLine].filter(Boolean).join(', ');
   // Skin-catalogue and regional assignments can describe the same physical mark.
   // Parse only when regional fragments are present; the skin catalogue is already unique.
@@ -1440,11 +1450,15 @@ export function insertSkinAppearance(prompt,records,baseMarkerPrompt='',{warning
    line=parseBaseTags(line).filter(t=>{const key=promptTagKey(t.text);if(!key||lineKeys.has(key))return false;lineKeys.add(key);return true;}).map(t=>t.text).join(', ');
   }
   const marker=[...String(baseMarkerPrompt||'').matchAll(/\[\[NESS_VIS:([a-z][a-z0-9_]*):([a-z_]+)\]\]/g)].find(m=>m[1]===id);
-  if(marker&&marker[2]!=='none'&&record.appearanceFormat!=='prose'){
+  if(marker&&marker[2]!=='none'){
    const configured=hasConfiguredAppearanceViews({appearanceRanges:record.ranges,appearanceSelections:record.selections});
-   const baseText=configured?visibleAppearanceRanges(record.ranges||[],marker[2],record.selections||{},true).map(r=>r.text).join(', '):record.base;
-   const baseKeys=new Set(parseBaseTags(String(baseText||'')).map(t=>promptTagKey(t.text)).filter(Boolean));
-   line=parseBaseTags(line).filter(t=>!baseKeys.has(promptTagKey(t.text))).map(t=>t.text).join(', ');
+   const baseText=configured?visibleAppearanceRanges(record.ranges||[],marker[2],record.selections||{},true).map(r=>r.text).join(record.appearanceFormat==='prose'?' ':', '):record.base;
+   if(record.appearanceFormat==='prose'){
+    line=parseBaseTags(line).filter(t=>!promptPhrasePresent(baseText,t.text)).map(t=>t.text).join(', ');
+   }else{
+    const baseKeys=new Set(parseBaseTags(String(baseText||'')).map(t=>promptTagKey(t.text)).filter(Boolean));
+    line=parseBaseTags(line).filter(t=>!baseKeys.has(promptTagKey(t.text))).map(t=>t.text).join(', ');
+   }
   }
   return line?line+'; ':'';
  });
