@@ -21,6 +21,17 @@ test('Accessories are not torso clothing; complete garment lists determine cover
  assert.deepEqual(wardrobeCoverage('unspecified ceremonial wear'),{upper:'unknown',lower:'unknown'});
  assert.deepEqual(wardrobeCoverage('shirt, unidentified garment'),{upper:'covered',lower:'unknown'});
 });
+test('A detailed description keeps its own kind',()=>{
+ const is=(text,upper,lower)=>assert.deepEqual(wardrobeCoverage(text),{upper,lower},text);
+ for(const t of ['wide aged bronze bracelet with engraved leaves around the left wrist','black leather boots with silver buckles at the top','white high-top shoes with red laces','tall black boots with laces from the ankle to the top of the shaft','black felt hat with a wide brim and a grey ribbon','polished black dress shoes','браслет с гравировкой'])is(t,'uncovered','uncovered');
+ is('grey wool pencil skirt with a slit at the back and two buttons at the top','uncovered','covered');
+ is('blue jeans with a drawstring at the top edge and top-stitched pockets','uncovered','covered');
+ is('navy suit trousers','uncovered','covered');is('white dress shirt','covered','uncovered');
+ // Real second garments and unknown ones are still noticed.
+ is('shirt with jeans','covered','covered');is('skirt and top','covered','covered');is('red top','covered','uncovered');is('dress','covered','covered');is('grey suit','covered','covered');
+ is('necklace and unidentified thing','unknown','unknown');is('belt with ceremonial garment','unknown','unknown');
+ assert.equal(filterWardrobeForCoverage('red top, grey skirt with two buttons at the top, black boots with buckles at the top',{upper:'uncovered',lower:'covered'}),'grey skirt with two buttons at the top, black boots with buckles at the top');
+});
 test('Complete named literal, labelled and card records can explicitly clear a prior outfit',()=>{
  assert.deepEqual(boundedWardrobe('[LOOK:Alex][/LOOK]',{start:'[LOOK:{{имя}}]',end:'[/LOOK]'}).pairs,[['Alex','']]);
  assert.deepEqual(boundedWardrobe('[LOOK:Alex]unfinished',{start:'[LOOK:{{имя}}]',end:'[/LOOK]'}).pairs,[]);

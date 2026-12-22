@@ -6,7 +6,7 @@ import { resolveImageStyle } from './image-style-selection.js';
 import { mountMovablePresetSwitch } from './movable-preset-switch.js';
 import { activeGenerationStyle, normalizeStylePresets, presetFromSettings, resolveGenerationPreset, publicGenerationSettings, selectPresetRatio } from './generation-presets.js';
 import { PROFILE_KINDS, PROFILE_ASPECT_RATIOS, profileAspectRatio, normalizeProfileAspectRatio, PROFILE_SWITCHES, normalizeProfile, normalizeExtraRule, normalizeProfileStore, profileById, generationFormats, baseKindFor, migrateLegacyProfiles, promoteBuiltInProfiles, primaryProfileId, isStructuredDirectorPrompt, createCustomProfileExport, parseCustomProfileImport } from './profiles.js';
-import { CODE_PROMPT_LABELS, CODE_PROMPT_DEFAULTS, resolveCodePrompt } from './code-prompts.js';
+import { CODE_PROMPT_LABELS, CODE_PROMPT_DEFAULTS, resolveCodePrompt, userCodePrompts } from './code-prompts.js';
 import { mountViewportOverlay } from './viewport-overlay.js';
 import { applyNessTheme, loadNessTheme, activeNessThemeForEditor } from './theme-runtime.js';
 import { eventSource, event_types, getRequestHeaders } from '../../../../script.js';
@@ -29,7 +29,7 @@ import { normalizeUniversalApiSettings, generateUniversalImage, universalReferen
 import { closetLooks, picturedNames, planReferences, referenceInstruction } from './image-references.js';
 import { chatDates, settleAnchors, stripWear } from './wardrobe-story.js';
 import { paintChanges } from './wardrobe-post.js';
-import { CLOSET_FOLDER, WORN_KEY, ensureCloset, closetPeople, dressedPeople, applyClosetToWardrobe, closetNote, ownedClosetPath } from './wardrobe-closet.js';
+import { CLOSET_FOLDER, WORN_KEY, ensureCloset, closetPeople, dressedPeople, englishPieces, untranslated, applyClosetToWardrobe, closetNote, ownedClosetPath } from './wardrobe-closet.js';
 import { characterNameKeys } from './character-identity.js';
 import { createWardrobe, shrinkPhoto } from './wardrobe-window.js';
 import { choiceCards, glyph, formatGlyph, FORMAT_HINTS, paintStudio } from './studio-view.js';
@@ -203,13 +203,12 @@ async function synchronizePrompts() {
     const shippedNames = Object.keys(SP_IMAGEN_PROMPTS);
     const exactDirectors = Object.keys(state.prompts).length === shippedNames.length
         && shippedNames.every(name => state.prompts[name] === SP_IMAGEN_PROMPTS[name]);
-    const oldOverrides = Object.keys(state.codePrompts).length > 0;
     // A code/CSS-only release must not reset otherwise identical official
     // prompts or replace the user's last automatic backup. The version prefix
     // may change while the verified packaged prompt-content hash stays equal.
     const shippedHash = signature.slice(signature.indexOf(':') + 1);
     const installedHash = String(state.appliedBundleSignature || '').split(':').at(-1);
-    const unchangedPrompts = installedHash === shippedHash && exactDirectors && !oldOverrides;
+    const unchangedPrompts = installedHash === shippedHash && exactDirectors;
     if (unchangedPrompts) {
         if (state.appliedBundleSignature !== signature || directors.changed) {
             state.appliedBundleSignature = signature;
@@ -221,8 +220,8 @@ async function synchronizePrompts() {
     state.promptBackups ??= {};
     if (alreadyInstalled && !directors.backedUp) state.promptBackups.automatic = snapshotBundledPrompts(state);
     state.prompts = { ...SP_IMAGEN_PROMPTS };
-    // Service prompts always resolve directly from this release.
-    state.codePrompts = {};
+    // Untouched service prompts resolve directly from this release; edited ones stay as the user left them.
+    state.codePrompts = userCodePrompts(state.codePrompts);
     state.promptBases = Object.fromEntries(await Promise.all(
         Object.entries(SP_IMAGEN_PROMPTS).map(async ([key, value]) => [key, await hash(value)])));
     state.pendingPrompts = {};
@@ -911,7 +910,7 @@ function openCustomProfileEditor(existing=null,refresh=()=>{},template=null){
 }
 function openAllCodePrompts() {
     const {dialog,close}=shell('SP Imagen · Все системные промпты','spi-all-code-prompts');
-    const intro=document.createElement('p');intro.textContent='Здесь все остальные системные инструкции, кроме профилей Snapshot, Comic и Story Page. Изменения действуют только внутри SP Imagen. Каждый текст можно вернуть к исходному.';
+    const intro=document.createElement('p');intro.textContent='Здесь все остальные системные инструкции, кроме профилей Snapshot, Comic и Story Page. Изменения действуют только внутри SP Imagen. Свой текст сохраняется после перезагрузки и обновления, вернуть исходный можно в любой момент.';
     const list=document.createElement('div');list.className='spi-code-prompt-list';
     for (const [key,label] of Object.entries(CODE_PROMPT_LABELS)) {
         const details=document.createElement('details');details.className='spi-code-prompt';
@@ -921,7 +920,7 @@ function openAllCodePrompts() {
         const actions=document.createElement('div');actions.className='spi-dialog-actions';
         const status=document.createElement('span');status.className='spi-status';
         button('Вернуть исходный',actions,()=>{if(!confirm('Вернуть исходную инструкцию?'))return;delete settings().codePrompts[key];area.value=CODE_PROMPT_DEFAULTS[key];saveSettings();mark();status.textContent='Восстановлено.';});
-        button('Сохранить',actions,()=>{if(!area.value.trim()){status.textContent='Пустую инструкцию сохранить нельзя.';return;}settings().codePrompts[key]=area.value;saveSettings();mark();status.textContent='Сохранено.';},true);
+        button('Сохранить',actions,()=>{if(!area.value.trim()){status.textContent='Пустую инструкцию сохранить нельзя.';return;}if(area.value===CODE_PROMPT_DEFAULTS[key])delete settings().codePrompts[key];else settings().codePrompts[key]=area.value;saveSettings();mark();status.textContent='Сохранено.';},true);
         details.append(area,actions,status);list.append(details);
     }
     const footer=document.createElement('div');footer.className='spi-dialog-actions';button('Закрыть',footer,close);
@@ -1557,6 +1556,22 @@ function dressedNow({library=closetLibrary(),scene='',everyone=false,bare=false,
     if(!closet.outfits.length)return [];
     return dressedPeople({closet,scene,everyone,bare,story:{chat,until,follow:closet.options.track==='marker'},worn:context().chatMetadata?.variables?.[WORN_KEY],
         people:closetPeople({library,present:presentPeople(),outfits:closet.outfits})});
+}
+/** The same people with the words the artist gets: every Russian phrase has one stored translation. */
+const inEnglish=dressed=>dressed.map(row=>({...row,pieces:englishPieces(row.pieces,settings().closet.words)}));
+/** Before a picture: translate what has no translation yet. Usually there is nothing to do and no request. */
+let translating=Promise.resolve();
+function translateCloset(who,signal){
+    // One at a time: two pictures started together must not get two different translations.
+    return translating=translating.catch(()=>{}).then(async()=>{
+        signal?.throwIfAborted();
+        const texts=untranslated(dressedNow(who),settings().closet.words);
+        if(!texts.length)return;
+        const stop=new AbortController(),end=()=>stop.abort(),timer=setTimeout(end,45000);
+        signal?.addEventListener('abort',end,{once:true});
+        try{await wardrobe.translate(texts,stop.signal);}
+        finally{clearTimeout(timer);signal?.removeEventListener('abort',end);}
+    });
 }
 let closetLog=true;
 function refreshClosetNote(type){
@@ -2352,8 +2367,9 @@ const extensionApi = {
     getCodePrompt: key => resolveCodePrompt(settings().codePrompts,key),
     generateText,
     // Remembered with the picture, so that a repeat uses the clothes it was made with.
-    closetLooks: (records,{until}={}) => closetLooks({dressed:dressedNow({everyone:true,until}),records}),
-    dressFromCloset: (records,{canonical,library,scene,everyone,until}={}) => applyClosetToWardrobe(records,dressedNow({library,scene,everyone,until}),{priority:settings().closet.options.priority,canonical,keepRecords:settings().closet.options.track==='chat'}),
+    closetLooks: (records,{until}={}) => closetLooks({dressed:inEnglish(dressedNow({everyone:true,until})),records}),
+    translateCloset,
+    dressFromCloset: (records,{canonical,library,scene,everyone,until}={}) => applyClosetToWardrobe(records,inEnglish(dressedNow({library,scene,everyone,until})),{priority:settings().closet.options.priority,canonical,keepRecords:settings().closet.options.track==='chat'}),
 };
 
 // Publish a single module-independent compatibility entry point. The phone
@@ -2362,8 +2378,8 @@ globalThis[BRIDGE_KEY]=createPhoneConnect({
     getState:settings,getContext:context,
     readLibrary:async()=>{const origin=context();const raw=await libraryStore.refresh();if(context().chat!==origin.chat||context().chatId!==origin.chatId)throw Error('Чат изменился.');return activeLibraryForChat(raw?JSON.parse(raw):{personas:{},characters:{}},origin,message=>toastr.warning(message,'SP Imagen'));},
     generateText,generateImage,
-    closetLooks:records=>closetLooks({dressed:dressedNow({everyone:true}),records}),
-    readWardrobe:async(endIndex)=>{const {utilities:u}=await getRuntime();const options=u.loadGen2Settings();return u.collectConfiguredRp('snapshot',options.wardrobe,options,endIndex,{chatOnly:true});},
+    closetLooks:records=>closetLooks({dressed:inEnglish(dressedNow({everyone:true})),records}),
+    readWardrobe:async(endIndex,{translate=false,signal=null}={})=>{const {utilities:u}=await getRuntime();const options=u.loadGen2Settings();return u.collectConfiguredRp('snapshot',options.wardrobe,options,endIndex,{chatOnly:true,translate,signal});},
     persistImage:async source=>{
         const match=String(source||'').match(/^data:image\/(png|jpe?g|webp);base64,([a-z\d+/=]+)$/i);
         if(!match)return source;

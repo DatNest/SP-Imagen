@@ -134,7 +134,7 @@ export function createPhoneConnect({getState,getContext,readLibrary,generateText
     if(wardrobeMode!=='description'){
      onStatus?.('SP Imagen · читаю одежду из RP-постов…');
      if(typeof readWardrobe!=='function')throw Error('Обнови SP Imagen: чтение одежды телефона недоступно.');
-     const parsed=await readWardrobe(endIndex);ensure();
+     const parsed=await readWardrobe(endIndex,{translate:true,signal});ensure();
      wardrobe=phoneWardrobeCandidates(parsed.wardrobe,master,options.wardrobeScene??scene,Array.isArray(options.wardrobeSubjects)?options.wardrobeSubjects:[]);
      if(parsed.warning)onStatus?.(parsed.warning);
      if(!wardrobe.length)onStatus?.('SP Imagen · записи одежды для участников не найдены, рисую по описанию…');

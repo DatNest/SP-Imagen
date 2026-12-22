@@ -216,7 +216,7 @@ function mayContainWardrobe(raw,settings){
    rule.type==='markers'&&Boolean(rule.namePrefix&&raw.includes(rule.namePrefix)||rule.blockStart&&raw.includes(rule.blockStart))
  ));
 }
-async function collectConfiguredRp(kind,settings,options=loadGen2Settings(),endIndex=null,{chatOnly=false}={}){
+async function collectConfiguredRp(kind,settings,options=loadGen2Settings(),endIndex=null,{chatOnly=false,translate=false,signal=null}={}){
  const st=SillyTavern.getContext(),history=st.chat||[],recent=[],wardrobe=new Map();
  const count=options.posts[kind];let warning='';
  const last=endIndex===null?history.length-1:Math.min(endIndex,history.length-1);
@@ -273,12 +273,16 @@ async function collectConfiguredRp(kind,settings,options=loadGen2Settings(),endI
   catch(e){warning='Гардероб: '+String(e?.message||e);}
  }
  // Outfits chosen in the photo wardrobe. They are applied last, over the records found in the chat.
- const dress=()=>{
-  try{return getExtension?.()?.dressFromCloset?.(wardrobe,{canonical:canonicalWardrobeName,library:closetLibrary,everyone:chatOnly,until:last,scene:recent.map(r=>r.text).join('\n')})||[];}
+ const dress=async()=>{
+  const who={library:closetLibrary,everyone:chatOnly,until:last,scene:recent.map(r=>r.text).join('\n')};
+  // A failed translation is not a reason to stop: the director translates the words itself, as before.
+  if(translate)try{await getExtension?.()?.translateCloset?.(who,signal);}
+  catch(e){console.warn('[SP Imagen] wardrobe translation:',e);warning='Гардероб: вещи не перевелись заранее, их переведёт режиссёр. Описание может немного отличаться от картинки к картинке.';}
+  try{return getExtension?.()?.dressFromCloset?.(wardrobe,{canonical:canonicalWardrobeName,...who})||[];}
   catch(e){warning='Гардероб: '+String(e?.message||e);return [];}
  };
  // Phone wardrobe is an opt-in snapshot of what is really worn now, never card defaults.
- if(chatOnly)return {closet:dress(),recent,wardrobe,warning};
+ if(chatOnly)return {closet:await dress(),recent,wardrobe,warning};
  // Facts written in the RP take precedence; card/persona outfit is a fallback.
  insertOutfits(getCardPersonaWardrobe(st,settings));
  // Custom literal boundaries can independently target the current card or persona.
@@ -301,7 +305,7 @@ async function collectConfiguredRp(kind,settings,options=loadGen2Settings(),endI
   }
  }
 
- return {closet:dress(),recent,wardrobe,warning};
+ return {closet:await dress(),recent,wardrobe,warning};
 }
 
 // Module: settings
@@ -1787,7 +1791,7 @@ function loadMasterLibrary({allVersions=false}={}){
 
 // Module: prepare_rp
 const nessGenerationTargets=new WeakMap();
-async function prepareRp(kind,targetIndex=null,includeText=true){
+async function prepareRp(kind,targetIndex=null,includeText=true,signal=null){
 await libraryStore?.refresh();
 validateKind(kind);
 includeText=configuredPageTextEnabled(kind,includeText);
@@ -1818,7 +1822,7 @@ includeText=configuredPageTextEnabled(kind,includeText);
   const base=validateKind(kind),profile=getExtension?.()?.getActiveProfile?.(kind)||null;
   const userSettings=loadGen2Settings();
   const options={...userSettings,posts:{...userSettings.posts,[base]:profile?.parser?.posts||userSettings.posts[base]}};
-  const collected=await collectConfiguredRp(base,userSettings.wardrobe,options,targetIndex);
+  const collected=await collectConfiguredRp(base,userSettings.wardrobe,options,targetIndex,{translate:true,signal});
   if(SillyTavern.getContext().chat!==chat||SillyTavern.getContext().chatId!==id)throw Error('Чат изменился во время подготовки.');
   const recent=collected.recent;
   if(!recent.length)throw Error('Нет настоящих RP-постов');
@@ -2050,7 +2054,7 @@ if (!manualMode) {
   };
   const candidates=fallback.split(/\n|;\s*(?=[^:;\n]{1,80}[_\s-]outfit\s*[:：])/i);
   for (const item of candidates) {
-    const match=item.trim().match(/^([^:：\n]{1,80})\s*[:：]\s*(.{0,1800})$/);
+    const match=item.trim().match(/^([^:：\n]{1,80})\s*[:：]\s*(.{0,4000})$/);
     if (!match || !/[_\s-]outfit\s*$/i.test(match[1])) continue;
     const name=match[1].replace(/[_\s-]+outfit\s*$/i,'').trim();
     const value=normalizeRecordedWardrobe(match[2]);
@@ -2951,7 +2955,7 @@ async function generateAt(request=null){
  const checkStopped=()=>{if(progress.signal.aborted)throw Error('Генерация остановлена пользователем.');};
  try{
   progress.set('Сбор сцены и одежды', 'Читаю настроенное количество RP-постов и актуальный гардероб.');
-  await prepareRp(request.kind,request.index,request.includeText);
+  await prepareRp(request.kind,request.index,request.includeText,progress.signal);
   checkStopped();
   progress.set('Проверка сцены', 'Проверь подготовленную сцену, одежду и состав персонажей.',{stoppable:false});
   await reviewScene(progress);

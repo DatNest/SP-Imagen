@@ -159,8 +159,8 @@ test('References are connected to posts, the phone, repeats and try-on', () => {
     const index = read('index.js');
     assert.match(read('runtime.js'), /config\.spImagenLooks=looks/);
     assert.match(read('phone-adapter.js'), /config\.spImagenLooks=looks/);
-    assert.match(index, /closetLooks\(\{dressed:dressedNow\(\{everyone:true\}\),records\}\)/);
-    assert.match(index, /closetLooks\(\{dressed:dressedNow\(\{everyone:true,until\}\),records\}\)/);
+    assert.match(index, /closetLooks\(\{dressed:inEnglish\(dressedNow\(\{everyone:true\}\)\),records\}\)/);
+    assert.match(index, /closetLooks\(\{dressed:inEnglish\(dressedNow\(\{everyone:true,until\}\)\),records\}\)/);
     assert.match(index, /loadReferences\(config,pictured,signal\)/);
     assert.match(read('wardrobe-window.js'), /drawImage\(tryOnPrompt\([^\n]+, signal, look\)/);
 });

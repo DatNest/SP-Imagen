@@ -1,28 +1,29 @@
 // Turning a clothing photo into separate garments with a vision-capable text model.
 // The photo goes only to the connection the user picked; nothing is retried automatically.
 import { normalizeTextApiSettings, generateTextCompletion } from './text-api.js';
-import { CLOSET_SLOTS, CLOSET_TYPES, MAX_PIECES, cleanPieceText, normalizePiece, looksPartial } from './wardrobe-closet.js';
+import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
+import { MAX_DETAIL } from './wardrobe-story.js';
+import { CLOSET_SLOTS, CLOSET_TYPES, MAX_PIECES, cleanPieceText, needsEnglish, normalizePiece, looksPartial } from './wardrobe-closet.js';
 
-export const VISION_PROMPT = [
-    'You catalogue clothes for an illustrator. Look at the image and list every garment, shoe and accessory that is clearly visible.',
-    'Describe only the clothes. Ignore the person, face, hair, body, pose, background, watermarks and any text in the image.',
-    'If several people are shown, describe the most prominent one. Never guess garments hidden by the frame or by other clothes.',
+/** Always added after the instruction the user may edit: the wardrobe reads the answer by this form. */
+const ANSWER_FORMAT = [
+    'ANSWER FORMAT',
     'Return one JSON object and nothing else:',
-    '{"name":"short outfit name in Russian, 2-4 words","type":"casual","complete":true,"items":[{"slot":"top","en":"oversized cream cable-knit sweater with wide turtleneck","ru":"кремовый свитер крупной вязки"}]}',
+    '{"name":"short outfit name in Russian, 2-4 words","type":"casual","complete":true,"items":[{"slot":"top","en":"the garment in English, described as told above","ru":"то же по-русски, коротко"}]}',
     'type: one of ' + Object.keys(CLOSET_TYPES).join(', ') + '.',
     'complete: true when the image shows a whole outfit, false when it shows only separate garments (for example just a jacket or just shoes).',
     'slot: one of ' + Object.keys(CLOSET_SLOTS).join(', ') + '. outer = coats and jackets; full = dresses, jumpsuits, one-piece swimsuits; under = underwear, tights, stockings, socks; head = hats and hair accessories; acc = everything else.',
-    'en: one compact English phrase per garment, starting with fit and exact colour, then fabric, pattern, cut and distinctive details. Name the garment itself (shirt, skirt, boots). No commas, no sentences.',
-    'ru: the same garment in Russian, 2-6 words.',
+    'en: one phrase in English per garment, at most ' + MAX_DETAIL + ' characters. No commas, semicolons or brackets inside it: join details with "and". Name only this garment, never another one it touches. Do not use the words no, not, without, or. Never write "at the top": say upper edge.',
+    'ru: a short name of the same garment in Russian, 2-6 words.',
     'Order items from the outermost and largest to the smallest. At most 14 items.',
 ].join('\n');
 
-export function visionMessages(imageDataUrl, hint = '') {
+export function visionMessages(imageDataUrl, hint = '', prompt = '') {
     const note = String(hint || '').trim();
     return [{
         role: 'user',
         content: [
-            { type: 'text', text: VISION_PROMPT + (note ? '\nThe user adds: ' + note.slice(0, 400) : '') },
+            { type: 'text', text: (String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_photo) + '\n\n' + ANSWER_FORMAT + (note ? '\nThe user adds: ' + note.slice(0, 400) : '') },
             { type: 'image_url', image_url: { url: imageDataUrl } },
         ],
     }];
@@ -55,7 +56,7 @@ export function parseVisionOutfit(raw) {
         for (const item of data.items) {
             const slot = String(item?.slot || '').trim().toLowerCase();
             const piece = normalizePiece({
-                slot, text: cleanPieceText(String(item?.en || '').replace(/[,;]+/g, ' ')), label: item?.ru,
+                slot, text: cleanPieceText(String(item?.en || '').replace(/[,;]+/g, ' '), MAX_DETAIL), label: item?.ru,
             });
             const key = piece?.text.toLowerCase();
             if (!piece || seen.has(key)) continue;
@@ -92,7 +93,7 @@ export function visionReady(settings) {
     return settings.mode === 'st' ? Boolean(settings.profileId) : Boolean(settings.endpoint && settings.apiKey && settings.model);
 }
 
-export async function describeClothes({ imageDataUrl, hint = '', vision, textApi, context, signal, generate = generateTextCompletion }) {
+export async function describeClothes({ imageDataUrl, hint = '', prompt = '', vision, textApi, context, signal, generate = generateTextCompletion }) {
     const settings = visionSettings(vision, textApi);
     if (!visionReady(settings)) throw new Error('Не выбрано, какая модель смотрит на фото. Открой настройки гардероба.');
     if (settings.mode === 'st') {
@@ -101,7 +102,7 @@ export async function describeClothes({ imageDataUrl, hint = '', vision, textApi
         if (kind && kind !== 'openai') throw new Error('Этот профиль работает с обычным текстом и не принимает картинки. Выбери профиль Chat Completion.');
     }
     let answer;
-    try { answer = await generate(settings, visionMessages(imageDataUrl, hint), signal, context); }
+    try { answer = await generate(settings, visionMessages(imageDataUrl, hint, prompt), signal, context); }
     catch (error) {
         if (signal?.aborted) throw error;
         // SillyTavern hides the provider's reason in `cause`.
@@ -112,20 +113,20 @@ export async function describeClothes({ imageDataUrl, hint = '', vision, textApi
     return parseVisionOutfit(answer);
 }
 
-export const needsTranslation = pieces => pieces.some(piece => /\p{Script=Cyrillic}/u.test(piece.text));
+export const needsTranslation = pieces => pieces.some(piece => needsEnglish(piece.text));
 
-/** The image model reads English. Hand-written garments are translated once, before a try-on. */
-export async function translatePieces({ pieces, textApi, context, signal, generate = generateTextCompletion }) {
+/** One request for everything that is still in Russian. The result is stored, so the wording never changes again. */
+export async function translateWords({ texts, prompt = '', textApi, context, signal, generate = generateTextCompletion }) {
     const settings = visionSettings(null, textApi);
     if (!visionReady(settings)) throw new Error('Вещи записаны по-русски, а художник понимает английский. Подключи текстовую модель в настройках SP Imagen или впиши перевод вручную.');
     const answer = String(await generate(settings, [{
         role: 'user',
-        content: 'Translate each garment into one compact English phrase for an illustrator. Keep every detail, add nothing, no commas inside a phrase. '
-            + 'Return only a JSON array of strings in the same order.\n' + JSON.stringify(pieces.map(piece => piece.text)),
-    }], signal, context));
+        content: (String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_translate)
+            + '\nNo commas, semicolons or brackets inside a phrase. Return only a JSON array of strings, one for each input, in the same order.\n' + JSON.stringify(texts),
+    }], signal, context)).replace(/<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?\s*>/gi, ' ');
     let list = null;
     try { list = JSON.parse(answer.slice(answer.indexOf('['), answer.lastIndexOf(']') + 1)); } catch { /* reported below */ }
-    if (!Array.isArray(list) || list.length !== pieces.length || list.some(text => typeof text !== 'string' || !cleanPieceText(text)))
+    if (!Array.isArray(list) || list.length !== texts.length || list.some(text => typeof text !== 'string' || !cleanPieceText(text) || needsEnglish(text)))
         throw new Error('Не получилось перевести вещи на английский. Попробуй ещё раз или впиши перевод вручную.');
-    return pieces.map((piece, index) => ({ ...piece, text: cleanPieceText(list[index].replace(/[,;]+/g, ' ')) }));
+    return list.map(text => cleanPieceText(text.replace(/[,;]+/g, ' '), MAX_DETAIL));
 }

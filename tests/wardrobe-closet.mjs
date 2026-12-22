@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-    applyClosetToWardrobe, cleanPieceText, closetNote, closetPeople, dressedPeople, ensureCloset, looksPartial,
+    applyClosetToWardrobe, cleanPieceText, englishPieces, needsEnglish, rememberEnglish, untranslated, closetNote, closetPeople, dressedPeople, ensureCloset, looksPartial,
     normalizeOutfit, outfitFiles, outfitsFor, ownedClosetPath, repairOutfits, setWorn, tryOnPrompt, wornOutfit, wornText,
 } from '../wardrobe-closet.js';
-import { describeClothes, needsTranslation, parseVisionOutfit, translatePieces, visionMessages, visionSettings } from '../wardrobe-vision.js';
+import { describeClothes, needsTranslation, parseVisionOutfit, translateWords, visionMessages, visionSettings } from '../wardrobe-vision.js';
+import { CODE_PROMPT_DEFAULTS, CODE_PROMPT_LABELS, userCodePrompts } from '../code-prompts.js';
 import { readReviewedWardrobe, wardrobeCoverage } from '../wardrobe-state.js';
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
@@ -108,7 +109,8 @@ test('Separate garments join the chat record and never leave a half bare', () =>
 test('A very long outfit is cut at a garment border', () => {
     const many = Array.from({ length: 24 }, (_, i) => piece('p' + i, 'acc', 'very detailed ring number ' + i + ' ' + 'x'.repeat(110)));
     const text = wornText(outfit('big', '', many), many);
-    assert.ok(text.length <= 1800);
+    assert.ok(text.length <= 3600 && text.length > 2800);
+    assert.match(read('runtime.js'), /\(\.\{0,4000\}\)\$/, 'the review takes the whole record');
     assert.ok(many.some(item => text.endsWith(item.text)));
 });
 
@@ -117,6 +119,17 @@ test('The chat note names what is worn in the user language', () => {
     const note = closetNote(dressedPeople({ closet: closetWith([office]), worn: { c1: { id: 'office', off: ['a'] } }, people: closetPeople({ library }) }));
     assert.match(note, /Мира Лес is wearing: белая рубашка, серая юбка/);
     assert.doesNotMatch(note, /пиджак/);
+});
+
+test('A try-on may hang on the hanger, the photo stays', () => {
+    const made = extra => normalizeOutfit({ id: 'h', photo, tryOns: { c1: photo }, ...extra });
+    assert.deepEqual([made({}).cover, made({ cover: 'tryon' }).cover, made({ cover: 'x' }).cover], ['photo', 'tryon', 'photo']);
+    assert.equal(made({ cover: 'tryon' }).photo, photo);
+    const text = read('wardrobe-window.js');
+    assert.match(text, /outfit\.cover === 'tryon' && fitted \|\| outfit\.photo \|\| fitted/);
+    assert.equal(text.split("'Снять образ', undress").length, 3, 'at the title and at the bottom');
+    // An untouched field may not write its old words over an undo or a finished translation.
+    assert.match(text, /label\.value === held\[0\] && text\.value === held\[1\]\)\) return;/);
 });
 
 test('Only files written by the wardrobe can be deleted', () => {
@@ -160,20 +173,101 @@ test('The photo request is one plain multimodal message on the chosen connection
     await assert.rejects(describeClothes({ imageDataUrl: 'x', vision: { mode: 'director' }, textApi, generate: failing }), /model has no vision/);
 });
 
-test('Hand-written garments are translated in place', async () => {
+test('Hand-written garments are translated once and keep the wording', async () => {
     const pieces = [piece('a', 'top', 'белая рубашка')], textApi = { mode: 'direct', endpoint: 'https://a.test/v1', apiKey: 'k', model: 'm' };
     assert.equal(needsTranslation(pieces), true);
     assert.equal(needsTranslation(office.pieces), false);
-    const done = await translatePieces({ pieces, textApi, generate: async () => 'Sure: ["white shirt, linen"]' });
-    assert.deepEqual([done[0].id, done[0].text, done[0].label], ['a', 'white shirt linen', 'белая рубашка']);
-    await assert.rejects(translatePieces({ pieces, textApi, generate: async () => '[]' }), /перевести/);
+    let asked = '';
+    const done = await translateWords({ texts: ['белая рубашка'], prompt: 'MY RULES', textApi, generate: async (settings, messages) => { asked = messages[0].content; return '<think>["x"]</think>Sure: ["white shirt, linen"]'; } });
+    assert.deepEqual(done, ['white shirt linen']);
+    assert.match(asked, /^MY RULES\n[\s\S]*JSON array[\s\S]*\["белая рубашка"\]$/);
+    for (const bad of ['[]', '["a","b"]', '["белая рубашка"]', '[""]', 'nothing'])
+        await assert.rejects(translateWords({ texts: ['белая рубашка'], textApi, generate: async () => bad }), /перевести/);
+});
+
+test('Every Russian phrase has one stored translation', () => {
+    const own = outfit('own', 'c1', [piece('a', 'top', 'белая рубашка'), piece('b', 'bottom', 'grey pencil skirt', 'серая юбка')]);
+    const closet = closetWith([own, outfit('two', '', [piece('z', 'top', 'белая рубашка')])]);
+    const dressed = () => [{ pieces: [{ ...closet.outfits[0].pieces[0], note: 'порвано, мокрое' }, { ...closet.outfits[0].pieces[1], note: 'порван подол' }, piece('', 'outer', 'чужое пальто')] }];
+    assert.deepEqual(untranslated(dressed(), closet.words), ['белая рубашка', 'порван подол', 'чужое пальто'], 'common conditions cost no request');
+    rememberEnglish(closet, [['белая рубашка', 'white shirt, linen'], ['порван подол', 'torn hem (left)'], ['чужое пальто', 'borrowed grey coat'], ['x', 'всё ещё по-русски']]);
+    assert.deepEqual(closet.outfits.map(item => item.pieces[0].text), ['white shirt linen', 'white shirt linen']);
+    assert.equal(closet.outfits[0].pieces[0].label, 'белая рубашка', 'the name stays Russian');
+    assert.deepEqual(untranslated(dressed(), closet.words), []);
+    assert.deepEqual(englishPieces(dressed()[0].pieces, closet.words).map(item => item.note ? item.text + ' | ' + item.note : item.text),
+        ['white shirt linen | torn and wet', 'grey pencil skirt | torn hem left', 'borrowed grey coat']);
+    const state = { closet: JSON.parse(JSON.stringify(closet)) };
+    assert.deepEqual(ensureCloset(state).words, closet.words, 'survives a reload');
+    assert.deepEqual(ensureCloset({ closet: { words: ['x'], outfits: [] } }).words, {});
+    assert.deepEqual(ensureCloset({ closet: { words: null } }).words, {});
+    rememberEnglish(closet, Array.from({ length: 400 }, (_, i) => ['слово ' + i, 'word ' + i]));
+    assert.equal(Object.keys(closet.words).length, 300);
+    // The story may write the same condition with a capital letter or without the dots.
+    rememberEnglish(closet, [['Расстёгнут ворот', 'open collar']]);
+    assert.deepEqual(['расстегнут ворот', 'Порвано, Расстёгнут  ворот'].map(note => englishPieces([{ text: 'shirt', note }], closet.words)[0].note), ['open collar', 'torn and open collar']);
+    assert.equal(closet.words['слово 399'], 'word 399');
+});
+
+test('A detailed description is kept whole and is never cut inside a word', () => {
+    const long = 'matte black fitted jersey cropped top with one long sleeve on the right arm and bare left shoulder and hem slanting from the left ribs down to the right hip and three small silver rings along the neckline';
+    const seen = parseVisionOutfit(JSON.stringify({ name: 'x', type: 'casual', items: [{ slot: 'top', en: long, ru: 'чёрный топ' }] }));
+    assert.equal(seen.pieces[0].text, long);
+    assert.equal(normalizeOutfit({ id: 'x', pieces: seen.pieces }).pieces[0].text, long);
+    const cut = normalizeOutfit({ id: 'x', pieces: [{ text: 'word '.repeat(90) + 'end' }] }).pieces[0].text;
+    assert.ok(cut.length <= 320 && cut.endsWith('word'));
+    assert.equal(cleanPieceText('x'.repeat(500)).length, 160);
+});
+
+test('Detailed accessories do not decide whether the body is covered', () => {
+    const ring = piece('1', 'acc', 'wide bronze cuff bracelet with engraved leaves around the left wrist'), belt = piece('2', 'acc', 'brown brocade belt with two long ties at the left hip');
+    assert.equal(looksPartial('costume', [ring, belt]), true);
+    assert.equal(looksPartial('costume', [ring, belt, piece('3', 'top', 'black cropped top with one long sleeve'), piece('4', 'bottom', 'black wide trousers with gold cuffs around both ankles')]), false);
+    assert.match(wornText(outfit('p', '', [ring], { partial: true }), [ring]), /simple matching top, simple matching bottoms$/);
+    assert.equal(wornText(outfit('p', '', [ring], { partial: true }), [ring], 'white shirt, blue jeans'), ring.text + ', white shirt, blue jeans');
+    assert.equal(looksPartial('casual', [piece('6', 'shoes', 'white sneakers with red laces')]), true, 'shoes alone are not an outfit');
+    const shirt = piece('5', 'acc', 'white linen shirt with rolled sleeves'); // a slot picked by mistake
+    assert.doesNotMatch(wornText(outfit('p', '', [shirt], { partial: true }), [shirt]), /matching top/);
+});
+
+test('The wardrobe instruction can be edited, the answer format cannot be lost', async () => {
+    assert.ok(CODE_PROMPT_LABELS.wardrobe_photo && CODE_PROMPT_LABELS.wardrobe_translate);
+    assert.deepEqual(Object.keys(CODE_PROMPT_LABELS).sort(), Object.keys(CODE_PROMPT_DEFAULTS).sort());
+    const text = (...args) => visionMessages('data:image/jpeg;base64,AA', ...args)[0].content[0].text;
+    assert.ok(text().startsWith(CODE_PROMPT_DEFAULTS.wardrobe_photo));
+    assert.match(text('', 'Опиши коротко'), /^Опиши коротко\n\nANSWER FORMAT[\s\S]*slot: one of outer/);
+    assert.match(text('только платье', 'Опиши коротко'), /The user adds: только платье$/);
+    assert.ok(text('', '   ').startsWith(CODE_PROMPT_DEFAULTS.wardrobe_photo), 'an empty text means the original one');
+    let sent = '';
+    const textApi = { mode: 'direct', endpoint: 'https://a.test/v1', apiKey: 'k', model: 'm' };
+    await describeClothes({ imageDataUrl: 'x', prompt: 'MINE', vision: { mode: 'director' }, textApi, generate: async (settings, messages) => { sent = messages[0].content[0].text; return '{"items":[{"slot":"top","en":"red shirt","ru":"рубашка"}]}'; } });
+    assert.match(sent, /^MINE/);
+    assert.equal(needsEnglish('red shirt'), false);
+});
+
+test('Own system instructions survive a reload and an update', () => {
+    const all = Object.fromEntries(Object.keys(CODE_PROMPT_LABELS).map(key => [key, 'MINE ' + key]));
+    assert.deepEqual(userCodePrompts(all), all, 'every text from the window');
+    assert.deepEqual(userCodePrompts({ mood_choice: CODE_PROMPT_DEFAULTS.mood_choice, npc_presence: ' ', npc_language: 5, gone: 'x', toString: 'x' }), {});
+    assert.deepEqual(userCodePrompts(undefined), {});
+    const index = read('index.js');
+    const sync = index.slice(index.indexOf('async function synchronizePrompts'), index.indexOf('async function getRuntime'));
+    assert.match(sync, /state\.codePrompts = userCodePrompts\(state\.codePrompts\);/);
+    assert.doesNotMatch(sync, /state\.codePrompts = \{\}|oldOverrides/);
 });
 
 test('The wardrobe is connected to pictures, the phone, the menu and the chat', () => {
     const runtime = read('runtime.js'), index = read('index.js');
-    assert.equal(runtime.split('closet:dress()').length, 3);
-    assert.match(runtime, /if\(chatOnly\)return \{closet:dress\(\)/);
+    assert.equal(runtime.split('closet:await dress()').length, 3);
+    assert.match(runtime, /if\(chatOnly\)return \{closet:await dress\(\)/);
     assert.match(index, /dressFromCloset:/);
+    // A preview must not send anything to the model, a picture must.
+    assert.match(runtime, /options,targetIndex,\{translate:true,signal\}\)/);
+    assert.match(runtime, /if\(translate\)try\{await getExtension/);
+    // The stop button must not wait for the translation.
+    assert.match(runtime, /prepareRp\(request\.kind,request\.index,request\.includeText,progress\.signal\)/);
+    assert.match(runtime, /translateCloset\?\.\(who,signal\)/);
+    assert.match(read('phone-adapter.js'), /readWardrobe\(endIndex,\{translate:true,signal\}\)/);
+    assert.match(index, /\{chatOnly:true,translate,signal\}/);
     assert.match(index, /setExtensionPrompt\?\.\(CLOSET_PROMPT_KEY/);
     assert.match(read('media-slots.js'), /'sp_imagen_wardrobe'/);
 });

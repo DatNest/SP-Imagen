@@ -12,9 +12,12 @@ const upper=/\b(?:shirts?|blouses?|sweaters?|cardigans?|hoodies?|jackets?|coats?
 const lower=/\b(?:trousers?|pants|jeans|shorts|skirts?|leggings|tights|briefs|panties|boxers?|underpants|swim trunks|loincloth)\b|(?:брюк|штан|джинс|шорт|юбк|легинс|колгот|трус)/iu;
 const both=/\b(?:dress(?:es)?|robes?|jumpsuits?|overalls|bodysuits?|swimsuits?|bikinis?|leotards?|onesies?|gowns?|uniforms?|suits?|outfits?|towels?|blankets?|sheets?)\b|(?:плать|халат|комбинезон|купальник|костюм|полотенц|одеял|простын)/iu;
 const accessory=/\b(?:wrist[ -]?watch(?:es)?|watch(?:es)?|scrunchies|scrunchie|earrings?|necklaces?|bracelets?|rings?|glasses|eyeglasses|spectacles|hair[ -]?(?:ties?|clips?|pins?)|chokers?|pendants?|wristbands?|anklets?|shoes|boots|socks|sandals|slippers|hats?|caps?|gloves|belts?)\b|(?:час[ыаов]|резинк|серьг|браслет|кольц|очк|заколк|кулон|ожерель|чокер|носк|ботин|туфл|перчатк)/iu;
+// "Two buttons at the top", "high-top sneakers", "dress shoes": the word is a place or a sort, not one more garment.
+const notGarment=/\b(?:at|on|to|near|along|around|across)\s+the\s+(?:very\s+)?top\b|\btop(?=\s+(?:buttons?|edges?|half|hems?|bands?|rows?|parts?|sections?|seams?|straps?|buckles?|layers?)\b)|\btop[- ]?stitch\w*|\b(?:high|low|mid)[- ]tops?\b|\bdress(?=\s+(?:shoes?|boots?|socks?|shirts?|pants|trousers)\b)|\bsuit(?=\s+(?:jackets?|blazers?|vests?|pants|trousers)\b)/giu;
 // A single classifier serves the review table and the structured wardrobe slot.
 // Unrecognised text is kept, not silently deleted.
-function garmentPart(part){
+function garmentPart(source){
+ const part=source.replace(notGarment,' ').trim()||source;
  if(emptyRecord.test(part))return 'empty';
  if(/\b(?:no|not|without|removed|except|or|maybe|unknown)\b|(?:снят|без\s|неизвест|или\s|не\s+надет)/iu.test(part))return 'unknown';
  if(both.test(part))return 'both';
@@ -23,6 +26,9 @@ function garmentPart(part){
  if(a)return 'upper';
  if(b)return 'lower';
  if(accessory.test(part)&&!/\b(?:with|and|plus)\b|(?:\sи\s|\sс\s)/iu.test(part))return 'accessory';
+ // "bronze bracelet with engraved leaves": after "with" come details of the same thing.
+ const [head,...details]=part.split(/\s(?:with|с|со)\s/iu);
+ if(details.length&&accessory.test(head)&&!/\b(?:and|plus)\b|\sи\s/iu.test(head)&&!/\b(?:garments?|clothes|clothing|attire|costume|kimono|sarong|sari)\b|(?:одежд|наряд|кимоно)/iu.test(details.join(' ')))return 'accessory';
  return 'unknown';
 }
 // Split only top-level wardrobe fields. Keep weighted and grouped phrases intact.

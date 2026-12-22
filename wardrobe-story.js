@@ -9,14 +9,20 @@ import { wardrobeCoverage } from './wardrobe-state.js';
 export const OUTER = /(?:jacket|coat|parka|blazer|cloak|пальто|куртк|пиджак|плащ|шуб|пухов)/iu;
 export const SHOES = /(?:shoe|boot|sneaker|sandal|slipper|loafer|heels|туфл|ботин|кроссов|сапог|сандал|тапо)/iu;
 const UNDER = /(?:\bbras?\b|bralette|panties|\bbriefs\b|boxers|stocking|\btights\b|\bsocks?\b|lingerie|бюстгал|лифчик|трус|чулк|колгот|носк|бель[её])/iu;
+/** The description for the artist is longer than the name of a garment. */
+export const MAX_DETAIL = 320;
 const MAX_TEXT = 160, MAX_NOTE = 120, MAX_STORY_PIECES = 14, MAX_EXTRAS = 8;
 
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const fold = normalizeCharacterName;
 
 /** "|" separates characters in an image prompt and a line break separates people in the review. */
-export function cleanPieceText(value) {
-    const raw = String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT);
+export function cleanPieceText(value, max = MAX_TEXT) {
+    let raw = String(value ?? '').replace(/\s+/g, ' ').trim();
+    if (raw.length > max) {
+        const space = raw.lastIndexOf(' ', max);
+        raw = raw.slice(0, space > max / 2 ? space : max);
+    }
     // An unclosed bracket would glue this garment to the next one in the wardrobe record.
     const paired = [['(', ')'], ['[', ']'], ['{', '}']].every(([open, close]) => raw.split(open).length === raw.split(close).length);
     return (paired ? raw : raw.replace(/[()[\]{}]/g, ' ')).replace(/\|+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,;.]+|[\s,;.]+$/g, '').trim();
@@ -95,7 +101,7 @@ function splitGarments(text) {
         else if (')]}'.includes(char)) depth = Math.max(0, depth - 1);
         if (!depth && /[,;]/.test(char)) { out.push(part); part = ''; } else part += char;
     }
-    return [...out, part].map(cleanPieceText).filter(Boolean);
+    return [...out, part].map(text => cleanPieceText(text)).filter(Boolean);
 }
 function parseRow(row) {
     const [name, garment, ...rest] = row.split('|').map(item => item.trim());
