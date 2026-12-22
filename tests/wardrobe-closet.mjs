@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-    applyClosetToWardrobe, cleanPieceText, englishPieces, needsEnglish, rememberEnglish, untranslated, closetNote, closetPeople, dressedPeople, ensureCloset, looksPartial,
+    applyClosetToWardrobe, followedBy, cleanPieceText, englishPieces, needsEnglish, rememberEnglish, untranslated, closetNote, closetPeople, dressedPeople, ensureCloset, looksPartial,
     normalizeOutfit, outfitFiles, outfitsFor, ownedClosetPath, repairOutfits, setWorn, tryOnPrompt, wornOutfit, wornText,
 } from '../wardrobe-closet.js';
 import { describeClothes, needsTranslation, parseVisionOutfit, translateWords, visionMessages, visionSettings } from '../wardrobe-vision.js';
@@ -82,6 +82,9 @@ test('The closet replaces the chat record, or gives way when the chat is more im
     const dressed = dressedPeople({ closet: closetWith([office]), worn: { c1: { id: 'office' } }, people: closetPeople({ library }) });
     const records = new Map([['Мира Лес', 'red dress'], ['Alex', 'blue shirt, jeans']]);
     assert.deepEqual(applyClosetToWardrobe(records, dressed, { priority: 'chat' }), []);
+    // "Without tags": the choice survives, the hidden lines of the story are not followed, the track option waits.
+    const only = ensureCloset({ closet: { options: { priority: 'only', track: 'marker' } } }).options;
+    assert.deepEqual([only.priority, only.track, followedBy(only), followedBy({ ...only, priority: 'closet' })], ['only', 'marker', 'off', 'marker']);
     assert.equal(records.get('Мира Лес'), 'red dress');
     assert.deepEqual(applyClosetToWardrobe(records, dressed), [{ name: 'Мира Лес', outfit: 'office' }]);
     assert.equal(records.get('Мира Лес'), 'black tailored blazer, white cotton shirt, grey pencil skirt');
@@ -270,4 +273,17 @@ test('The wardrobe is connected to pictures, the phone, the menu and the chat', 
     assert.match(index, /\{chatOnly:true,translate,signal\}/);
     assert.match(index, /setExtensionPrompt\?\.\(CLOSET_PROMPT_KEY/);
     assert.match(read('media-slots.js'), /'sp_imagen_wardrobe'/);
+});
+
+test('"Without tags" closes every road of the tags to the picture', () => {
+    const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
+    const collect = read('runtime.js').split('async function collectConfiguredRp(')[1].split('async function ')[0];
+    assert.match(collect, /const insertOutfits=pairs=>\{\s*if\(tagless\)return;/);
+    assert.doesNotMatch(collect.replace(/const insertOutfits=[^]*?\n \};/, ''), /wardrobe\.set\(/, 'records come only through that gate');
+    // Nothing may ask for the bare track option again: the hidden lines are tags too.
+    assert.doesNotMatch(read('index.js'), /options\.track===/);
+    const view = read('wardrobe-window.js');
+    assert.equal(view.split("options.track === 'marker'").length, 1);
+    // Saving the settings window keeps the choice made under the mirror.
+    assert.match(view, /priority: closet\(\)\.options\.priority, sendPhotos/);
 });

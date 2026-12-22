@@ -71,6 +71,10 @@ export function normalizeOutfit(raw) {
         pieces: list(raw.pieces).map(normalizePiece).filter(Boolean).slice(0, MAX_PIECES),
         createdAt: Number(raw.createdAt) || 0,
         wornAt: Number(raw.wornAt) || 0,
+        // Where it was moved from, so that the same outfit is not offered again.
+        ...(typeof raw.from === 'string' && raw.from ? { from: raw.from.slice(0, 100) } : {}),
+        // Garments cut out of a ready description. The mark goes when a model looks at the photo or the user edits the list.
+        ...(raw.rough === true ? { rough: true } : {}),
     };
 }
 
@@ -96,7 +100,8 @@ export function ensureCloset(state) {
     if (!Array.isArray(closet.outfits)) closet.outfits = [];
     if (!plain(closet.favourites)) closet.favourites = {};
     closet.options = { ...base.options, ...(plain(closet.options) ? closet.options : {}) };
-    if (!['closet', 'chat'].includes(closet.options.priority)) closet.options.priority = 'closet';
+    // Whose clothes win: the outfit, the tag in the post, or the outfit alone, and no tag is read at all.
+    if (!['closet', 'chat', 'only'].includes(closet.options.priority)) closet.options.priority = 'closet';
     // How the condition of the clothes is followed: a hidden line of the model, the user's own info block, not at all.
     if (!['marker', 'chat', 'off'].includes(closet.options.track)) closet.options.track = 'marker';
     for (const key of ['autoDescribe', 'tellModel']) closet.options[key] = closet.options[key] !== false;
@@ -346,6 +351,9 @@ export function looksPartial(type, pieces) {
  * Puts the worn outfits into the wardrobe map that already holds the chat and card records.
  * `keepRecords`: also return the replaced records, the condition of the clothes is read from them.
  */
+/** The hidden lines about torn or changed clothes are tags too: "no tags" must mean none. The user's choice waits. */
+export const followedBy = options => options.priority === 'only' ? 'off' : options.track;
+
 export function applyClosetToWardrobe(wardrobe, dressed, { priority = 'closet', canonical = name => name, keepRecords = false } = {}) {
     const used = [];
     for (const { person, outfit, pieces } of dressed) {

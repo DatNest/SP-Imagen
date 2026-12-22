@@ -1,0 +1,126 @@
+// Outfits of the SillyWardrobe extension, read from its settings in the same SillyTavern.
+// Read only: nothing there is changed or deleted. Pure rules: no DOM, no network, no SillyTavern globals.
+import { CLOSET_TYPES, MAX_PIECES } from './wardrobe-closet.js';
+import { MAX_DETAIL, cleanPieceText, guessSlot } from './wardrobe-story.js';
+
+export const SILLY_KEY = 'silly_wardrobe';
+/** More than all the garments of one outfit can hold. Settings may hold anything, even a whole chat. */
+const MAX_TEXT = 8000;
+
+const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const list = value => Array.isArray(value) ? value : [];
+const line = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+const TYPES = { casual: 'casual', formal: 'formal', sport: 'sport', sleep: 'home', beach: 'beach', work: 'work', outer: 'outer' };
+/** Users add their own categories there, so a name is looked at too. */
+const NAMES = [
+    [/костюм|коспле|costume|cosplay/i, 'costume'], [/пляж|купальн|beach|swim/i, 'beach'], [/спорт|sport|gym/i, 'sport'],
+    [/(?:^|[^а-яё])(?:дом|сон)|спальн|пижам|sleep|home|pajama/i, 'home'], [/работ|форм[аеы](?![а-я])|униформ|work|uniform/i, 'work'], [/формальн|нарядн|вечерн|празднич|formal|evening|party/i, 'formal'],
+    [/верхн|улиц|зим|outer|winter/i, 'outer'], [/повседнев|каждый день|casual|everyday/i, 'casual'],
+];
+function typeOf(id, labels) {
+    if (Object.hasOwn(TYPES, id)) return TYPES[id];
+    const type = NAMES.find(([test]) => test.test(labels.get(id) || ''))?.[1];
+    return type && Object.hasOwn(CLOSET_TYPES, type) ? type : 'other';
+}
+
+/** Only pictures of this SillyTavern: a link from the settings must not lead anywhere else. */
+export function sillyImage(item) {
+    const inline = [item?.base64, item?.imagePath].find(value => typeof value === 'string' && /^\s*data:image\//i.test(value));
+    if (inline) return inline.trim();
+    const path = typeof item?.imagePath === 'string' ? item.imagePath.trim().replace(/^\/+/, '') : '';
+    if (/^user\/images\/[^\\?#]+$/i.test(path) && !/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(path)) return path;
+    // Megabytes of text: only the beginning is checked, a broken picture is noticed when it is opened.
+    const raw = typeof item?.base64 === 'string' ? item.base64.trim() : '';
+    return /^[a-z\d+/]{40}/i.test(raw) ? 'data:image/png;base64,' + raw : '';
+}
+
+const descriptionOf = value => String(value ?? '').slice(0, MAX_TEXT * 4).replace(/<think\b[^>]*>[\s\S]*?<\/think\s*>/gi, ' ').replace(/<\/?think\b[^>]*>/gi, ' ').replace(/[*_`#]+/g, '').trim().slice(0, MAX_TEXT);
+
+// Where one garment may end and another begin. The words between them are not needed in a list.
+const SEAM = /(,\s+|\s+(?:and|with|over|under|underneath|beneath|и|с|со|поверх|под)\s+)/iu;
+const LEAD = /^(?:[-•\s]+|(?:and|with|worn|layered|paired|over|under|underneath|beneath|plus|an?|the|и|с|со|поверх|под)\s+|(?:(?:the|this)\s+)?(?:outfit|look|ensemble)\s+(?:consists of|includes|features)\s+)+/iu;
+const TAIL = /(?:[\s,]+(?:worn|layered|paired|and|with|over))+$/iu;
+const WHOLE = /\b(?:gown|jumpsuit|romper|dress(?!\s+(?:shirt|shoes|boots|pants|trousers)))\b|плать|сарафан|комбинезон/iu;
+const MOOD = /^(?:the\s+|this\s+)?(?:overall\s+)?(?:outfit|look|style|ensemble|vibe|aesthetic|образ|стиль)(?![a-zа-яё])/iu;
+
+/** "Top: white shirt" is a white shirt, but "Coat: grey, long" without its first word is nothing. */
+function unlabelled(text) {
+    const found = /^(\p{L}[\p{L} ]{1,20}):\s+(.+)$/u.exec(text);
+    if (!found) return text;
+    const label = guessSlot(found[1]), rest = guessSlot(found[2]);
+    return rest !== 'acc' && (label === 'acc' || label === rest) ? found[2] : text;
+}
+/** A sentence without a single comma can be longer than a garment may be: the end of it must not be lost. */
+function fitting(text) {
+    const parts = [];
+    while (text.length > MAX_DETAIL) {
+        const at = text.lastIndexOf(' ', MAX_DETAIL), end = at > 0 ? at : MAX_DETAIL;
+        parts.push(text.slice(0, end)); text = text.slice(end).trim();
+    }
+    return [...parts, text];
+}
+/** "a dress with a flared skirt" and "boots with chunky heels" are one garment, "a shirt and jeans" are two. */
+function another(part, bit) {
+    const before = guessSlot(part), next = guessSlot(bit);
+    if (before === 'acc' || next === 'acc') return false;
+    if (WHOLE.test(part) && ['top', 'bottom'].includes(next)) return !/\b(?:skirt|top|bodice)\b|юбк|верх|лиф/iu.test(bit);
+    return before !== next || before === 'top' || before === 'under';
+}
+/**
+ * A ready description is one text about everything. It is cut into garments by its own words: when the story
+ * takes the jacket off, the blouse under it must stay on. No request to a model, so a photo tells more.
+ */
+export function roughPieces(description) {
+    const parts = [];
+    for (const sentence of descriptionOf(description).replace(/([.!?;])\s+/g, '$1\n').split(/[\r\n]+/)) {
+        const bits = sentence.replace(/\s+/g, ' ').trim().split(SEAM);
+        let part = bits[0];
+        for (let i = 1; i < bits.length; i += 2) {
+            if (another(part, bits[i + 1]) || part.length + bits[i].length + bits[i + 1].length > MAX_DETAIL) { parts.push(part); part = bits[i + 1]; }
+            else part += bits[i] + bits[i + 1];
+        }
+        parts.push(part);
+    }
+    return parts.flatMap(fitting).map(part => cleanPieceText(unlabelled(cleanPieceText(part, MAX_DETAIL).replace(LEAD, '')).replace(LEAD, '').replace(TAIL, ''), MAX_DETAIL))
+        .filter(text => /\p{L}{2}/u.test(text) && !(MOOD.test(text) && guessSlot(text) === 'acc' && !WHOLE.test(text))).slice(0, MAX_PIECES)
+        .map(text => ({ slot: guessSlot(text), text, label: text }));
+}
+
+/**
+ * [{ key, title, owner, role, items: [{ id, name, type, image, text, addedAt, twin }] }]
+ * owner: whose clothes these are, '' for the shared rail. twin: a shared copy of an outfit that is also in a personal rail.
+ * personas: file name of the avatar -> name; persona: who the user is now.
+ */
+export function sillyOutfits(settings, { personas = {}, persona = '' } = {}) {
+    if (!plain(settings)) return [];
+    const labels = new Map(list(settings.outfitTypes).filter(plain).map(type => [type.id, String(type.label || '')]));
+    const groups = [], seen = new Set();
+    const add = (key, title, owner, role, outfits) => {
+        const items = [];
+        for (const outfit of list(outfits)) {
+            if (!plain(outfit)) continue;
+            const image = sillyImage(outfit), text = descriptionOf(outfit.description);
+            if (!image && !text) continue;
+            const name = line(outfit.name, 80), addedAt = Number(outfit.addedAt) || 0;
+            const id = line(outfit.id, 80) || line(name + ' ' + addedAt + ' ' + image.length, 80);
+            if (seen.has(id)) continue; // older versions kept one outfit in two lists
+            seen.add(id);
+            items.push({ id, name: /^без имени$/i.test(name) ? '' : name, type: typeOf(outfit.type, labels), image, text, addedAt, twin: Boolean(outfit.srcId) && seen.has(line(outfit.srcId, 80)) });
+        }
+        if (items.length) groups.push({ key, title, owner, role, items: items.sort((a, b) => b.addedAt - a.addedAt) });
+    };
+    const wardrobes = Object.entries(plain(settings.wardrobes) ? settings.wardrobes : {}).filter(([, value]) => plain(value));
+    for (const [name, value] of wardrobes) add('bot:' + name, name, name, 'character', value.bot);
+    for (const [key, outfits] of Object.entries(plain(settings.personaWardrobes) ? settings.personaWardrobes : {})) {
+        const avatar = key.replace(/^persona:/, '');
+        const name = line((Object.hasOwn(personas, avatar) && personas[avatar]) || (avatar.startsWith('name:') ? avatar.slice(5) : avatar.replace(/\.[^.]+$/, '')), 140);
+        add(key, name || 'Персона', name, 'persona', outfits);
+    }
+    // Before personas had their own rail, their clothes were kept with the character. A list that was moved there is history.
+    const moved = plain(settings.personaMigrationByCharacter) ? settings.personaMigrationByCharacter : {};
+    for (const [name, value] of wardrobes) if (!Object.hasOwn(moved, name)) add('user:' + name, 'Твоя персона в чате с ' + name, persona, 'persona', value.user);
+    add('shared:bot', 'Общие для персонажей', '', '', settings.sharedBotWardrobe);
+    add('shared:user', 'Общие для персон', '', '', settings.sharedUserWardrobe);
+    return groups;
+}

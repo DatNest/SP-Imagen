@@ -29,7 +29,7 @@ import { normalizeUniversalApiSettings, generateUniversalImage, universalReferen
 import { closetLooks, picturedNames, planReferences, referenceInstruction } from './image-references.js';
 import { chatDates, settleAnchors, stripWear } from './wardrobe-story.js';
 import { paintChanges } from './wardrobe-post.js';
-import { CLOSET_FOLDER, WORN_KEY, ensureCloset, closetPeople, dressedPeople, englishPieces, untranslated, applyClosetToWardrobe, closetNote, ownedClosetPath } from './wardrobe-closet.js';
+import { CLOSET_FOLDER, WORN_KEY, ensureCloset, closetPeople, dressedPeople, englishPieces, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath } from './wardrobe-closet.js';
 import { characterNameKeys } from './character-identity.js';
 import { createWardrobe, shrinkPhoto } from './wardrobe-window.js';
 import { choiceCards, glyph, formatGlyph, FORMAT_HINTS, paintStudio } from './studio-view.js';
@@ -1554,7 +1554,7 @@ function presentPeople(st=context()){
 function dressedNow({library=closetLibrary(),scene='',everyone=false,bare=false,chat=context().chat,until}={}){
     const closet=settings().closet;
     if(!closet.outfits.length)return [];
-    return dressedPeople({closet,scene,everyone,bare,story:{chat,until,follow:closet.options.track==='marker'},worn:context().chatMetadata?.variables?.[WORN_KEY],
+    return dressedPeople({closet,scene,everyone,bare,story:{chat,until,follow:followedBy(closet.options)==='marker'},worn:context().chatMetadata?.variables?.[WORN_KEY],
         people:closetPeople({library,present:presentPeople(),outfits:closet.outfits})});
 }
 /** The same people with the words the artist gets: every Russian phrase has one stored translation. */
@@ -1579,7 +1579,7 @@ function refreshClosetNote(type){
         const st=context(),{options}=settings().closet;
         // Service requests of other extensions and "write for me" must not be asked for a hidden line.
         if(typeof type==='string')closetLog=!['quiet','impersonate'].includes(type);
-        const log=options.track==='marker';
+        const log=followedBy(options)==='marker';
         // The reply that is about to be replaced must not tell its own future.
         const replaced=['swipe','regenerate'].includes(type)&&st.chat?.length&&!st.chat.at(-1).is_user;
         const chat=replaced?st.chat.slice(0,-1):st.chat||[];
@@ -2369,7 +2369,9 @@ const extensionApi = {
     // Remembered with the picture, so that a repeat uses the clothes it was made with.
     closetLooks: (records,{until}={}) => closetLooks({dressed:inEnglish(dressedNow({everyone:true,until})),records}),
     translateCloset,
-    dressFromCloset: (records,{canonical,library,scene,everyone,until}={}) => applyClosetToWardrobe(records,inEnglish(dressedNow({library,scene,everyone,until})),{priority:settings().closet.options.priority,canonical,keepRecords:settings().closet.options.track==='chat'}),
+    // "Without tags" in the photo wardrobe: clothes are read neither from the posts nor from the card.
+    ignoresClothesTags: () => settings().closet.options.priority==='only',
+    dressFromCloset: (records,{canonical,library,scene,everyone,until}={}) => applyClosetToWardrobe(records,inEnglish(dressedNow({library,scene,everyone,until})),{priority:settings().closet.options.priority,canonical,keepRecords:followedBy(settings().closet.options)==='chat'}),
 };
 
 // Publish a single module-independent compatibility entry point. The phone

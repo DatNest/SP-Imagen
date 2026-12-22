@@ -239,7 +239,10 @@ async function collectConfiguredRp(kind,settings,options=loadGen2Settings(),endI
   const partial=libraryNames.filter(e=>e.variants.some(v=>key.length>=3&&(v.startsWith(key+' ')||key.startsWith(v+' '))));
   return partial.length===1?partial[0].canonical:raw;
  };
+ // The tags are still cut out of the scene text, only nobody is dressed by them.
+ const tagless=Boolean(getExtension?.()?.ignoresClothesTags?.());
  const insertOutfits=pairs=>{
+  if(tagless)return;
   // Most recent RP entry wins, including when the same person uses two aliases.
   // Inside one post, its last complete wardrobe record takes priority.
   const byCharacter=new Map();
@@ -265,7 +268,7 @@ async function collectConfiguredRp(kind,settings,options=loadGen2Settings(),endI
  // With regex/HTML rules, bound the expensive per-post parsing work.
  const budget=hasHeavyRules?24:240;
  let searched=0;
- for(;i>=0&&searched<budget;i--){
+ for(;!tagless&&i>=0&&searched<budget;i--){
   const raw=getCarrierRpText(history[i]);if(!raw)continue;
   searched++;
   if(!mayContainWardrobe(raw,settings))continue;
@@ -2042,7 +2045,7 @@ async function reviewSceneDialog(providedProgress=null){
     if (assignments.size < MAX || assignments.has(normalize(canonicalActual))) assignments.set(normalize(canonicalActual),{name:canonicalActual, text:chunks.join('; '),source});
   };
 // OUTFIT SOURCE — explicit wardrobe tags written directly in RP posts.
-let wardrobeStatus = 'Одежда не найдена в прочитанных метках или включённых карточках';
+let wardrobeStatus = getExtension?.()?.ignoresClothesTags?.() ? 'Метки одежды не читаются: в гардеробе выбрано «Без меток»' : 'Одежда не найдена в прочитанных метках или включённых карточках';
 let wardrobeCount = 0;
 if (!manualMode) {
   const fallback = String(v.sp_imagen_rp_outfits || '');
