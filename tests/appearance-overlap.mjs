@@ -102,6 +102,7 @@ test('Structured director height context remains connected to the original libra
  assert.ok(runtime.includes('directorHeightInformation(reviewLibrary,approvedCast,'));
  assert.ok(runtime.includes("if(heightInformation)filteredSource['HEIGHT INFORMATION']=heightInformation;"));
  assert.ok(runtime.includes('const finalVisibility=createFinalAppearanceVisibility(visibility);'));
+ assert.ok(runtime.includes('if(heightInformation)config.prompt=removeDirectorHeightFromCharacterSections(config.prompt);'));
 });
 
 test('Director height stays in source records but is excluded from final library insertion',()=>{
