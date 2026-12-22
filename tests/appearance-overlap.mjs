@@ -125,9 +125,10 @@ test('Director height stays in source records but is excluded from final library
 
 
 test('Height tags are removed from every character section, including characters without visibility markers',()=>{
- const prompt='1girl | girl, Ji, 154 cm, below average height, long legs; wearing a coat\n1boy | boy, Alex, 6\\'2", tall, broad shoulders; wearing a shirt';
+ const prompt=\`1girl | girl, Ji, 154 cm, below average height, long legs; wearing a coat
+1boy | boy, Alex, 6'2", tall, broad shoulders; wearing a shirt\`;
  const result=removeDirectorHeightFromCharacterSections(prompt);
- assert.doesNotMatch(result,/154 cm|below average height|6\\'2"|, tall,/);
+ assert.doesNotMatch(result,/154 cm|below average height|6'2"|, tall,/);
  assert.match(result,/Ji, long legs; wearing a coat/);
  assert.match(result,/Alex, broad shoulders; wearing a shirt/);
 });
@@ -138,8 +139,9 @@ test('Prose-format open-skin tags already present in fixed appearance are not in
   regionTags:{},reviewCoverage:{upper:'uncovered',lower:'covered'}};
  const records=new Map([['example',record]]);
  const prompt='1girl | girl, Example, [[NESS_VIS:example:full_front]] [[NESS_SKIN:example:upper_front]], shirt';
- const result=insertSkinAppearance(prompt,records,prompt);
- assert.equal((result.match(/freckles on shoulders/gi)||[]).length,0);
+ const withSkin=insertSkinAppearance(prompt,records,prompt);
+ const result=insertVisibleAppearance(withSkin,records);
+ assert.equal((result.match(/freckles on shoulders/gi)||[]).length,1);
 });
 
 test('Skin tags are never inserted into a region explicitly covered by clothing',()=>{
