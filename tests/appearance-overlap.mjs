@@ -125,8 +125,8 @@ test('Director height stays in source records but is excluded from final library
 
 
 test('Height tags are removed from every character section, including characters without visibility markers',()=>{
- const prompt=\`1girl | girl, Ji, 154 cm, below average height, long legs; wearing a coat
-1boy | boy, Alex, 6'2", tall, broad shoulders; wearing a shirt\`;
+ const prompt=`1girl | girl, Ji, 154 cm, below average height, long legs; wearing a coat
+1boy | boy, Alex, 6'2", tall, broad shoulders; wearing a shirt`;
  const result=removeDirectorHeightFromCharacterSections(prompt);
  assert.doesNotMatch(result,/154 cm|below average height|6'2"|, tall,/);
  assert.match(result,/Ji, long legs; wearing a coat/);
