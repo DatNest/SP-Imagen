@@ -87,7 +87,7 @@ test('No hidden chat save or old style overrides the image request',()=>{
  assert.ok(start>=0&&end>start);
  const body=gallery.slice(start,end);
  const request=body.indexOf('const generated = await extension.generateImage(');
- const publish=body.indexOf('await publish(at, kind, generated, made)');
+ const publish=body.indexOf('await deliverPicture({');
  const save=body.indexOf('current.saveMetadata?.()');
  assert.ok(request>=0&&publish>request&&save>publish,'Request must precede gallery save and metadata save.');
  assert.match(body,/useActiveStyle:\s*overrideConfig === null/);
@@ -289,7 +289,7 @@ test('Beginner guide groups repeated library explanations and distinguishes offi
 test('Guide step navigation alone scrolls to its target; the scroll listener only fits the spotlight',()=>{
  const guide=read('onboarding.js'),gallery=read('media-slots.js');
  const go=guide.slice(guide.indexOf('async function go(i)'),guide.indexOf("next.addEventListener('click'"));
- assert.match(go,/if\(!abort&&mine===requestId&&target\?\.isConnected\)\{[\s\S]*?target\.scrollIntoView\?\.\(\{block:'center',inline:'nearest',behavior:'instant'\}\)/);
+ assert.match(go,/if\(!abort&&mine===requestId&&target\?\.isConnected\)\{[\s\S]*?target\.scrollIntoView\?\.\(\{block:tall\?'start':'center',inline:'nearest',behavior:'instant'\}\)/);
  assert.match(go,/if\(abort\|\|mine!==requestId\)return;\s*\}\s*fit\(\)/);
  assert.match(guide,/const onPosition=\(\)=>\{[^\n]*fit\(\)/);
  assert.equal((guide.match(/scrollIntoView/g)||[]).length,1);
@@ -351,7 +351,7 @@ test('Mobile drawers reuse controls and the guide reveals their targets',()=>{
 test('Exit handlers preserve the draft on a failed or invalid save, and skip writes in the guide',async()=>{
  const lib=read('library-runtime.js');
  const backSource=lib.slice(lib.indexOf('async function leaveEditor(){'),lib.indexOf('async function publishDraft('));
- const closeSource=lib.slice(lib.indexOf('async function closeLibrary(){'),lib.indexOf('close.onclick=()=>void closeLibrary()'));
+ const closeSource=lib.slice(lib.indexOf('async function closeLibrary(){'),lib.indexOf('close.onclick=()=>void('));
  function harness({valid=true,success=true,dirty=true,guide=false,pendingEntryTransfer=false,confirmDiscard=false,photo,letGo=false,unsaved=false}={}){
   const events=[];
   const create=new Function('events','valid','success','dirty','guide','pendingEntryTransfer','confirmDiscard','photo','letGo','unsaved',

@@ -1,5 +1,5 @@
 import { shortenHudMessages } from './hud-summary.js';
-import { directTextOrigin, requireTrustedDirectEndpoint, credentialRequestOptions } from './security-network.js';
+import { directTextOrigin, requireTrustedDirectEndpoint, credentialRequestOptions, hideSecrets, httpHint } from './security-network.js';
 
 export function defaultTextApiSettings() {
     return { mode: 'st', profileId: '', endpoint: '', approvedOrigin: '', apiKey: '', model: '', temperature: 0.2, stTemperature: null, topP: null, frequencyPenalty: null, presencePenalty: null, maxTokens: 16000, waitMinutes: 3, streaming: false, jsonMode: false, jailbreak: false, jailbreakText: '', reasoningMode: 'inherit', reasoningProtocol: 'auto', reasoningEffort: 'medium', reasoningBudget: 4096 };
@@ -33,7 +33,11 @@ let tellCut = null;
 export const onCutAnswer = handler => { tellCut = handler; };
 const wasCut = data => /^(?:length|max_tokens|max_output_tokens|model_length)$/i.test(String(data?.choices?.[0]?.finish_reason ?? data?.stop_reason ?? data?.candidates?.[0]?.finishReason ?? ''));
 const limitPlace = settings => settings.limitPlace || 'SP Imagen → Режиссёр → «Токенов на ответ»';
+let cutAt = 0;
+/** Has an answer been cut since that moment? Then a broken form is the fault of the limit, not of the model. */
+export const answerWasCut = since => cutAt >= since;
 function reportCut(settings) {
+    cutAt = Date.now();
     const text = 'Ответ модели оборвался: закончился лимит, ' + settings.maxTokens + ' токенов. Увеличить: ' + limitPlace(settings) + '.';
     console.warn('[SP Imagen] ' + text);
     try { tellCut?.(text); } catch { /* the answer matters more than the message */ }
@@ -167,7 +171,7 @@ export function samplingRequestOptions(settings, profileKind = '') {
     return result;
 }
 async function generateWithSillyTavernProfile(context, settings, messages, signal) {
-    if (!settings.profileId) throw new Error('Выбери отдельный профиль подключения SillyTavern для SP Imagen.');
+    if (!settings.profileId) throw new Error('Режиссёр не подключён. Открой SP Imagen → Режиссёр и выбери профиль SillyTavern или впиши свой API.');
     const service = await connectionService(context);
     if (!service?.sendRequest) throw new Error('Менеджер профилей SillyTavern недоступен. Выбери «Прямой API».');
     const profile=service.getProfile?.(settings.profileId);
@@ -220,7 +224,7 @@ async function fetchWithTimeout(url, options, timeoutMs, outerSignal) {
         if (error instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(String(error?.message || error))) {
             let host = 'текстовому API';
             try { host = new URL(url).origin; } catch {}
-            throw new Error('Текстовый API: Failed to fetch (' + host + '). Запрос не получил HTTP-ответ: проверь endpoint, соединение, CORS или выбери подключение через профиль SillyTavern. Автоматический повтор отключён, чтобы не создавать лишних платных запросов.', { cause: error });
+            throw new Error('Сервер режиссёра не ответил (' + host + '). Проверь адрес и интернет. Если всё верно, значит, этот сервис не пускает запросы из браузера (CORS): подключи его через профиль SillyTavern.', { cause: error });
         }
         throw error;
     } finally { clearTimeout(timer); outerSignal?.removeEventListener('abort', abort); }
@@ -245,7 +249,7 @@ async function collectDirectStream(response, settings) {
             if(!payload)continue;
             let data;
             try{data=JSON.parse(payload)}catch{throw new Error('Провайдер вернул повреждённый SSE-фрагмент.');}
-            if(data?.error)throw new Error('Ошибка текстового API при streaming: '+String(data.error?.message||data.error).slice(0,400));
+            if(data?.error)throw new Error('Ошибка текстового API при streaming: '+hideSecrets(typeof data.error==='string'?data.error:data.error.message||'ошибка без описания',{keys:[settings.apiKey]}));
             if(wasCut(data))cut=true;
             const delta=data?.choices?.[0]?.delta?.content;
             if(typeof delta==='string')result+=delta;
@@ -302,12 +306,12 @@ async function generateDirectly(settings, messages, signal, context) {
         // The signal stays in force until the entire stream is consumed, not
         // just until the HTTP headers arrive. Never auto-retry billed requests.
         const response=await fetch(url,credentialRequestOptions({...optionsFetch,signal}));
-        if(!response.ok)throw new Error(`Текстовый API: ошибка HTTP ${response.status}.`);
+        if(!response.ok)throw new Error(`Текстовый API: ошибка HTTP ${response.status}.` + httpHint(response.status));
         return await collectDirectStream(response, settings);
     }
     const response=await fetchWithTimeout(url,optionsFetch,null,signal);
     if(!response.ok) {
-        throw new Error(`Текстовый API: ошибка HTTP ${response.status}.`);
+        throw new Error(`Текстовый API: ошибка HTTP ${response.status}.` + httpHint(response.status));
     }
     let data;
     try { data = await response.json(); } catch { throw new Error('Текстовый API вернул нечитаемый JSON.'); }
@@ -336,7 +340,7 @@ export async function testTextApi(input, signal) {
         cache: 'no-store', headers: { Authorization: `Bearer ${settings.apiKey}`, Accept: 'application/json' },
     }, 15000, signal);
     if (!response.ok) {
-        throw new Error(`Текстовый API: ошибка HTTP ${response.status}.`);
+        throw new Error(`Текстовый API: ошибка HTTP ${response.status}.` + httpHint(response.status));
     }
     const data = await response.json();
     const models = Array.isArray(data?.data) ? data.data.map(item => String(item?.id || '')).filter(Boolean) : [];

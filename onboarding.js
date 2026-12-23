@@ -14,7 +14,7 @@ export const IMAGEN_GLOSSARY = Object.freeze({
     'Danbooru': 'Большая база тегов для аниме-иллюстраций. Теги в ней называют детали привычными генератору короткими английскими словами. Их можно использовать в описании внешности.',
     'JSON': 'Обычный текстовый файл с данными и настройками. Удобен, чтобы сохранить копию или перенести библиотеку.',
     'HTML': 'Способ оформлять текст с помощью тегов. Например, <b>слово</b> делает слово жирным. Обычному пользователю писать HTML не нужно.',
-    'Regex': 'Шаблон для поиска повторяющихся кусочков текста. Если название пугает, используй «Помогатор»: он подготовит правило по примеру.',
+    'Regex': 'Шаблон для поиска повторяющихся кусочков текста. Писать его не нужно: в «Своих правилах» достаточно указать начало и конец метки.',
     'Флаги': 'Маленькие переключатели для правила поиска. Например, искать во всём тексте или не учитывать большие и маленькие буквы. Обычно оставь как есть.',
     'Гардероб': 'Текущая одежда из RP-постов и маркировок, отдельно от постоянной внешности. Режиссёр сохраняет видимые описания одежды; в окне подготовки можно исправить состояние верха и низа для конкретной картинки.',
     'Промпт': 'Текстовое задание для модели: что нарисовать, кого показать и какие детали учесть.',
@@ -105,10 +105,11 @@ const HELP_HINTS = Object.freeze({
     'Mode': 'Anime — обычный датасет; Furry — добавляет префикс fur dataset к запросу.',
     'Effort': 'V5 Full: High или Medium. Medium использует 14 шагов и фиксированный негатив.',
     'Плавающий переключатель пресетов': 'Маленькая кнопка в чате переключает весь пресет. Перетащи её пальцем или мышью; положение запомнится на этом устройстве. Можно отключить её здесь.',
-    'Формат': 'Выбери, как оформлены данные в посте. Если не разбираешься в форматах, открой помогатор и вставь настоящий пример.',
+    'Формат': 'Выбери, как оформлены данные в посте. Если сомневаешься, посмотри на метку в самом посте: с чего она начинается и чем кончается.',
     'Как искать (флаги)': 'Небольшие настройки правил поиска, например искать по всему тексту. Обычно оставь готовое значение.',
     'Snapshot': 'Количество последних постов для одного кадра. Например, 2 — режиссёр прочитает два последних сообщения.',
     'Comic': 'Количество последних постов для комикса. Увеличивай, только когда нужно показать более длинную сцену.',
+    'Показывать картинки под последними постами': 'Картинки и кнопка ✧ видны не у всех постов сразу, а у нескольких последних: так чат быстрее открывается и не тормозит. Поставь больше, если любишь перечитывать историю с картинками. Пустое поле показывает их под всеми постами. Чтобы разово увидеть картинку у старого поста, открой «Все картинки чата» и нажми «К посту».',
     'Стирать файлы картинок вместе с постом': 'Обычно после удаления поста файлы его картинок остаются в папке Таверны и занимают место. С этим переключателем они стираются вместе с постом или свайпом, вернуть их нельзя. Если такая же картинка есть в другом посте или в ветке этого чата, файл останется. Переключатель срабатывает сразу, сохранять ничего не нужно.',
     'Story Page': 'Количество последних постов для страницы истории. Не путай с количеством картинок.',
 });
@@ -118,7 +119,7 @@ export function getFriendlyFieldHelp(title, previous = '') {
     const custom = HELP_HINTS[name] || HELP_HINTS[Object.keys(HELP_HINTS).find(key => name.toLowerCase().includes(key.toLowerCase()))];
     if (custom) return custom;
     const old = String(previous || '').trim();
-    if (old && !old.startsWith('Поле сохраняется вместе')) return `${old}\n\nЕсли не уверена, нужно ли заполнять, сначала попробуй оставить стандартное значение. Ничего не меняется, пока ты не сохранишь настройки.`;
+    if (old && !old.startsWith('Поле сохраняется вместе')) return `${old}\n\nЕсли сомневаешься, нужно ли заполнять, сначала попробуй оставить стандартное значение. Ничего не меняется, пока ты не сохранишь настройки.`;
     return 'Это поле уточняет выбранную настройку. Если у тебя пока нет подходящей информации, не придумывай значение: оставь пустым или стандартным, если поле не отмечено как обязательное. Сохраняй только те изменения, в которых уверена.';
 }
 
@@ -179,7 +180,7 @@ export function makeGuideSteps(hasCharacters = false) {
   {view:'home',selector:'.spi-hub',title:'Познакомимся с SP Imagen',text:'SP Imagen создаёт иллюстрации по событиям ролевого чата. Пройдём по порядку: подключения, внешность героев, гардероб, стили, а в конце кнопки под постом и твои картинки. Нажми «Далее».',click:false},
   {part:'models',quick:true,view:'home',selector:'.sph-route',title:'Как получается картинка',text:'Три кружочка — путь картинки. «Сцена»: какие посты прочитать. «Режиссёр»: кто придумает кадр. «Художник»: кто нарисует. Под каждым видно, что выбрано сейчас, а «!» значит, что шаг ещё не настроен. Нажатие на кружочек сразу открывает его настройки.'},
   {part:'models',quick:true,view:'settings',selector:'[data-spi-action="text-api"]',title:'Кто придумывает сцену?',text:'Текстовая модель читает ролевые посты и составляет задание для художника. Здесь выбирается её подключение.',click:true},
-  {part:'models',quick:true,view:'text-api',selector:'.spi-connection-window .spi-form-grid',title:'Подключение режиссёра',text:'Выбери готовый профиль SillyTavern или настрой прямой API. При прямом подключении SP Imagen попросит подтвердить адрес сервера — ведь ему передаются текст сцены и ключ. Если подключение не работает или список моделей пустой, допиши в конце адреса /v1. Проверь соединение и сохрани настройки.'},
+  {part:'models',quick:true,view:'text-api',selector:'.spi-connection-window .spi-form-grid',title:'Подключение режиссёра',text:'Выбери готовый профиль SillyTavern или настрой прямой API. При прямом подключении SP Imagen попросит подтвердить адрес сервера — ведь ему передаются текст сцены и ключ. Если подключение не работает или список моделей пустой, допиши в конце адреса /v1. Проверь соединение. Кнопка «Далее» сохранит подключение сама.'},
   {part:'models',quick:true,view:'settings',selector:'[data-spi-action="novelai"]',title:'Кто рисует картинку?',text:'Художник получает готовое описание и рисует по нему. Здесь выбирается, кто это будет: NovelAI, NAISTERA или любой другой сервис.',click:true},
   {part:'models',quick:true,view:'novelai',selector:'.spi-connection-window .spi-form-grid',title:'Подключение художника',text:'Карточки сверху решают, кто рисует. Вставь токен нужного сервиса, проверь подключение и сохрани. Параметры генерации настраиваются только во вкладке «Стили», ключи остаются общими. При прямом NovelAI оставь защиту Anlas включённой; NAISTERA расходует свою квоту или кредиты. Токен никому не отправляй. SillyImages не используется.'},
   {part:'models',view:'novelai',selector:'.spi-novelai-tabbar',title:'Три вкладки художника',text:'«Ключи» — токены, проверка и защита Anlas. «Свой сервис» — адрес и модель любого другого API, например Nano Banana или ChatGPT Image; если он не отвечает, проверь, есть ли в адресе /v1. «Стили» — наборы настроек и негативов.'},
@@ -218,7 +219,7 @@ export function makeGuideSteps(hasCharacters = false) {
   {part:'profiles',view:'prompts',selector:'.spi-prompt-center .spi-prompt-list',title:'Встроенные профили',text:'Snapshot, Comic и Story Page — три готовых формата. «Изменить» открывает инструкцию режиссёра, «Копия» создаёт независимый профиль. Переключатель «В меню ✧» решает, виден ли формат в меню запуска. Phone — Social Media работает только для телефона и в меню ✧ не появляется.'},
   {part:'profiles',view:'prompts',selector:'.spi-prompt-center .spi-create-custom-profile',title:'Собственные профили',text:'«Создать свой профиль» добавляет свой режим с собственным режиссёром. В настройках можно выбрать, сколько постов читать и какие сведения учитывать. Менять встроенные профили ради этого не нужно.'},
   {part:'profiles',view:'prompts',selector:'.spi-prompt-center .spi-prompt-add',title:'Общие инструкции режиссёру',text:'«Добавить промпт» — это не ещё один профиль. Здесь записывается отдельная дополнительная инструкция, которая включается в работу режиссёра. Например: «Чаще выбирай крупный план». Если непонятно поле, нажми «?».'},
-  {part:'profiles',view:'settings',selector:'[data-spi-action="generation"]',title:'Подготовка изображения',text:'Здесь выбирают число читаемых постов, источники одежды и какие технические вставки не следует пересказывать художнику. Для сложных правил есть помощник с примером «Было → Станет».',click:true},
+  {part:'profiles',view:'settings',selector:'[data-spi-action="generation"]',title:'Подготовка изображения',text:'Здесь выбирают число читаемых постов, источники одежды и какие технические вставки не следует пересказывать художнику. Для своих меток укажи начало и конец, а всё, что между ними, SP Imagen прочитает или скроет сам.',click:true},
   {part:'profiles',view:'generation',selector:'#sp-imagen-review-panel [data-review-scroll]',title:'Настройки с примерами',text:'Начни с количества постов, лимитов реплик и источников одежды. В гардеробе сохраняй подробные описания нарядов: режиссёр должен дословно копировать видимый английский текст, а русский переводить, сохраняя детали и усиления. Постоянную внешность храни отдельно. В окне подготовки поле «Пожелание к моменту» позволяет указать, какой эпизод из собранных постов нужно изобразить: твой выбор важнее автоматического выбора режиссёра. Если оставить поле пустым, он выберет момент сам. В окне подготовки есть таблица «Одежда и тело»: нажми на состояние верха или низа, если парсер ошибся. SFW / NSFW относится только к одной картинке; выбор и ручные правки сохраняются в её черновике.'},
   {part:'styles',view:'home',selector:'[data-spi-action="styles"]',title:'Стили',text:'Манера рисунка. Прямо в строке видно, какой пресет включён сейчас. Здесь можно хранить несколько наборов настроек и негативов и переключаться между ними.',click:true},
   {part:'styles',view:'styles',selector:'.spi-style-layout',title:'Как включить пресет',text:'Кружочек ○ слева включает весь пресет для новых картинок и обычного повтора ↻. Нажатие на название открывает его для редактирования. Плюс создаёт пресет, ⧉ дублирует его, перечёркнутый кружок ⊘ возвращает базовые настройки без стиля.'},
@@ -328,14 +329,16 @@ export function startQuickGuide({navigate,steps=GUIDE_STEPS,onExit=()=>{},icon=(
     async function go(i){
         if(abort||!route)return;
         const steps=route.steps;
-        const mine=++requestId;detach();index=Math.max(0,Math.min(steps.length-1,i));const step=steps[index];
+        const mine=++requestId,was=index;detach();index=Math.max(0,Math.min(steps.length-1,i));const step=steps[index];
         const last=index===steps.length-1;
         delete sheet.dataset.mode;count.textContent=`💡 ${route.title} · ${index+1} / ${steps.length}`;
         heading.textContent=step.title;copy.replaceChildren();textWithTerms(copy,step.text);
         prev.hidden=false;next.hidden=false;stop.textContent=last?'Закрыть':'Прервать обучение';prev.textContent=index?'← Назад':'← К выбору';next.textContent=!last?'Далее →':route.id==='all'?'Завершить ✓':'К выбору ✓';spotlight.hidden=true;next.disabled=true;
         let navigationTarget = null;
         try{navigationTarget = await navigate(step.view);}catch(error){
-            console.warn('[SP Imagen guide] section not available:',error);
+            // The player stays with an unfinished window: the guide stays with it on the same step.
+            if(error?.stay&&steps[was]){index=was;count.textContent=`💡 ${route.title} · ${was+1} / ${steps.length}`;heading.textContent=steps[was].title;copy.replaceChildren();textWithTerms(copy,steps[was].text);prev.textContent=was?'← Назад':'← К выбору';}
+            else console.warn('[SP Imagen guide] section not available:',error);
             const warning=document.createElement('p');warning.className='spi-tour-unavailable';
             warning.textContent=String(error?.message||'Не удалось открыть этот раздел. Попробуй ещё раз.');
             copy.append(warning);next.disabled=false;return;
@@ -354,14 +357,20 @@ export function startQuickGuide({navigate,steps=GUIDE_STEPS,onExit=()=>{},icon=(
         if(!target?.isConnected||!target.getClientRects().length)target=null;
         if(step.selector && !target){const note=document.createElement('p');note.className='spi-tour-unavailable';note.textContent='Этот раздел пока недоступен в открытом чате. Можно продолжить обучение или вернуться к нему позже.';copy.append(note);}
         if(step.click&&target){handleClick=event=>{if(step.click !== 'native'){event.preventDefault();event.stopImmediatePropagation();}if(step.requireClick)next.disabled=false;const nextIndex=index+1,visit=requestId;setTimeout(()=>{if(!abort&&visit===requestId)void go(nextIndex);},0);};clickTargets=step.clickGroup ? [...target.getRootNode().querySelectorAll(step.clickGroup)] : [target];for(const node of clickTargets)node.addEventListener('click',handleClick,true);}
-        if(step.requireClick && target){next.disabled=true; next.title='Сначала нажми выделенную кнопку или прерви обучение';}
+        if(step.requireClick && target){next.disabled=true; next.title='Сначала нажми выделенную кнопку или прерви обучение';const tap=document.createElement('p');tap.className='spi-tour-tap';tap.textContent='Нажми выделенную кнопку, чтобы пойти дальше.';copy.append(tap);}
         else {next.disabled=false; next.title='';}
         // Only step navigation scrolls; ordinary scroll/resize merely repositions the spotlight.
         if(!abort&&mine===requestId&&target?.isConnected){
             // On a phone the card lies at the bottom: leave room for it, or it covers what the step is about.
             const room=getVisibleViewport().width<660?target.style.scrollMarginBottom:null;
             if(room!==null)target.style.scrollMarginBottom=(sheet.offsetHeight+20)+'px';
-            target.scrollIntoView?.({block:'center',inline:'nearest',behavior:'instant'});
+            const free=getVisibleViewport().height-(room===null?0:sheet.offsetHeight+20),tall=target.offsetHeight>free*.8,top=target.style.scrollMarginTop;
+            if(tall)target.style.scrollMarginTop='78px';
+            // Only the lists inside the windows scroll. The page of the Tavern itself must stay where it is, or it moves under the frame.
+            const page=[document.documentElement,document.body].map(node=>[node,node.scrollTop]);
+            target.scrollIntoView?.({block:tall?'start':'center',inline:'nearest',behavior:'instant'});
+            for(const [node,at] of page)if(node.scrollTop!==at)node.scrollTop=at;
+            target.style.scrollMarginTop=top;
             if(room!==null)target.style.scrollMarginBottom=room;
             await new Promise(resolve=>requestAnimationFrame(resolve));
             if(abort||mine!==requestId)return;

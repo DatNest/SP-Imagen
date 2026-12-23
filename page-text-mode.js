@@ -12,6 +12,6 @@ export function verifyTextlessImagePrompt(prompt, id, enabled) {
   if (/(?:^|\n[ \t]*\n)Text\s*:/iu.test(text)
     || /\bSpeech\s+bubble\s*\d+\s*:/iu.test(text)
     || /(?:^|[,;]\s*)(?:text|speech bubbles?|caption boxes?|narration boxes?)\s*(?:[,;]|$)/iu.test(text)) {
-    throw new Error('Режим «Без текста»: режиссёр вернул надписи или бабблы. NovelAI не запускался. Исправь промпт режиссёра либо попробуй снова.');
+    throw new Error('Режим «Без текста»: режиссёр вернул надписи или бабблы. Картинка не заказывалась. Исправь промпт режиссёра либо попробуй снова.');
   }
 }

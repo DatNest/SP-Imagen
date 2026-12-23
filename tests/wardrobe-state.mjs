@@ -95,7 +95,7 @@ test('Review uses per-generation state, without a third rating button or global 
  assert.match(s,/vars\.sp_imagen_wardrobe_review=wardrobeReview\.snapshot\(\)/);
  assert.match(s,/delete v\.sp_imagen_wardrobe_review/);
  assert.match(s,/for\(const mode of \['sfw','nsfw'\]\)/);
- assert.match(s,/transformWardrobe,resolveAppearance/);
+ assert.match(s,/transformWardrobe:transformWornNow,resolveAppearance/);
 });
 
 test('Current-scene assessment extends the existing composition request and accepts older category replies',()=>{

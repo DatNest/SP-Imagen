@@ -59,11 +59,13 @@ export function control(parent, label, action, { className = '', glyph = '', tit
 /** The first click asks, the second one acts. Used where something is spent or lost. */
 function askTwice(node, question, action) {
     const label = node.querySelector('span'), before = label.textContent;
-    let timer = null;
+    let timer = null, asked = 0;
     const calm = () => { clearTimeout(timer); timer = null; label.textContent = before; node.classList.remove('is-asking'); };
     node.addEventListener('click', event => {
+        // The second press of a hasty double tap is not an answer: the question has not been read yet.
+        if (timer && performance.now() - asked < 600) return;
         if (timer) { calm(); action(event); return; }
-        label.textContent = question; node.classList.add('is-asking');
+        asked = performance.now(); label.textContent = question; node.classList.add('is-asking');
         timer = setTimeout(calm, 4500);
     });
     node.addEventListener('blur', () => { if (timer) calm(); });
@@ -227,17 +229,19 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
 
     // Long jobs ------------------------------------------------------------
 
-    let lastError = '';
+    let lastError = '', errorOf = '';
     async function job(id, label, run) {
         if (jobs.has(id)) return false;
         const controller = new AbortController();
         jobs.set(id, { label, controller });
+        // The old error of this very thing does not stay over a new attempt. Somebody else's is left alone.
+        if (errorOf === id) { errorOf = ''; view?.say(''); }
         refresh();
         try { await run(controller.signal); return true; }
         catch (error) {
             lastError = controller.signal.aborted ? '' : String(error?.message || error);
             if (controller.signal.aborted) say('Остановлено.');
-            else say(String(error?.message || error), true);
+            else { say(String(error?.message || error), true); errorOf = id; }
             return false;
         } finally { jobs.delete(id); refresh(); }
     }
@@ -301,11 +305,11 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const outfit = find(id);
         if (!outfit || signal.aborted) return;
         const known = new Set(outfit.pieces.map(piece => piece.text.toLowerCase()));
+        if (!known.size) outfit.partial = looksPartial(outfit.type, seen.pieces); // later it is the choice of the player
         const fresh = seen.pieces.filter(piece => !known.has(piece.text.toLowerCase()));
         outfit.pieces.push(...fresh);
         if (fresh.length) delete outfit.rough;
         if (!outfit.name || outfit.name === 'Новый образ') outfit.name = seen.name || outfit.name;
-        outfit.partial = looksPartial(outfit.type, outfit.pieces);
         save();
         say(fresh.length ? 'Добавлено: ' + fresh.map(piece => piece.label).join(', ') + '.' : 'Новых вещей на этом фото нет.');
     });
@@ -327,9 +331,9 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
     }
     /** One photo after another. `batch`: two failures in a row stop the rest, a hundred photos must not fail one by one.
      *  `fit`: { person, bag }, the described outfit is tried on at once, against the backdrop of that collection. */
-    function lookLater(id, ready = () => '', batch = null, fit = null) {
+    function lookLater(id, ready = () => '', batch = null, fit = null, run = null) {
         const before = JSON.stringify(find(id)?.pieces);
-        waiting.add(id); refresh();
+        waiting.add(id); run?.ids.push(id); refresh();
         const look = async () => {
             if (!waiting.delete(id)) return;
             const now = find(id);
@@ -337,10 +341,11 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             if (!now || JSON.stringify(now.pieces) !== before) { refresh(); return; }
             looking = id; lastError = '';
             const done = await describe(id, '', ready(now));
+            if (!done && lastError) run?.notes.push('«' + (find(id)?.name || 'Новый образ') + '»: ' + lastError);
             if (done && fit && !fit.off && find(id)?.pieces.length) {
                 lastError = '';
                 if (await tryOn(fit.person, id, fit.bag)) { const drawn = find(id); if (drawn?.tryOns[fit.person.key]) { drawn.cover = 'tryon'; save(); } }
-                else if (lastError) { fit.off = true; if (waiting.size) say('Примерка не получилась, остальные фото пока без неё. ' + lastError, true); }
+                else if (lastError) { fit.off = true; run?.notes.push('Примерка не получилась' + (run.ids.some(item => waiting.has(item)) ? ', остальные новые фото повешены без неё' : '') + '. ' + lastError); }
                 lastError = '';
             }
             looking = '';
@@ -349,7 +354,13 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             for (const item of batch.ids) waiting.delete(item);
             refresh(); say('Разбор остановлен после двух ошибок подряд. ' + lastError, true);
         };
-        queue = queue.then(look, look);
+        const last = async () => { try { await look(); } finally { if (run) summary(run); } };
+        queue = queue.then(last, last);
+    }
+    /** After the last photo of one hanging. Every single message was already replaced by the next one. */
+    function summary(run) {
+        if (!run.hung || !run.notes.length || run.ids.some(id => waiting.has(id) || looking === id)) return;
+        say(run.notes.splice(0).join(' '), true);
     }
     function stopLooking() {
         const ids = [...waiting];
@@ -362,6 +373,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         if (!images.length) { say('Это не картинка. Подойдут JPG, PNG и WebP.', true); return; }
         const bag = tab === 'collections' ? show.opened() : ''; // the user may open another one while the photos arrive
         const fit = bag && person?.inLibrary && closet().options.tryNew ? { person, bag, off: false } : null;
+        const run = { ids: [], notes: [], hung: false };
         for (const [index, file] of images.entries()) {
             try {
                 say(images.length > 1 ? 'Вешаю фото ' + (index + 1) + ' из ' + images.length + '…' : 'Вешаю фото…');
@@ -374,9 +386,13 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                 save();
                 say(bag ? 'Фото в коллекции и на общих вешалках.' : 'Фото на вешалке.');
                 // One photo at a time: many parallel requests hit provider limits.
-                if (closet().options.autoDescribe || fit) lookLater(outfit.id, now => now.photo === photo ? image : '', null, fit);
-            } catch (error) { say((file.name ? file.name + ': ' : '') + String(error?.message || error), true); }
+                if (closet().options.autoDescribe || fit) lookLater(outfit.id, now => now.photo === photo ? image : '', null, fit, run);
+            } catch (error) {
+                const text = (file.name ? file.name + ': ' : '') + String(error?.message || error);
+                run.notes.push(text); say(text, true);
+            }
         }
+        run.hung = true; summary(run);
     }
 
     // Outfits of other extensions ---------------------------------------------
@@ -535,6 +551,13 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         for (const piece of outfit.pieces.slice(0, 5)) el('i', '', piece.label, note);
         if (outfit.pieces.length > 5) el('i', '', 'и ещё ' + (outfit.pieces.length - 5), note);
     }
+    function workLine(line, id = [...jobs.keys()][0]) {
+        line.replaceChildren();
+        const current = jobs.get(id);
+        if (!current) return;
+        el('span', '', current.label, line);
+        control(line, 'Остановить', () => current.controller.abort(), { className: 'is-quiet', key: 'work-' + id });
+    }
     function busyNote(parent, id) {
         const current = jobs.get(id);
         if (!current) return null;
@@ -554,7 +577,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         return field;
     }
     const show = createShow({
-        el, control, icon, askTwice, plural, picture, tag, busyNote, shell, theme, closet, find, say, save, saveState, refresh, job, jobs, pickFiles, addPhotos, wearRandom, wordsOf, searchField,
+        el, control, icon, askTwice, plural, picture, tag, busyNote, workLine, shell, theme, closet, find, say, save, saveState, refresh, job, jobs, pickFiles, addPhotos, wearRandom, wordsOf, searchField,
         readLibrary, drawImage, storeImage, dropImage, shrinkPhoto, keepDrawn, inEnglish: outfitInEnglish, addWords,
         prompt: key => resolveCodePrompt(getState().codePrompts, key), textApi: () => getState().textApi, context: getContext,
         person: () => view?.roster?.find(item => item.key === showing) || view?.roster?.[0],
@@ -579,7 +602,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const room = el('div', 'spw-room', '', dialog);
         const mirror = el('section', 'spw-mirror', '', room);
         const side = el('section', 'spw-closet', '', room);
-        const status = el('p', 'spw-status', '', dialog);
+        const work = el('div', 'spw-work', '', dialog), status = el('p', 'spw-status', '', dialog);
         status.setAttribute('role', 'status');
         let roster = [], offered = 0, offeredFrom = '';
         const countOffered = () => { const rails = closet().moveHidden ? [] : foreignRails(); offered = foreignLeft(rails); offeredFrom = sourcesOf(rails); };
@@ -917,7 +940,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                 control(label, 'Изменить: ' + outfit.name, () => openEditor(outfit.id), { glyph: 'pencil', iconOnly: true, className: 'is-quiet', key: 'edit-' + outfit.id });
             }
         }
-        function render() { remember(() => { drawPeople(); drawMirror(); drawCloset(); }); }
+        function render() { remember(() => { drawPeople(); drawMirror(); drawCloset(); const worn = person() && wearing(person())?.outfit?.id; workLine(work, jobs.has(worn) ? worn : undefined); }); }
 
         async function load() {
             try { library = await readLibrary(); }
@@ -974,7 +997,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const { dialog, close, closed } = shell('Образ', 'spi-wardrobe spi-wardrobe-editor', { back: true });
         theme(dialog);
         const body = el('div', 'spw-edit', '', dialog);
-        const status = el('p', 'spw-status', '', dialog); status.setAttribute('role', 'status');
+        const work = el('div', 'spw-work', '', dialog), status = el('p', 'spw-status', '', dialog); status.setAttribute('role', 'status');
         // Escape closes the window without a "change" event of the field being typed in.
         let unsaved = null;
         body.addEventListener('input', event => { unsaved = event.target; });
@@ -1014,7 +1037,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             // Never redraw a field under the user's hands.
             if (active && /^(?:INPUT|TEXTAREA|SELECT)$/.test(active.tagName) && body.contains(active) && active.type !== 'radio') active.dispatchEvent(new Event('change'));
             const key = active?.dataset.key, busy = jobs.has(id);
-            body.replaceChildren();
+            body.replaceChildren(); workLine(work, id);
 
             const left = el('div', 'spw-edit-photo', '', body);
             const glass = el('div', 'spw-glass' + (outfit.photo ? '' : ' is-empty'), '', left);
@@ -1034,10 +1057,10 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                 look.disabled = busy;
             }
             control(left, outfit.tryOns[ON_MANNEQUIN] ? 'Наряд на манекене' : 'Показать на манекене', () => show.openMannequin(id, 'dummy-edit'), { glyph: 'dummy', key: 'dummy-edit', title: 'Нарисовать наряд без героя' });
-            const back = el('div', 'spw-back', '', left);
+            const back = el('div', 'spw-back');
             const drawUndo = () => {
                 back.replaceChildren();
-                if (undo && !busy) control(back, 'Вернуть прежний список вещей', () => { find(id).pieces = undo; undo = null; save(); }, { className: 'is-quiet', key: 'undo' });
+                if (undo && !busy) control(back, 'Вернуть прежний список вещей', () => { find(id).pieces = undo; undo = null; save(); say('Прежний список вернулся.'); }, { className: 'is-quiet', key: 'undo' });
             };
             drawUndo();
 
@@ -1116,8 +1139,9 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                     saveQuietly();
                 };
                 label.addEventListener('change', commit); text.addEventListener('change', commit);
-                control(line, 'Убрать: ' + piece.label, () => { const current = find(id); undo = structuredClone(current.pieces); current.pieces = current.pieces.filter(item => item.id !== piece.id); edited(); save(); }, { glyph: 'cross', iconOnly: true, className: 'is-quiet', key: 'drop-' + piece.id });
+                control(line, 'Убрать: ' + piece.label, () => { const current = find(id); undo = structuredClone(current.pieces); current.pieces = current.pieces.filter(item => item.id !== piece.id); edited(); save(); say('Убрано: ' + piece.label + '. Вернуть можно под списком вещей.'); }, { glyph: 'cross', iconOnly: true, className: 'is-quiet', key: 'drop-' + piece.id });
             }
+            things.append(back);
             const raw = el('div', 'spw-raw', '', things);
             function drawRaw() {
                 raw.replaceChildren();
@@ -1153,7 +1177,8 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         void closed.then(() => {
             if (view) view.editor = null;
             unsaved?.dispatchEvent(new Event('change'));
-            const outfit = find(id);
+            const outfit = find(id), typed = outfit && draft.text.trim() && normalizePiece({ slot: draft.slot, label: draft.text });
+            if (typed) { outfit.pieces.push(typed); edited(); save(); say('Добавлено: ' + typed.label + '.'); }
             // An abandoned empty draft should not hang on the rail.
             if (outfit && !outfit.photo && !outfit.pieces.length && outfit.name === 'Новый образ') {
                 closet().outfits = closet().outfits.filter(item => item.id !== id);
@@ -1170,7 +1195,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
 
     function openOptions() {
         if (!view || view.options || view.editor || view.child) return;
-        const { dialog, close, closed } = shell('Настройки гардероба', 'spi-wardrobe spi-wardrobe-options', { back: true });
+        const { dialog, close, closed, setGuard } = shell('Настройки гардероба', 'spi-wardrobe spi-wardrobe-options', { back: true });
         theme(dialog); view.options = true;
         void closed.then(() => { if (view) { view.options = false; view.render(); view.focus('options'); } });
         const body = el('div', 'spw-options', '', dialog), status = el('p', 'spw-status is-error', '', dialog);
@@ -1197,6 +1222,13 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         fillProfiles([]);
         const sync = () => { profileRow.hidden = mode.value !== 'st'; for (const item of [endpoint, model, key]) item.row.hidden = mode.value !== 'direct'; };
         mode.addEventListener('change', sync); sync();
+        // Typed addresses, keys and the prompt do not vanish without a question. The list of profiles fills itself, so only a choice counts.
+        let chosenProfile = false;
+        profile.addEventListener('change', () => { chosenProfile = true; });
+        const written = () => JSON.stringify([...body.querySelectorAll('input,textarea,select')].filter(node => node !== profile).map(node => /^(?:checkbox|radio)$/.test(node.type) ? node.checked : node.value));
+        const untouched = { text: null };
+        queueMicrotask(() => { untouched.text = written(); }); // when every field below is in place
+        setGuard?.(() => !chosenProfile && written() === untouched.text || confirm('Настройки гардероба изменены, но не сохранены.\n\nЗакрыть окно без сохранения?'));
         void listProfiles().then(fillProfiles).catch(error => { status.textContent = 'Список профилей не загрузился: ' + String(error?.message || error); });
 
         const wording = el('fieldset', '', '', body); el('legend', '', 'Как описывать вещи', wording);

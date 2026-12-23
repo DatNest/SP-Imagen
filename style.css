@@ -166,7 +166,7 @@ label.spi-import-block { cursor:pointer; }
 .spi-guide-link:hover,.spi-guide-link:focus-visible { opacity: 1; background: color-mix(in srgb, var(--SmartThemeQuoteColor, #ad9bc9) 13%, transparent); text-shadow: 0 0 9px color-mix(in srgb, var(--SmartThemeQuoteColor, #d5bfdf) 35%, transparent); outline-offset: 3px; }
 .spi-field,.spi-guide-has-help { position: relative; }
 .spi-guide-has-help > .spi-guide-help { position: absolute; right: 0; top: 0; z-index: 2; }
-.spi-guide-help { appearance: none; display: inline-grid; place-items: center; box-sizing: border-box;
+.spi-guide-help { position: relative; appearance: none; display: inline-grid; place-items: center; box-sizing: border-box;
   width: 24px; min-width: 24px; height: 24px; min-height: 24px; padding: 0;
   border: 1px solid currentColor; border-radius: 50%; background: var(--SmartThemeBlurTintColor, #24242c);
   color: inherit; opacity: .8; font: 600 12px/1 system-ui,sans-serif; cursor: help; }
@@ -239,7 +239,7 @@ label.spi-import-block { cursor:pointer; }
 
 /* Non-modal generation stages: status comes from actual awaited operations. */
 .spi-generation-progress {
-  position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom));
+  position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(72px, calc(60px + env(safe-area-inset-bottom))); /* above the send button of the chat */
   z-index: 2147482400; width: min(365px, calc(100vw - 24px)); box-sizing: border-box;
   display: grid; gap: 7px; padding: 15px 16px; border-radius: 13px;
   border: 1px solid var(--SmartThemeBorderColor, #928590);
@@ -745,7 +745,7 @@ label.spi-import-block { cursor:pointer; }
  white-space:normal;overflow-wrap:anywhere;text-align:center;
 }
 .spi-prompt-center .spi-profile-help-row.spi-guide-has-help>.spi-guide-help{
- position:static;inset:auto;z-index:auto;flex:none;margin:0;
+ position:relative;inset:auto;z-index:auto;flex:none;margin:0;
 }
 .spi-prompt-center .spi-profile-help-row .spi-guide-help{touch-action:manipulation;}
 @media(max-width:620px){
@@ -868,7 +868,7 @@ label.spi-import-block { cursor:pointer; }
  width:auto;max-width:100%;margin:0;
 }
 .spi-prompt-center .spi-profile-card-actions .spi-profile-help-row>.spi-guide-help{
- position:static!important;inset:auto!important;
+ position:relative!important;inset:auto!important;
  display:inline-grid;flex:0 0 22px;place-items:center;
  width:22px;min-width:22px;height:22px;min-height:22px;
  margin:0!important;padding:0!important;
@@ -895,7 +895,7 @@ label.spi-import-block { cursor:pointer; }
  display:inline-flex;align-items:center;gap:5px;max-width:100%;
 }
 .spi-prompt-center .spi-profile-scroll>.spi-dialog-actions>.spi-profile-help-row>.spi-guide-help{
- position:static;inset:auto;flex:none;
+ position:relative;inset:auto;flex:none;
 }
 @media(max-width:620px){
  .spi-prompt-center .spi-profile-scroll .spi-profile-card{padding:9px;gap:7px;}
@@ -2325,7 +2325,9 @@ body:has(.spi-overlay:not(.spi-collapsed),#sp-imagen-review-overlay:not([data-mi
 .spi-wardrobe :is(button,input,select,textarea,summary):focus-visible { outline:2px solid var(--spw-text)!important; outline-offset:2px; }
 .spi-wardrobe .spw-hint { font-size:13px; color:var(--spw-muted); }
 .spi-wardrobe .spw-hint.is-warn { padding-inline-start:10px; border-inline-start:3px solid var(--spw-accent); color:var(--spw-text); }
-.spi-wardrobe .spw-status { flex:none; min-height:20px; font-size:13px; color:var(--spw-muted); overflow-wrap:anywhere; }
+/* What is being done now. Only narrow screens need it: there the picture itself may be far above. */
+.spw-work { display:none; }
+.spi-wardrobe .spw-status { flex:none; min-height:20px; max-height:5.6em; overflow-y:auto; font-size:13px; color:var(--spw-muted); overflow-wrap:anywhere; }
 .spi-wardrobe .spw-status.is-error { color:var(--ness-danger,#e88b8b); }
 .spi-wardrobe .spw-actions { display:flex; flex-wrap:wrap; gap:8px; }
 
@@ -2542,6 +2544,28 @@ body:has(.spi-overlay:not(.spi-collapsed),#sp-imagen-review-overlay:not([data-mi
 .spi-wardrobe .spw-prompt > :not(summary) { display:block; margin:0 14px 12px; }
 .spi-wardrobe .spw-prompt textarea { width:calc(100% - 28px); min-height:220px; box-sizing:border-box; resize:vertical; font-size:13px; line-height:1.5; }
 /* A low row that slides sideways on a phone. */
+.spi-found-models { margin-top:8px; }
+.spi-dialog.spi-setup { width:min(460px,100%); }
+.spi-setup p { margin:0; line-height:1.5; }
+.spi-setup-list { display:grid; gap:10px; margin-block-start:14px; }
+.spi-setup-row { display:flex; align-items:center; gap:14px; width:100%; min-height:64px; padding:12px 14px; box-sizing:border-box; border:1px solid var(--st-line,rgb(128 128 128 / .3)); border-radius:14px; background:var(--st-raise,rgb(128 128 128 / .12)); color:var(--st-text,inherit); font:inherit; text-align:start; cursor:pointer; }
+.spi-setup-row > span:last-child { display:grid; gap:3px; min-width:0; }
+.spi-setup-row strong { font-size:15px; }
+.spi-setup-row small { font-size:13px; line-height:1.4; opacity:.78; }
+.spi-setup-mark { display:grid; place-items:center; flex:none; width:30px; height:30px; border-radius:50%; background:#d9822b; color:#1a1208; font-weight:800; }
+.spi-setup-row[data-ready=true] .spi-setup-mark { background:rgb(90 160 100 / .3); color:inherit; }
+.spi-setup-row:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.spi-tour-tap { font-weight:650; }
+/* Lists look like lists, not like text fields. */
+.spi-dialog:not(.spi-wardrobe) select { appearance:none; padding-inline-end:32px; background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(-45deg,transparent 50%,currentColor 50%)!important; background-position:right 18px center,right 13px center!important; background-size:5px 5px!important; background-repeat:no-repeat!important; text-overflow:ellipsis; }
+.spi-dialog.spi-style-window .spi-style-row > .menu_button:not(:nth-child(2)) { padding-inline:0; }
+.spi-dialog:focus { outline:none; }
+/* The number of posts with pictures stands on the same card as the switch under it. */
+.spi-hub .spi-field[data-spi-picture-posts] { margin-block-end:10px; padding:12px 14px; border-radius:13px; background:var(--st-raise); }
+.spi-hub .spi-field[data-spi-picture-posts] > .spi-guide-help { top:12px; right:14px; }
+.spi-hub .spi-field[data-spi-picture-posts] input { max-width:140px; margin-block:8px; }
+.spi-open-line { margin:8px 0 0; padding:9px 12px; border-inline-start:3px solid #d9822b; border-radius:6px; background:rgb(217 130 43 / .14); font-size:13px; line-height:1.45; }
+.spi-open-line[hidden] { display:none; }
 .spw-looks { display:flex; gap:10px; margin:-4px; padding:4px 4px 8px; overflow:auto hidden; overscroll-behavior-x:contain; scrollbar-width:thin; }
 .spw-look { position:relative; display:grid; flex:none; grid-template-columns:50px auto; align-items:center; gap:12px; padding:6px 18px 6px 6px; border-radius:16px; background:var(--spw-soft); font-size:14px; cursor:pointer; }
 .spi-wardrobe .spw-look input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
@@ -2788,7 +2812,8 @@ button.spw-send { cursor:pointer; }
   .spw-now.is-wide,.spw-source { grid-column:1/-1; }
   .spw-swap { inset-block-end:4px; }
   .spi-wardrobe .spw-swap .spw-btn { padding:4px 6px; font-size:12px; }
-  .spw-mirror .spw-busy { position:static; grid-column:1/-1; }
+  .spw-mirror .spw-busy { display:none; }
+  .spw-work:not(:empty) { display:flex; flex:none; align-items:center; justify-content:space-between; gap:12px; padding:6px 6px 6px 14px; border-radius:12px; background:var(--spw-tint); font-size:14px; }
   .spw-send,.spw-send.is-off { grid-template-columns:minmax(0,1fr) auto; }
   .spw-send-print { display:none; }
   .spw-rail { --spw-gap:12px; grid-template-columns:repeat(2,minmax(0,1fr)); overflow:clip visible; }
@@ -2826,7 +2851,11 @@ button.spw-send { cursor:pointer; }
   .spw-choice .spw-chips { flex-wrap:wrap; overflow:visible; }
 }
 /* The smallest phones: the name of the outfit needs the room more than the photo. */
-@container spw (max-width:310px) { .spw-mirror { grid-template-columns:84px minmax(0,1fr); gap:12px; } }
+@container spw (max-width:310px) {
+  .spw-mirror { grid-template-columns:84px minmax(0,1fr); gap:12px; }
+  .spw-mirror .spw-swap { inset-inline:4px; flex-direction:column; }
+  .spi-wardrobe .spw-mirror .spw-swap .spw-btn { min-height:30px; padding:2px; }
+}
 @media (max-width:620px) {
   .spi-overlay:has(> .spi-wardrobe):not(.spi-collapsed) { padding:0; }
   .spi-dialog.spi-wardrobe { width:100%; height:100%; padding:12px 12px max(12px,env(safe-area-inset-bottom,0px)); gap:12px; border:0; border-radius:0; }
@@ -3327,6 +3356,18 @@ button.spw-send { cursor:pointer; }
   #sp-imagen-review-overlay #sp-imagen-review-panel[data-dialog] .ness-header:has(.ness-badge) p { display:none; }
   #sp-imagen-review-overlay #sp-imagen-review-panel[data-dialog]:not([data-dialog=library]) .ness-header .ness-badge { display:none; }
   .spi-prompt-center .spi-profile-card-head { flex-wrap:wrap; }
+  .spi-prompt-center .spi-profile-card-info { min-width:120px; }
+}
+/* A finger needs more room than a mouse: small buttons catch a touch around themselves too. */
+@media(pointer:coarse) {
+  :is(.spi-guide-has-help,.spi-guide-caption)>.spi-guide-help::after { content:""; position:absolute; inset:-9px -9px -7px; border-radius:50%; }
+  #sp-imagen-review-panel[data-dialog=library] :is(.ness-version-count,.ness-version-plus,.ness-record-open) { position:relative; }
+  #sp-imagen-review-panel[data-dialog=library] :is(.ness-version-count,.ness-version-plus,.ness-record-open)::after { content:""; position:absolute; inset:-9px 0; }
+  #sp-imagen-review-panel[data-dialog=library] .ness-version-plus::after { inset-inline-end:-10px; }
+  #sp-imagen-review-panel .ness-tagboard-preview summary { padding-block:11px; }
+  /* The heading is held to open its actions: the phone must not select its letters meanwhile. Safari needs the field told apart. */
+  #sp-imagen-review-panel .ness-unified-section-head { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  #sp-imagen-review-panel .ness-unified-section-head input { -webkit-user-select:text; user-select:text; }
 }
 @media(max-width:430px) { #sp-imagen-review-overlay #sp-imagen-review-panel[data-dialog=library] .ness-version-count>span::before { content:none; } }
 

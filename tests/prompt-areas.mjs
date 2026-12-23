@@ -1,9 +1,10 @@
+import { readFileSync } from 'node:fs';
 // The finished prompt by areas: nothing may be lost, moved or left behind by accident.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseExperimentalDirector } from '../experimental-director.js';
 import { validateImagePromptLayout } from '../image-prompt.js';
-import { splitPrompt, scenePieces, personPieces, cutPiece, replacePrinted, removePerson, mentions, sceneRequest, applyScene } from '../prompt-areas.js';
+import { splitPrompt, scenePieces, personPieces, cutPiece, replacePrinted, removePerson, mentions, sceneRequest, applyScene, headCount } from '../prompt-areas.js';
 
 const slots = {
     schema: 'sp-imagen-slots-v1', aspect_ratio: '2:3', opening: 'single illustration, wide shot', scene: 'snowy bridge at dusk; lanterns glow, Mira leans to Oren', borders: '',
@@ -132,4 +133,39 @@ test('A balloon changed by hand is printed with the same words', () => {
     assert.equal(without.match(/speaking, speech bubble/g).length, 1, 'only Mira still speaks');
     let silent = text; for (let i = 0; i < 4; i++) silent = replacePrinted(silent, scenePieces(silent).find(piece => ['bubble', 'lettering'].includes(piece.kind)), '');
     assert.doesNotMatch(silent, /Text:|speech bubble|lettering/i); validateImagePromptLayout(silent, 'comic');
+});
+
+const COMIC = '1boy, 2girls, comic page; text, speech bubble; panel borders: ink; paper; evening; Panel 1: bridge; Speech bubble 1: In panel 1, round balloon beside Oren, white, tail to Mira, saying "Да"; Panel 2: hands; Speech bubble 2: In panel 2, round balloon, tail to Oren, saying "Нет" | girl, Mira, brown hair; Panel 1: speaking, speech bubble | boy, Oren, grey eyes; Panel 2: speaking, speech bubble | girl, Tess, short hair\n\nText: Да\n\nНет';
+const bubble = (text, n) => scenePieces(text).filter(piece => piece.kind === 'bubble')[n];
+test('Words of a balloon written with other quotation marks stay one balloon and reach the list', () => {
+    for (const [typed, words] of [['«Да, иду; жди»', 'Да, иду; жди'], ['“Да, иду”', 'Да, иду'], ['"Он сказал "стой", и ушёл"', 'Он сказал "стой", и ушёл']]) {
+        const piece = bubble(COMIC, 0), next = replacePrinted(COMIC, piece, COMIC.slice(piece.from, piece.to).replace('"Да"', typed));
+        assert.ok(next.endsWith('\n\nText: ' + words + '\n\nНет'), next); assert.ok(next.includes('saying ' + JSON.stringify(words) + '; Panel 2: hands')); assert.equal(scenePieces(next).filter(item => item.kind === 'bubble').length, 2);
+    }
+    const custom = COMIC.replace('saying "Да"', 'with the words "Да"'), cut = replacePrinted(custom, bubble(custom, 0), ''); assert.match(cut, /Panel 2: hands; Speech bubble 1: In panel 2/, 'the next panel is not a part of the balloon');
+});
+test('A removed character takes only what is theirs', () => {
+    const noOren = removePerson(COMIC, 1); assert.match(noOren, /saying "Да"/); assert.doesNotMatch(noOren, /Нет/); assert.match(noOren, /^2girls, comic page/);
+    const tv = COMIC.replace('evening', 'evening, 60" TV'), noMira = removePerson(tv, 0); assert.match(noMira, /^1boy, 1girl, comic page/); assert.doesNotMatch(noMira, /"Да"|: Да/); assert.match(noMira, /60" TV; Panel 1: bridge; Panel 2: hands; Speech bubble 1/);
+    const tags = '1boy, 2girls, park | girl, Mira, source#pat, {target#hug} | boy, Oren, target#patting | girl, Tess, 1.2::smiling, source#hug::, waving';
+    assert.equal(removePerson(tags, 2), '1boy, 1girl, park | girl, Mira, source#pat | boy, Oren, target#patting');
+    assert.equal(removePerson(tags, 0), '1boy, 1girl, park | boy, Oren, target#patting | girl, Tess, 1.2::smiling::, waving');
+    assert.match(removePerson('1girl and 1boy, lake | girl, Mira, a | boy, Oren, b', 1), /^1girl, lake/); assert.match(removePerson('1girl and 1boy, lake | girl, Mira, a | boy, Oren, b', 0), /^1boy, lake/);
+    assert.match(removePerson('masterpiece, 1girl, 1boy, lake | girl, Mira, a | boy, Oren, b', 1), /^masterpiece, 1girl, lake/);
+});
+test('The head count is found where it stands and survives a new scene', () => {
+    const answer = JSON.stringify({ scene: '3girls, fog over the lake' });
+    assert.match(applyScene('masterpiece, 1girl, 1boy, lake | girl, Mira, a | boy, Oren, b', answer), /^1girl, 1boy, fog over the lake \|/);
+    assert.match(applyScene('1girl and 1boy, lake | girl, Mira, a | boy, Oren, b', answer), /^1girl and 1boy, fog over the lake \|/);
+    assert.equal(headCount('a lake at night, 2 lamps'), null);
+    const twice = applyScene('1girl; Panel 1: aaa aaa; Panel 2: bbb bbb; Panel 1: ccc ccc | girl, Mira, a', JSON.stringify({ scene: 'S', panels: { 1: 'ONE', 2: 'TWO TWO TWO' } })); assert.equal(twice, '1girl, S; Panel 1: ONE; Panel 2: TWO TWO TWO | girl, Mira, a');
+});
+test('A known text is found by whole words, however long it is', () => {
+    const text = '1girl, room | girl, Mira, braided hair, red bra, smiling', person = splitPrompt(text).people[0], wear = known => personPieces(text, person, { wear: known }).find(piece => piece.kind === 'wear');
+    assert.equal(text.slice(wear('bra').from, wear('bra').to), 'bra'); assert.equal(text[wear('bra').from - 1], ' '); assert.equal(wear('smil'), undefined);
+    const long = Array.from({ length: 20000 }, (_, i) => 'w' + i), big = '1girl | girl, Mira, ' + long.join(', '), found = personPieces(big, splitPrompt(big).people[0], { wear: long.join(' ') }); assert.equal(found[0].kind, 'wear'); assert.equal(found[0].to, big.length);
+});
+test('Nothing in the parts is changed or lost silently while the picture is drawn', () => {
+    const view = readFileSync(new URL('../prompt-areas-view.js', import.meta.url), 'utf8');
+    assert.match(view, /area2\.readOnly = held\(\)/); assert.match(view, /if \(request \|\| editing\?\.differs\(\) && held\(\)\) return;/); assert.match(view, /if \(request \|\| held\(\)\) return; commit\(\); open = open === 'scene'/);
 });

@@ -129,14 +129,14 @@ test('A broken stream and a variant that was turned away order nothing', async (
 
 test('A paid picture stays with the variant it was drawn for', () => {
     const post = { mes: 'one', swipe_id: 0, swipes: ['one'], swipe_info: [{ extra: {} }], extra: { shown: true } }, made = noteVariant(post);
-    assert.equal(homeOf(post, made), post);
+    assert.equal(homeOf(post, made).home, post); assert.equal(homeOf(post, made).swipe, undefined);
     Object.assign(post, { mes: 'two', swipe_id: 1, swipes: ['one', 'two'], swipe_info: [{ extra: { first: true } }, { extra: {} }] });
-    assert.equal(homeOf(post, made), post.swipe_info[0]);
+    assert.equal(homeOf(post, made).home, post.swipe_info[0]); assert.equal(homeOf(post, made).swipe, 0);
     Object.assign(post, { swipe_id: 2, mes: 'three', swipes: ['zero', 'one', 'three'], swipe_info: [{}, { extra: { moved: true } }, {}] });
-    assert.equal(homeOf(post, made), post.swipe_info[1], 'found by its text after another variant was deleted');
-    assert.equal(homeOf({ mes: 'edited', swipe_id: 0, swipes: ['edited'], swipe_info: [{}] }, made).mes, 'edited', 'an edited reply is the same variant');
-    assert.equal(homeOf({ mes: 'x' }, made).mes, 'x', 'no variants at all'); assert.equal(homeOf(post, null), post);
-    const lost = { mes: 'two', swipe_id: 1, swipes: ['one', 'two'] }; assert.equal(homeOf(lost, made), lost, 'nowhere to put it: a paid picture is never lost');
+    assert.equal(homeOf(post, made).home, post.swipe_info[1], 'found by its text after another variant was deleted');
+    assert.equal(homeOf({ mes: 'edited', swipe_id: 0, swipes: ['edited'], swipe_info: [{}] }, made).home.mes, 'edited', 'an edited reply is the same variant');
+    assert.equal(homeOf({ mes: 'x' }, made).home.mes, 'x', 'no variants at all'); assert.equal(homeOf(post, null).home, post);
+    const lost = { mes: 'two', swipe_id: 1, swipes: ['one', 'two'] }; assert.equal(homeOf(lost, made).home, lost.swipe_info[0], 'a place is made for it: a paid picture is never lost');
 });
 
 test('A continued or translated reply is drawn once with its last text, a stop and a failure drop the queue, the trouble of one post does not', async () => {
@@ -168,7 +168,7 @@ test('A continued swipe with swipes off and the first half before a tool order n
 
 test('An automatic picture that cannot start says why', () => {
     const runtime = readFileSync(new URL('../runtime.js', import.meta.url), 'utf8');
-    assert.match(runtime, /const giveUp=reason=>\{reject\(Error\(reason\)\);close\('cancelled',true\);\}/, 'closing the window first would swallow the reason');
+    assert.match(runtime, /const giveUp=\(reason,more=\{\}\)=>\{reject\(Object\.assign\(Error\(reason\),more\)\);close\('cancelled',true\);\}/, 'closing the window first would swallow the reason');
     assert.doesNotMatch(runtime, /close\('cancelled',true\);reject\(/);
 });
 
@@ -226,4 +226,16 @@ test('A second start by hand that is refused does not open the way for a waiting
     const runs = Function(line + 'return manualRuns;')(), chat = [], other = [];
     runs.add(chat); runs.add(chat); runs.delete(chat); assert.equal(runs.has(chat), true, 'the first one still goes');
     assert.equal(runs.has(other), false); runs.delete(chat); assert.equal(runs.has(chat), false); runs.delete(chat); runs.add(chat); assert.equal(runs.has(chat), true);
+});
+
+test('Turning the reply over while its picture is prepared is not an error', () => {
+    const auto = readFileSync(new URL('../runtime.js', import.meta.url), 'utf8').split("else if(auto)void confirm()")[1].slice(0, 700);
+    assert.match(auto, /swipedAway\(now\)\)giveUp\('Этот вариант ответа перелистнули\.',\{quiet:true\}\)/);
+    assert.ok(auto.indexOf('Открыт другой чат') < auto.indexOf('swipedAway'), 'another chat is told about first');
+});
+
+test('What the director left on the character stays, only the choice of the player takes it off', () => {
+    const runtime = readFileSync(new URL('../runtime.js', import.meta.url), 'utf8');
+    assert.match(runtime, /const transformWornNow=\(name,wear\)=>\{const row=oneRequest&&reviewForName\(name\);return row\?filterWardrobeForCoverage\(wear,row\.manual\):transformWardrobe\(name,wear\);\};/);
+    assert.equal(runtime.split('transformWardrobe:transformWornNow').length, 3, 'both ways of reading the answer');
 });

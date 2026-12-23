@@ -1,5 +1,6 @@
 import { extractNovelAiPng, imageBlobDataUrl } from './zip-image.js';
 import { attachReferences, fillSlot, referenceRoute } from './image-references.js';
+import { hideSecrets, httpHint, pictureLink } from './security-network.js';
 
 const DEFAULTS = Object.freeze({
     endpoint: '',
@@ -57,6 +58,17 @@ export function universalEndpoint(value) {
     const s = normalizeUniversalApiSettings(value);
     return s.endpoint.trim().replaceAll('{{model}}', s.model.trim().split('/').map(encodeURIComponent).join('/'));
 }
+/** What is wrong with the settings themselves. Empty: a request can be made. */
+export function universalProblem(value) {
+    const s = normalizeUniversalApiSettings(value);
+    let url;
+    try { url = new URL(universalEndpoint(s)); } catch { return 'Адрес неполный. Он должен начинаться с https://, например https://example.com/v1/images/generations.'; }
+    if (!['http:', 'https:'].includes(url.protocol)) return 'Адрес должен начинаться с https:// или http://.';
+    const plain = text => { const data = JSON.parse(text); return data && typeof data === 'object' && !Array.isArray(data); };
+    try { if (!plain(s.extraHeaders || '{}')) throw new Error(); } catch { return 'В «Дополнительных заголовках» ошибка: там должен быть JSON в фигурных скобках. Если они не нужны, оставь {}.'; }
+    try { if (!plain(s.bodyTemplate)) throw new Error(); } catch { return 'В «Теле POST-запроса» ошибка в JSON: проверь кавычки, запятые и скобки. Проще выбрать готовую заготовку вверху.'; }
+    return '';
+}
 /** How the current connection takes reference pictures, see referenceRoute. */
 export function universalReferences(value) {
     const s = normalizeUniversalApiSettings(value);
@@ -113,12 +125,28 @@ function spokenAnswer(data) {
 }
 const BASE64 = /^[A-Za-z0-9+/=\r\n]+$/;
 const mimeOf = base64 => base64.startsWith('/9j/') ? 'image/jpeg' : base64.startsWith('UklGR') ? 'image/webp' : 'image/png';
-async function imageUrlToDataUrl(url, signal) {
-    const response = await fetch(url, {signal, cache:'no-store'});
+const KEPT = /^image\/(?:png|jpe?g|webp)$/i;
+/** Only PNG, JPEG and WebP are stored. Another picture is redrawn as PNG: it is already paid for. */
+async function storable(src) {
+    const [, mime = '', base64 = ''] = src.match(/^data:([^;,]*)[^,]*,(.*)$/s) || [];
+    if (KEPT.test(mime)) return src;
+    if (/^image\//i.test(mime) && !/svg/i.test(mime) && typeof createImageBitmap === 'function' && typeof document === 'object') try {
+        const bytes = Uint8Array.from(atob(base64.replace(/\s/g, '')), char => char.charCodeAt(0));
+        const picture = await createImageBitmap(new Blob([bytes], { type: mime })), canvas = document.createElement('canvas');
+        canvas.width = picture.width; canvas.height = picture.height;
+        canvas.getContext('2d').drawImage(picture, 0, 0); picture.close?.();
+        return canvas.toDataURL('image/png');
+    } catch { /* the message below */ }
+    throw new Error('Сервис прислал картинку в формате, который нельзя сохранить (' + (mime || 'неизвестный') + '). Нужен PNG, JPEG или WebP.');
+}
+async function imageUrlToDataUrl(link, endpoint, signal) {
+    if (/^data:image\//i.test(link)) return await storable(link);
+    // The key, the cookies and the address of the Tavern do not go to the site of the picture. A redirect is usual here and allowed.
+    const response = await fetch(pictureLink(link, endpoint), {signal, cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer'});
     if (!response.ok) throw new Error('Не удалось получить изображение: HTTP ' + response.status);
     const blob = await response.blob();
     if (!/^image\//i.test(blob.type)) throw new Error('Ссылка ответа не ведёт к изображению.');
-    return asDataUrl(new Uint8Array(await blob.arrayBuffer()), blob.type);
+    return await storable(asDataUrl(new Uint8Array(await blob.arrayBuffer()), blob.type));
 }
 export async function generateUniversalImage({settings: input,prompt,style='',aspectRatio='2:3',references=null,signal}) {
     const s=normalizeUniversalApiSettings(input);
@@ -142,23 +170,24 @@ export async function generateUniversalImage({settings: input,prompt,style='',as
     // The browser writes the form type itself, together with its boundary.
     if (form) for (const key of Object.keys(headers)) if (key.toLowerCase()==='content-type') delete headers[key];
     if (s.authHeader.trim()) headers[s.authHeader.trim()]=s.authPrefix+s.apiKey;
+    const secrets={keys:[s.apiKey,...Object.values(extra)],prompt:words};
     let response;
     try {
-        response=await fetch(address,{method:'POST',headers,body:form?body:JSON.stringify(body),signal,cache:'no-store'});
+        // A redirect would carry the key and the prompt to another server.
+        response=await fetch(address,{method:'POST',headers,body:form?body:JSON.stringify(body),signal,cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
     } catch(error) {
         if (signal?.aborted) throw error;
-        if (error instanceof TypeError) throw new Error('Не удалось подключиться к API. Проверь адрес, CORS и доступность сервера.');
+        if (error instanceof TypeError) throw new Error('Сервис картинок не ответил. Проверь адрес и интернет. Бывает и так, что сервис не пускает запросы из браузера (CORS). Если сервер перенаправляет на другой адрес, впиши сразу конечный: с https:// и точно таким же концом, как в его инструкции.');
         throw error;
     }
     if (!response.ok) {
         let detail='';
-        try { const data=await response.clone().json(); detail=String(data?.error?.message || data?.error || data?.message || '').slice(0,700); } catch {}
+        try { const data=await response.clone().json(); detail=hideSecrets([data?.error?.message,data?.error,data?.message].find(text=>typeof text==='string'&&text)||'',secrets); } catch {}
         const hint=images.length&&[400,404,405,413,415,422].includes(response.status)?' Вместе с запросом ушли фото-образцы ('+images.length+'). Если модель их не принимает, выключи их в настройках гардероба.':'';
-        if ([401,403].includes(response.status)) throw new Error('Сервис картинок не принял ключ (HTTP '+response.status+'). Проверь ключ и адрес в настройках: «Художник · кто рисует».'+(detail?' Ответ сервиса: '+detail:''));
-        throw new Error('API ответил HTTP '+response.status+(detail?': '+detail:'')+'.'+hint);
+        throw new Error('Сервис картинок ответил ошибкой HTTP '+response.status+(detail?': '+detail.replace(/[.\s]+$/,''):'')+'.'+(hint||httpHint(response.status)));
     }
     const type=response.headers.get('content-type')||'';
-    if (type.startsWith('image/')) return {src:asDataUrl(new Uint8Array(await response.arrayBuffer()),type),seed:null,settings:s};
+    if (type.startsWith('image/')) return {src:await storable(asDataUrl(new Uint8Array(await response.arrayBuffer()),type.split(';')[0].trim())),seed:null,settings:s};
     if (/zip|octet-stream/i.test(type)) {
         const png=await extractNovelAiPng(await response.arrayBuffer());
         return {src:await imageBlobDataUrl(png),seed:null,settings:s};
@@ -167,28 +196,28 @@ export async function generateUniversalImage({settings: input,prompt,style='',as
         const raw=(await response.text()).trim();
         const match=raw.match(/^data:(image\/[\w.+-]+);base64,(.+)$/s);
         const encoded=match?match[2]:raw;
-        if (/^[A-Za-z0-9+/=\r\n]+$/.test(encoded)) return {src:match?raw:'data:image/png;base64,'+encoded.replace(/\s/g,''),seed:null,settings:s};
+        if (/^[A-Za-z0-9+/=\r\n]+$/.test(encoded)) return {src:await storable(match?raw:'data:'+mimeOf(encoded)+';base64,'+encoded.replace(/\s/g,'')),seed:null,settings:s};
         throw new Error('API вернул текст вместо изображения.');
     }
     if (!/json/i.test(type)) throw new Error('API вернул неподдерживаемый тип ответа: '+type);
     let data;
     try { data=await response.json(); } catch { throw new Error('API вернул некорректный JSON.'); }
     const imageUrl=readPath(data,s.imageUrlPath);
-    if (typeof imageUrl==='string' && imageUrl) return {src:await imageUrlToDataUrl(imageUrl,signal),seed:null,settings:s};
+    if (typeof imageUrl==='string' && imageUrl) return {src:await imageUrlToDataUrl(imageUrl,endpoint,signal),seed:null,settings:s};
     let encoded=readPath(data,s.responsePath);
     if (Array.isArray(encoded)) encoded=encoded[0];
     if (encoded && typeof encoded==='object') encoded=encoded.b64_json || encoded.image || encoded.data;
     if (typeof encoded!=='string' || !/^(?:data:image\/|[A-Za-z0-9+/=\r\n]+$)/.test(encoded.trim())) {
         const found=findPicture(data);
-        if (/^https?:/i.test(found)) return {src:await imageUrlToDataUrl(found,signal),seed:null,settings:s};
+        if (/^https?:/i.test(found)) return {src:await imageUrlToDataUrl(found,endpoint,signal),seed:null,settings:s};
         if (found) encoded=found;
     }
     if (typeof encoded!=='string' || !encoded.trim()) {
-        const answer=spokenAnswer(data);
+        const answer=hideSecrets(spokenAnswer(data),secrets);
         throw new Error(answer?'Модель ответила словами, а не картинкой: «'+answer+'»':'В ответе API не найдено изображение. Проверь путь к base64 или URL в настройках.');
     }
     const match=encoded.match(/^data:(image\/[\w.+-]+);base64,(.+)$/s);
     const base64=match?match[2]:encoded;
     if (!BASE64.test(base64)) throw new Error('Поле ответа не содержит base64 изображения.');
-    return {src:match?encoded:'data:'+mimeOf(base64)+';base64,'+base64.replace(/\s/g,''),seed:null,settings:s};
+    return {src:await storable(match?encoded:'data:'+mimeOf(base64)+';base64,'+base64.replace(/\s/g,'')),seed:null,settings:s};
 }

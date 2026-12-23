@@ -60,6 +60,47 @@ export function credentialRequestOptions(options = {}) {
     };
 }
 
+/** This computer or the home network: plain http is usual there. */
+export function isHomeHost(hostname) {
+    const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+    if (host.includes(':')) return host === '::1' || /^f[cd]|^fe[89ab]|^::ffff:/.test(host);
+    return host === 'localhost' || /\.(?:localhost|local|lan|home|internal)$/.test(host) || !host.includes('.')
+        || /^(?:0|10|127)\.|^192\.168\.|^169\.254\.|^172\.(?:1[6-9]|2\d|3[01])\.|^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host);
+}
+
+/**
+ * The link to a picture that an image service has sent. It may lead to any site, that is how the services work,
+ * but not into the home network of the player, unless the service itself lives there.
+ */
+export function pictureLink(link, endpoint, pageOrigin = globalThis.location?.origin) {
+    const from = new URL(endpoint);
+    let url;
+    try { url = new URL(String(link).trim(), from); } catch { throw new Error('Сервис прислал неправильную ссылку на картинку.'); }
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('Сервис прислал неправильную ссылку на картинку.');
+    const own = item => isHomeHost(item.hostname) || item.origin === pageOrigin;
+    if (own(url) && !own(from)) throw new Error('Безопасность: сервис прислал ссылку, которая ведёт на твой компьютер или в домашнюю сеть. SP Imagen её не открывает.');
+    return url.href;
+}
+
+/** What the number of an error usually means and what the player can do about it. */
+export function httpHint(status) {
+    if (status === 401 || status === 403) return ' Сервис не принял ключ: проверь, что он вписан целиком и подходит к этому адресу.';
+    if (status === 402) return ' На счёте сервиса кончились деньги или кредиты.';
+    if (status === 404 || status === 405) return ' По этому адресу ничего нет или такой модели не знают: проверь адрес (часто забывают /v1) и название модели.';
+    if (status === 429) return ' Слишком много запросов или кончился лимит. Подожди немного и повтори.';
+    if (status >= 500) return ' Это неполадка на стороне сервиса. Попробуй чуть позже.';
+    return '';
+}
+
+/** The words of a service are shown to the player, but without the key and without the prompt it repeats. */
+export function hideSecrets(text, { keys = [], prompt = '' } = {}) {
+    let out = String(text ?? '');
+    for (const key of keys) { const value = String(key ?? '').trim(); if (value.length > 5) out = out.split(value).join('•••'); }
+    const said = String(prompt || '').trim();
+    if (said.length > 30) for (const form of [said, JSON.stringify(said).slice(1, -1)]) out = out.split(form).join('…');
+    return out.replace(/\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi, '$1 •••').replace(/\b(?:sk-|pst-|AIza)[\w-]{12,}/g, '•••');
+}
+
 /** Never silently load externally hosted chat/gallery images as tracking pixels. */
 export function isLocalGalleryImage(source, pageOrigin) {
     if (typeof source !== 'string' || !source || source.length > 55 * 1024 * 1024) return false;

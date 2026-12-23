@@ -3,7 +3,7 @@
 // the jobs and the hangers come from wardrobe-window.js through `kit`.
 import { untilStopped } from './operation-timeout.js';
 import { MAX_COLLECTIONS, NEW_COLLECTION, ON_MANNEQUIN, backdropFor, backdropsFor, closetId, collectionOutfits, collectionsFor, needsEnglish, normalizeCollection, outfitPicture, outfitsFor, ownsOutfit } from './wardrobe-closet.js';
-import { COLOURS, FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, personAt, randomOutfit, ribbons, slitSlide, turnCover } from './wardrobe-collections.js';
+import { COLOURS, FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, personAt, promptStamp, randomOutfit, ribbons, slitSlide, turnCover } from './wardrobe-collections.js';
 
 // wall, hair, dress, skin
 const SAMPLE = [['#7fa3bd', '#efe9e2', '#dcecf5', '#f0cdb8'], ['#4a3a63', '#6d2740', '#a32a45', '#e2b190'], ['#8ea67d', '#53382a', '#3f6a45', '#c98f68'], ['#d9a9b6', '#2c2023', '#e06f92', '#f1cfb9'], ['#b98a5a', '#1f1a1c', '#e8c35c', '#8a5a40']];
@@ -50,7 +50,7 @@ export function mannequinFigure(raw) {
 }
 
 export function createShow(kit) {
-    const { el, control, icon, askTwice, plural, picture, tag, busyNote, shell, theme, closet, find, say, jobs } = kit;
+    const { el, control, icon, askTwice, plural, picture, tag, busyNote, workLine, shell, theme, closet, find, say, jobs } = kit;
     const places = new Map(); // file → { focus, ratio }: where the person is on it
     // Where the user is on the "Коллекции" tab.
     let bag = '', inside = '', picking = false, colour = '', needle = '', scrolled = 0;
@@ -144,19 +144,21 @@ export function createShow(kit) {
         if (!entry) throw new Error('Нужна внешность: добавь ' + who.name + ' в библиотеку или выбери манекен.');
         return entry;
     }
+    /** The saved scene, unless the prompt of the cover has changed since then. */
+    const sceneFor = item => item?.idea && item.ideaFrom === promptStamp(kit.prompt('wardrobe_cover')) ? item.idea : '';
     const drawCover = (id, { who, onMannequin, outfitId }) => kit.job(id, 'Придумываю сцену…', async signal => {
         const entry = onMannequin ? null : await person(who);
         const pool = outfitsOf(get(id), who), chosen = pool.find(outfit => outfit.id === outfitId && outfit.pieces.length) || randomOutfit(pool);
         if (!chosen) throw new Error('Положи в коллекцию хотя бы один образ с описанием вещей.');
         const outfit = await kit.inEnglish(chosen.id, signal);
         if (!outfit || !get(id)) return;
-        let { idea } = get(id);
+        let idea = sceneFor(get(id));
         if (!idea) {
-            const { name, wish } = get(id);
-            idea = await coverIdea({ prompt: kit.prompt('wardrobe_cover'), name, wish, outfits: pool, outfit, textApi: kit.textApi(), context: kit.context(), signal });
+            const { name, wish } = get(id), prompt = kit.prompt('wardrobe_cover');
+            idea = await coverIdea({ prompt, name, wish, outfits: pool, outfit, textApi: kit.textApi(), context: kit.context(), signal });
             if (signal.aborted) throw new Error('Остановлено');
             // A name or a wish changed meanwhile asks for another scene next time.
-            if (get(id)?.wish === wish && get(id).name === name) { get(id).idea = idea; kit.saveState(); }
+            if (get(id)?.wish === wish && get(id).name === name) { Object.assign(get(id), { idea, ideaFrom: promptStamp(prompt) }); kit.saveState(); }
         }
         label(id, 'Рисую обложку…');
         const model = onMannequin ? 'mannequin' : who.name;
@@ -308,7 +310,7 @@ export function createShow(kit) {
         bag = item.id; scrolled = 0;
         openCollection(item.id, who, true);
     }
-    function enter(id) { inside = id; picking = false; colour = ''; needle = ''; kit.render(); kit.focus('shelf-back'); }
+    function enter(id) { inside = id; picking = false; colour = ''; needle = ''; kit.render(); kit.focus('shelf-back'); document.querySelector('.spi-wardrobe .spw-shelf')?.scrollIntoView({ block: 'nearest' }); }
     function leave() { const id = inside; inside = ''; picking = false; kit.render(); kit.focus('bag-' + id); }
 
     // The page of a collection --------------------------------------------------
@@ -341,7 +343,7 @@ export function createShow(kit) {
             el('span', 'spw-send-print', '', flip).append(icon('brush'));
             const note = el('span', 'spw-send-copy', '', flip);
             el('strong', '', 'Сразу примерять новые фото', note);
-            el('small', '', (item.backdrop ? 'На фоне коллекции: ' + item.backdrop : 'На обычном фоне, свой задаётся карандашом') + '. Каждое фото: одна картинка и описание вещей', note);
+            el('small', '', 'Действует во всех коллекциях. ' + (item.backdrop ? 'Здесь фон такой: ' + item.backdrop : 'Здесь обычный фон, свой задаётся карандашом') + '. Каждое фото: одна картинка и описание вещей', note);
             el('span', 'spw-send-knob', '', flip).setAttribute('aria-hidden', 'true');
             flip.addEventListener('click', () => { const { options } = closet(); options.tryNew = !options.tryNew; kit.saveState(); kit.render(); });
         }
@@ -438,8 +440,8 @@ export function createShow(kit) {
     function childWindow(title, className, backKey) {
         const { dialog, close, closed } = shell(title, 'spi-wardrobe ' + className, { back: true });
         theme(dialog);
-        const body = el('div', 'spw-edit', '', dialog), status = el('p', 'spw-status', '', dialog); status.setAttribute('role', 'status');
-        const view = kit.view(), child = { render: () => {}, say: (text, error) => { status.textContent = text; status.classList.toggle('is-error', Boolean(error)); } };
+        const body = el('div', 'spw-edit', '', dialog), work = el('div', 'spw-work', '', dialog), status = el('p', 'spw-status', '', dialog); status.setAttribute('role', 'status');
+        const view = kit.view(), child = { work, render: () => {}, say: (text, error) => { status.textContent = text; status.classList.toggle('is-error', Boolean(error)); } };
         view.child = child;
         // Without this the browser would leave the chat and open a dropped file.
         for (const type of ['dragover', 'drop']) dialog.addEventListener(type, event => { if (event.dataTransfer?.types?.includes('Files')) { event.preventDefault(); event.stopPropagation(); if (type === 'drop') child.file?.(event.dataTransfer.files[0]); } });
@@ -474,7 +476,7 @@ export function createShow(kit) {
             scene.style.minHeight = scene.offsetHeight + 'px';
             scene.replaceChildren(); el('p', 'spw-hint', 'Сцена придумается заново под новые слова.', scene);
         };
-        const price = () => { cost.textContent = (get(id)?.idea ? 'Сцена уже придумана: уйдёт одна генерация картинки.' : 'Текстовая модель посмотрит на все образы и придумает сцену, потом рисуется одна картинка.') + ' Название пишет сам гардероб, поэтому буквы не поедут.'; };
+        const price = () => { cost.textContent = (sceneFor(get(id)) ? 'Сцена уже придумана: уйдёт одна генерация картинки.' : 'Текстовая модель посмотрит на все образы и придумает сцену, потом рисуется одна картинка.') + ' Название пишет сам гардероб, поэтому буквы не поедут.'; };
         const commit = () => {
             const item = get(id);
             if (!item) return;
@@ -487,7 +489,8 @@ export function createShow(kit) {
         owner.addEventListener('change', () => { const item = get(id), next = roster.find(row => row.key === owner.value); item.owner = next?.key || ''; item.ownerName = next?.name || ''; settled = true; kit.saveState();
             // The hangers follow the collection: otherwise it would vanish from the rail together with this window.
             if (next && next.key !== who?.key) { who = next; onMannequin = !who.inLibrary; outfitId = ''; kit.showPerson(who.key); }
-            repaint(); say(next ? 'Коллекция теперь у ' + next.name + '.' : 'Коллекция теперь общая.'); });
+            const hidden = item.outfits.length - outfitsOf(item, who).length;
+            repaint(); say((next ? 'Коллекция теперь у ' + next.name + '.' : 'Коллекция теперь общая.') + (hidden > 0 ? ' Не видно образов: ' + hidden + '. Это личные образы других героев, они остались в коллекции и видны у своих хозяев.' : '')); });
 
         const paper = el('section', 'spw-draw', '', right);
         el('h3', '', 'Нарисовать обложку', paper);
@@ -579,7 +582,8 @@ export function createShow(kit) {
                 const inner = el('div', 'spw-dummy-set', '', fold); inner.append(mannequinFigure(now));
                 mannequinOptions(el('div', 'spw-dummy-opts', '', inner), find(outfitId), repaint);
             }
-            if (item.idea) {
+            if (item.idea && !sceneFor(item)) el('p', 'spw-hint', 'Промпт обложки изменился, поэтому сцена придумается заново.', scene);
+            else if (item.idea) {
                 const said = el('div', 'spw-said is-raw', '', scene); el('small', '', 'Придуманная сцена', said); el('p', '', item.idea, said).lang = 'en';
                 control(scene, 'Придумать другую сцену', () => { get(id).idea = ''; kit.saveState(); repaint(); }, { glyph: 'dice', className: 'is-quiet', key: 'col-idea' }).disabled = busy;
             }
@@ -588,7 +592,7 @@ export function createShow(kit) {
             price(); go.append(cost);
         }
         let dummyOpen = false;
-        const repaint = () => keepPlace(dialog, body, paint);
+        const repaint = () => { keepPlace(dialog, body, paint); workLine(child.work, id); };
         child.render = repaint;
 
         const foot = el('div', 'spw-actions spw-foot', '', right);
@@ -602,7 +606,7 @@ export function createShow(kit) {
             // The next thing after a new collection is to fill it.
             else if (item && fresh && !item.outfits.length && kit.view()) enter(id);
         });
-        paint();
+        repaint();
         if (fresh) name.focus({ preventScroll: true });
     }
 
@@ -641,8 +645,8 @@ export function createShow(kit) {
                 el('p', 'spw-hint', 'Тратит одну генерацию. Выбранный манекен запомнится для следующих нарядов.', go);
             }
         }
-        const repaint = () => keepPlace(dialog, body, paint);
-        child.render = repaint; paint();
+        const repaint = () => { keepPlace(dialog, body, paint); workLine(child.work, id); };
+        child.render = repaint; repaint();
     }
 
     return {

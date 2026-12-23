@@ -2,6 +2,7 @@
 // Pure rules apart from the one request: no DOM, no SillyTavern globals, nothing is saved here.
 import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { askVision, jsonCandidates } from './wardrobe-vision.js';
+import { answerWasCut } from './text-api.js';
 import { normalizeAppearanceCatalog, normalizeSkinTags, parseBaseTags } from './appearance-board.js';
 import { hasConfiguredAppearanceViews, normalizeAppearanceRanges, normalizeAppearanceSelections } from './appearance-visibility.js';
 import { readStoredRegionAssignments } from './appearance-mode-state.js';
@@ -89,7 +90,9 @@ export function parseAppearance(raw) {
 }
 
 export async function describePerson({ imageDataUrl, hint = '', prompt = '', ...ask }) {
-    return parseAppearance(await askVision({ messages: appearanceMessages(imageDataUrl, hint, prompt), ...ask }));
+    const since = Date.now(), answer = await askVision({ messages: appearanceMessages(imageDataUrl, hint, prompt), ...ask });
+    try { return parseAppearance(answer); }
+    catch (error) { throw answerWasCut(since) ? new Error('Ответ модели оборвался на лимите токенов, поэтому описание не прочиталось. Увеличь лимит: SP Imagen → Режиссёр → «Токенов на ответ» или то же поле в настройках гардероба.') : error; }
 }
 
 /** Every line that already stands in the card, to mark repeats in the list. */

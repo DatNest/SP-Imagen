@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createSpImagenProgress } from '../progress-ui.js';
 import { checkNovelAISubscription } from '../novelai.js';
 import { ensureCloset } from '../wardrobe-closet.js';
-import { addressOf, deliverPicture, findPost, handOver } from '../late-picture.js';
+import { addressOf, deliverPicture, findPost, isOpen, handOver } from '../late-picture.js';
 import { homeOf } from '../reply-variant.js';
 
 const folder = new URL('../', import.meta.url), read = name => readFileSync(new URL(name, folder), 'utf8');
@@ -113,7 +113,7 @@ function tavern() {
     const now = { chat: [], chatId: '', characters: [{ avatar: 'm.png' }, { avatar: 't.png' }], characterId: 0 };
     const open = id => { now.chatId = id; now.characterId = id === 'a' ? 0 : 1; now.chat.splice(0, now.chat.length, ...JSON.parse(JSON.stringify(files[id]))); };
     const storage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: key => kept.delete(key) };
-    const publish = async (index, kind, item, made) => { const home = homeOf(now.chat[index], made); ((((home.extra ||= {}).ness_media_slots_v2 ||= {})[kind] ||= { versions: [] }).versions).push(item); saved.push([now.chatId, index, item.src]); if (now.chatId === 'a') files.a = JSON.parse(JSON.stringify(now.chat)); return item; };
+    const publish = async (index, kind, item, made) => { const { home } = homeOf(now.chat[index], made); ((((home.extra ||= {}).ness_media_slots_v2 ||= {})[kind] ||= { versions: [] }).versions).push(item); saved.push([now.chatId, index, item.src]); if (now.chatId === 'a') files.a = JSON.parse(JSON.stringify(now.chat)); return item; };
     const tools = { getContext: () => now, persist: async src => '/user/' + src, publish, storage }; open('a');
     return { now, open, saved, kept, tools, send: (message, address, over = {}) => deliverPicture({ ...tools, ...over, address, message, kind: 'snapshot', item: { src: 'p.png' } }) };
 }
@@ -163,3 +163,36 @@ test('A picture that came by itself shows the way to it', () => withCard(async (
     let went = 0; progress.complete('Изображение готово', 'Картинка стоит под своим постом.', { label: 'Показать', run() { went++; } });
     assert.deepEqual(shown(), ['Закрыть', 'Показать']); press('Показать'); assert.equal(went, 1);
 }));
+
+test('A waiting picture finds its post after a swipe, a continuation, an edit and a new name of the chat', async () => {
+    const t = tavern(), goal = t.now.chat[2]; Object.assign(goal, { swipe_id: 0, swipes: ['three', 'four'], swipe_info: [{ send_date: 't3', extra: {} }, { send_date: 't8', extra: {} }] });
+    const address = addressOf(t.now, goal), at = change => { const chat = JSON.parse(JSON.stringify(t.now.chat)); change(chat[2], chat); return findPost({ chat }, address); };
+    assert.equal(at(post => { post.swipe_id = 1; post.mes = 'four'; post.send_date = 't8'; }), 2, 'turned to another variant');
+    assert.equal(at(post => { post.mes = post.swipes[0] = 'three and more'; post.send_date = post.swipe_info[0].send_date = 't9'; }), 2, 'continued');
+    assert.equal(at(post => { post.mes = post.swipes[0] = 'rewritten'; }), 2, 'edited');
+    assert.equal(at((post, chat) => { chat.splice(2, 1); }), -1, 'deleted');
+    const named = { chat: t.now.chat, chatId: 'a', chatMetadata: { integrity: 'm1' }, characters: t.now.characters, characterId: 0 }, own = addressOf(named, goal);
+    assert.equal(isOpen({ ...named, chatId: 'renamed' }, own), true);
+    assert.equal(isOpen({ ...named, chatId: 'branch', chatMetadata: { integrity: 'm1', main_chat: 'a' } }, own), false, 'a branch is another chat');
+    assert.equal(isOpen({ ...named, chatId: 'other', chatMetadata: { integrity: 'm2' } }, own), false); assert.equal(isOpen({ ...named, chatId: 'other', chatMetadata: {} }, address), false, 'no mark is not a match');
+});
+
+test('A picture that comes while its chat is loading or opened again is not lost', async () => {
+    const t = tavern(), goal = t.now.chat[2], address = addressOf(t.now, goal);
+    const wasting = { publish: async (...args) => { if (!t.again) { t.again = true; t.open('a'); throw Error('Чат изменился'); } return t.tools.publish(...args); } };
+    assert.equal((await t.send(goal, address, wasting)).index, 2, 'opened again while the picture was being added');
+    t.now.chat.length = 0; assert.deepEqual(await t.send(goal, address, { persist: async () => '/user/r.png' }), { late: true }); assert.equal(t.kept.size, 1);
+    const back = (more = {}) => handOver({ ...t.tools, ...more }); await back(); assert.equal(t.kept.size, 1, 'still loading');
+    t.open('a'); const before = t.saved.length; await back(); assert.equal(t.saved.length, before + 1); assert.equal(t.kept.size, 0);
+    // a real failure is not repeated for ever and does not stop the other pictures
+    await assert.rejects(t.send(t.now.chat[2], address, { persist: async () => '/user/z.png', publish: async () => { throw Error('диск полон'); } }), /диск полон/);
+    t.open('b'); for (const name of ['x', 'y']) await t.send(goal, address, { persist: async () => '/user/' + name + '.png' }); t.open('a');
+    const warn = console.warn; console.warn = () => {}; try { await back({ publish: async (index, kind, item, made) => { if (item.src === '/user/x.png') throw Error('no'); return t.tools.publish(index, kind, item, made); } }); } finally { console.warn = warn; }
+    assert.equal(t.saved.at(-1)[2], '/user/y.png'); assert.match(t.kept.get('sp_imagen_late_pictures_v1'), /x\.png/); assert.doesNotMatch(t.kept.get('sp_imagen_late_pictures_v1'), /y\.png/);
+});
+
+test('A repeated picture waits for its chat like a new one', () => {
+    const slots = read('media-slots.js'), body = slots.split('async function regenerate(index, kind, overrideConfig = null)')[1].split('function tellFailure')[0];
+    assert.match(body, /await deliverPicture\(\{/); assert.doesNotMatch(slots, /subscribe\('CHAT_CHANGED', \(\) => \{ for \(const \[lock/);
+    assert.match(read('late-picture.js'), /withOperationDeadline\(\(\) => persist\(item\.src\), 60000/);
+});

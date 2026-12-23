@@ -13,7 +13,7 @@ export function createAutoDraw({ settings, getContext, draw, isBusy, isTyping, t
     const forget = () => { queue = []; begun = null; if (timer !== null) { clearTimeout(timer); timer = null; } };
     const alive = item => {
         const now = getContext();
-        return now.chat === item.chat && now.chatId === item.chatId && item.chat.includes(item.message) && noteVariant(item.message).swipe === item.swipe;
+        return now.chat === item.chat && now.chatId === item.chatId && item.chat.includes(item.message) && noteVariant(item.message).id === item.swipe;
     };
     const look = () => { if (timer === null && !running && queue.length) timer = setTimeout(() => { timer = null; void step(); }, pause); };
     async function step() {
@@ -61,7 +61,7 @@ export function createAutoDraw({ settings, getContext, draw, isBusy, isTyping, t
             if (stopped || stream?.isStopped || stream?.abortController?.signal?.aborted || !message || settings().mode === 'off') return;
             // A continued reply comes again with a longer text: the last one counts.
             queue = queue.filter(item => item.message !== message);
-            queue.push({ chat, chatId: now.chatId, message, swipe: noteVariant(message).swipe, type: String(type || 'normal') });
+            queue.push({ chat, chatId: now.chatId, message, swipe: noteVariant(message).id, type: String(type || 'normal') });
             look();
         },
         forget,

@@ -6,6 +6,7 @@ import { parseDirectorJson } from './experimental-director.js';
 const SUBJECTS = 'girl|boy|cat|dog|other';
 const TAGS = /^(?:text|speech bubbles?)(?:\s*,\s*(?:text|speech bubbles?))*$/iu;
 const LOCKED = /^(?:speech bubble|lettering)\s+\d+\s*:/iu;
+const WORDY = /[\p{L}\p{N}]/u;
 const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Positions of a character outside of quoted words. */
@@ -15,7 +16,8 @@ function outsideQuotes(text, wanted) {
     for (let i = 0; i < text.length; i++) {
         if (escaped) { escaped = false; continue; }
         if (text[i] === '\\') { escaped = true; continue; }
-        if (text[i] === '"') { quoted = !quoted; continue; }
+        // The mark after a number or a word opens nothing: 60" TV, 5'9" tall.
+        if (text[i] === '"') { if (quoted || !WORDY.test(text[i - 1] || '') || /(?:saying|containing)$/iu.test(text.slice(Math.max(0, i - 10), i))) quoted = !quoted; continue; }
         if (!quoted && wanted(text, i)) found.push(i);
     }
     return found;
@@ -29,10 +31,20 @@ const trimmed = (text, from, to) => {
 function locate(text, piece, from, to) {
     const words = String(piece || '').split(/[\s,;]+/u).filter(Boolean);
     if (!words.length) return null;
-    const direct = text.indexOf(String(piece).trim(), from);
-    if (direct >= from && direct + String(piece).trim().length <= to) return trimmed(text, direct, direct + String(piece).trim().length);
-    const match = new RegExp(words.map(escape).join('[\\s,;]+'), 'u').exec(text.slice(from, to));
-    return match ? { from: from + match.index, to: from + match.index + match[0].length } : null;
+    // Whole words only: "bra" is not a part of "braided hair".
+    const inside = at => at > 0 && at < text.length && WORDY.test(text[at - 1]) && WORDY.test(text[at]);
+    for (let start = text.indexOf(words[0], from); start >= 0 && start < to; start = text.indexOf(words[0], start + 1)) {
+        let at = start;
+        const all = words.every((word, i) => {
+            const gap = at;
+            if (i) while (at < to && /[\s,;]/u.test(text[at])) at++;
+            if (i && at === gap || !text.startsWith(word, at)) return false;
+            at += word.length;
+            return at <= to;
+        });
+        if (all && !inside(start) && !inside(at)) return { from: start, to: at };
+    }
+    return null;
 }
 
 /** The common part, the sections of the characters and the printed words. */
@@ -63,12 +75,13 @@ export function scenePieces(value, map = {}) {
             if (last?.kind === 'borders') last.to = span.to; else pieces.push({ kind: 'borders', panel: 0, ...span });
             continue;
         }
+        if (open && (LOCKED.test(words) || /^Panel\s+\d{1,2}:/iu.test(words))) open = null; // the words of this one were never found
         if (open) { open.to = span.to; if (open.done(words)) open = null; continue; }
         if (LOCKED.test(words)) {
             // Balloons and signs may stand after all the panels, their own panel is written inside.
             const inside = words.match(/\b(?:within|in|inside) panel (\d{1,2})\b/iu);
             const piece = { kind: /^speech/iu.test(words) ? 'bubble' : 'lettering', panel: inside ? Number(inside[1]) : panel, ...span };
-            piece.done = part => /saying\s*"/u.test(part) || /attached tail points to/iu.test(part);
+            piece.done = part => /saying\s*["«“„]/u.test(part) || /attached tail points to/iu.test(part);
             pieces.push(piece);
             if (!piece.done(words)) open = piece;
             continue;
@@ -122,6 +135,13 @@ export const viewLabel = preset => NESS_APPEARANCE_PRESETS[preset]?.label || '';
 export function cutPiece(value, from, to) {
     const text = String(value), before = text.slice(0, from).replace(/[ \t]+$/u, ''), after = text.slice(to);
     const next = after.replace(/^[ \t]*[,;]?[ \t]*/u, '');
+    // Inside of a weight, {…} or 1.2::…::, the brackets stay whole, and empty ones go too.
+    if (/^(?:::|[}\]])/u.test(next)) {
+        const rest = before.replace(/[,;]$/u, ''), weight = rest.match(/[{[]$|-?\d*\.?\d+::$/u)?.[0];
+        if (!weight || weight.endsWith(':') !== next.startsWith(':')) return rest + next;
+        const left = rest.slice(0, -weight.length);
+        return cutPiece(left + next.slice(weight.endsWith(':') ? 2 : 1), left.length, left.length);
+    }
     if (!next || /^[|\r\n]/u.test(next)) return before.replace(/[,;]$/u, '') + (next.startsWith('|') ? ' ' : '') + (next && !next.startsWith('|') ? after.replace(/^[ \t]*[,;]?/u, '') : next);
     return (before ? before + ' ' : '') + next;
 }
@@ -130,24 +150,37 @@ export function replacePiece(value, from, to, words) {
     return next ? String(value).slice(0, from) + next + String(value).slice(to) : cutPiece(value, from, to);
 }
 
+/** "1girl, 2boys": how many people there are. Usually the very first words, but a prompt of one's own may begin otherwise. */
+export function headCount(value) {
+    const { text, base } = splitPrompt(value), one = '\\d+\\s*(?:' + SUBJECTS + ')s?(?![\\p{L}])', run = one + '(?:\\s*(?:,|&|and\\b)\\s*' + one + ')*', common = text.slice(0, base.to);
+    const match = new RegExp('^(\\s*)(' + run + ')', 'iu').exec(common) || new RegExp('([,;]\\s*)(' + run + ')(?=\\s*(?:[,;]|$))', 'iu').exec(common);
+    return match ? { from: match.index + match[1].length, to: match.index + match[0].length, words: match[2] } : null;
+}
 function lowerCount(text, subject) {
-    const end = splitPrompt(text).base.to, match = new RegExp('(^|[,;]\\s*)(\\d+)(\\s*)' + subject + 's?(?![\\p{L}])(\\s*[,;]?\\s*)', 'iu').exec(text.slice(0, end));
+    const count = headCount(text), one = '(\\d+)(\\s*)' + subject + 's?(?![\\p{L}])';
+    let from = 0, match = count && new RegExp('(^|,\\s*|\\s*(?:&|and\\b)\\s*)' + one + '(\\s*(?:,|&|and\\b)\\s*)?', 'iu').exec(count.words);
+    if (match) from = count.from;
+    else match = new RegExp('(^|[,;]\\s*)' + one + '(\\s*[,;]?\\s*)', 'iu').exec(text.slice(0, splitPrompt(text).base.to));
     if (!match) return text;
-    const left = Number(match[2]) - 1, start = match.index, stop = start + match[0].length;
-    if (left > 0) return text.slice(0, start) + match[1] + left + match[3] + subject + (left === 1 ? '' : 's') + match[4] + text.slice(stop);
-    return text.slice(0, start) + match[1] + text.slice(stop);
+    const left = Number(match[2]) - 1, start = from + match.index, stop = start + match[0].length, after = match[4] || '';
+    if (left > 0) return text.slice(0, start) + match[1] + left + match[3] + subject + (left === 1 ? '' : 's') + after + text.slice(stop);
+    // Between two others one separator stays, at an end of the list none does.
+    if (after || !from && !count) return text.slice(0, start) + match[1] + text.slice(stop);
+    return match[1] ? text.slice(0, start) + text.slice(stop) : cutPiece(text, start, stop);
 }
 /** source#hug without its target#hug, or a lonely mutual#hug, says nothing to the artist. */
-function dropLonelyActions(text) {
-    const people = splitPrompt(text).people, has = (tag, self) => people.some((person, i) => i !== self && new RegExp('(?:^|[\\s,;:])' + escape(tag) + '(?=\\s*(?:[,;|]|$))', 'iu').test(text.slice(person.body, person.to)));
-    for (let i = people.length - 1; i >= 0; i--) {
-        const person = people[i];
-        // From the end to the start: the places found earlier stay right.
-        for (const match of [...text.slice(person.body, person.to).matchAll(/(source|target|mutual)#([^,;|\r\n]+)/giu)].reverse()) {
-            const role = match[1].toLowerCase(), pair = { source: 'target', target: 'source', mutual: 'mutual' }[role] + '#' + match[2].trim();
-            if (!has(pair, i)) text = cutPiece(text, person.body + match.index, person.body + match.index + match[0].trimEnd().length);
-        }
-    }
+function lonelyActions(text) {
+    const people = splitPrompt(text).people, has = (tag, self) => people.some((person, i) => i !== self && new RegExp('(?:^|[\\s,;:{\\[])' + escape(tag) + '(?=\\s*(?:[,;|:}\\]]|$))', 'iu').test(text.slice(person.body, person.to)));
+    return people.flatMap((person, i) => [...text.slice(person.body, person.to).matchAll(/(source|target|mutual)#([^,;|:{}[\]\r\n]+)/giu)].flatMap(match => {
+        const tag = match[0].trimEnd(), pair = { source: 'target', target: 'source', mutual: 'mutual' }[match[1].toLowerCase()] + '#' + match[2].trim(), from = person.body + match.index;
+        return has(pair, i) ? [] : [{ from, to: from + tag.length, key: (person.name + '|' + tag).toLowerCase() }];
+    }));
+}
+/** Only those who lost their pair just now: a tag that stood alone before was meant so, or is not ours to judge. */
+function dropLonelyActions(text, before) {
+    const old = new Set(lonelyActions(before).map(tag => tag.key));
+    // From the end to the start: the places found earlier stay right.
+    for (const tag of lonelyActions(text).reverse()) if (!old.has(tag.key)) text = cutPiece(text, tag.from, tag.to);
     return text;
 }
 const NOT_NAMES = new Set(['the', 'a', 'an', 'of', 'and', 'mr', 'mrs', 'ms', 'miss', 'dr', 'sir', 'lady', 'lord', 'old', 'young', 'big', 'little']);
@@ -158,12 +191,19 @@ function callsOf(name, others = []) {
     const short = nameWords(name).filter(word => word.length > 1 && /^\p{Lu}/u.test(word) && !NOT_NAMES.has(word.toLowerCase().replace(/\.$/u, '')) && !taken.has(word.toLowerCase()));
     return [...new Set([String(name || '').trim(), ...short])].filter(Boolean).sort((a, b) => b.length - a.length);
 }
-/** The words of a balloon or a sign, or null when they cannot be read. */
-function spoken(part) {
-    const words = part.match(/(?:saying|containing)\s*("(?:[^"\\]|\\.)*")/u)?.[1];
-    if (words) try { return JSON.parse(words); } catch { /* not a whole quotation */ }
-    return null;
+/** Where the words of a balloon or a sign stand. A hand may write other quotation marks, or the same ones inside of the words. */
+function quotation(part) {
+    const head = /(?:saying|containing)\s*(["«“„])/u.exec(part);
+    if (!head) return null;
+    const from = head.index + head[0].length - 1, strict = head[1] === '"' && /^"(?:[^"\\]|\\.)*"/u.exec(part.slice(from))?.[0];
+    // After the words comes a separator: a mark in front of another word stands inside of them.
+    if (strict && /^\s*(?:[;,.]|$)/u.test(part.slice(from + strict.length))) try { return { from, to: from + strict.length, words: JSON.parse(strict), strict: true }; } catch { /* not a whole quotation */ }
+    const to = Math.max(...{ '"': ['"'], '«': ['»'], '“': ['”'], '„': ['“', '”'] }[head[1]].map(mark => part.lastIndexOf(mark)));
+    return to > from ? { from, to: to + 1, words: part.slice(from + 1, to).replace(/\\(["\\])/gu, '$1'), strict: false } : null;
 }
+const spoken = part => quotation(part)?.words ?? null;
+/** The prompt knows one kind of quotation marks: with others the words would fall apart at the next comma. */
+const tidyQuotes = part => { const found = quotation(part); return found && !found.strict ? part.slice(0, found.from) + JSON.stringify(found.words) + part.slice(found.to) : part; };
 const printedLines = (text, printed) => text.slice(printed.from + 5).trim().split(/\r?\n[ \t]*\r?\n/u);
 const withLines = (text, printed, lines) => text.slice(0, printed.from).trimEnd() + (lines.length ? '\n\nText: ' + lines.join('\n\n') : '');
 const isPrinted = piece => piece.kind === 'bubble' || piece.kind === 'lettering';
@@ -177,7 +217,8 @@ function lineOf(lines, text, piece, words) {
 export function replacePrinted(value, piece, words) {
     const text = String(value), part = text.slice(piece.from, piece.to);
     if (!String(words || '').trim()) return dropPrinted(text, [piece]);
-    const next = replacePiece(text, piece.from, piece.to, words), old = spoken(part), fresh = spoken(String(words)), { printed } = splitPrompt(next);
+    words = tidyQuotes(String(words));
+    const next = replacePiece(text, piece.from, piece.to, words), old = spoken(part), fresh = spoken(words), { printed } = splitPrompt(next);
     if (old === null || fresh === null || old === fresh || !printed) return next;
     const lines = printedLines(next, printed), at = lineOf(lines, text, piece, old);
     if (at < 0) lines.push(fresh.trim()); else lines[at] = fresh.trim();
@@ -186,7 +227,8 @@ export function replacePrinted(value, piece, words) {
 /** The balloons of somebody who is gone, with the words that would be printed. */
 function dropBubbles(text, name) {
     const calls = callsOf(name, splitPrompt(text).people.map(person => person.name));
-    const mine = new RegExp('(?:tail to|beside|tail points to) (?:' + calls.map(escape).join('|') + ")(?=,|'s\\b)", 'iu');
+    // "beside Mira" may be the place of somebody else's balloon, only the old form "beside Mira's face" names the speaker.
+    const who = '(?:' + calls.map(escape).join('|') + ')', mine = new RegExp('(?:tail to|tail points to) ' + who + "(?=,|'s\\b)|beside " + who + "(?='s face)", 'iu');
     return dropPrinted(text, scenePieces(text).filter(piece => piece.kind === 'bubble' && mine.test(text.slice(piece.from, piece.to))));
 }
 /** The mark "speaking, speech bubble" in the section of somebody whose last balloon of that panel is gone. */
@@ -240,7 +282,7 @@ export function removePerson(value, index) {
     text = before + (after.trim() ? after.startsWith('|') ? ' ' + after : '\n\n' + after.trimStart() : '');
     text = lowerCount(text, person.subject);
     if (!same && person.name) text = dropBubbles(text, person.name);
-    return dropLonelyActions(text);
+    return dropLonelyActions(text, String(value));
 }
 
 /** Where somebody is still named. Code cannot rewrite such a phrase, the player sees it instead. */
@@ -278,8 +320,8 @@ export function applyScene(value, answer, map = {}) {
         return line;
     };
     // The head count was made by code: whatever the model says about it, the old one stays.
-    const count = text.slice(0, splitPrompt(text).base.to).match(new RegExp('^\\s*(\\d+\\s*(?:' + SUBJECTS + ')s?(?:\\s*,\\s*\\d+\\s*(?:' + SUBJECTS + ')s?)*)', 'iu'))?.[1].trim() || '';
-    const noCount = words => words.replace(new RegExp('^(?:\\d+\\s*(?:' + SUBJECTS + ')s?\\s*[,;]\\s*)+', 'iu'), '');
+    const count = headCount(text)?.words || '';
+    const noCount = words => words.replace(new RegExp('^(?:\\d+\\s*(?:' + SUBJECTS + ')s?\\s*(?:[,;]|and\\b|&)\\s*)*\\d+\\s*(?:' + SUBJECTS + ')s?\\s*[,;]\\s*', 'iu'), '');
     const groups = new Map();
     for (const piece of pieces) groups.set(piece.panel, [...(groups.get(piece.panel) || []), piece]);
     const next = new Map();
@@ -288,9 +330,6 @@ export function applyScene(value, answer, map = {}) {
         else next.set(panel, 'Panel ' + panel + ': ' + clean(data?.panels?.[panel], 'панель ' + panel).replace(/^Panel\s+\d+\s*:\s*/iu, ''));
     }
     if (!next.size) throw Error('В промпте не нашлось описания сцены.');
-    for (const [panel, list] of [...groups].reverse()) {
-        for (const piece of list.slice(1).reverse()) text = cutPiece(text, piece.from, piece.to);
-        text = text.slice(0, list[0].from) + next.get(panel) + text.slice(list[0].to);
-    }
+    for (const piece of [...pieces].reverse()) text = groups.get(piece.panel)[0] === piece ? text.slice(0, piece.from) + next.get(piece.panel) + text.slice(piece.to) : cutPiece(text, piece.from, piece.to);
     return text;
 }

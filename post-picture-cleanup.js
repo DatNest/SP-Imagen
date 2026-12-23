@@ -32,24 +32,41 @@ export async function picturesInOtherChats(sources, { context, fetchImpl, header
         return response;
     };
     const used = new Set(), { chatId, groupId } = context;
+    const look = text => { for (const source of sources) if (text.includes(source)) used.add(source); };
+    /** An unreadable chat file comes back as an empty answer. */
+    const read = async (path, body) => {
+        const text = await (await ask(path, body)).text();
+        if (text.length < 3) throw new Error('a related chat is unreadable');
+        look(text); return text;
+    };
     let requests;
     if (groupId) {
         const group = context.groups?.find(item => String(item.id) === String(groupId));
         if (!Array.isArray(group?.chats)) throw new Error('group chats are unknown');
-        requests = group.chats.filter(id => id !== chatId).map(id => ['/api/chats/group/get', { id }]);
+        // A chat turned into a group keeps its mark and its pictures, and the chat with the character stays where it was.
+        let marks = String(context.chatMetadata?.integrity || '');
+        for (const id of group.chats.filter(id => id !== chatId)) marks += ' ' + await read('/api/chats/group/get', { id });
+        requests = [];
+        for (const avatar of Array.isArray(group.members) ? group.members : []) {
+            const list = await (await ask('/api/characters/chats', { avatar_url: avatar, metadata: true })).json();
+            // No list: this character has never had a chat of their own.
+            if (!Array.isArray(list)) continue;
+            const names = new Set();
+            for (const chat of list) if (chat.chat_metadata?.integrity && marks.includes(chat.chat_metadata.integrity)) for (const name of [chat.file_id, ...relatedChats(list, chat.file_id)]) names.add(name);
+            requests.push(...[...names].map(name => ['/api/chats/get', { avatar_url: avatar, file_name: name }]));
+        }
     } else {
         const avatar = context.characters?.[context.characterId]?.avatar;
         if (!avatar) throw new Error('character is unknown');
         const list = await (await ask('/api/characters/chats', { avatar_url: avatar, metadata: true })).json();
         if (!Array.isArray(list)) throw new Error('chat list is unavailable');
         requests = relatedChats(list, chatId).map(name => ['/api/chats/get', { avatar_url: avatar, file_name: name }]);
+        // Groups made from a chat with this character show the same pictures.
+        for (const group of context.groups || []) if (group?.members?.includes?.(avatar) && group.chat_size !== 0) requests.push(...(group.chats || []).map(id => ['/api/chats/group/get', { id }]));
     }
     for (const [path, body] of requests) {
         if (used.size === sources.length) break;
-        const text = await (await ask(path, body)).text();
-        // An unreadable chat file comes back as an empty answer.
-        if (text.length < 3) throw new Error('a related chat is unreadable');
-        for (const source of sources) if (text.includes(source)) used.add(source);
+        await read(path, body);
     }
     return used;
 }
