@@ -177,6 +177,87 @@ export async function backdropInEnglish({ text, textApi, context, signal, genera
 }
 
 /** The name is written by the wardrobe itself, so the picture must stay without letters. */
+// Where the person is on a picture -------------------------------------------------
+
+export const GLANCE = [48, 72];
+/** The plain backdrop, poured in from the edges like with a magic wand: a warm wall or a sunset is not skin. */
+function backdropOf(pixels) {
+    const [w, h] = GLANCE, wall = new Uint8Array(w * h), queue = [];
+    const pour = at => { if (!wall[at]) { wall[at] = 1; queue.push(at); } };
+    for (let x = 0; x < w; x++) pour(x);
+    for (let y = 1; y < h >> 1; y++) { pour(y * w); pour(y * w + w - 1); }
+    while (queue.length) {
+        const from = queue.pop(), x = from % w;
+        for (const to of [x ? from - 1 : -1, x < w - 1 ? from + 1 : -1, from - w, from + w]) {
+            if (to < 0 || to >= w * h) continue;
+            if ([0, 1, 2].reduce((sum, c) => sum + Math.abs(pixels[from * 4 + c] - pixels[to * 4 + c]), 0) <= 10) pour(to);
+        }
+    }
+    return wall;
+}
+/** Skin of any depth. */
+function isSkin(r, g, b) {
+    const cb = 128 - .169 * r - .331 * g + .5 * b, cr = 128 + .5 * r - .419 * g - .081 * b;
+    return r > 80 && r > g && g > b - 10 && cb > 77 && cb < 128 && cr > 132 && cr < 175;
+}
+/** Finds the person on a picture shrunk to GLANCE, as a share of its width: 0 is the left edge, 1 the right one.
+ *  The face and the shoulders are looked for first; without any skin (a mannequin, clothes on a hanger) the most noticeable thing is. */
+export function personAt(pixels) {
+    const [w, h] = GLANCE, skin = new Float64Array(w), things = new Float64Array(w), wall = backdropOf(pixels);
+    let found = 0;
+    for (let y = 1; y < h * .4; y++) {
+        const at = (x, c) => pixels[(y * w + x) * 4 + c], usual = [0, 1, 2].map(c => Array.from({ length: w }, (_, x) => at(x, c)).sort((a, b) => a - b)[w >> 1]);
+        for (let x = 0; x < w; x++) {
+            if (!wall[y * w + x] && isSkin(at(x, 0), at(x, 1), at(x, 2))) { skin[x]++; found++; }
+            for (let c = 0; c < 3; c++) things[x] += Math.abs(at(x, c) - usual[c]);
+        }
+    }
+    const columns = found > w * h * .006 ? skin : things, wide = Math.round(w * (columns === skin ? .18 : .3));
+    let best = 0, focus = .5;
+    for (let from = 0; from + wide <= w; from++) {
+        let sum = 0, moment = 0;
+        for (let x = from; x < from + wide; x++) { sum += columns[x]; moment += columns[x] * (x + .5); }
+        // Of two equal places the one nearer to the middle is right more often.
+        const score = sum * (1 - .4 * Math.abs((from + wide / 2) / w - .5));
+        if (score > best) { best = score; focus = moment / sum / w; }
+    }
+    return focus;
+}
+const CARD = .72; // width to height of an open card
+/** object-position that turns a picture to the person. `wide`: the part of the card's width that the picture gets,
+ *  `at`: where in this part the person has to be, `ratio`: width to height of the picture. */
+export function facePlace(focus, ratio, wide = 1, at = .5) {
+    const share = CARD * wide / ratio;
+    return share >= 1 ? 50 : +(Math.min(1, Math.max(0, (focus - at * share) / (1 - share))) * 100).toFixed(1);
+}
+/** How far the picture of a closed card slides, in per cent of its width: the narrow slit has to show the person, not the wall. */
+export function slitSlide(focus, ratio) {
+    const share = CARD / ratio, x = share >= 1 ? focus : (focus - facePlace(focus, ratio) / 100 * (1 - share)) / share;
+    return +(Math.min(.38, Math.max(-.38, .5 - x)) * 100).toFixed(1);
+}
+
+// The card of a collection without a cover -------------------------------------------
+
+export const FACES = Object.freeze({
+    strips: ['Полосы', 'Все образы стоят рядом, до пяти.'],
+    fan: ['Веер', 'Один образ впереди, остальные выглядывают из-за него. Какой впереди, выбирают карандашом на коллекции.'],
+    ribbons: ['Ленты', 'Образы лежат полосами наискосок, до пяти.'],
+});
+/** The pictures in their order: the newest first, for the fan the chosen outfit before all. The same file is not shown twice. */
+export function facePictures(item, outfits, pictureOf, most = 5) {
+    const front = item.front && outfits.find(outfit => outfit.id === item.front && pictureOf(outfit));
+    return [...new Set((front ? [front, ...outfits] : outfits).map(pictureOf).filter(Boolean))].slice(0, most);
+}
+/** Diagonal ribbons in per cent of the card, and where a face at the usual height is inside each of them. */
+export function ribbons(count) {
+    const LEAN = 24, SEAM = .5, FACE = .3, step = (100 + LEAN) / count;
+    return Array.from({ length: count }, (_, n) => {
+        const from = n * step + SEAM, to = (n + 1) * step - SEAM, left = Math.max(0, from - LEAN), right = Math.min(100, to), width = right - left;
+        const at = x => +((x - left) / width * 100).toFixed(2) + '%', middle = (Math.max(0, from - LEAN * FACE) + Math.min(100, to - LEAN * FACE)) / 2;
+        return { left: +left.toFixed(2), width: +width.toFixed(2), at: +((middle - left) / width).toFixed(3), clip: `polygon(${at(from)} 0, ${at(to)} 0, ${at(to - LEAN)} 100%, ${at(from - LEAN)} 100%)` };
+    });
+}
+
 export function coverPrompt({ entry = null, mannequin = null, outfit, idea = '' }) {
     const subject = /^(?:girl|boy|cat|dog|other)$/i.test(String(entry?.subject || '').trim()) ? entry.subject.trim().toLowerCase() : '';
     const appearance = oneLine(entry?.base).replace(/[\s,]+$/, '');

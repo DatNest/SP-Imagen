@@ -94,6 +94,8 @@ export function normalizeCollection(raw, known = null) {
         // The cover before the last one: a drawing that came out worse must not cost the good one.
         before: path(raw.before),
         outfits: [...new Set(list(raw.outfits).filter(id => typeof id === 'string' && (!known || known.has(id))))],
+        // Whose picture stands in front of the fan. Empty: the newest one.
+        front: typeof raw.front === 'string' ? raw.front : '',
         wish: line(raw.wish), idea: line(raw.idea),
         // One simple backdrop for all pictures of these outfits, as typed and in English for the artist.
         backdrop: line(raw.backdrop), backdropEnglish: line(raw.backdropEnglish),
@@ -124,7 +126,7 @@ export function defaultCloset() {
         collections: [],
         favourites: {},
         // Pictures for the image service are opt-in: they cost input tokens and leave the computer.
-        options: { autoDescribe: true, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, tryNew: false, track: 'marker' },
+        options: { autoDescribe: true, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, tryNew: false, track: 'marker', face: 'strips' },
         vision: { mode: 'director', profileId: '', endpoint: '', approvedOrigin: '', apiKey: '', model: '', maxTokens: null },
         // Russian words of the story ("порван рукав") with their one English translation.
         words: {},
@@ -145,6 +147,8 @@ export function ensureCloset(state) {
     if (!['closet', 'chat', 'only'].includes(closet.options.priority)) closet.options.priority = 'closet';
     // How the condition of the clothes is followed: a hidden line of the model, the user's own info block, not at all.
     if (!['marker', 'chat', 'off'].includes(closet.options.track)) closet.options.track = 'marker';
+    // How a collection without a cover looks.
+    if (!['strips', 'fan', 'ribbons'].includes(closet.options.face)) closet.options.face = 'strips';
     for (const key of ['autoDescribe', 'tellModel']) closet.options[key] = closet.options[key] !== false;
     for (const key of ['sendPhotos', 'sendPortraits', 'tryNew']) closet.options[key] = closet.options[key] === true;
     closet.vision = { ...base.vision, ...(plain(closet.vision) ? closet.vision : {}) };

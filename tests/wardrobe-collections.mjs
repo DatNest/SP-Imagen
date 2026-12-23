@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ON_MANNEQUIN, backdropFor, backdropsFor, collectionOutfits, collectionsFor, ensureCloset, normalizeOutfit, outfitPicture, repairOutfits, tryOnPrompt } from '../wardrobe-closet.js';
-import { MANNEQUIN, backdropIdea, backdropInEnglish, cleanIdea, coverIdea, coverPrompt, grownOnly, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, plainIdea, randomOutfit, turnCover } from '../wardrobe-collections.js';
+import { FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, cleanIdea, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, personAt, plainIdea, randomOutfit, ribbons, slitSlide, turnCover } from '../wardrobe-collections.js';
 import { CODE_PROMPT_DEFAULTS, CODE_PROMPT_LABELS } from '../code-prompts.js';
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
@@ -144,6 +144,66 @@ test('The backdrop is invented by one request or typed by hand', async () => {
     assert.equal(await backdropIdea({ name: 'x', outfits, textApi: {}, generate: silent }), 'plain seamless backdrop in soft muted blue, soft studio light');
     await assert.rejects(backdropIdea({ name: 'x', wish: 'снег', outfits, textApi: {}, generate: silent }), /подключи текстовую модель/);
     await assert.rejects(backdropInEnglish({ text: 'снег', textApi: {}, generate: silent }), /впиши фон по-английски/);
+});
+
+test('A picture is turned to the person, wherever the person stands', () => {
+    const [w, h] = GLANCE;
+    // A plain picture: a wall, a head with shoulders at `x`, and optionally a bright window.
+    const scene = ({ x = null, skin = [236, 188, 160], wall = [90, 120, 150], window = null, body = null }) => {
+        const pixels = new Uint8ClampedArray(w * h * 4);
+        for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) {
+            const near = x !== null && Math.abs(px - x * w) < 4 && py > 8 && py < 22, dress = x !== null && Math.abs(px - x * w) < 7 && py >= 22;
+            const colour = near ? skin : dress ? body || [60, 60, 130] : window !== null && Math.abs(px - window * w) < 6 && py > 5 && py < 30 ? [250, 250, 240] : wall;
+            pixels.set([...colour, 255], (py * w + px) * 4);
+        }
+        return pixels;
+    };
+    for (const skin of [[250, 222, 205], [236, 188, 160], [176, 120, 88], [96, 60, 42]]) for (const x of [.15, .4, .5, .85])
+        assert.ok(Math.abs(personAt(scene({ x, skin, window: x < .5 ? .8 : .2 })) - x) < .06, skin + ' at ' + x);
+    assert.ok(Math.abs(personAt(scene({ x: .75, wall: [214, 160, 130], skin: [250, 222, 205] })) - .75) < .1, 'a wall of the colour of skin is not a person');
+    assert.ok(Math.abs(personAt(scene({ x: .25, skin: [235, 235, 235] })) - .25) < .1, 'a mannequin has no skin');
+    assert.ok(Math.abs(personAt(scene({})) - .5) < .5, 'an empty picture breaks nothing');
+
+    // The person has to get into the visible part from any place, and the picture never leaves its frame.
+    for (const focus of [0, .1, .5, .8, 1]) for (const wide of [1, .5, .33, .2]) for (const ratio of [2 / 3, 1, 1.5]) for (const at of [.3, .5, .7]) {
+        const place = facePlace(focus, ratio, wide, at) / 100, share = Math.min(1, .72 * wide / ratio), left = place * (1 - share);
+        assert.ok(place >= 0 && place <= 1); assert.ok(focus >= left - .001 && focus <= left + share + .001, [focus, wide, ratio, at].join());
+    }
+    assert.equal(facePlace(.9, 2 / 3), 50, 'a whole upright picture has nothing to turn');
+    // The slit of a closed card is 82 of 340 px: it stays on the picture, and the person is in it unless the picture ends there.
+    for (const focus of [0, .1, .3, .5, .75, 1]) for (const ratio of [2 / 3, 1, 1.5]) {
+        const share = Math.min(1, .72 / ratio), x = (focus - facePlace(focus, ratio) / 100 * (1 - share)) / share, slit = .5 - slitSlide(focus, ratio) / 100;
+        assert.ok(slit - .1206 >= -.001 && slit + .1206 <= 1.001, 'no empty edge'); assert.ok(Math.abs(x - slit) <= .1206, [focus, ratio].join());
+    }
+});
+
+test('The player chooses how a collection without a cover looks', () => {
+    assert.deepEqual(Object.keys(FACES), ['strips', 'fan', 'ribbons']);
+    assert.equal(ensureCloset({}).options.face, 'strips');
+    for (const face of Object.keys(FACES)) assert.equal(ensureCloset({ closet: { options: { face } } }).options.face, face, 'the choice is saved');
+    for (const face of ['', 'toString', null, 7]) assert.equal(ensureCloset({ closet: { options: { face } } }).options.face, 'strips');
+    const view = read('wardrobe-window.js'), show = read('wardrobe-show.js'), css = read('style.css');
+    assert.match(view, /closet\(\)\.options = \{[^}]*track: track\.value, face \}/, 'saving the settings keeps the look');
+    for (const face of Object.keys(FACES)) assert.ok(css.includes('[data-face=' + face + '] > i'), face);
+
+    const outfits = ['new', 'mid', 'bare', 'old'].map(id => ({ id })), src = outfit => outfit.id === 'bare' ? '' : outfit.id === 'old' ? 'mid.png' : outfit.id + '.png';
+    assert.deepEqual(facePictures({}, outfits, src), ['new.png', 'mid.png'], 'the same file is not shown twice');
+    assert.deepEqual(facePictures({ front: 'mid' }, outfits, src), ['mid.png', 'new.png']);
+    for (const front of ['bare', 'taken out', '']) assert.equal(facePictures({ front }, outfits, src)[0], 'new.png');
+    assert.deepEqual(facePictures({ front: 'mid' }, outfits, src, 1), ['mid.png']); assert.deepEqual(facePictures({}, [], src), []);
+    const closet = repairOutfits(ensureCloset({ closet: { outfits: [{ id: 'a' }], collections: [{ id: 'c', outfits: ['a'], front: 'a' }, { id: 'd', front: 5 }] } }));
+    assert.deepEqual(closet.collections.map(item => item.front), ['a', ''], 'the outfit in front is saved');
+
+    for (const n of [2, 3, 4, 5]) {
+        const list = ribbons(n);
+        // The corners of the card on the card itself: every ribbon starts where the last one ended, from edge to edge.
+        const on = list.map(x => x.clip.match(/-?[\d.]+(?=% (?:0|100%))/g).map(p => x.left + p * x.width / 100));
+        assert.ok(on[0][0] <= 1 && on[0][3] <= 0 && on.at(-1)[1] >= 100 && on.at(-1)[2] >= 99, 'no empty corner');
+        on.slice(1).forEach((x, i) => { assert.ok(Math.abs(x[0] - on[i][1] - 1) < .05); assert.ok(Math.abs(x[3] - on[i][2] - 1) < .05); });
+        assert.ok(list.every(x => x.left >= 0 && x.left + x.width <= 100.01 && x.at > 0 && x.at < 1));
+    }
+    assert.match(show, /cover\.addEventListener\('error', own/, 'a lost cover gives way to the pictures');
+    for (const gone of ['spw-fan', 'spw-patch', 'spw-zip']) { assert.ok(!show.includes(gone), gone); assert.ok(!css.includes(gone), gone); }
 });
 
 test('Collections cost nothing without a second click and never delete clothes', () => {

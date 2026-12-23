@@ -11,7 +11,7 @@ import { importedOutfits, roughPieces } from './wardrobe-import.js';
 import { normalizeCharacterName } from './character-identity.js';
 import { CODE_PROMPT_DEFAULTS, resolveCodePrompt } from './code-prompts.js';
 import { isTokenLimit } from './text-api.js';
-import { randomOutfit } from './wardrobe-collections.js';
+import { FACES, randomOutfit } from './wardrobe-collections.js';
 import { createShow } from './wardrobe-show.js';
 
 const ICONS = {
@@ -1239,6 +1239,22 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         };
         track.addEventListener('change', explain); tell.addEventListener('change', explain); explain();
 
+        const looks = el('fieldset', '', '', body); el('legend', '', 'Коллекции без обложки', looks);
+        el('p', 'spw-hint', 'Пока у коллекции нет своей обложки, карточка собирается из картинок её образов.', looks);
+        const lookRow = el('div', 'spw-looks', '', looks), lookNote = el('p', 'spw-hint', '', looks);
+        lookNote.setAttribute('role', 'status');
+        let face = closet().options.face;
+        for (const [value, [label, note]] of Object.entries(FACES)) {
+            const holder = el('label', 'spw-look', '', lookRow), pick = el('input', '', '', holder);
+            pick.type = 'radio'; pick.name = 'spw-look'; pick.value = value; pick.checked = value === face; pick.dataset.key = 'look-' + value;
+            show.sampleFace(el('span', 'spw-look-card', '', holder), value); el('span', '', label, holder);
+            pick.addEventListener('change', () => { if (pick.checked) { face = value; lookNote.textContent = note; reveal(); } });
+        }
+        lookNote.textContent = FACES[face][1];
+        // The row slides sideways on a phone: the chosen look must not stay behind the edge.
+        const reveal = () => { const chosen = lookRow.querySelector('input:checked')?.parentElement; if (chosen) lookRow.scrollLeft = chosen.offsetLeft - lookRow.offsetLeft - (lookRow.clientWidth - chosen.offsetWidth) / 2; };
+        requestAnimationFrame(reveal);
+
         const other = el('fieldset', '', '', body); el('legend', '', 'Другие расширения', other);
         const rails = foreignRails(), left = foreignLeft(rails);
         el('p', 'spw-hint', !rails.length ? 'Наряды из SillyWardrobe (Nya-Imagen) и SLAY Images можно забрать сюда. Сейчас в этой Таверне их нет.'
@@ -1263,7 +1279,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             const prompts = getState().codePrompts ??= {}, before = prompts.wardrobe_photo || '';
             if (ownPrompt()) prompts.wardrobe_photo = ownPrompt(); else delete prompts.wardrobe_photo;
             if ((prompts.wardrobe_photo || '') !== before) say('Промпт сохранён. Он действует на новые фото. Старый образ можно описать заново: карандаш, потом «Посмотреть на фото заново».');
-            closet().options = { autoDescribe: auto.checked, tellModel: tell.checked, priority: closet().options.priority, sendPhotos: photos.checked, sendPortraits: portraits.checked, tryNew: closet().options.tryNew, track: track.value };
+            closet().options = { autoDescribe: auto.checked, tellModel: tell.checked, priority: closet().options.priority, sendPhotos: photos.checked, sendPortraits: portraits.checked, tryNew: closet().options.tryNew, track: track.value, face };
             saveState(); onWornChange(); close();
         }, { className: 'is-main' });
     }

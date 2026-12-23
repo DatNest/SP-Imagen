@@ -3,7 +3,10 @@
 // the jobs and the hangers come from wardrobe-window.js through `kit`.
 import { untilStopped } from './operation-timeout.js';
 import { MAX_COLLECTIONS, NEW_COLLECTION, ON_MANNEQUIN, backdropFor, backdropsFor, closetId, collectionOutfits, collectionsFor, needsEnglish, normalizeCollection, outfitPicture, outfitsFor, ownsOutfit } from './wardrobe-closet.js';
-import { COLOURS, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, grownOnly, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, randomOutfit, turnCover } from './wardrobe-collections.js';
+import { COLOURS, FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, personAt, randomOutfit, ribbons, slitSlide, turnCover } from './wardrobe-collections.js';
+
+// wall, hair, dress, skin
+const SAMPLE = [['#7fa3bd', '#efe9e2', '#dcecf5', '#f0cdb8'], ['#4a3a63', '#6d2740', '#a32a45', '#e2b190'], ['#8ea67d', '#53382a', '#3f6a45', '#c98f68'], ['#d9a9b6', '#2c2023', '#e06f92', '#f1cfb9'], ['#b98a5a', '#1f1a1c', '#e8c35c', '#8a5a40']];
 
 // The figure of the preview ---------------------------------------------------
 
@@ -48,6 +51,7 @@ export function mannequinFigure(raw) {
 
 export function createShow(kit) {
     const { el, control, icon, askTwice, plural, picture, tag, busyNote, shell, theme, closet, find, say, jobs } = kit;
+    const places = new Map(); // file → { focus, ratio }: where the person is on it
     // Where the user is on the "Коллекции" tab.
     let bag = '', inside = '', picking = false, colour = '', needle = '', scrolled = 0;
 
@@ -176,15 +180,73 @@ export function createShow(kit) {
         say('Готово: «' + outfit.name + '» на манекене.');
     });
 
-    // Garment bags ------------------------------------------------------------
+    // Covers on the rail --------------------------------------------------------
 
-    /** The inside of a bag: the cover, or the first photos until there is one. */
-    function paintFace(parent, item, who) {
-        if (item.cover) { picture(parent, item.cover); return; }
-        const photos = outfitsOf(item, who).map(outfit => outfitPicture(outfit, who)).filter(Boolean).slice(0, 3);
-        const fan = el('span', 'spw-fan', '', parent);
-        if (!photos.length) fan.append(icon('hanger'));
-        for (const src of photos) picture(el('i', '', '', fan), src);
+    /** Turns a picture to the person. Every file is looked at once, on a copy of 48 by 72 points; nothing leaves the browser.
+     *  `art` is given for the picture that fills the card: its slit follows the person too. */
+    function aim(image, src, { wide = 1, at = .5, art = null } = {}) {
+        const turn = () => {
+            // A known file is turned before it loads, so that nothing moves when the window is drawn again.
+            if (!places.has(src)) {
+                if (!image.naturalWidth) return;
+                const ratio = image.naturalWidth / image.naturalHeight; let focus = .5;
+                try {
+                    const canvas = document.createElement('canvas'), pen = canvas.getContext('2d', { willReadFrequently: true });
+                    [canvas.width, canvas.height] = GLANCE;
+                    pen.fillStyle = '#808080'; pen.fillRect(0, 0, ...GLANCE); pen.drawImage(image, 0, 0, ...GLANCE);
+                    focus = personAt(pen.getImageData(0, 0, ...GLANCE).data);
+                } catch { /* the middle will do */ }
+                places.set(src, { focus, ratio });
+            }
+            const { focus, ratio } = places.get(src);
+            image.style.objectPosition = facePlace(focus, ratio, wide, at) + '% 20%';
+            art?.style.setProperty('--slide', slitSlide(focus, ratio) + '%');
+        };
+        turn();
+        image.addEventListener('load', turn, { once: true });
+    }
+    /** Lays the pictures out: one fills the card, several make the look that the player has chosen. */
+    function lay(art, photos, look, broken) {
+        const several = photos.length > 1, cuts = several && look === 'ribbons' ? ribbons(photos.length) : [];
+        art.replaceChildren(); art.classList.toggle('is-bare', !photos.length);
+        if (several) art.dataset.face = look; else delete art.dataset.face;
+        // With an even number of parts the slit of a closed card would show a seam: it moves to the middle of a part.
+        art.style.setProperty('--slide', several && look !== 'fan' && photos.length % 2 === 0 ? 50 / photos.length + '%' : '0%');
+        if (!photos.length) art.append(icon('hanger'));
+        if (several && look === 'fan') picture(el('b', 'spw-haze', '', art), photos[0]);
+        // The front picture of the fan is the last one on the page: it lies above the others.
+        for (const [n, src] of (several && look === 'fan' ? [...photos].reverse() : photos).entries()) {
+            const part = several ? el('i', '', '', art) : art, image = picture(part, src), cut = cuts[n];
+            if (cut) Object.assign(part.style, { left: cut.left + '%', width: cut.width + '%', clipPath: cut.clip });
+            aim(image, src, cut ? { wide: cut.width / 100, at: cut.at } : several && look === 'strips' ? { wide: 1 / photos.length } : { art: src === photos[0] ? art : null });
+            image.addEventListener('error', () => broken(src), { once: true });
+        }
+    }
+    /** The cover fills the whole card. Until there is one, the outfits do. A lost file gives way to the next picture. */
+    function paintFace(parent, item, who, most) {
+        const art = el('span', 'spw-art', '', parent), lost = new Set();
+        const own = () => {
+            const look = closet().options.face, pictureOf = outfit => { const src = outfitPicture(outfit, who); return lost.has(src) ? '' : src; };
+            lay(art, facePictures(look === 'fan' ? item : {}, outfitsOf(item, who), pictureOf, most), look, src => { lost.add(src); own(); });
+        };
+        if (!item.cover) { own(); return; }
+        const cover = picture(art, item.cover);
+        aim(cover, item.cover, { art }); cover.addEventListener('error', own, { once: true });
+    }
+    /** A small card with drawn figures, to choose a look in the settings. */
+    function sampleFace(parent, look) {
+        const figure = ([wall, hair, dress, skin]) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="120"><rect width="80" height="120" fill="${wall}"/><path d="M24 40a16 18 0 0 1 32 0v34H24z" fill="${hair}"/><path d="M36 50h8v12h-8z" fill="${skin}"/><ellipse cx="40" cy="41" rx="10" ry="12" fill="${skin}"/><path d="M30 38q10-9 20 0v-7H30z" fill="${hair}"/><path d="M27 60h26l-5 24 14 36H18l14-36z" fill="${dress}"/></svg>`);
+        lay(el('span', 'spw-art', '', parent), SAMPLE.map(figure), look, () => {});
+    }
+    function entitle(title, name) {
+        title.textContent = title.title = name;
+        title.dataset.size = name.length > 26 ? 'small' : name.length > 12 ? 'middle' : 'large';
+    }
+    /** The title right on the cover, as on a magazine. Long names get smaller letters. */
+    function headline(parent, name, note) {
+        const box = el('div', 'spw-headline', '', parent), title = el('h3', '', '', box);
+        entitle(title, name);
+        return el('small', '', note, box);
     }
     function dice(parent, who, outfits, options = {}) {
         const node = control(parent, options.label || 'Надеть случайный', () => kit.wearRandom(who, outfits()), { glyph: 'dice', key: 'dice', ...options });
@@ -197,7 +259,7 @@ export function createShow(kit) {
             const empty = el('div', 'spw-bags-empty', '', side);
             const hook = el('span', 'spw-hook', '', empty); hook.append(icon('hanger'));
             el('strong', '', 'Собери первую коллекцию', empty);
-            el('p', '', 'Это чехол для нарядов: «Зима», «Академия», «Бал». У коллекции есть обложка, а случайный образ из неё надевается одной кнопкой.', empty);
+            el('p', '', 'Это подборка нарядов: «Зима», «Академия», «Бал». У коллекции есть обложка, а случайный образ из неё надевается одной кнопкой.', empty);
             control(empty, 'Новая коллекция', () => begin(who), { glyph: 'plus', className: 'is-main', key: 'bag-new' });
             return;
         }
@@ -221,14 +283,12 @@ export function createShow(kit) {
             face.type = 'button'; face.dataset.key = 'bag-' + item.id;
             face.setAttribute('aria-label', 'Коллекция «' + item.name + '», ' + count(outfits.length));
             paintFace(face, item, who);
-            el('span', 'spw-zip', '', face).setAttribute('aria-hidden', 'true');
             const side = el('span', 'spw-bag-side', '', face); el('b', '', item.name, side); el('small', '', String(outfits.length), side);
-            const more = el('div', 'spw-bag-more', '', cloth), name = el('div', 'spw-patch', '', more);
-            el('h3', '', item.name, name); el('small', '', count(outfits.length) + (item.owner ? '' : ' · общая'), name);
-            const acts = el('div', 'spw-actions', '', more);
-            control(acts, 'Открыть', () => enter(item.id), { className: 'is-main', key: 'bag-open-' + item.id });
-            dice(acts, who, () => outfits, { iconOnly: true, label: 'Надеть случайный образ из «' + item.name + '»', title: 'Надеть случайный', key: 'bag-dice-' + item.id });
-            control(acts, 'Изменить коллекцию «' + item.name + '»', () => openCollection(item.id, who), { glyph: 'pencil', iconOnly: true, title: 'Название и обложка', key: 'bag-edit-' + item.id });
+            const more = el('div', 'spw-bag-more', '', cloth);
+            headline(more, item.name, count(outfits.length) + (item.owner ? '' : ' · общая')).append(icon('back'));
+            // The picture itself opens the collection; the two other actions keep to the corners.
+            dice(more, who, () => outfits, { iconOnly: true, label: 'Надеть случайный образ из «' + item.name + '»', title: 'Надеть случайный', key: 'bag-dice-' + item.id });
+            control(more, 'Изменить коллекцию «' + item.name + '»', () => openCollection(item.id, who), { glyph: 'pencil', iconOnly: true, title: 'Название и обложка', key: 'bag-edit-' + item.id });
             busyNote(cloth, item.id);
             face.addEventListener('click', () => bag === item.id ? enter(item.id) : pull(item.id));
             nodes.set(item.id, { node, face, more });
@@ -259,7 +319,7 @@ export function createShow(kit) {
         control(head, 'Все коллекции', leave, { glyph: 'back', iconOnly: true, key: 'shelf-back' });
         const cover = el('button', 'spw-shelf-cover', '', head);
         cover.type = 'button'; cover.dataset.key = 'shelf-cover'; cover.title = 'Название и обложка'; cover.setAttribute('aria-label', 'Название и обложка');
-        paintFace(cover, item, who);
+        paintFace(cover, item, who, closet().options.face === 'fan' ? 1 : 3);
         cover.addEventListener('click', () => openCollection(item.id, who));
         const copy = el('div', 'spw-shelf-copy', '', head), note = jobs.get(item.id);
         el('h3', '', item.name, copy); el('small', '', note ? note.label : count(outfits.length) + (item.owner ? '' : ' · общая'), copy);
@@ -421,7 +481,7 @@ export function createShow(kit) {
             const next = name.value.replace(/\s+/g, ' ').trim();
             if (next && next !== item.name) { item.name = next; item.idea = ''; settled = true; kit.saveState(); noScene(); }
         };
-        name.addEventListener('input', () => { const title = left.querySelector('.spw-patch h3'); if (title) title.textContent = name.value.trim() || NEW_COLLECTION; });
+        name.addEventListener('input', () => { const title = left.querySelector('.spw-headline h3'); if (title) entitle(title, name.value.trim() || NEW_COLLECTION); });
         name.addEventListener('change', commit);
         name.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); name.blur(); } });
         owner.addEventListener('change', () => { const item = get(id), next = roster.find(row => row.key === owner.value); item.owner = next?.key || ''; item.ownerName = next?.name || ''; settled = true; kit.saveState();
@@ -471,13 +531,26 @@ export function createShow(kit) {
             left.replaceChildren(); setup.replaceChildren(); scene.replaceChildren(); scene.style.minHeight = ''; go.replaceChildren();
             const stage = el('div', 'spw-bag is-open is-still', '', left), cloth = el('div', 'spw-bag-cloth', '', stage), face = el('div', 'spw-bag-face', '', cloth);
             paintFace(face, item, who);
-            const patch = el('div', 'spw-patch', '', el('div', 'spw-bag-more', '', cloth));
-            el('h3', '', name.value.trim() || NEW_COLLECTION, patch); el('small', '', count(outfitsOf(item, who).length), patch);
+            headline(el('div', 'spw-bag-more', '', cloth), name.value.trim() || NEW_COLLECTION, count(outfitsOf(item, who).length));
             busyNote(cloth, id);
             const acts = el('div', 'spw-actions', '', left);
             control(acts, item.cover ? 'Другая картинка' : 'Своя картинка', () => kit.pickFiles({}, ([file]) => child.file(file)), { glyph: 'camera', key: 'col-file', title: 'Можно перетащить сюда или вставить Ctrl+V' }).disabled = busy;
             if (item.before) control(acts, 'Вернуть прежнюю', () => { const live = get(id); [live.cover, live.before] = [live.before, live.cover]; kit.save(); }, { className: 'is-quiet', key: 'col-before' }).disabled = busy;
             else if (item.cover) control(acts, 'Убрать', () => { const live = get(id); live.before = live.cover; live.cover = ''; kit.save(); }, { className: 'is-quiet', key: 'col-none' }).disabled = busy;
+
+            const seen = item.cover ? [] : outfitsOf(item, who).filter(outfit => outfitPicture(outfit, who));
+            if (seen.length > 1 && closet().options.face === 'fan') {
+                const strip = el('div', 'spw-choice', '', left); el('span', '', 'Какой образ впереди', strip);
+                const row = el('div', 'spw-strip-row', '', strip); row.dataset.scroll = 'front'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Какой образ впереди');
+                const front = seen.find(outfit => outfit.id === item.front) || seen[0];
+                for (const outfit of seen) {
+                    const chip = el('button', 'spw-mini', '', row); chip.type = 'button'; chip.dataset.key = 'col-front-' + outfit.id; chip.title = outfit.name;
+                    chip.setAttribute('aria-pressed', String(outfit === front));
+                    picture(el('span', 'spw-photo', '', chip), outfitPicture(outfit, who)); el('span', '', outfit.name, chip);
+                    chip.addEventListener('click', () => { const live = get(id); if (!live) return; live.front = outfit.id; settled = true; kit.save(); });
+                }
+            }
+            if (seen.length > 1) el('p', 'spw-hint', 'Обложки пока нет, карточка собрана из образов. Вид «' + FACES[closet().options.face][0] + '» меняется в настройках гардероба.', left);
 
             const outfits = outfitsOf(item, who).filter(outfit => outfit.pieces.length);
             if (!outfits.length) {
@@ -573,7 +646,7 @@ export function createShow(kit) {
     }
 
     return {
-        openMannequin, openCollection, backdropWords, drawBackdrop,
+        openMannequin, openCollection, backdropWords, drawBackdrop, sampleFace,
         opened: () => inside,
         /** New photos hung while a collection is open belong to it. */
         adopt: (outfit, id) => { const item = id && get(id); if (item && !item.outfits.includes(outfit.id)) item.outfits.push(outfit.id); },
