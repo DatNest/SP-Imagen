@@ -1,6 +1,7 @@
 // Collections of the photo wardrobe: garment bags on the rail, the page of a collection,
 // its cover, and the mannequin. The rules are in wardrobe-collections.js; the window itself,
 // the jobs and the hangers come from wardrobe-window.js through `kit`.
+import { untilStopped } from './operation-timeout.js';
 import { MAX_COLLECTIONS, NEW_COLLECTION, ON_MANNEQUIN, backdropFor, backdropsFor, closetId, collectionOutfits, collectionsFor, needsEnglish, normalizeCollection, outfitPicture, outfitsFor, ownsOutfit } from './wardrobe-closet.js';
 import { COLOURS, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, grownOnly, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, randomOutfit, turnCover } from './wardrobe-collections.js';
 
@@ -92,7 +93,7 @@ export function createShow(kit) {
         if (item.backdropEnglish) return item.backdropEnglish;
         const key = id + '|' + backdrop, stopped = () => { if (signal?.aborted) throw new Error('Остановлено'); };
         // Another picture is already translating these words: two answers would give two different walls.
-        while (translating.has(key)) { await translating.get(key).catch(() => {}); stopped(); }
+        while (translating.has(key)) { await untilStopped(translating.get(key), signal).catch(() => {}); stopped(); }
         const ready = get(id);
         if (ready?.backdrop === backdrop && ready.backdropEnglish) return ready.backdropEnglish;
         const request = backdropInEnglish({ text: backdrop, textApi: kit.textApi(), context: kit.context(), signal });
@@ -247,7 +248,7 @@ export function createShow(kit) {
         bag = item.id; scrolled = 0;
         openCollection(item.id, who, true);
     }
-    function enter(id) { inside = id; picking = !get(id)?.outfits.length; colour = ''; needle = ''; kit.render(); kit.focus('shelf-back'); }
+    function enter(id) { inside = id; picking = false; colour = ''; needle = ''; kit.render(); kit.focus('shelf-back'); }
     function leave() { const id = inside; inside = ''; picking = false; kit.render(); kit.focus('bag-' + id); }
 
     // The page of a collection --------------------------------------------------
@@ -274,6 +275,16 @@ export function createShow(kit) {
         dice(acts, who, shown, { className: 'is-main', key: 'shelf-dice', title: 'Надеть случайный образ из тех, что видны ниже' });
         control(acts, 'Изменить коллекцию', () => openCollection(item.id, who), { glyph: 'pencil', iconOnly: true, title: 'Название и обложка', key: 'shelf-edit' });
 
+        if (who?.inLibrary) {
+            const on = closet().options.tryNew, flip = el('button', 'spw-send spw-try-new', '', side);
+            flip.type = 'button'; flip.dataset.key = 'shelf-try'; flip.setAttribute('role', 'switch'); flip.setAttribute('aria-checked', String(on));
+            el('span', 'spw-send-print', '', flip).append(icon('brush'));
+            const note = el('span', 'spw-send-copy', '', flip);
+            el('strong', '', 'Сразу примерять новые фото', note);
+            el('small', '', (item.backdrop ? 'На фоне коллекции: ' + item.backdrop : 'На обычном фоне, свой задаётся карандашом') + '. Каждое фото: одна картинка и описание вещей', note);
+            el('span', 'spw-send-knob', '', flip).setAttribute('aria-hidden', 'true');
+            flip.addEventListener('click', () => { const { options } = closet(); options.tryNew = !options.tryNew; kit.saveState(); kit.render(); });
+        }
         const rail = el('div', 'spw-rail');
         if (outfits.length > 3 && present.length > 1 || outfits.length > 7 || needle || colour) {
             const bar = el('div', 'spw-bar', '', side), dots = el('div', 'spw-chips spw-dots', '', bar);
@@ -287,13 +298,16 @@ export function createShow(kit) {
         side.append(rail);
         const fill = () => {
             rail.replaceChildren();
-            const add = el('div', 'spw-card spw-add', '', rail), choose = el('button', 'spw-hang', '', add);
-            choose.type = 'button'; choose.dataset.key = 'shelf-pick';
-            el('span', 'spw-hook', '', choose).append(icon('hanger'));
-            const pocket = el('span', 'spw-photo', '', choose); pocket.append(icon('plus'));
-            el('strong', '', 'Добавить образы', pocket); el('small', '', 'Из гардероба или убрать лишние', pocket);
-            choose.addEventListener('click', () => { picking = true; needle = ''; kit.render(); kit.focus('shelf-done'); });
-            control(el('div', 'spw-label', '', add), 'Новое фото', () => kit.pickFiles({ multiple: true }, files => kit.addPhotos(files, who)), { glyph: 'camera', className: 'is-quiet', key: 'shelf-photo' });
+            const add = el('div', 'spw-card spw-add', '', rail), photo = el('button', 'spw-hang', '', add);
+            photo.type = 'button'; photo.dataset.key = 'shelf-photo';
+            el('span', 'spw-hook', '', photo).append(icon('hanger'));
+            const pocket = el('span', 'spw-photo', '', photo); pocket.append(icon('camera'));
+            el('strong', '', 'Повесить фото', pocket); el('small', '', 'Сразу в эту коллекцию, можно несколько', pocket);
+            el('small', 'spw-mouse', 'Перетащи сюда или вставь Ctrl+V', pocket);
+            photo.addEventListener('click', () => kit.pickFiles({ multiple: true }, files => kit.addPhotos(files, who)));
+            const more = el('div', 'spw-add-more', '', add);
+            control(more, 'Описать словами', () => kit.addWords(who, item.id), { glyph: 'plus', className: 'is-quiet', key: 'shelf-words' });
+            control(more, 'Из гардероба', () => { picking = true; needle = ''; kit.render(); kit.focus('shelf-done'); }, { glyph: 'hanger', className: 'is-quiet', key: 'shelf-pick', title: 'Добавить готовые образы или убрать лишние' });
             const list = shown();
             kit.drawCards(rail, who, list);
             if (!list.length && outfits.length) el('p', 'spw-hint spw-nothing', 'Ничего не нашлось.', rail);
@@ -388,7 +402,7 @@ export function createShow(kit) {
 
         // The fields are made once: a job that ends must not redraw them under the user's hands.
         const top = el('div', 'spw-two', '', right);
-        const name = field(top, 'Название', el('input'), 'col-name'); name.type = 'text'; name.maxLength = 60; name.placeholder = 'Например: Зимняя сказка'; name.value = fresh ? '' : get(id).name;
+        const name = field(top, 'Название', el('input'), 'col-name'); name.type = 'text'; name.placeholder = 'Например: Зимняя сказка'; name.value = fresh ? '' : get(id).name;
         const owner = field(top, 'Чья коллекция', el('select'), 'col-owner'), roster = kit.view().roster || [];
         for (const [key, text] of [['', 'Общая, для всех'], ...roster.map(item => [item.key, item.name])]) el('option', '', text, owner).value = key;
         owner.value = roster.find(item => ownsOutfit(item, get(id)))?.key || '';
@@ -418,7 +432,7 @@ export function createShow(kit) {
         const paper = el('section', 'spw-draw', '', right);
         el('h3', '', 'Нарисовать обложку', paper);
         const setup = el('div', 'spw-draw-set', '', paper);
-        const wish = field(paper, 'Пожелание (необязательно)', el('input'), 'col-wish'); wish.type = 'text'; wish.maxLength = 400; wish.placeholder = 'Например: заснеженный лес и золотой свет'; wish.value = get(id).wish;
+        const wish = field(paper, 'Пожелание (необязательно)', el('input'), 'col-wish'); wish.type = 'text'; wish.placeholder = 'Например: заснеженный лес и золотой свет'; wish.value = get(id).wish;
         const keepWish = () => { const item = get(id), next = wish.value.replace(/\s+/g, ' ').trim(); if (item && next !== item.wish) { item.wish = next; item.idea = ''; kit.saveState(); noScene(); } };
         wish.addEventListener('change', keepWish);
         const scene = el('div', 'spw-scene', '', paper), go = el('div', 'spw-draw-go', '', paper);
@@ -427,7 +441,7 @@ export function createShow(kit) {
         const wall = el('section', 'spw-draw spw-wall', '', right);
         el('h3', '', 'Общий фон для нарядов', wall);
         const behind = field(wall, 'Какой фон', el('input'), 'col-behind', 'Встанет за нарядами коллекции в «Примерить» и «На манекене». Пусто — обычный фон. По-русски можно: переведётся один раз.');
-        behind.type = 'text'; behind.maxLength = 300; behind.placeholder = 'Например: бледно-голубой, лёгкий снег'; behind.value = get(id).backdrop;
+        behind.type = 'text'; behind.placeholder = 'Например: бледно-голубой, лёгкий снег'; behind.value = get(id).backdrop;
         let asked = '', made = '', typed = false;
         behind.addEventListener('input', () => { typed = true; });
         const keepBehind = () => { if (!typed) return; typed = false; const item = get(id), next = behind.value.replace(/\s+/g, ' ').trim(); if (item && next !== item.backdrop) { item.backdrop = next; item.backdropEnglish = ''; settled = true; kit.saveState(); } };
@@ -506,7 +520,7 @@ export function createShow(kit) {
 
         const foot = el('div', 'spw-actions spw-foot', '', right);
         askTwice(control(foot, 'Удалить коллекцию', () => {}, { className: 'is-danger', key: 'col-delete', title: 'Наряды останутся' }), 'Удалить? Наряды останутся', () => { settled = true; void remove(id); close(); });
-        control(foot, fresh ? 'Дальше: выбрать образы' : 'Готово', () => { settled = true; close(); }, { className: 'is-main', key: 'col-done' });
+        control(foot, fresh ? 'Дальше: добавить образы' : 'Готово', () => { settled = true; close(); }, { className: 'is-main', key: 'col-done' });
         child.leave = () => { commit(); keepWish(); keepBehind(); };
         void closed.then(() => {
             const item = get(id);

@@ -2,9 +2,10 @@ import { validateLibraryVersions } from './library-versions.js';
 // Portable single-record format. Local IDs and organizer data are deliberately excluded.
 import { safeLibraryId, cloneLibrary } from './shared-data.js';
 import { versionAppearance, versionEntries } from './library-versions.js';
+import { keepPhotos, withoutPhotos } from './library-photo.js';
+import { normalizeCharacterName } from './character-identity.js';
 
 export const ENTRY_FORMAT='sp-imagen-library-entry';
-export const ENTRY_MAX_BYTES=2*1024*1024;
 const groups=['personas','characters'];
 const isObject=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const own=(o,k)=>Object.hasOwn(o,k);
@@ -58,17 +59,16 @@ export function validateEntryData(entry){
 export function createEntryExport(group,entry){
  if(!groups.includes(group))throw Error('Неизвестный тип карточки.');
  validateEntryData(entry);
- const value={format:ENTRY_FORMAT,version:1,entryType:group==='personas'?'persona':'character',entry:cloneLibrary(entry)};
- if(new TextEncoder().encode(JSON.stringify(value,null,2)).length>ENTRY_MAX_BYTES)throw Error('Карточка больше 2 МБ.');
+ const value={format:ENTRY_FORMAT,version:1,entryType:group==='personas'?'persona':'character',entry:cloneLibrary(withoutPhotos(entry))};
  return value;
 }
 export function parseEntryImport(raw){
- if(typeof raw!=='string'||new TextEncoder().encode(raw).length>ENTRY_MAX_BYTES)throw Error('Нужен JSON карточки не больше 2 МБ.');
+ if(typeof raw!=='string')throw Error('Нужен JSON карточки.');
  let value;try{value=JSON.parse(raw.replace(/^\uFEFF/,''));}catch{throw Error('Некорректный JSON карточки.');}
  if(!isObject(value)||value.format!==ENTRY_FORMAT||value.version!==1||!['persona','character'].includes(value.entryType))throw Error('Выбери JSON одной карточки SP Imagen, а не файл всей библиотеки.');
  checkTree(value);
  validateEntryData(value.entry);
- return {group:value.entryType==='persona'?'personas':'characters',entry:cloneLibrary(value.entry)};
+ return {group:value.entryType==='persona'?'personas':'characters',entry:cloneLibrary(withoutPhotos(value.entry))};
 }
 // The only mutation is the final assignment. No automatic name matching,
 // remapping of internal tag IDs, migration, or modification of organizer data.
@@ -89,7 +89,7 @@ export function applyEntryImport(draft,parsed,{targetId=null,newId=null,asVersio
  if(asVersion){
   const record=draft[group][id];
   const label=typeof versionLabel==='string'?versionLabel.trim():'';
-  if(!label||label.length>120)throw Error('Укажи название альтернативной версии (до 120 символов).');
+  if(!label)throw Error('Укажи название альтернативной версии.');
   if(typeof versionId!=='string'||!/^[a-z][a-z0-9_]*$/.test(versionId)||['main','constructor','prototype','__proto__'].includes(versionId))throw Error('Некорректный ID новой версии.');
   if(own(record.versions||{},versionId))throw Error('Версия с таким ID уже существует.');
   const normalized=name=>String(name||'').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
@@ -100,6 +100,9 @@ export function applyEntryImport(draft,parsed,{targetId=null,newId=null,asVersio
   draft[group][id]=next;
   return {group,id,versionId};
  }
+ // Somebody else's looks must not come with the face of the old card.
+ const before=draft[group][id];
+ if(before&&normalizeCharacterName(before.name)===normalizeCharacterName(entry.name))keepPhotos(before,entry);
  draft[group][id]=entry;
  return {group,id};
 }

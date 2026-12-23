@@ -1,4 +1,5 @@
 // A version is a complete independent appearance, never a shallow patch.
+import { withoutPhotos } from './library-photo.js';
 export const LIBRARY_VERSION_KEY='sp_imagen_library_versions';
 const identityKeys=['name','aliases','promptName','subject'];
 const own=(o,k)=>Object.hasOwn(o,k);
@@ -41,7 +42,7 @@ export function validateLibraryVersions(record,validateEntry){
  if(!own(record,'versions'))return;
  if(!plain(record.versions))throw Error('Некорректный список версий внешности.');
  for(const [id,v] of Object.entries(record.versions)){
-  if(!safeId(id)||!plain(v)||typeof v.label!=='string'||!v.label.trim()||v.label.length>120||!plain(v.appearance))throw Error('Некорректная версия внешности: '+id);
+  if(!safeId(id)||!plain(v)||typeof v.label!=='string'||!v.label.trim()||!plain(v.appearance))throw Error('Некорректная версия внешности: '+id);
   if(['versions',...identityKeys,'__proto__','prototype','constructor'].some(k=>own(v.appearance,k)))throw Error('Версия не может переопределять общую личность.');
   validateEntry(resolveLibraryEntry(record,id));
  }
@@ -79,7 +80,7 @@ export function libraryVersionSignature(data,ids,pins={}){
  const records={...data.personas,...data.characters};
  return JSON.stringify([...new Set(ids||[])].sort().map(id=>{
   if(!records[id])return [id,null];
-  const {libraryIconData,...appearance}=records[id];
+  const {libraryIconData,...appearance}=withoutPhotos(records[id]);
   return [id,pins[id]||'main',appearance];
  }));
 }

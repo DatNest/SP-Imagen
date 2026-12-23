@@ -9,27 +9,27 @@ import { wardrobeCoverage } from './wardrobe-state.js';
 export const OUTER = /(?:jacket|coat|parka|blazer|cloak|пальто|куртк|пиджак|плащ|шуб|пухов)/iu;
 export const SHOES = /(?:shoe|boot|sneaker|sandal|slipper|loafer|heels|туфл|ботин|кроссов|сапог|сандал|тапо)/iu;
 const UNDER = /(?:\bbras?\b|bralette|panties|\bbriefs\b|boxers|stocking|\btights\b|\bsocks?\b|lingerie|бюстгал|лифчик|трус|чулк|колгот|носк|бель[её])/iu;
-/** The description for the artist is longer than the name of a garment. */
-export const MAX_DETAIL = 320;
-const MAX_TEXT = 160, MAX_NOTE = 120, MAX_STORY_PIECES = 14, MAX_EXTRAS = 8;
+/** Without a regular expression: on a long row of dots in the middle of a text it would count them again and again. */
+const trimOf = (text, edge) => {
+    let from = 0, to = text.length;
+    while (from < to && edge.includes(text[from])) from++;
+    while (to > from && edge.includes(text[to - 1])) to--;
+    return text.slice(from, to);
+};
 
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const fold = normalizeCharacterName;
 
 /** "|" separates characters in an image prompt and a line break separates people in the review. */
-export function cleanPieceText(value, max = MAX_TEXT) {
-    let raw = String(value ?? '').replace(/\s+/g, ' ').trim();
-    if (raw.length > max) {
-        const space = raw.lastIndexOf(' ', max);
-        raw = raw.slice(0, space > max / 2 ? space : max);
-    }
+export function cleanPieceText(value) {
+    const raw = String(value ?? '').replace(/\s+/g, ' ').trim();
     // An unclosed bracket would glue this garment to the next one in the wardrobe record.
     const paired = [['(', ')'], ['[', ']'], ['{', '}']].every(([open, close]) => raw.split(open).length === raw.split(close).length);
-    return (paired ? raw : raw.replace(/[()[\]{}]/g, ' ')).replace(/\|+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,;.]+|[\s,;.]+$/g, '').trim();
+    return trimOf((paired ? raw : raw.replace(/[()[\]{}]/g, ' ')).replace(/\|+/g, ' ').replace(/\s+/g, ' '), ' ,;.');
 }
 /** A condition is written in brackets after the garment, so it may not hold brackets or weights itself. */
 export function cleanNote(value) {
-    return String(value ?? '').replace(/[()[\]{}|<>:\r\n\t]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,;.-]+|[\s,;.-]+$/g, '').slice(0, MAX_NOTE).trim();
+    return trimOf(String(value ?? '').replace(/[()[\]{}|<>:\r\n\t]+/g, ' ').replace(/\s+/g, ' '), ' ,;.-');
 }
 export function guessSlot(text) {
     if (/(?:p[ay]jama|\btowel|kimono|пижам|полотенц|кимоно)/iu.test(text)) return 'full';
@@ -109,7 +109,7 @@ function parseRow(row) {
     if (!name || !garment || !value) return null;
     if (NEW.test(garment)) {
         if (BARE.test(value)) return { name, kind: 'bare' };
-        const garments = splitGarments(value).slice(0, MAX_STORY_PIECES);
+        const garments = splitGarments(value);
         return garments.length ? { name, kind: 'change', garments } : null;
     }
     const word = WORDS.find(([, test]) => test.test(value))?.[0];
@@ -317,7 +317,7 @@ export function readStory({ outfit, entry, names, chat, follow = true, until = I
             if (!open(next.id, index, event)) continue;
             if (event.kind === 'note') next.note = event.note;
             else if (event.kind === 'ok') delete next.note;
-            extras = extra ? extras.map(piece => piece === extra ? next : piece) : [...extras, next].slice(-MAX_EXTRAS);
+            extras = extra ? extras.map(piece => piece === extra ? next : piece) : [...extras, next];
         }
     }
     return change ? { off: changeState.off, notes: changeState.notes, extras, change } : result();
@@ -331,7 +331,7 @@ export const logName = value => cleanNote(value);
 export const WEAR_REQUEST = 'Clothes log. If this reply changes the clothes listed above (torn, wet, stained, unbuttoned, taken off, put back on, mended), '
     + 'add one hidden line per changed garment at the very end of the reply, outside of any other block, in exactly this form:\n'
     + '<!--[wear: NAME | GARMENT | CONDITION]-->\n'
-    + 'NAME and GARMENT: as in the list. CONDITION: the whole current condition of that garment in 2-6 words, in the language of the reply; '
+    + 'NAME and GARMENT: as in the list. CONDITION: the whole current condition of that garment, briefly, in the language of the reply; '
     + 'or one word: off (taken off), on (put on), ok (as good as before).\n'
     + 'If someone on the list changes into other clothes, write one line with everything they wear now:\n'
     + '<!--[wear: NAME | new | GARMENT, GARMENT]-->\n'

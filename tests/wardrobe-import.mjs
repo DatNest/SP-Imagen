@@ -86,7 +86,7 @@ test('Moving copies: nothing is spent or deleted without a click', () => {
     assert.doesNotMatch(move, /describe\(|lookLater|sortByPhoto|dropImage/);
     assert.doesNotMatch(view, /extensionSettings\?*\.?\[SILLY_KEY\]\s*=/);
     assert.match(view, /'move-sort'/);
-    assert.match(move, /partial: pieces\.length > 0 && looksPartial\(item\.type, pieces\)/);
+    assert.match(move, /partial: item\.single === true \|\| pieces\.length > 0 && looksPartial\(item\.type, pieces\)/);
     assert.equal(view.split('edited();').length - 1, 4, 'every edit of the list by hand');
     // A button redrawn on every step loses the click.
     assert.match(move, /view\?\.moved\(\)/); assert.doesNotMatch(move, /move\?\.render/);

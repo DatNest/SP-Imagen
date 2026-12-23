@@ -18,6 +18,7 @@ export const PROFILE_SWITCHES=Object.freeze({
   includeCharacters:['Внешность из библиотеки','Передать выбранных персонажей и их видимую внешность.'],
   includeWardrobe:['Текущая одежда','Передать текущий гардероб и состояние одежды.'],
   includeComposition:['Пожелания к композиции','Передать композиционные пожелания из подготовки.'],
+  checkCast:['Только отмеченные участники','Рисовать только тех, кто отмечен при подготовке. Выключи, если герои описаны прямо в инструкции профиля.'],
   useDialogueSettings:['Лимиты реплик','Для Comic / Story Page использовать лимиты реплик из настроек генерации.'],
   useArtStyle:['Стиль NovelAI','Применять выбранный стиль NovelAI.'],
   useNegativePrompt:['Негативный промпт','Применять текущий негативный промпт.'],
@@ -29,20 +30,20 @@ export function normalizeProfile(input){
   if(!input||typeof input!=='object'||Array.isArray(input)||!safeId(input.id))return null;
   const name=String(input.name||'').trim();
   const directorPrompt=String(input.directorPrompt||'');
-  if(!name||!directorPrompt.trim()||directorPrompt.length>100000)return null;
+  if(!name||!directorPrompt.trim())return null;
   const kind=Object.hasOwn(PROFILE_KINDS,input.kind)?input.kind:'snapshot';
   const parser=input.parser&&typeof input.parser==='object'?input.parser:{};
   const posts=parser.posts==null||parser.posts===''?null:Number(parser.posts);
   if(posts!==null&&(!Number.isInteger(posts)||posts<1||posts>20))return null;
   return {
-    id:String(input.id),name:name.slice(0,100),kind,
+    id:String(input.id),name,kind,
     directorPrompt,
     visible:input.visible!==false,
     aspectRatio:normalizeProfileAspectRatio(input.aspectRatio),
     includeText:kind==='snapshot'||input.includeText!==false,
     parser:{
       posts,
-      instructions:String(parser.instructions||'').slice(0,10000),
+      instructions:String(parser.instructions||''),
       options:Object.fromEntries(Object.keys(DEFAULT_OPTIONS).map(k=>[k,parser.options?.[k]!==false&&input.options?.[k]!==false])),
     },
   };
@@ -50,8 +51,8 @@ export function normalizeProfile(input){
 export function normalizeExtraRule(input){
   if(!input||typeof input!=='object'||!safeRuleId(input.id))return null;
   const name=String(input.name||'').trim(),prompt=String(input.prompt||'');
-  if(!name||!prompt.trim()||prompt.length>20000)return null;
-  return {id:String(input.id),name:name.slice(0,100),prompt,enabled:input.enabled!==false};
+  if(!name||!prompt.trim())return null;
+  return {id:String(input.id),name,prompt,enabled:input.enabled!==false};
 }
 export function normalizeProfileStore(state){
   const seen=new Set(),profiles=[];

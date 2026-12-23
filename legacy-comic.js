@@ -4,8 +4,8 @@ import {findCharacter, characterNameKeys, normalizeCharacterName} from './charac
 const SPACE = /\s+/g;
 const clean = value => String(value ?? '').trim().replace(SPACE, ' ');
 
-function assertText(value, label, max = 12000) {
-    if (typeof value !== 'string' || value.length > max) throw Error('JSON Comic: неверное поле «' + label + '».');
+function assertText(value, label) {
+    if (typeof value !== 'string') throw Error('JSON Comic: неверное поле «' + label + '».');
     return value.trim();
 }
 function assertRows(rows, label, limit) {
@@ -91,7 +91,7 @@ export function assembleLegacyComic(data, { kind = 'comic', wardrobe = '', libra
     const borders = assertText(scene.borders, 'scene.borders');
     const people = assertRows(data.people, 'people', 22);
     const bubbles = assertRows(data.bubbles, 'bubbles', 30);
-    const text = assertText(data.text, 'text', 20000);
+    const text = assertText(data.text, 'text');
     const counts = { girl: 0, boy: 0, cat: 0, other: 0 };
     for (const person of people) {
         if (!person || typeof person !== 'object') throw Error('JSON Comic: неверная запись персонажа.');
@@ -112,9 +112,9 @@ export function assembleLegacyComic(data, { kind = 'comic', wardrobe = '', libra
     const outfits = readOutfits(wardrobe);
     const actorText = people.map(person => {
         const type = category(person.gender);
-        const name = assertText(person.name, 'people.name', 160);
-        const details = assertText(person.details, 'people.details', 12000);
-        const actions = assertText(person.actions, 'people.actions', 3500);
+        const name = assertText(person.name, 'people.name');
+        const details = assertText(person.details, 'people.details');
+        const actions = assertText(person.actions, 'people.actions');
         const match = findCharacter(library, {id:person.id, name});
         const baseAppearance = clean(match?.record?.base || '');
         const outfit = findOutfit(person, match, outfits);
@@ -134,7 +134,7 @@ export function assembleLegacyComic(data, { kind = 'comic', wardrobe = '', libra
     });
     const lettering = bubbles.map((bubble, index) => {
         if (!bubble || typeof bubble !== 'object') throw Error('JSON Comic: неверная реплика.');
-        const phrase = assertText(bubble.text, 'bubbles.text', 6000);
+        const phrase = assertText(bubble.text, 'bubbles.text');
         const position = assertText(bubble.position, 'bubbles.position');
         const shape = assertText(bubble.shape, 'bubbles.shape');
         const border = assertText(bubble.border, 'bubbles.border');
@@ -146,6 +146,5 @@ export function assembleLegacyComic(data, { kind = 'comic', wardrobe = '', libra
     const annotation = text.replace(/^Text:\s*/iu, '').trim();
     const dialog = bubbles.length ? bubbles.map(b => b.text).join('\n\n') : annotation;
     const prompt = visual + (dialog ? '\n\nText: ' + dialog : '');
-    if (prompt.length > 45000) throw Error('JSON Comic: итоговый промпт длиннее 45 000 символов.');
     return { prompt, aspect_ratio: '2:3', image_size: '1K' };
 }

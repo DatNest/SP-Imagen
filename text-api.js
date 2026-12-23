@@ -1,8 +1,44 @@
+import { shortenHudMessages } from './hud-summary.js';
 import { directTextOrigin, requireTrustedDirectEndpoint, credentialRequestOptions } from './security-network.js';
 
 export function defaultTextApiSettings() {
-    return { mode: 'st', profileId: '', endpoint: '', approvedOrigin: '', apiKey: '', model: '', temperature: 0.2, stTemperature: null, topP: null, frequencyPenalty: null, presencePenalty: null, maxTokens: 16000, streaming: false, jsonMode: false, jailbreak: false, jailbreakText: '', reasoningMode: 'inherit', reasoningProtocol: 'auto', reasoningEffort: 'medium', reasoningBudget: 4096 };
+    return { mode: 'st', profileId: '', endpoint: '', approvedOrigin: '', apiKey: '', model: '', temperature: 0.2, stTemperature: null, topP: null, frequencyPenalty: null, presencePenalty: null, maxTokens: 16000, waitMinutes: 3, streaming: false, jsonMode: false, jailbreak: false, jailbreakText: '', reasoningMode: 'inherit', reasoningProtocol: 'auto', reasoningEffort: 'medium', reasoningBudget: 4096 };
 }
+
+/** Any whole number the player has chosen: the extension has no ceiling of its own. */
+export const isTokenLimit = value => String(value ?? '').trim() !== '' && Number.isSafeInteger(Number(value)) && Number(value) >= 1;
+
+/** Minutes to wait for an answer: any number above zero, fractions too. null means as long as it takes. */
+export const isWait = value => String(value ?? '').trim() !== '' && Number.isFinite(Number(value)) && Number(value) > 0;
+// A browser timer cannot be longer and would fire at once: such a wait has no end.
+const LONGEST_TIMER = 2 ** 31 - 1;
+
+/** The only deadline of a request to the text model. Stopping by hand works at once, even if the connection does not listen. */
+async function withinWait(settings, signal, run) {
+    signal?.throwIfAborted();
+    const controller = new AbortController(), wait = settings.waitMinutes === null ? Infinity : settings.waitMinutes * 60000;
+    let timer, stop;
+    const ended = new Promise((_, reject) => {
+        const end = reason => { controller.abort(reason); reject(reason); };
+        stop = () => end(signal.reason);
+        signal?.addEventListener('abort', stop, { once: true });
+        if (wait <= LONGEST_TIMER) timer = setTimeout(() => end(Object.assign(new Error('Модель не ответила за ' + String(settings.waitMinutes).replace('.', ',') + ' мин. Запрос отменён. Ждать дольше: SP Imagen → Режиссёр → «Ждать ответ, минут».'), { code: 'SP_IMAGEN_WAIT' })), wait);
+    });
+    try { return await Promise.race([run(controller.signal), ended]); }
+    finally { clearTimeout(timer); signal?.removeEventListener('abort', stop); }
+}
+
+// An answer that ran into the limit is still used, but the player is told where the limit lives.
+let tellCut = null;
+export const onCutAnswer = handler => { tellCut = handler; };
+const wasCut = data => /^(?:length|max_tokens|max_output_tokens|model_length)$/i.test(String(data?.choices?.[0]?.finish_reason ?? data?.stop_reason ?? data?.candidates?.[0]?.finishReason ?? ''));
+const limitPlace = settings => settings.limitPlace || 'SP Imagen → Режиссёр → «Токенов на ответ»';
+function reportCut(settings) {
+    const text = 'Ответ модели оборвался: закончился лимит, ' + settings.maxTokens + ' токенов. Увеличить: ' + limitPlace(settings) + '.';
+    console.warn('[SP Imagen] ' + text);
+    try { tellCut?.(text); } catch { /* the answer matters more than the message */ }
+}
+const spentError = settings => new Error('Модель потратила весь лимит, ' + settings.maxTokens + ' токенов, а до ответа не дошла. Увеличить: ' + limitPlace(settings) + '.');
 
 // Optional numeric overrides: blank is inherited, not zero.
 export const TEXT_SAMPLING_FIELDS = Object.freeze({
@@ -28,18 +64,17 @@ export function normalizeTextApiSettings(value) {
     settings.model = String(settings.model || '').trim();
     settings.temperature = Number(settings.temperature);
     for (const [field,limits] of Object.entries(TEXT_SAMPLING_FIELDS)) settings[field]=optionalSamplingNumber(settings[field],limits);
-    settings.maxTokens = Math.trunc(Number(settings.maxTokens));
     if (!Number.isFinite(settings.temperature) || settings.temperature < 0 || settings.temperature > 2) settings.temperature = 0.2;
-    if (!Number.isInteger(settings.maxTokens) || settings.maxTokens < 1000 || settings.maxTokens > 100000) settings.maxTokens = 16000;
+    settings.maxTokens = isTokenLimit(settings.maxTokens) ? Number(settings.maxTokens) : 16000;
+    settings.waitMinutes = settings.waitMinutes === null ? null : isWait(settings.waitMinutes) ? Number(settings.waitMinutes) : 3;
     settings.streaming = settings.streaming === true;
     settings.jsonMode = settings.jsonMode === true;
     settings.jailbreak = settings.jailbreak === true;
-    settings.jailbreakText = String(settings.jailbreakText || '').slice(0, 10000);
+    settings.jailbreakText = String(settings.jailbreakText || '');
     if (!['inherit','off','effort','budget'].includes(settings.reasoningMode)) settings.reasoningMode = 'inherit';
     if (!['auto','openrouter','openai','none'].includes(settings.reasoningProtocol)) settings.reasoningProtocol = 'auto';
     if (!['minimal','low','medium','high','xhigh'].includes(settings.reasoningEffort)) settings.reasoningEffort = 'medium';
-    settings.reasoningBudget = Math.trunc(Number(settings.reasoningBudget));
-    if (!Number.isInteger(settings.reasoningBudget) || settings.reasoningBudget < 128 || settings.reasoningBudget > 100000) settings.reasoningBudget = 4096;
+    settings.reasoningBudget = isTokenLimit(settings.reasoningBudget) ? Number(settings.reasoningBudget) : 4096;
     return settings;
 }
 
@@ -142,11 +177,19 @@ async function generateWithSillyTavernProfile(context, settings, messages, signa
     if(settings.reasoningMode!=='inherit'&&selectedApi?.selected!=='openai')
         throw new Error('Ручное reasoning через профиль ST поддержано только для Chat Completion. Выбери «Как в профиле» или прямой API.');
     const overrides={...samplingRequestOptions(settings,selectedApi?.selected),...reasoningRequestOptions(settings,profile,true)};
+    // Presets of SillyTavern let OpenRouter drop the middle of a long request without a word. The text goes whole, or the service says it is too long.
+    if(selectedApi?.source==='openrouter')overrides.middleout='off';
+    // The whole answer says whether it was cut; SillyTavern itself takes the text out of it.
+    const whole = !settings.streaming && selectedApi?.selected==='openai' && typeof context?.extractMessageFromData==='function';
     const response = await service.sendRequest(settings.profileId, withManualJailbreak(settings,messages), settings.maxTokens, {
-        stream:settings.streaming, signal, extractData: true, includePreset: true, includeInstruct: true,
+        stream:settings.streaming, signal, extractData: !whole, includePreset: true, includeInstruct: true,
     },overrides);
     if(settings.streaming)return await collectSillyTavernStream(response);
-    const content = typeof response === 'string' ? response : response?.content ?? response?.text;
+    const content = typeof response === 'string' ? response : whole ? context.extractMessageFromData(response,'openai') : response?.content ?? response?.text;
+    if (whole && wasCut(response)) {
+        if (typeof content !== 'string' || !content.trim()) throw spentError(settings);
+        reportCut(settings);
+    }
     if (typeof content !== 'string' || !content.trim()) throw new Error('Профиль SillyTavern вернул пустой ответ.');
     return content.trim();
 }
@@ -169,8 +212,8 @@ async function fetchWithTimeout(url, options, timeoutMs, outerSignal) {
     const abort = () => controller.abort(outerSignal?.reason);
     if (outerSignal?.aborted) abort();
     else outerSignal?.addEventListener('abort', abort, { once: true });
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try { return await fetch(url, credentialRequestOptions({ ...options, signal: controller.signal })); }
+    const timer = timeoutMs === null ? undefined : setTimeout(() => controller.abort(), timeoutMs);
+    try { return await fetch(url, credentialRequestOptions({ ...options, signal: timeoutMs === null ? outerSignal : controller.signal })); } // the player's signal also stops the text of an answer that has begun
     catch (error) {
         if (controller.signal.aborted && !outerSignal?.aborted) throw new Error('Текстовый API не ответил вовремя.');
         if (outerSignal?.aborted) throw error;
@@ -190,10 +233,10 @@ function validate(settings) {
     requireTrustedDirectEndpoint(settings.endpoint, settings.approvedOrigin);
 }
 
-async function collectDirectStream(response) {
+async function collectDirectStream(response, settings) {
     if (!response.body?.getReader) throw new Error('Текстовый API не вернул поток SSE. Отключи Streaming.');
     const reader=response.body.getReader(),decoder=new TextDecoder();
-    let buffer='',result='',wasDone=false;
+    let buffer='',result='',wasDone=false,cut=false;
     const consume=packet=>{
         for(const line of packet.split(/\r?\n/)){
             if(!line.startsWith('data:'))continue;
@@ -203,6 +246,7 @@ async function collectDirectStream(response) {
             let data;
             try{data=JSON.parse(payload)}catch{throw new Error('Провайдер вернул повреждённый SSE-фрагмент.');}
             if(data?.error)throw new Error('Ошибка текстового API при streaming: '+String(data.error?.message||data.error).slice(0,400));
+            if(wasCut(data))cut=true;
             const delta=data?.choices?.[0]?.delta?.content;
             if(typeof delta==='string')result+=delta;
             else if(Array.isArray(delta)){
@@ -223,20 +267,28 @@ async function collectDirectStream(response) {
         }
         if(!wasDone&&buffer.trim())consume(buffer);
     }finally{try{await reader.cancel()}catch{}reader.releaseLock?.();}
+    if(cut&&!result.trim())throw spentError(settings);
+    if(cut)reportCut(settings);
     if(!result.trim())throw new Error('Streaming завершился без итогового текста. Возможно, модель потратила лимит на reasoning.');
     return result.trim();
 }
 
 export async function generateTextCompletion(input, messages, signal, context = globalThis.SillyTavern?.getContext?.()) {
     const settings = normalizeTextApiSettings(input);
-    if (settings.mode === 'st') return await generateWithSillyTavernProfile(context, settings, messages, signal);
+    return await withinWait(settings, signal, async stop => settings.mode === 'st' ? await generateWithSillyTavernProfile(context, settings, messages, stop) : await generateDirectly(settings, messages, stop, context));
+}
+
+async function generateDirectly(settings, messages, signal, context) {
     validate(settings);
     const options={...samplingRequestOptions(settings),...reasoningRequestOptions(settings)};
-    const payload={model:settings.model,messages:withManualJailbreak(settings,messages),
+    // A direct request never passes TavernOS HUD, which shortens its own blocks in the others.
+    const payload={model:settings.model,messages:withManualJailbreak(settings,shortenHudMessages(messages,context)),
         stream:settings.streaming,...options};
     if(settings.reasoningMode!=='inherit'&&reasoningProtocolFor(settings)==='openai')
         payload.max_completion_tokens=settings.maxTokens;
     else payload.max_tokens=settings.maxTokens;
+    // OpenRouter must not drop the middle of a long request by itself.
+    if(/(?:^|\.)openrouter\.ai$/i.test(new URL(settings.endpoint).hostname))payload.transforms=[];
     // Explicit opt-in for compatible direct Chat Completions endpoints only.
     if(settings.jsonMode&&messages.some(m=>m.role==='system'&&String(m.content).includes('sp-imagen-slots-v1')))payload.response_format={type:'json_object'};
     const url=chatUrl(settings.endpoint);
@@ -247,38 +299,33 @@ export async function generateTextCompletion(input, messages, signal, context = 
         body:JSON.stringify(payload)
     };
     if(settings.streaming){
-        // Keep abort listener alive until the entire stream is consumed, not
+        // The signal stays in force until the entire stream is consumed, not
         // just until the HTTP headers arrive. Never auto-retry billed requests.
-        const controller=new AbortController();
-        const abort=()=>controller.abort(signal?.reason);
-        if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});
-        const timeout=setTimeout(()=>controller.abort(),180000);
-        try{
-            const response=await fetch(url,credentialRequestOptions({...optionsFetch,signal:controller.signal}));
-            if(!response.ok)throw new Error(`Текстовый API: ошибка HTTP ${response.status}.`);
-            return await collectDirectStream(response);
-        }catch(error){
-            if(controller.signal.aborted&&!signal?.aborted)throw new Error('Streaming текстовой модели превысил 3 минуты.');
-            throw error;
-        }finally{clearTimeout(timeout);signal?.removeEventListener('abort',abort);}
+        const response=await fetch(url,credentialRequestOptions({...optionsFetch,signal}));
+        if(!response.ok)throw new Error(`Текстовый API: ошибка HTTP ${response.status}.`);
+        return await collectDirectStream(response, settings);
     }
-    const response=await fetchWithTimeout(url,optionsFetch,180000,signal);
+    const response=await fetchWithTimeout(url,optionsFetch,null,signal);
     if(!response.ok) {
         throw new Error(`Текстовый API: ошибка HTTP ${response.status}.`);
     }
     let data;
     try { data = await response.json(); } catch { throw new Error('Текстовый API вернул нечитаемый JSON.'); }
     const content = data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.text ?? data?.output_text;
+    if (wasCut(data)) {
+        if (typeof content !== 'string' || !content.trim()) throw spentError(settings);
+        reportCut(settings);
+    }
     if (typeof content !== 'string' || !content.trim()) throw new Error('Текстовый API не вернул текст. Если модель потратила все токены на reasoning, увеличь максимум токенов.');
     return content.trim();
 }
 
 export async function testSillyTavernProfile(context, input, signal, systemPrompt = 'Проверка подключения. Ответь только OK.') {
     const settings = normalizeTextApiSettings(input);
-    return await generateWithSillyTavernProfile(context, { ...settings, maxTokens: Math.max(512, Math.min(1024, settings.maxTokens)) }, [
+    return await withinWait(settings, signal, stop => generateWithSillyTavernProfile(context, settings, [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: 'OK' },
-    ], signal);
+    ], stop));
 }
 
 export async function testTextApi(input, signal) {

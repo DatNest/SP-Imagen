@@ -97,7 +97,8 @@ test('The cover: one scene by the text model, no letters, the clothes stay whole
     // Without a text model the cover is still possible.
     assert.match(await coverIdea({ name: 'Winter', outfits: all, outfit: gown, textApi: {}, generate: () => assert.fail('no request') }), /theme of Winter, .*blue/);
     assert.doesNotMatch(plainIdea({ name: 'Зима', outfits: [] }), /[а-я]|theme/i);
-    assert.ok(cleanIdea('a'.repeat(300) + ', ' + 'b'.repeat(300) + ', ' + 'c'.repeat(300)).length <= 700);
+    const scene = 'a'.repeat(300) + ', ' + 'b'.repeat(300) + ', ' + 'c'.repeat(3000);
+    assert.equal(cleanIdea(scene), scene);
     const prompt = coverPrompt({ entry: { subject: 'Girl', base: 'red hair,\ngreen eyes, ' }, outfit: gown, idea: 'snowy | forest' });
     assert.equal(prompt.split('|').length, 2); assert.match(prompt, /^solo, 1girl, .*without any lettering, snowy forest \| girl, red hair, green eyes, pale blue satin gown$/);
     assert.match(coverPrompt({ mannequin: {}, outfit: gown }), /^no humans, .* \| other, one elegant feminine adult display mannequin .*pale blue satin gown$/);
@@ -136,7 +137,7 @@ test('The backdrop is invented by one request or typed by hand', async () => {
     await backdropIdea({ name: 'Зима', outfits: [], textApi, generate: answer('pale blue') }); assert.doesNotMatch(asked, /WISH OF|SCENE OF|ALREADY|OUTFITS:/);
     for (const bad of ['', '...', 'Голубой фон']) await assert.rejects(backdropIdea({ name: 'x', outfits, textApi, generate: answer(bad) }), /ответила не то/);
     await assert.rejects(backdropIdea({ name: 'x', outfits, textApi, generate: async () => { throw new Error('HTTP 500'); } }), /HTTP 500/);
-    assert.ok((await backdropIdea({ name: 'x', outfits, textApi, generate: answer('soft fog, '.repeat(60)) })).length <= 300);
+    assert.equal(await backdropIdea({ name: 'x', outfits, textApi, generate: answer('soft fog, '.repeat(60) + 'the end') }), 'soft fog, '.repeat(60) + 'the end');
     assert.equal(await backdropInEnglish({ text: 'красный', textApi, generate: answer('red') }), 'red');
     // Without a text model: colours of the clothes, but a wish is never silently ignored.
     const silent = () => assert.fail('no request');
@@ -152,13 +153,13 @@ test('Collections cost nothing without a second click and never delete clothes',
     const remove = show.slice(show.indexOf('async function remove('), show.indexOf('async function setCover('));
     assert.doesNotMatch(remove, /outfits\s*=|removeOutfit/);
     assert.match(view, /for \(const item of closet\(\)\.collections\) item\.outfits = item\.outfits\.filter/);
-    assert.match(view, /view\?\.move \|\| view\?\.child \|\| !event\.dataTransfer/);
+    assert.match(view, /mover \|\| view\?\.child \|\| !event\.dataTransfer/);
     for (const name of ['wardrobe-show.js', 'wardrobe-collections.js']) assert.doesNotMatch(read(name), /\(\?<[=!]/, 'older Safari cannot read lookbehind');
 });
 
 test('What arrives late stays with the collection it was meant for', () => {
     const show = read('wardrobe-show.js'), view = read('wardrobe-window.js');
-    const make = view.slice(view.indexOf('function newOutfit('), view.indexOf('function lookLater(')), photos = view.slice(view.indexOf('async function addPhotos('), view.indexOf('const fromSilly'));
+    const make = view.slice(view.indexOf('function newOutfit('), view.indexOf('function lookLater(')), photos = view.slice(view.indexOf('async function addPhotos('), view.indexOf('function foreignRails('));
     assert.doesNotMatch(make, /adopt/, 'moved outfits and clothes from the story go to no collection');
     assert.ok(photos.indexOf('show.opened()') > 0 && photos.indexOf('show.opened()') < photos.indexOf('for (const'), 'the collection is remembered before the first upload');
     assert.match(photos, /show\.adopt\(outfit, bag\)/);

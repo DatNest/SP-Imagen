@@ -1,0 +1,326 @@
+// "Переезд в SP": outfits, people and styles of other picture extensions in one window.
+// Everything is copied. The other extensions are only read, nothing there changes.
+import { control, el, icon, plural } from './wardrobe-window.js';
+import { freshStyles, importedPeople, importedStyles } from './people-import.js';
+import { cardsOf, newcomers, putPeople, whoMark } from './move-people.js';
+import { normalizeCharacterName } from './character-identity.js';
+import { addAppearance } from './appearance-photo.js';
+import { libraryPhoto } from './library-photo.js';
+
+const MAX_MARKS = 4000;
+const PARTS = [['outfits', 'Наряды'], ['people', 'Персонажи'], ['styles', 'Стили']];
+const NOTHING = {
+    people: ['Персонажей из других расширений здесь нет', 'Смотрю референсы в SillyWardrobe, sillyimages, notsosillynotsoimages и SLAY Images этой Таверны.'],
+    styles: ['Стилей из других расширений здесь нет', 'Смотрю сохранённые стили в SillyWardrobe, sillyimages, notsosillynotsoimages и SLAY Images этой Таверны.'],
+};
+
+/**
+ * wardrobe: the part of the wardrobe that moves outfits; library: { peek, open, save, newId };
+ * photos: { prepare, store, drop, describe, format }; styles: { list, compose, add }.
+ */
+export function createMover({ shell, theme, getState, saveState, getContext, wardrobe, library, photos, styles, onMoved = () => {} }) {
+    let opened = false, part = 'outfits', offered = null;
+    const memory = () => {
+        const state = getState(), saved = state.moveIn && typeof state.moveIn === 'object' && !Array.isArray(state.moveIn) ? state.moveIn : state.moveIn = {};
+        for (const key of ['people', 'styles']) if (!Array.isArray(saved[key])) saved[key] = [];
+        if (!saved.settled || typeof saved.settled !== 'object') saved.settled = {};
+        return saved;
+    };
+    const remember = (key, ids) => { const saved = memory(); saved[key] = [...new Set([...saved[key], ...ids])].slice(-MAX_MARKS); };
+    const everything = () => getContext()?.extensionSettings || {};
+    const foundPeople = () => {
+        const st = getContext();
+        const characters = Object.fromEntries((Array.isArray(st?.characters) ? st.characters : []).filter(item => item?.avatar && item.name).map(item => [item.avatar, item.name]));
+        return importedPeople(everything(), { characters, personas: st?.powerUserSettings?.personas || {}, persona: st?.name1 || '' });
+    };
+    const freshOf = found => freshStyles(found.map(styles.compose), styles.list());
+
+    /** What is worth a line in the main menu. null: nothing new, or the user has already decided. */
+    function offer() {
+        // The menu asks on every step of the focus. The answer does not change that often.
+        if (offered && Date.now() - offered.at < 4000 && offered.data === library.peek()) return offered.value;
+        const value = lookForNews();
+        offered = { at: Date.now(), data: library.peek(), value };
+        return value;
+    }
+    function lookForNews() {
+        const saved = memory(), counts = { outfits: 0, people: 0, styles: 0 };
+        // A broken setting of a foreign extension must not break our menu.
+        const count = (key, get) => { try { counts[key] = get(); } catch (error) { console.warn('SP Imagen: ' + key + ' of other extensions are unreadable', error); } };
+        count('outfits', () => wardrobe.left());
+        if (!saved.settled.people) count('people', () => newcomers(foundPeople(), library.peek(), new Set(saved.people)).length);
+        if (!saved.settled.styles) count('styles', () => { const known = new Set(saved.styles); return freshOf(importedStyles(everything()).filter(style => !known.has(style.id))).length; });
+        const words = [counts.outfits && plural(counts.outfits, 'наряд', 'наряда', 'нарядов'), counts.people && plural(counts.people, 'персонаж', 'персонажа', 'персонажей'), counts.styles && plural(counts.styles, 'стиль', 'стиля', 'стилей')].filter(Boolean);
+        return words.length ? { text: words.join(', '), part: PARTS.find(([key]) => counts[key])[0] } : null;
+    }
+    function forget() { offered = null; memory().settled = { people: true, styles: true }; wardrobe.settle(); saveState(); }
+
+    async function open(options = {}) {
+        if (opened) return;
+        opened = true;
+        try {
+            const { dialog, close, closed } = shell('Переезд в SP', 'spi-wardrobe spi-wardrobe-move', { back: true });
+            theme(dialog);
+            dialog.parentElement?.classList.add('spi-over-library'); // the library is a window of its own, above all the others
+            const tabs = el('div', 'spw-source-pick is-three spw-move-tabs', '', dialog), body = el('div', 'spw-move', '', dialog);
+            tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Что перенести');
+            const status = el('p', 'spw-status', '', dialog); status.setAttribute('role', 'status');
+            const foot = el('div', 'spw-actions spw-foot', '', dialog);
+            const say = (text, error = false) => { status.textContent = text; status.classList.toggle('is-error', error); };
+            let people = [], current = null, running = null, alive = true;
+            const host = { body, foot, dialog, close, say, get people() { return people; }, run: job => { running = job; paintTabs(); void job.finally(() => { running = null; if (alive) paintTabs(); }); }, repaint: () => paintTabs() };
+            const drawn = { outfits: () => wardrobe.part({ ...host, people }), people: () => peoplePart(host), styles: () => stylesPart(host) };
+            const paintTabs = () => { for (const node of tabs.children) { node.setAttribute('aria-pressed', String(node.dataset.part === part)); node.disabled = Boolean(running); } };
+            const show = next => { part = next; current?.leave(); body.replaceChildren(); foot.replaceChildren(); say(''); body.scrollTop = 0;
+                try { current = drawn[part](); }
+                catch (error) { console.warn('SP Imagen: ' + part + ' of other extensions are unreadable', error); current = { leave() {} }; body.replaceChildren(); foot.replaceChildren(); say('Записи другого расширения повреждены, прочитать их не получилось.', true); }
+                paintTabs();
+            };
+            for (const [key, label] of PARTS) { const node = control(tabs, label, () => { if (part !== key) show(key); }, { key: 'part-' + key }); node.dataset.part = key; }
+            if (PARTS.some(([key]) => key === options.part)) part = options.part;
+            void closed.then(() => { alive = false; current?.leave(); });
+            paintTabs();
+            try { people = await wardrobe.people(); } catch (error) { say('Библиотека не прочиталась: ' + String(error?.message || error), true); }
+            if (alive) show(part);
+            await closed;
+            // The library is written once, at the very end: whoever opened this window must see the finished one.
+            await running?.catch(() => {});
+        } finally { opened = false; offered = null; onMoved(); }
+    }
+
+    function nothing(body, key) {
+        const box = el('div', 'spw-move-now', '', body);
+        box.append(icon(key === 'styles' ? 'brush' : 'eye'));
+        el('strong', '', NOTHING[key][0], box); el('p', 'spw-hint', NOTHING[key][1], box);
+    }
+    function thumb(parent, src) {
+        const image = el('img', '', '', parent); image.alt = ''; image.loading = 'lazy'; image.decoding = 'async'; image.src = /^data:/.test(src) ? src : '/' + src;
+        image.addEventListener('error', () => image.replaceWith(el('span', 'spw-lost', 'Файл фото не найден')), { once: true });
+    }
+
+    // People -------------------------------------------------------------------
+
+    function peoplePart(host) {
+        const { body, foot, close } = host, found = foundPeople(), data = library.peek(), moved = new Set(memory().people);
+        const fresh = [], known = [], chosen = new Set(), ways = new Map(), cards = new Map();
+        let left = false, format = photos.format();
+        const isMoved = look => moved.has(look.id), wasHere = person => moved.has(whoMark(person)), homes = cardsOf(data, found);
+        for (const person of found) {
+            const card = homes.get(person.key);
+            if (card) { if (person.looks.some(look => !isMoved(look))) known.push({ person, card }); }
+            // Renamed or deleted here after the move: offered, but never chosen for the user a second time.
+            else { fresh.push(person); if (!person.maybe && !wasHere(person)) for (const look of person.looks) if (look.text && !isMoved(look)) chosen.add(look.id); }
+        }
+        const needs = look => !look.text;
+        const grid = (parent, list) => {
+            const box = el('div', 'spw-move-grid', '', parent);
+            for (const person of list) for (const look of person.looks) {
+                const node = el('button', 'spw-move-card', '', box); node.type = 'button'; node.title = look.text || person.name;
+                const photo = el('span', 'spw-photo', '', node);
+                if (look.image) thumb(photo, look.image); else el('i', '', look.text.slice(0, 90), el('span', 'spw-tag', '', photo));
+                el('span', 'spw-mark', '', node).append(icon('check'));
+                el('strong', '', person.name, node);
+                el('small', '', [look.label || (person.looks.length > 1 ? 'образ ' + (person.looks.indexOf(look) + 1) : ''), needs(look) ? 'без описания · 1 запрос' : person.sources[0], isMoved(look) || wasHere(person) ? 'уже переносили' : ''].filter(Boolean).join(' · '), node);
+                cards.set(look.id, node);
+                node.addEventListener('click', () => { if (!chosen.delete(look.id)) chosen.add(look.id); paint(); });
+            }
+        };
+        const group = (title, list, hint) => {
+            if (!list.length) return;
+            const box = el('section', 'spw-move-group', '', body), head = el('div', 'spw-move-head', '', box);
+            el('h3', '', title, head);
+            const ids = list.flatMap(person => person.looks.filter(look => look.text).map(look => look.id));
+            if (ids.length > 1) control(head, 'Все с описанием', () => { const full = ids.every(id => chosen.has(id)); for (const id of ids) if (full) chosen.delete(id); else chosen.add(id); paint(); }, { className: 'is-quiet' });
+            if (hint) el('p', 'spw-hint', hint, box);
+            grid(box, list);
+        };
+        const waysOf = ({ person, card }) => {
+            const free = person.looks.filter(look => !isMoved(look)), image = free.find(look => look.image), text = free.find(look => look.text), options = [['', 'Не трогать', null]];
+            if (image && !libraryPhoto(card.entry)) options.push(['photo', 'Только фото', image]);
+            if (text) options.push(['version', 'Новой версией', text]);
+            else if (image) options.push(['version', 'Новой версией · 1 запрос', image]);
+            return options;
+        };
+        const picked = () => [
+            ...fresh.flatMap(person => person.looks.filter(look => chosen.has(look.id)).map(look => ({ person, look, way: 'card' }))),
+            ...known.flatMap(item => { const way = ways.get(item.person.key), look = waysOf(item).find(([id]) => id === way)?.[2]; return way && look ? [{ person: item.person, look, way: way === 'photo' ? 'photo' : 'card' }] : []; }),
+        ];
+        const asks = list => list.filter(({ look, way }) => way !== 'photo' && needs(look)).length;
+        let go = null, note = null, formatRow = null;
+        function paint() {
+            if (!go) return;
+            for (const [id, node] of cards) node.setAttribute('aria-pressed', String(chosen.has(id)));
+            const list = picked(), requests = asks(list);
+            go.querySelector('span').textContent = list.length ? 'Перенести: ' + list.length + (requests ? ' · ' + plural(requests, 'запрос', 'запроса', 'запросов') : '') : 'Ничего не выбрано';
+            go.disabled = !list.length;
+            note.textContent = requests ? 'Запросы пойдут модели, которая смотрит на фото в гардеробе.' : '';
+            formatRow.hidden = !requests;
+        }
+        function choice() {
+            if (!fresh.length && !known.length) { nothing(body, 'people'); return; }
+            el('p', 'spw-hint', 'Скопирую имена, фото и описания в библиотеку. Готовые карточки не изменю, в других расширениях всё останется как было.', body);
+            group('Новые карточки', fresh.filter(person => !person.maybe));
+            if (known.length) {
+                const box = el('section', 'spw-move-group', '', body);
+                el('h3', '', 'Уже есть в библиотеке', el('div', 'spw-move-head', '', box));
+                for (const item of known) {
+                    const row = el('label', 'spw-move-row', '', box), face = el('span', 'spw-face', '', row), image = item.person.looks.find(look => look.image)?.image;
+                    if (image) thumb(face, image); else face.textContent = item.person.name.slice(0, 1).toUpperCase();
+                    const copy = el('span', 'spw-move-copy', '', row);
+                    el('strong', '', item.person.name, copy); el('small', '', (normalizeCharacterName(item.card.entry.name) === normalizeCharacterName(item.person.name) ? '' : 'Карточка «' + item.card.entry.name + '» · ') + item.person.sources.join(', ') + (item.person.looks.length > 1 ? ' · ' + plural(item.person.looks.length, 'образ', 'образа', 'образов') : ''), copy);
+                    const select = el('select', '', '', row); select.setAttribute('aria-label', 'Что сделать: ' + item.person.name);
+                    for (const [id, label] of waysOf(item)) { const option = el('option', '', label, select); option.value = id; }
+                    select.addEventListener('change', () => { ways.set(item.person.key, select.value); paint(); });
+                }
+            }
+            group('Записи из лорбуков и списков', fresh.filter(person => person.maybe), 'Среди них могут быть места и вещи, поэтому заранее они не выбраны.');
+            formatRow = el('label', 'spw-field', '', body); el('span', '', 'Как описать тех, у кого есть только фото', formatRow);
+            const kind = el('select', '', '', formatRow);
+            for (const [id, label] of [['tags', 'Тегами, для NovelAI'], ['prose', 'Текстом, для nano banana и ChatGPT']]) { const option = el('option', '', label, kind); option.value = id; }
+            kind.value = format; kind.addEventListener('change', () => { format = kind.value; });
+            note = el('span', 'spw-hint spw-move-room', '', foot);
+            go = control(foot, 'Перенести', () => { const list = picked(); if (list.length) host.run(work(list)); }, { glyph: 'bag', className: 'is-main', key: 'people-go' });
+            paint();
+        }
+        async function work(list) {
+            const controller = new AbortController(), run = { failed: [], lost: 0, stopped: '', done: null }, uploaded = [], ready = [];
+            stop = () => controller.abort();
+            const box = clean(), label = el('strong', 'spw-move-count', '', box), bar = el('progress', '', '', box); bar.max = list.length; bar.value = 0; bar.setAttribute('aria-label', 'Перенос');
+            el('p', 'spw-hint', 'Карточки появятся в библиотеке все сразу, в конце. Если закрыть окно, сохранится то, что уже готово.', box);
+            control(foot, 'Остановить', () => controller.abort(), { className: 'is-quiet', key: 'people-stop' });
+            let silent = 0, broken = 0;
+            for (const [index, { person, look, way }] of list.entries()) {
+                if (controller.signal.aborted) { run.stopped = 'Остановлено.'; break; }
+                label.textContent = 'Переношу персонажей: ' + (index + 1) + ' из ' + list.length;
+                const asking = way !== 'photo' && needs(look);
+                if (asking && silent >= 2) { run.failed.push(person.name + ': не описан, модель перестала отвечать'); bar.value = index + 1; continue; }
+                try {
+                    let photo = '', image = '';
+                    if (look.image) {
+                        try {
+                            const answer = await fetch(/^data:/.test(look.image) ? look.image : '/' + look.image, { credentials: 'same-origin', signal: controller.signal });
+                            if (!answer.ok) throw Error('файл фото не найден');
+                            image = await photos.prepare(await answer.blob());
+                        } catch (error) {
+                            if (controller.signal.aborted) throw error;
+                            if (!look.text || way === 'photo') throw Error('фото не открылось');
+                            run.lost++;
+                        }
+                    }
+                    let entry = null, subject = '';
+                    if (asking) {
+                        // The model first: a photo of somebody who was not described must not stay on the disk.
+                        try {
+                            const seen = await photos.describe(image, { signal: controller.signal });
+                            entry = addAppearance({ base: '' }, seen.items.filter(item => item.on), { format }); subject = seen.subject || '';
+                            if (!entry.base) throw Error('на фото не видно внешность');
+                            silent = 0;
+                        } catch (error) { if (!controller.signal.aborted) silent++; throw error; }
+                    }
+                    if (image) {
+                        try { photo = await photos.store(image); uploaded.push(photo); broken = 0; }
+                        catch (error) { if (++broken >= 2) { run.stopped = 'Таверна не сохраняет файлы, остальное не переношу.'; } throw error; }
+                    }
+                    ready.push({ person, look, way, entry, photo, subject });
+                } catch (error) {
+                    if (controller.signal.aborted) { run.stopped = 'Остановлено.'; break; }
+                    run.failed.push(person.name + (look.label ? ' (' + look.label + ')' : '') + ': ' + String(error?.message || error));
+                    if (run.stopped) break;
+                }
+                bar.value = index + 1;
+            }
+            try {
+                if (ready.length) {
+                    label.textContent = 'Сохраняю библиотеку…';
+                    const { data: fresh, raw } = await library.open();
+                    run.done = putPeople(fresh, ready, library.newId);
+                    await library.save(fresh, raw);
+                    remember('people', run.done.ids);
+                    if (!run.stopped && !run.failed.length) memory().settled.people = true;
+                    saveState();
+                }
+            } catch (error) {
+                run.done = null; run.stopped = 'Библиотека не сохранилась: ' + String(error?.message || error);
+            }
+            // A save may fail after the file is already written, so the library itself is asked. No answer: nothing is deleted.
+            if (uploaded.length) try {
+                const used = JSON.stringify((await library.open()).raw ?? ''), spare = uploaded.filter(path => !used.includes(path));
+                if (spare.length) await photos.drop(spare);
+            } catch (error) { console.warn('SP Imagen: spare photos are left on the disk', error); }
+            stop = () => {}; run.pictures = uploaded.length;
+            if (!left) result(run);
+        }
+        function clean() {
+            const focused = host.dialog.contains(document.activeElement);
+            go = null; cards.clear(); body.replaceChildren(); foot.replaceChildren(); body.scrollTop = 0;
+            const box = el('div', 'spw-move-now', '', body);
+            if (focused) requestAnimationFrame(() => { if (!host.dialog.contains(document.activeElement)) foot.querySelector('button')?.focus({ preventScroll: true }); });
+            return box;
+        }
+        function result(run) {
+            const box = clean(), done = run.done;
+            const parts = done ? [done.cards && plural(done.cards, 'новая карточка', 'новые карточки', 'новых карточек'), done.versions && plural(done.versions, 'новая версия', 'новые версии', 'новых версий'), done.photos && plural(done.photos, 'фото', 'фото', 'фото')].filter(Boolean) : [];
+            box.append(icon(parts.length ? 'check' : 'cross'));
+            el('strong', '', parts.length ? 'В библиотеке: ' + parts.join(', ') : 'Ничего не перенеслось', box);
+            if (run.stopped) el('p', 'spw-hint', run.stopped, box);
+            if (run.lost) el('p', 'spw-hint', 'Без фото, только с описанием: ' + run.lost + '. Файл пропал или повреждён.', box);
+            lostList(box, run.failed);
+            if (done?.russian) el('p', 'spw-hint', 'Описаний на русском: ' + done.russian + '. Художники лучше понимают английский: открой карточку и нажми «Описать по фото» или переведи текст.', box);
+            if (done && run.pictures) el('p', 'spw-hint', 'Фото художнику пока не показываются. Это включается галочкой в карточке.', box);
+            control(foot, 'Готово', () => close(), { key: 'people-done' });
+        }
+        let stop = () => {};
+        choice();
+        return { leave: () => { left = true; stop(); } };
+    }
+    function lostList(box, failed) {
+        if (!failed.length) return;
+        const list = el('ul', 'spw-move-lost', '', box);
+        for (const text of failed.slice(0, 6)) el('li', '', text, list);
+        if (failed.length > 6) el('li', '', 'и ещё ' + (failed.length - 6), list);
+    }
+
+    // Styles -------------------------------------------------------------------
+
+    function stylesPart(host) {
+        const { body, foot, close, say } = host, found = importedStyles(everything()), free = new Set(freshOf(found).map(style => style.id)), before = new Set(memory().styles), chosen = new Set([...free].filter(id => !before.has(id))), rows = new Map();
+        if (!found.length) { nothing(body, 'styles'); return { leave() {} }; }
+        el('p', 'spw-hint', 'Скопирую название и текст стиля. Выбранный сейчас стиль не поменяется.', body);
+        const box = el('div', 'spw-move-styles', '', body);
+        for (const style of found) {
+            const node = el('button', 'spw-move-style', '', box), open = free.has(style.id); node.type = 'button'; node.disabled = !open;
+            el('span', 'spw-mark', '', node).append(icon('check'));
+            const copy = el('span', 'spw-move-copy', '', node);
+            el('strong', '', style.name, copy); el('span', '', style.value, copy);
+            el('small', '', [style.source, !open ? 'уже здесь' : before.has(style.id) ? 'уже переносили' : '', style.active ? 'там включён сейчас' : '', style.negative ? 'с негативом' : ''].filter(Boolean).join(' · '), copy);
+            if (!open) continue;
+            rows.set(style.id, node);
+            node.addEventListener('click', () => { if (!chosen.delete(style.id)) chosen.add(style.id); paint(); });
+        }
+        if (!free.size) { el('p', 'spw-hint', 'Всё, что там есть, уже перенесено.', body); return { leave() {} }; }
+        const all = control(foot, 'Снять выбор', () => { if (chosen.size === free.size) chosen.clear(); else for (const id of free) chosen.add(id); paint(); }, { className: 'is-quiet', key: 'styles-all' });
+        const go = control(foot, 'Перенести', () => {
+            const ready = freshOf(found.filter(style => chosen.has(style.id)));
+            if (!ready.length) return;
+            try { styles.add(ready); } catch (error) { say(String(error?.message || error), true); return; }
+            remember('styles', ready.map(style => style.id)); memory().settled.styles = true; saveState();
+            body.replaceChildren(); foot.replaceChildren(); body.scrollTop = 0;
+            const done = el('div', 'spw-move-now', '', body); done.append(icon('check'));
+            el('strong', '', 'Теперь здесь ' + plural(ready.length, 'новый стиль', 'новых стиля', 'новых стилей'), done);
+            el('p', 'spw-hint', 'Выбрать стиль можно в меню SP Imagen → «Стили».', done);
+            control(foot, 'Готово', () => close(), { key: 'styles-done' }).focus({ preventScroll: true });
+        }, { glyph: 'bag', className: 'is-main', key: 'styles-go' });
+        function paint() {
+            for (const [id, node] of rows) node.setAttribute('aria-pressed', String(chosen.has(id)));
+            all.querySelector('span').textContent = chosen.size === free.size ? 'Снять выбор' : 'Выбрать все';
+            go.querySelector('span').textContent = chosen.size ? 'Перенести ' + plural(chosen.size, 'стиль', 'стиля', 'стилей') : 'Ничего не выбрано';
+            go.disabled = !chosen.size;
+        }
+        paint();
+        return { leave() {} };
+    }
+
+    /** Is there anybody at all? The button in the library is shown only then. */
+    const hasPeople = () => { try { return foundPeople().length > 0; } catch { return false; } };
+    return { open, offer, forget, hasPeople };
+}

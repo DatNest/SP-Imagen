@@ -6,7 +6,7 @@ import { NESS_APPEARANCE_REGIONS, NESS_APPEARANCE_VIEWS, NESS_APPEARANCE_ALWAYS,
 
 export function normalizeAppearanceRules(rules){
  return Object.fromEntries(Object.keys(NESS_APPEARANCE_RULES).flatMap(id=>{
-  const text=typeof rules?.[id]==='string'?rules[id].trim().slice(0,1200):'';
+  const text=typeof rules?.[id]==='string'?rules[id].trim():'';
   return text&&text!==NESS_APPEARANCE_RULES[id][1]?[[id,text]]:[];
  }));
 }
@@ -67,6 +67,8 @@ export function visibleAppearanceRanges(ranges,id,selections={},includeAlways=fa
  return result;
 }
 
+/** Sentences follow one another as they are. Phrases that lost their comma in the editor get it back. */
+const joinProse=parts=>parts.reduce((text,part)=>text?text+(/[.,;:!?…]$/.test(text)?' ':', ')+part:part,'');
 export function appearanceVisibilityInstruction(records,rules={},customTemplate){
  if(!records.size)return '';
  const descriptions=Object.entries(NESS_APPEARANCE_RULES).map(([id,[,text]])=>id+': '+(rules[id]||text)).join('\n');
@@ -194,7 +196,7 @@ export function insertVisibleAppearance(prompt,records,{headOnly=false}={}){
   if(headOnly){
    const head=visibleAppearanceRanges(ranges,'head',{...selections,[NESS_APPEARANCE_ALWAYS]:[]},true);
    if(!head.length)throw Error('Scrapbook: у персонажа «'+(records.get(id).name||id)+'» не настроен ракурс «Голова целиком». Отметь теги головы в библиотеке.');
-   const text=head.map(r=>r.text.trim()).filter(Boolean).map(x=>x.replace(/[,;]+$/,'')).join(appearanceFormat==='prose'?' ':', ');
+   const parts=head.map(r=>r.text.trim()).filter(Boolean).map(x=>x.replace(/[,;]+$/,'')),text=appearanceFormat==='prose'?joinProse(parts):parts.join(', ');
    return text?(before||'')+text+';':after||'';
   }
   if(spec==='none')return after||'';
@@ -212,7 +214,7 @@ export function insertVisibleAppearance(prompt,records,{headOnly=false}={}){
   // original base. Skin-only characters without view tags also need the base.
   const text=(useBase||!configured
    ? String(base||'').trim()
-   : prose?fragments.join(' '):fragments.map(x=>x.replace(/[,;]+$/,'')).join(', '))
+   : prose?joinProse(fragments):fragments.map(x=>x.replace(/[,;]+$/,'')).join(', '))
     .replace(prose?/[.,;!?\s]+$/:/[;,\s]+$/,'');
   return text?(before||'')+text+';':after||'';
  });

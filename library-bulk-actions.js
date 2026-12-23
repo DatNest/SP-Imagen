@@ -15,6 +15,24 @@ export function setBulkTag(draft,selected,tagId,add){
  }
  return changed;
 }
+const hollow=value=>value===undefined||value===null||value===''||value===false||(typeof value==='object'&&Object.values(value).every(hollow));
+/** A card nobody has written anything into: only the name it was created with, or none. */
+export function untouchedCard(record,meta,defaultName){
+ const {name='',...rest}=record||{};
+ return ['',defaultName].includes(String(name).trim())&&hollow(rest)&&hollow(meta);
+}
+/** Return one record to its saved state; a record that was never saved is removed. */
+export function restoreLibraryRecord(draft,saved,id){
+ const group=['characters','personas'].find(key=>Object.hasOwn(saved[key]||{},id));
+ if(!group){deleteLibraryRecords(draft,[id]);delete draft.organizer.characters[id];return false;}
+ delete draft[group==='characters'?'personas':'characters'][id];
+ draft[group][id]=JSON.parse(JSON.stringify(saved[group][id]));
+ const meta={...saved.organizer?.characters?.[id]};
+ // A tag deleted meanwhile does not come back with the card.
+ if(meta.tagIds){meta.tagIds=meta.tagIds.filter(tagId=>draft.organizer.tags.some(tag=>tag.id===tagId));if(!meta.tagIds.length)delete meta.tagIds;}
+ if(Object.keys(meta).length)draft.organizer.characters[id]=meta;else delete draft.organizer.characters[id];
+ return true;
+}
 export function deleteLibraryRecords(draft,selected){
  let count=0;
  for(const id of selected){

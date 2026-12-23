@@ -10,7 +10,7 @@ export function phoneWardrobeRows(wardrobe,master,scene,subjects=[]){
   const entry=findCharacter(dir,{name})?.record;
   const keys=[name,entry?.name,entry?.promptName,...(entry?.aliases||[])].flatMap(characterNameKeys);
   if(!keys.some(k=>k.length>=2&&(explicit.has(k)||normalized.includes(' '+k+' '))))continue;
-  rows.push({name:entry?.name||name,outfit:String(outfit).slice(0,4000)});
+  rows.push({name:entry?.name||name,outfit:String(outfit)});
  }
  return rows;
 }

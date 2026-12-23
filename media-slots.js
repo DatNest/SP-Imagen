@@ -320,6 +320,10 @@ export async function installSpImagenMediaSlots(options) {
       padding: .5em .75em;
     }
     .generate, .tool, .option { border-radius: .4em; }
+    .tool[data-drawing="true"] { position: relative; font-size: .8em; }
+    .tool[data-drawing="true"]::after { content: ""; position: absolute; inset: 50% auto auto 50%; inline-size: 24px; block-size: 24px; box-sizing: border-box; margin: -12px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-block-start-color: currentColor; border-radius: 50%; pointer-events: none; }
+    @media (prefers-reduced-motion: no-preference) { .tool[data-drawing="true"]::after { animation: ms-drawing .9s linear infinite; } }
+    @keyframes ms-drawing { to { rotate: 1turn; } }
     .generate { opacity: .8; font-size: 1.25em; }
     .generate[aria-expanded="true"], .generate:focus-visible { opacity: 1; }
     .generate, .tool { min-inline-size: 32px; min-block-size: 32px; text-align: center; }
@@ -555,6 +559,22 @@ export async function installSpImagenMediaSlots(options) {
     node.style.setProperty('--ms-top', y + 'px');
   }
 
+  // Pictures being repeated: what stops them, and the prompt a stopped or failed attempt was made with, by the picture it repeats.
+  const drawing = new Map(), attempts = new Map();
+  function stopDrawing(lock) {
+    drawing.get(lock)?.controller.abort(new Error('Остановлено.'));
+  }
+  const attemptKey = (kind, item) => `${context().chatId}|${kind}|${item?.src}`;
+  const attemptOf = (kind, item) => attempts.get(attemptKey(kind, item)) || null;
+  // A lock belongs to the post, not to its number: posts above may be deleted while the picture is drawn.
+  const postIds = new WeakMap();
+  let lastPost = 0;
+  function lockOf(index, kind) {
+    const { chat, chatId } = context(), message = chat?.[index];
+    if (message && !postIds.has(message)) postIds.set(message, ++lastPost);
+    return `${chatId}|${message ? postIds.get(message) : 'none'}|${kind}`;
+  }
+
   function closePromptPopup() {
     const previous = promptPopup;
     previous?.node.remove();
@@ -614,7 +634,9 @@ export async function installSpImagenMediaSlots(options) {
     return text;
   }
 
-  function showPromptEditor(anchor, index, kind, config, { previewOnly = false } = {}) {
+  /** `attempt`: the edited prompt of a stopped or failed picture. It opens instead of the saved one. */
+  function showPromptEditor(anchor, index, kind, saved, { previewOnly = false, attempt = null, item = null } = {}) {
+    const config = attempt || saved;
     closeToolsMenu();
     if (!requestClosePromptPopup()) return null;
     const { node, root } = component('editor-modal');
@@ -638,7 +660,6 @@ export async function installSpImagenMediaSlots(options) {
     const promptLabel = element('label', '', 'Промпт картинки');
     const promptArea = doc.createElement('textarea');
     promptArea.value = String(config?.prompt || '');
-    promptArea.maxLength = 45000;
     promptArea.spellcheck = false;
     const promptHelp = element('small', '', 'Исправляй детали сцены и текст. Для перегенерации не нужно заново обращаться к режиссёру.');
     promptField.append(promptLabel, promptArea, promptHelp);
@@ -654,7 +675,6 @@ export async function installSpImagenMediaSlots(options) {
     styleSelect.setAttribute('aria-label', 'Выбрать стиль из сохранённых');
     const styleInput = doc.createElement('textarea');
     styleInput.value = String(initialStyle.value || '');
-    styleInput.maxLength = 20000;
     styleInput.spellcheck = false;
     styleInput.placeholder = 'Например: warm colors, soft lineart, watercolor textures';
     const styleHelp = element('small', '', 'Сохранённый пресет применяет также модель, негатив и настройки. Свой текст сохраняет параметры этой картинки. Общий активный пресет не изменится.');
@@ -692,8 +712,18 @@ export async function installSpImagenMediaSlots(options) {
 
     const note = element('p', 'prompt-note', previewOnly
       ? 'Учебный режим: изменение полей не отправляет запрос в NovelAI и не сохраняется.'
-      : 'После перегенерации новая версия появится в галерее поста, сохранив обновлённые промпт и стиль.');
+      : attempt ? 'Здесь твои правки из прошлой попытки, она не дошла до картинки.'
+        : 'После перегенерации новая версия появится в галерее поста, сохранив обновлённые промпт и стиль.');
+    note.setAttribute('role', 'status');
     inputs.append(promptField, styleField, note);
+    if (attempt) {
+      const original = element('button', 'editor-save-style', 'Вернуть промпт этой картинки');
+      original.addEventListener('click', () => {
+        attempts.delete(attemptKey(kind, item)); closePromptPopup();
+        showPromptEditor(anchor, index, kind, saved, { previewOnly, item });
+      });
+      inputs.append(original);
+    }
     body.append(inputs);
 
     const foot = element('div', 'editor-footer');
@@ -709,7 +739,7 @@ export async function installSpImagenMediaSlots(options) {
     const styleSaveTitle = element('h3', '', 'Сохранить стиль в список');
     const nameLabel = element('label', '', 'Название нового стиля');
     const styleName = doc.createElement('input');
-    styleName.type = 'text'; styleName.maxLength = 90;
+    styleName.type = 'text';
     styleName.placeholder = 'Например: Тёплая акварель';
     nameLabel.append(styleName);
     const styleSaveActions = element('div', 'prompt-actions');
@@ -751,11 +781,21 @@ export async function installSpImagenMediaSlots(options) {
       } catch (error) { host.toastr?.error?.(String(error?.message || error), 'SP Imagen'); }
     });
 
-    const initialPrompt = promptArea.value;
-    const initialStyleText = styleInput.value;
-    const isDirty = () => promptArea.value !== initialPrompt || styleInput.value !== initialStyleText
-      || String(chosenStyle.id || '') !== String(initialStyle.id || '')
-      || String(chosenStyle.name || '') !== String(initialStyle.name || '');
+    let initialPrompt = promptArea.value;
+    let initialStyleText = styleInput.value;
+    let running = false, keptStyle = initialStyle;
+    const lock = lockOf(index, kind);
+    const isDirty = () => !running && (promptArea.value !== initialPrompt || styleInput.value !== initialStyleText
+      || String(chosenStyle.id || '') !== String(keptStyle.id || '')
+      || String(chosenStyle.name || '') !== String(keptStyle.name || ''));
+    const setRunning = value => {
+      running = value;
+      rerun.textContent = value ? 'Остановить' : 'Перегенерировать';
+      cancel.textContent = value ? 'Свернуть' : 'Отмена';
+      cancel.title = value ? 'Картинка дорисуется без этого окна' : '';
+      promptArea.readOnly = styleInput.readOnly = value;
+      styleSelect.disabled = saveStyle.disabled = value;
+    };
     rerun.addEventListener('click', async event => {
       event.preventDefault();
       event.stopPropagation();
@@ -764,9 +804,7 @@ export async function installSpImagenMediaSlots(options) {
         note.textContent = 'В обычном режиме появится новая версия картинки. Здесь это только пример, без генерации.';
         return;
       }
-      rerun.disabled = true;
-      cancel.disabled = true;
-      closeX.disabled = true;
+      if (running) { stopDrawing(lock); return; }
       try {
         const next = clone(config) || {};
         next.prompt = promptArea.value.trim();
@@ -774,13 +812,17 @@ export async function installSpImagenMediaSlots(options) {
         next.spImagenDirect ||= {version:1, provider:'novelai', settings:{}};
         next.spImagenDirect.style = {...clone(chosenStyle), value:styleInput.value.trim()};
         if(chosenPreset){next.spImagenDirect.provider=chosenPreset.provider;next.spImagenDirect.settings=clone(chosenPreset.settings);}
+        setRunning(true);
+        note.textContent = 'Рисую новую версию. Остановить можно, но отправленный запрос сервис может оплатить всё равно.';
         await regenerate(index, kind, next);
-        closePromptPopup();
+        if (promptPopup?.node === node) closePromptPopup();
       } catch (error) {
-        host.toastr?.error?.(String(error?.message || error), 'SP Imagen');
-        rerun.disabled = false;
-        cancel.disabled = false;
-        closeX.disabled = false;
+        setRunning(false);
+        // The edits are kept for the next time, so closing the window must not ask about losing them.
+        if (attemptOf(kind, item)) { initialPrompt = promptArea.value; initialStyleText = styleInput.value; keptStyle = clone(chosenStyle); }
+        note.textContent = error?.stopped ? 'Остановлено. Промпт на месте: поправь его и запусти снова.' : 'Картинка не получилась. Промпт на месте, его можно поправить и отправить снова.';
+        // The open editor says it itself.
+        if (!error?.stopped || promptPopup?.node !== node) tellFailure(error);
       }
     });
     positionEditorModal(node);
@@ -926,10 +968,10 @@ export async function installSpImagenMediaSlots(options) {
     navigation.append(previous,count,next);
     const editorButton=galleryButton('📝','Открыть промпт и стиль этой картинки',()=>showPromptEditor(
       editorButton,index,kind,guideDemo?.view?.index===index?guideSampleConfig():currentItem?.config,
-      {previewOnly:guideDemo?.view?.index===index}
+      {previewOnly:guideDemo?.view?.index===index,item:currentItem,attempt:guideDemo?.view?.index===index?null:attemptOf(kind,currentItem)}
     ));
     editorButton.classList.add('prompt-edit');
-    const regen=galleryButton('↻','Повторить с текущим активным стилем',()=>regenerate(index,kind)),
+    const regen=galleryButton('↻','Повторить с текущим активным стилем',()=>drawing.has(lockOf(index,kind))?stopDrawing(lockOf(index,kind)):regenerate(index,kind)),
       download=galleryButton('↓','Скачать',()=>saveSelected(index,kind)),
       remove=galleryButton('🗑','Удалить из галереи',()=>deleteSelected(index,kind));
     actions.append(editorButton,regen,download,remove);bar.append(navigation,actions);section.append(heading,frame,bar);
@@ -955,7 +997,10 @@ export async function installSpImagenMediaSlots(options) {
       }
       if(safeUrl(source))media.alt=displayName+' · версия '+(selected+1);
       count.textContent=position;previous.disabled=selected===0;next.disabled=selected===slot.versions.length-1;
-      editorButton.disabled=locked||!item.config;regen.disabled=locked||!item.config;regen.textContent=locked?'⏳':'↻';remove.disabled=locked;
+      editorButton.disabled=locked||!item.config;remove.disabled=locked;
+      const running=locked&&drawing.has(lockOf(index,kind)),tip=running?'Остановить генерацию':'Повторить с текущим активным стилем';
+      regen.disabled=!running&&(locked||!item.config);regen.textContent=running?'■':locked?'⏳':'↻';regen.dataset.drawing=String(running);
+      if(regen.title!==tip){regen.title=tip;regen.setAttribute('aria-label',tip);}
     }
     update(slot,locked);return {node:section,update};
   }
@@ -1052,16 +1097,16 @@ export async function installSpImagenMediaSlots(options) {
         view.cards.delete(kind);
         continue;
       }
-      const locked = busy.has(`${chatId}|${view.index}|${kind}`);
+      const lock = lockOf(view.index, kind), locked = busy.has(lock), running = drawing.has(lock);
       const count = slot.versions.length;
-      if (previous?.item === item && previous.selected === slot.selected && previous.count === count && previous.locked === locked && previous.collapsed === (slot.collapsed!==false)) continue;
+      if (previous?.item === item && previous.selected === slot.selected && previous.count === count && previous.locked === locked && previous.running === running && previous.collapsed === (slot.collapsed!==false)) continue;
       const mountedCard=previous||card(view.index,kind,slot,locked);
       if(previous)mountedCard.update(slot,locked);
       else {
         const order=availableKinds(slots),nextKind=order.slice(order.indexOf(kind)+1).find(key=>view.cards.has(key));
         view.gallery.insertBefore(mountedCard.node, view.cards.get(nextKind)?.node ?? null);
       }
-      Object.assign(mountedCard,{item,selected:slot.selected,count,locked,collapsed:slot.collapsed!==false});view.cards.set(kind,mountedCard);
+      Object.assign(mountedCard,{item,selected:slot.selected,count,locked,running,collapsed:slot.collapsed!==false});view.cards.set(kind,mountedCard);
     }
     view.gallery.hidden = !view.cards.size;
     view.node.hidden = view.tools.hidden && view.gallery.hidden;
@@ -1287,6 +1332,8 @@ export async function installSpImagenMediaSlots(options) {
     const originalChat = current.chat, originalId = current.chatId;
     const message = originalChat?.[index];
     if (!message || !eligible(message)) throw new Error('Целевой RP-пост не найден.');
+    // Posts above may be deleted while the file is being saved: the picture follows its own post.
+    const place = () => context().chat === originalChat && context().chatId === originalId ? originalChat.indexOf(message) : -1;
     const extension = getExtension?.();
     // File saving is outside the text/image API deadlines. Give it a bounded
     // wait too, so a disconnected backend cannot indefinitely hold the lock.
@@ -1299,7 +1346,7 @@ export async function installSpImagenMediaSlots(options) {
         )
       : item.src;
     if (!safeUrl(storedSrc) || /^data:/i.test(storedSrc)) throw new Error('SP Imagen не смог сохранить PNG как файл SillyTavern. Встраивание большого base64 в чат запрещено, чтобы не расходовать память.');
-    if (context().chat !== originalChat || context().chatId !== originalId || originalChat[index] !== message) {
+    if (place() < 0) {
       throw new Error('Чат изменился до сохранения картинки.');
     }
     const hadExtra = Boolean(message.extra);
@@ -1311,9 +1358,9 @@ export async function installSpImagenMediaSlots(options) {
       const slots = slotsOf(message, true);
       if(!slots[kind]||!Array.isArray(slots[kind].versions))
         slots[kind]={versions:[],selected:0,collapsed:true};
-      slots[kind].label=String(item?.config?.profileName||slots[kind].label||LABEL[kind]).slice(0,100);
+      slots[kind].label=String(item?.config?.profileName||slots[kind].label||LABEL[kind]);
       addVersion(slots[kind], storedItem);
-      paintPost(index);
+      paintPost(place());
       // A chat-save timeout is NOT proof of failure: the host's save promise
       // might still finish. Keep the image attached rather than rolling back
       // a potentially successful save or silently losing the generated file.
@@ -1326,15 +1373,15 @@ export async function installSpImagenMediaSlots(options) {
         );
       } catch (error) {
         if (error?.code === 'SP_IMAGEN_CHAT_SAVE_TIMEOUT') {
-          paintPost(index);
+          paintPost(place());
           return { ...storedItem, savePending: true };
         }
         throw error;
       }
-      if (context().chat !== originalChat || context().chatId !== originalId || originalChat[index] !== message) {
+      if (place() < 0) {
         throw new Error('Чат изменился во время сохранения галереи.');
       }
-      paintPost(index);
+      paintPost(place());
       return storedItem;
     } catch (error) {
       // Confirmed save failures restore the previous state. Timeouts are
@@ -1382,7 +1429,7 @@ export async function installSpImagenMediaSlots(options) {
     const current = context();
     const slot = slotsOf(current.chat?.[index], false)?.[kind];
     if (!slot?.versions?.length) return;
-    const lock = `${current.chatId}|${index}|${kind}`;
+    const lock = lockOf(index, kind);
     if (busy.has(lock)) throw new Error('Дождись завершения генерации перед удалением изображения.');
     const chat = current.chat, chatId = current.chatId, message = chat[index];
     const selected = slot.selected, selectedImage = slot.versions[selected];
@@ -1547,9 +1594,10 @@ export async function installSpImagenMediaSlots(options) {
     if (!extension?.directGenerationEnabled?.(config,true,overrideConfig===null) || typeof extension.generateImage !== 'function') {
       throw new Error('Для повторной генерации проверь подключение выбранного провайдера в SP Imagen.');
     }
-    const lock = `${current.chatId}|${index}|${kind}`;
+    const lock = lockOf(index, kind), attempt = attemptKey(kind, item), here = () => context().chat === chat && context().chatId === current.chatId ? chat.indexOf(message) : -1;
     if (busy.has(lock)) throw new Error('Эта картинка уже генерируется.');
-    busy.add(lock);
+    const controller = new AbortController();
+    busy.add(lock); drawing.set(lock, { controller, message });
     paintPost(index);
     try {
       // Repeat applies the active preset; explicit editor submission uses its saved or chosen preset.
@@ -1558,11 +1606,15 @@ export async function installSpImagenMediaSlots(options) {
       const generated = await extension.generateImage(config, {
         reuseSnapshot: true,
         useActiveStyle: overrideConfig === null,
+        signal: controller.signal,
       });
-      if (context().chat !== chat || context().chatId !== current.chatId || chat[index] !== message) {
-        throw new Error('Чат изменился во время повторной генерации.');
-      }
-      await publish(index, kind, generated);
+      drawing.delete(lock); // the picture is here: from now on it is only being saved
+      // The post may stand elsewhere by now: a paid picture still belongs to it.
+      const at = here();
+      if (at < 0) throw new Error('Чат изменился во время повторной генерации.');
+      paintPost(at);
+      await publish(at, kind, generated);
+      attempts.delete(attempt);
       // The image is safely published before updating last-prompt history.
       if (typeof generated.config?.prompt === 'string' && generated.config.prompt.trim()) {
         current.chatMetadata.variables ||= {};
@@ -1571,15 +1623,24 @@ export async function installSpImagenMediaSlots(options) {
         void Promise.resolve().then(() => current.saveMetadata?.())
           .catch(error => console.warn('[SP Imagen] Не удалось сохранить последний промпт:', error));
       }
+    } catch (error) {
+      if (overrideConfig) attempts.set(attempt, clone(overrideConfig));
+      if (!controller.signal.aborted) throw error;
+      throw Object.assign(new Error('Генерация остановлена.' + (overrideConfig ? ' Промпт с правками откроется кнопкой 📝 под картинкой.' : '')), { stopped: true });
     } finally {
-      busy.delete(lock);
-      paintPost(index);
+      busy.delete(lock); drawing.delete(lock);
+      paintPost(here());
     }
   }
 
+  function tellFailure(error) {
+    if (error?.told) return;
+    if (error?.stopped) host.toastr?.info?.(error.message, 'SP Imagen');
+    else host.toastr?.error?.(String(error?.message || error), 'SP Imagen');
+  }
   async function runAction(action) {
     try { await action(); }
-    catch (error) { host.toastr?.error?.(String(error?.message || error), 'SP Imagen'); }
+    catch (error) { tellFailure(error); }
   }
 
   // Only one image request may start from this chat at a time. Navigation,
@@ -1667,6 +1728,8 @@ export async function installSpImagenMediaSlots(options) {
   const chatChanged = () => { endGuideDemo(); closeToolsMenu(); closePromptPopup(); closeImageViewer(); postCleanup.reset(); migrateTail(); installMenuCommands(); paint(); };
   const messageChanged = () => paint();
   subscribe('CHAT_CHANGED', chatChanged);
+  // The picture of a closed chat has nowhere to go, and its stop button is gone together with the post.
+  subscribe('CHAT_CHANGED', () => { for (const [lock, { message }] of drawing) if (!context().chat?.includes(message)) stopDrawing(lock); });
   for (const name of ['CHARACTER_MESSAGE_RENDERED', 'USER_MESSAGE_RENDERED', 'MESSAGE_EDITED', 'MESSAGE_UPDATED', 'MESSAGE_SWIPED', 'MESSAGE_DELETED']) {
     subscribe(name, messageChanged);
   }

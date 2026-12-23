@@ -69,7 +69,7 @@ test('Gallery image opens in in-page viewer, and success clears the post draft',
  assert.doesNotMatch(gallery,/frame\.addEventListener\('click', \(\) => host\.open/);
  assert.match(gallery,/function closeImageViewer\(\)/);
  assert.match(gallery,/event\.key==='Escape'&&imageViewer/);
- assert.match(runtime,/if\(!stored\.savePending\)discardPostDraft\(live,targetIndex\)/);
+ assert.match(runtime,/if\(!stored\.savePending\)discardPostDraft\(live,savedAt\)/);
  assert.match(runtime,/validateImagePromptLayout\(config\.prompt,baseKind\)/);
 });
 
@@ -84,8 +84,8 @@ test('Gallery updates preserve existing controls and enforce preview source safe
   addEventListener(key,fn){this.events[key]=fn;}
  }
  const element=(tag,cls,text)=>new Node(tag,cls,text),button=(label,title,action)=>{const n=element('button','',label);n.events.click=action;return n;};
- const build=new Function('element','galleryButton','safeUrl','remoteImage','KINDS','LABEL','generationProfiles','showImageViewer','openLegacyRemote','showPromptEditor','guideDemo','guideSampleConfig','followShape',source.slice(start,end)+'\nreturn card;')(
- element,button,url=>url.startsWith('/user/'),url=>url.startsWith('https:'),['snapshot'],{snapshot:'Snapshot'},()=>[],(frame,url)=>opened.push(url),url=>external.push(url),(anchor,index,kind,config)=>prompts.push(config),null,()=>({}),()=>{});
+ const build=new Function('element','galleryButton','safeUrl','remoteImage','KINDS','LABEL','generationProfiles','showImageViewer','openLegacyRemote','showPromptEditor','guideDemo','guideSampleConfig','followShape','drawing','lockOf','attemptOf',source.slice(start,end)+'\nreturn card;')(
+ element,button,url=>url.startsWith('/user/'),url=>url.startsWith('https:'),['snapshot'],{snapshot:'Snapshot'},()=>[],(frame,url)=>opened.push(url),url=>external.push(url),(anchor,index,kind,config)=>prompts.push(config),null,()=>({}),()=>{},new Map(),(index,kind)=>index+kind,()=>null);
  const slot={selected:0,collapsed:true,versions:[{src:'/user/a.png',config:{prompt:'a'}},{src:'/user/b.png',config:{prompt:'b'}},{src:'https://external.example/c.png',config:{prompt:'c'}}]};
  const card=build(0,'snapshot',slot,false),[heading,frame,bar]=card.node.children,image=frame.children[0],nav=bar.children[0],editor=bar.children[1].children[0];
  slot.selected=1;slot.collapsed=false;card.update(slot,false);

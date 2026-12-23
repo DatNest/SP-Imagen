@@ -39,7 +39,6 @@ export function migrateLegacyBodyFields(record){
  function addChip(mode,text){
   const target=catalog.modes[mode],identity=normalize(text);
   if(target.tags.some(t=>normalize(t.text)===identity))return;
-  if(text.length>1200||target.tags.length>=700)throw Error('Старые отметины не перенесены: превышен лимит каталога. Исходные данные сохранены.');
   const used=new Set(target.tags.map(t=>t.id));let n=0,id;
   do{id='recovered'+(++n);}while(used.has(id));
   target.tags.push({id,text});added++;
@@ -101,7 +100,6 @@ export function separateMigratedAnatomy(record){
   while(used.has(id))id='recovered'+(++n);
   target.tags.push({id,text:tag.text});used.add(id);existing.add(normalize(tag.text));
  }
- if(target.tags.length>700)throw Error('Восстановление анатомии: превышен лимит тегов NSFW. Сохранённые данные не изменены.');
  const clean={...skin,tags:skin.tags.filter(t=>!ids.has(t.id)),selections:Object.fromEntries(Object.entries(skin.selections).map(([k,v])=>[k,v.filter(id=>!ids.has(id))])),
   sections:skin.sections.map(s=>({...s,before:skin.tags.slice(0,s.before).filter(t=>!ids.has(t.id)).length}))};
  return {...record,appearanceSkin:clean,appearanceCatalog:catalog};

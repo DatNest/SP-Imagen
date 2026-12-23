@@ -143,16 +143,13 @@ export function recoverLostTags(data,report,choices){
   let current=byId.get(row.id);
   if(!current){current={inventory:inventory(record),catalog:null};byId.set(row.id,current);}
   if(current.inventory[mode].has(row.identity))continue;
-  if(row.text.length>1200)throw Error('Слишком длинный тег: '+row.text.slice(0,60));
   if(!current.catalog){
    const raw=record.appearanceCatalog;
    current.catalog=raw?.modes&&modes.every(m=>Array.isArray(raw.modes[m]?.tags)&&Array.isArray(raw.modes[m]?.sections))?copy(raw):projection(record).catalog;
   }
   const target=current.catalog.modes[mode];
-  if(target.tags.length>=700)throw Error('Достигнут лимит тегов: '+record.name);
   let section=target.sections.find(s=>s.title==='Восстановленные');
   if(!section){
-   if(target.sections.length>=60)throw Error('Достигнут лимит разделов: '+record.name);
    const ids=new Set(target.sections.map(s=>s.id));let n=0,id;do{id='recovery'+(++n);}while(ids.has(id));
    section={id,title:'Восстановленные',before:target.tags.length};target.sections.push(section);
   }

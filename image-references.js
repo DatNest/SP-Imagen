@@ -99,8 +99,9 @@ export function planReferences({ looks, outfits, people, pictured, options, limi
             off: outfit.pieces.filter(piece => off.has(piece.id)).map(piece => piece.text),
         });
     }
-    if (options.sendPortraits) for (const name of new Set(list(pictured))) {
-        const found = list(people).filter(person => person.portrait && samePerson([person.name, ...list(person.aliases)], [name]));
+    // A photo ticked on the library card goes even when portraits in general are off.
+    for (const name of new Set(list(pictured))) {
+        const found = list(people).filter(person => person.portrait && (options.sendPortraits || person.shown) && samePerson([person.name, ...list(person.aliases)], [name]));
         if (found.length === 1) plan.push({ kind: 'portrait', name, source: found[0].portrait });
     }
     return plan.slice(0, Math.max(0, limit || 0));

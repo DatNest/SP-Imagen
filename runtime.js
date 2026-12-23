@@ -5,6 +5,7 @@ import { validateEntryData } from './library-entry-transfer.js';
 import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe, partitionRegionalAppearance, normalizeCoverage, filterWardrobeForCoverage, deriveReviewMode, parseReviewAssessment } from './wardrobe-state.js';
 import { findCharacter, normalizeCharacterName, characterNameKeys } from './character-identity.js';
 import { stripWear } from './wardrobe-story.js';
+import { shortenHudScene } from './hud-summary.js';
 import { loadNessTheme, applyNessTheme, normalizeNessTheme, activeNessThemeForEditor, themeSettingsLocation, NESS_THEME_MODE_KEY, NESS_CUSTOM_THEME_KEY } from './theme-runtime.js';
 import { withOperationDeadline } from './operation-timeout.js';
 import { DEFAULT_CARD_WARDROBE, DEFAULT_PERSONA_WARDROBE, normalizeCardWardrobeSource, getCardPersonaWardrobe } from './wardrobe-card.js';
@@ -12,7 +13,7 @@ import { boundedWardrobe, parseLabeledWardrobeRows, mayMatchWardrobeBoundary, WA
 import { CODE_PROMPT_DEFAULTS, NPC_LANGUAGE_VISUAL_ONLY } from './code-prompts.js';
 import { filterProfileSources, directorProfileGuidance } from './profiles.js';
 import { addFieldHelp } from './onboarding.js';
-import { createDialogHeader, createOwnedDialogShell, mountOwnedDialog } from './dialog-shell.js';
+import { createDialogHeader, createOwnedDialogShell, mountOwnedDialog, unfoldDialog, keyOutsideFolded } from './dialog-shell.js';
 import { NESS_FIELD_HELP, NESS_HELP_LABELS, NESS_THEME_LABELS, MASTER_LIBRARY_KEY, MASTER_SNAPSHOT_KEY, MASTER_BACKUP_KEY, cloneLibrary, safeLibraryId } from './shared-data.js';
 import { parseImageHtml } from './image-transport.js';
 import { normalizeImagePrompt, limitComicDialogue, validateImagePromptLayout } from './image-prompt.js';
@@ -34,7 +35,7 @@ const DEFAULT_CHAT_TAGS=Object.freeze({mode:'default',namePrefix:'[OUTFIT:',name
 const WARDROBE_RULE_DEFAULTS={markers:{namePrefix:'',nameSuffix:'',outfitEnd:'',blockStart:'',blockEnd:''},regex:{pattern:'',flags:'gm',nameGroup:'name',outfitGroup:'outfit'},scopedRegex:{blockStart:'',blockEnd:'',pattern:'',flags:'gmiu',nameGroup:'name',outfitGroup:'outfit',outfitLabel:''},html:{rowSelector:'',nameSelector:'',nameAttribute:'',outfitSelector:'',outfitAttribute:'',stripSelector:''}};
 function normalizeNessRegexRule(rule){
  let pattern=rule?.pattern,flags=rule?.flags??'';
- if(typeof pattern!=='string'||!pattern||pattern.length>4000)throw Error('Нужно правило поиска длиной от 1 до 4000 символов.');
+ if(typeof pattern!=='string'||!pattern)throw Error('Нужно правило поиска.');
  if(typeof flags!=='string')throw Error('Укажи флаги буквами g, i, m, s, u без пробелов.');
  if(pattern.startsWith('/')){const slash=pattern.lastIndexOf('/');if(slash>0&&/^[gimsu]*$/.test(pattern.slice(slash+1))){flags=flags||pattern.slice(slash+1);pattern=pattern.slice(1,slash);}}
  if(!/^[gimsu]*$/.test(flags)||new Set(flags).size!==flags.length)throw Error('Допустимы флаги g, i, m, s, u без повторов.');
@@ -42,8 +43,8 @@ function normalizeNessRegexRule(rule){
 }
 function normalizeNessReplacement(rule){
  if(!rule||typeof rule!=='object'||!['literal','regex'].includes(rule.mode))throw Error('Выбери обычный текст или regex.');
- if(typeof rule.pattern!=='string'||!rule.pattern.length||rule.pattern.length>4000)throw Error('Текст поиска: от 1 до 4000 символов.');
- if(typeof rule.replacement!=='string'||rule.replacement.length>4000)throw Error('Текст замены: до 4000 символов.');
+ if(typeof rule.pattern!=='string'||!rule.pattern.length)throw Error('Заполни текст поиска.');
+ if(typeof rule.replacement!=='string')throw Error('Замена должна быть текстом.');
  if(rule.enabled!==undefined&&typeof rule.enabled!=='boolean')throw Error('Некорректный переключатель правила замены.');
  const normalized=rule.mode==='regex'?normalizeNessRegexRule({pattern:rule.pattern,flags:rule.flags??'gu'}):{pattern:rule.pattern,flags:''};
  if(!normalized.pattern.length)throw Error('Выражение не должно быть пустым.');
@@ -64,7 +65,7 @@ function validateWardrobeSettings(value){
  const tag={...DEFAULT_CHAT_TAGS,...(settings.chatTags||{})};
  if(settings.chatTags===undefined)tag.mode=settings.keepDefault?'default':'off';
  if(!['default','custom','both','off'].includes(tag.mode))throw Error('Выбери способ чтения меток одежды из чата.');
- for(const key of ['namePrefix','nameSuffix','outfitEnd'])if(typeof tag[key]!=='string'||tag[key].length>120)throw Error('Части своей метки должны быть текстом до 120 символов.');
+ for(const key of ['namePrefix','nameSuffix','outfitEnd'])if(typeof tag[key]!=='string')throw Error('Части своей метки должны быть текстом.');
  if(['custom','both'].includes(tag.mode)&&(!tag.namePrefix.trim()||!tag.nameSuffix.trim()||!tag.outfitEnd.trim()))throw Error('Для своей метки укажи текст до имени, после имени и после одежды.');
  settings.chatTags=tag;
  settings.keepDefault=tag.mode==='default'||tag.mode==='both';
@@ -74,7 +75,7 @@ function validateWardrobeSettings(value){
   if(r.enabled!==undefined&&typeof r.enabled!=='boolean')throw Error('Переключатель источника одежды должен быть true или false.');
   if(r.enabled===false)continue;
   if(r.type==='bounded'){
-   if(!r.start||typeof r.end!=='string'||r.start.length>240||r.end.length>240||r.start===r.end)throw Error('Укажи начало записи; конец можно оставить пустым, если есть {{имя}}.');
+   if(!r.start||typeof r.end!=='string'||r.start===r.end)throw Error('Укажи начало записи; конец можно оставить пустым, если есть {{имя}}.');
    const slots=r.start.split(WARDROBE_NAME_PLACEHOLDER).length-1;
    if(slots>1)throw Error('Используй {{имя}} ровно один раз в начале метки.');
    if(!r.end&&!slots)throw Error('Без закрывающей метки укажи в начале {{имя}} — так расширение найдёт нужного персонажа.');
@@ -331,7 +332,7 @@ function validateGen2Settings(value){
   if(typeof r.pattern!=='string'||!r.pattern)throw Error(where+'заполни начало и конец метки или удали пустое правило.');
   try{Object.assign(r,normalizeNessRegexRule(r));}catch(e){throw Error(where+String(e.message||e));}
  }
- for(const r of s.cleanup.exceptions){if(typeof (r.label??'')!=='string'||String(r.label||'').length>100)throw Error('Подпись исключения — до 100 символов');if(typeof (r.group??'')!=='string'||(r.group&&!/^\d+$|^[A-Za-z_$][\w$]*$/.test(r.group)))throw Error('Группа исключения — номер или имя');}
+ for(const r of s.cleanup.exceptions){if(typeof (r.label??'')!=='string')throw Error('Подпись исключения должна быть текстом');if(typeof (r.group??'')!=='string'||(r.group&&!/^\d+$|^[A-Za-z_$][\w$]*$/.test(r.group)))throw Error('Группа исключения — номер или имя');}
  s.aspectRatio={...GEN2_SETTINGS_DEFAULTS.aspectRatio,...(s.aspectRatio&&typeof s.aspectRatio==='object'&&!Array.isArray(s.aspectRatio)?s.aspectRatio:{})};
  for(const kind of ['snapshot','comic','story_page'])if(!['auto','1:1','2:3','3:2','9:16'].includes(s.aspectRatio[kind]))throw Error('Неверный формат картинки для '+kind);
  for(const key of ['comicLines','storyLines'])if(!Number.isInteger(s.dialogue?.[key])||s.dialogue[key]<0||s.dialogue[key]>8)throw Error('Количество реплик: от 0 до 8');
@@ -421,6 +422,8 @@ async function cleanConfiguredRp(value,settings=loadGen2Settings()){
  const protectedText=exceptions.length||patterns.length?await regexWardrobe(text,{exceptions,patterns},'process'):null;
  if(protectedText)text=protectedText.text;
  text=cleanRpVisualText(text,settings.cleanup);
+ // With the service tags kept, the player wants to see the blocks as they are.
+ if(settings.cleanup.serviceTags)text=shortenHudScene(text,SillyTavern.getContext());
  for(const item of protectedText?.items||[]){
   // Exceptions retain readable content, never executable HTML or presentation code.
   const output=formatNessPreservedText(item);
@@ -597,7 +600,7 @@ function makeNessSettingsProfile(value){
  return {format:NESS_SETTINGS_PROFILE_FORMAT,version:1,settings};
 }
 function readNessSettingsProfile(text){
- if(typeof text!=='string'||text.length>512000)throw Error('Файл слишком большой. Нужен JSON настроек, а не весь профиль Images.');
+ if(typeof text!=='string')throw Error('Нужен JSON настроек, а не весь профиль Images.');
  let value;try{value=JSON.parse(text.replace(/^\uFEFF/,'').trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i,'$1'));}catch{throw Error('Не получилось прочитать JSON. Вставь весь ответ ИИ, начиная с { и заканчивая }, или выбери файл настроек.');}
  const object=(v,path)=>{if(!v||typeof v!=='object'||Array.isArray(v))throw Error('В настройках не найден раздел «'+path+'». Попроси ИИ вернуть полный профиль.');return v;};
  const keys=(v,allowed,path)=>{object(v,path);const extra=Object.keys(v).find(k=>!allowed.includes(k));if(extra)throw Error('В разделе «'+path+'» найдено незнакомое поле «'+extra+'». Нужен файл настроек, а не профиль расширения.');};
@@ -636,7 +639,7 @@ function openNessSettingsTransfer(D,panel,{mode,profile,onApply,isCurrent=()=>tr
   const text=field(body,'Или вставь ответ ИИ целиком',area(''));text.setAttribute('data-settings-import-text','');text.placeholder='Весь JSON: от первой { до последней }';
   const check=button('Проверить настройки',body),summary=el('div','',body,'ness-coder-preview');summary.hidden=true;const apply=button('Загрузить в настройки',actions,undefined,'primary');apply.disabled=true;let checked=null;
   function reset(){revision++;checked=null;summary.hidden=true;apply.disabled=true;message.textContent='';}text.oninput=reset;
-  upload.onchange=async()=>{const file=upload.files?.[0];if(!file)return;reset();const ownRevision=revision;choose.disabled=true;try{if(file.size>1048576)throw Error('Файл больше 1 МБ. Выбери JSON настроек, а не весь профиль Images.');const content=await file.text();if(dialog.closed||revision!==ownRevision)return;text.value=content;message.textContent='Файл загружен. Нажми «Проверить настройки».';}catch(e){if(!dialog.closed&&revision===ownRevision)message.textContent=String(e.message||e);}finally{if(!dialog.closed){choose.disabled=false;upload.value='';}}};
+  upload.onchange=async()=>{const file=upload.files?.[0];if(!file)return;reset();const ownRevision=revision;choose.disabled=true;try{const content=await file.text();if(dialog.closed||revision!==ownRevision)return;text.value=content;message.textContent='Файл загружен. Нажми «Проверить настройки».';}catch(e){if(!dialog.closed&&revision===ownRevision)message.textContent=String(e.message||e);}finally{if(!dialog.closed){choose.disabled=false;upload.value='';}}};
   check.onclick=()=>{if(dialog.closed)return;reset();try{checked=readNessSettingsProfile(text.value);summary.textContent='Будет загружено:\n'+nessSettingsSummary(checked)+'\nЗаменит значения только в открытом окне. Затем проверь их и нажми «Сохранить настройки».';summary.hidden=false;apply.disabled=false;message.textContent='Формат настроек подходит. Правила поиска будут применяться при генерации.';}catch(e){message.textContent=String(e.message||e);}};
   apply.onclick=()=>{if(dialog.closed||!checked)return;try{if(!isCurrent())throw Error('Чат изменился. Закрой это окно и открой настройки в нужном чате.');onApply(checked);finish();}catch(e){message.textContent=String(e.message||e);}};
  }
@@ -688,13 +691,13 @@ function inferWardrobeRecordRule(sample,{outfitLabel=''}={}){
 function compileNessRule({text,goal='cleanup',format='auto',start='',end='',nameGroup='',outfitGroup='',group='',label='',outfitLabel=''}={}){
  let source=String(text||'').trim().replace(/^```(?:json|regex|html|text)?\s*\n([\s\S]*?)\n```$/i,'$1').trim();
  if(format==='block'&&!source)source=start+end;
- if(!source||source.length>20000)throw Error('Вставь один пример длиной до 20 000 символов.');
+ if(!source)throw Error('Вставь один пример.');
  if(goal==='auto')goal=/(?:OUTFIT|ОДЕЖДА|\|\s*[^|\n]*(?:одежда|clothing|outfit|наряд|экипировка)\s*[:：]|data-(?:outfit|clothes|clothing)|_outfit\s*:|\(\?<outfit>|"(?:nameGroup|outfitGroup)"|"type"\s*:\s*"(?:html|markers|regex)")/i.test(source)?'wardrobe':'cleanup';
  const esc=value=>String(value).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
  const checked=(pattern,flags='g')=>{const checked=normalizeNessRegexRule({pattern,flags});return {pattern:checked.pattern,flags:checked.flags};};
  function result(rule,kind){
   if(kind==='wardrobe')rule=validateWardrobeSettings({version:1,keepDefault:false,sources:[rule]}).sources[0];
-  else{rule={...checked(rule.pattern,rule.flags||'g'),...(kind==='preserve'?{group:String(group||rule.group||''),label:String(label||rule.label||'').trim()}: {})};if(kind==='preserve'&&rule.label.length>100)throw Error('Подпись — до 100 символов.');if(kind==='preserve'&&rule.group&&!/^\d+$|^[A-Za-z_$][\w$]*$/.test(rule.group))throw Error('Группа — её номер или имя, например 1 или value.');}
+  else{rule={...checked(rule.pattern,rule.flags||'g'),...(kind==='preserve'?{group:String(group||rule.group||''),label:String(label||rule.label||'').trim()}: {})};if(kind==='preserve'&&rule.group&&!/^\d+$|^[A-Za-z_$][\w$]*$/.test(rule.group))throw Error('Группа — её номер или имя, например 1 или value.');}
   const destination=kind==='wardrobe'?'Откуда брать одежду → Ручная настройка чтения одежды':kind==='preserve'?'Что скрыть от режиссёра → Исключения':'Что скрыть от режиссёра → Ручная настройка удаления';
   return {rule,kind,destination,code:JSON.stringify(rule,null,2)};
  }
@@ -1100,7 +1103,7 @@ function createChatCastPicker(D,entries,initialIds,selectedIds,persist,organizer
 // Keep it inside the current modal so there is no additional focus trap.
 function confirmKeepingDraft(panel, actions, what='черновик') {
  return new Promise(resolve=>{
-  actions.hidden=true;
+  unfoldDialog(panel);actions.hidden=true;
   const box=document.createElement('div');box.className='ness-save-confirm';
   const title=document.createElement('strong');title.textContent='Сохранить '+what+' до возвращения?';
   const note=document.createElement('p');note.textContent='Черновик привязан к этому посту. Новая генерация на другом посте удалит его.';
@@ -1119,6 +1122,22 @@ function activePostIndex(ctx) {
  const selected=nessGenerationTargets.get(ctx.chat);
  return selected&&selected.chatId===ctx.chatId&&ctx.chat?.[selected.index]===selected.message?selected.index:-1;
 }
+// Right after a stop or a failure: the finished prompt opens in its editor, an unfinished one in the
+// preparation window with everything that was filled in. Nothing is sent until the player presses the button there.
+function reopenAfter(chat,chatId,index,request=null){
+ const st=SillyTavern.getContext(),message=chat?.[index];
+ if(!message||st.chat!==chat||st.chatId!==chatId)return null;
+ let draft=null;try{draft=readPostDraft(st,index);}catch{}
+ const run=(command,kind,extra={})=>async()=>{
+  try{await getExtension().run(command,kind,{chat,chatId,index,message,kind,...extra});}
+  catch(error){if(!error?.told)globalThis.toastr?.error?.(String(error?.message||error),'SP Imagen');}
+ };
+ if(draft?.final?.config?.prompt?.trim())return {label:'Открыть промпт',title:'Готовый промпт в редакторе. Режиссёр заново не вызывается',note:'Готовый промпт сохранён, его можно поправить и отправить снова.',run:run('sp_ness_resume_post',draft.kind)};
+ if(draft?.parser?.parsedScene)return {label:'Открыть подготовку',title:'Окно подготовки со всем, что было заполнено',note:'Сцена, одежда и персонажи сохранены.',run:run('sp_ness_resume_post',draft.kind,{atOnce:true})};
+ return request?.kind?{label:'Начать заново',title:'Собрать сцену ещё раз',note:'',run:run('sp_ness_generate_at',request.kind,{includeText:request.includeText})}:null;
+}
+// The progress card has already said that the player stopped it: no red error on top of that.
+const stopTold=(progress,error)=>progress.signal.aborted?Object.assign(error instanceof Error?error:Error(String(error)),{told:true}):error;
 function parserDraftFromVariables(v) {
  return {
   parsedScene:String(v.sp_imagen_parsed_scene||''),
@@ -1172,13 +1191,13 @@ async function previewFinalPrompt(config, origin) {
  const error=ui.el('p','',actions,'ness-error');error.setAttribute('data-error','');error.style.display='none';
  const cancel=ui.button('Отмена',actions),send=ui.button('Генерировать',actions,undefined,'primary');
  cancel.setAttribute('data-preview-cancel','');send.setAttribute('data-preview-send','');
- field.value=config.prompt;const updateCount=()=>{counter.textContent=field.value.length.toLocaleString('ru-RU')+' / 45 000 знаков';};
+ field.value=config.prompt;const updateCount=()=>{counter.textContent=field.value.length.toLocaleString('ru-RU')+' знаков';};
  const previousFocus=document.activeElement;
  let onChatSwitch=()=>{},editTimer=null,closed=false,asking=false;
  const saveEdit=()=>{
   if(editTimer!==null){clearTimeout(editTimer);editTimer=null;}
   const now=SillyTavern.getContext(),edited=field.value.trim();
-  if(!closed&&edited&&edited.length<=45000&&now.chat===origin.chat&&now.chatId===origin.id&&now.chat[origin.index])
+  if(!closed&&edited&&now.chat===origin.chat&&now.chatId===origin.id&&now.chat[origin.index])
    savePostDraft(now,origin.index,{kind:origin.kind,stage:'prompt',final:{config:JSON.parse(JSON.stringify({...config,prompt:edited}))}});
  };
  field.oninput=()=>{updateCount();if(editTimer!==null)clearTimeout(editTimer);editTimer=setTimeout(saveEdit,650);};
@@ -1203,8 +1222,8 @@ async function previewFinalPrompt(config, origin) {
     if(now.chat===origin.chat&&now.chatId===origin.id&&now.chat[origin.index]){
      if(keep){
       const edited=field.value.trim();
-      if(!edited||edited.length>45000){
-       error.textContent='Сохраняемый промпт должен содержать от 1 до 45 000 символов.';
+      if(!edited){
+       error.textContent='Сохраняемый промпт не может быть пустым.';
        error.style.display='block';return;
       }
       config.prompt=edited;
@@ -1225,7 +1244,7 @@ async function previewFinalPrompt(config, origin) {
    const now=SillyTavern.getContext();
    if(now.chat!==origin.chat||now.chatId!==origin.id||now.chat.length!==origin.count||now.chat[origin.index]!==origin.message){error.textContent='Чат или целевой пост изменился. Отмени отправку и запусти профиль заново.';error.style.display='block';return;}
    const edited=field.value.trim();
-   if(!edited||edited.length>45000){error.textContent=!edited?'Промпт не может быть пустым.':'Промпт длиннее 45 000 символов.';error.style.display='block';return;}
+   if(!edited){error.textContent='Промпт не может быть пустым.';error.style.display='block';return;}
    try{validateImagePromptLayout(edited,validateKind(origin.kind));origin.validatePrompt?.(edited);}
    catch(layoutError){error.textContent=String(layoutError?.message||layoutError);error.style.display='block';return;}
    config.prompt=edited;
@@ -1393,9 +1412,9 @@ async function openSettings(){
  return await new Promise(resolve=>{
   const finish=()=>{if(done)return;done=true;transferClose?.();form.dispose();document.removeEventListener('keydown',onKey,true);stopViewport();overlay.remove();previousFocus?.focus?.();resolve('Настройки закрыты');};
   onChatSwitch=()=>finish(); // Never leave an old settings pane over a different chat.
-  close.onclick=()=>{if(busy)return;if(dirty&&!discardAsked){discardAsked=true;message.textContent='Сохрани изменения или нажми «Закрыть» ещё раз, чтобы отменить их.';return;}finish();};
+  close.onclick=()=>{if(busy)return;if(dirty&&!discardAsked){discardAsked=true;unfoldDialog(panel);message.textContent='Сохрани изменения или нажми «Закрыть» ещё раз, чтобы отменить их.';return;}finish();};
   panel.querySelector('.ness-close-dialog').onclick=()=>close.click();
-  const onKey=e=>{if(panel.querySelector('[data-ness-child-dialog]'))return;if(document.querySelector('.spi-guide-explain-overlay'))return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close.onclick();}};
+  const onKey=e=>{if(keyOutsideFolded(panel,e)||panel.querySelector('[data-ness-child-dialog]'))return;if(document.querySelector('.spi-guide-explain-overlay'))return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close.onclick();}};
   document.addEventListener('keydown',onKey,true);
   save.onclick=async()=>{
    if(busy||done)return;
@@ -1425,12 +1444,14 @@ function cleanRpVisualText(value,preferences={serviceTags:true,comments:true,htm
  }
  if(preferences.comments)text=text.replace(/<!--[\s\S]*?(?:-->|$)/g,'');
  if(preferences.serviceTags){
+ // TavernOS HUD: the short summary of a turn is useful to the director and keeps both of its tags.
+ text=text.replace(/\[HUD_OFF:[^\]\n]*\]([^[\]]*)\[\/HUD_OFF\]/g,(all,summary)=>summary.trim()?'[HUD_SUMMARY] '+summary.trim()+' [/HUD_SUMMARY]':'');
  // Paired hidden service tags, followed by self-contained service records.
  text=text.replace(/⟦([A-Z][A-Z0-9_]*)(?::[^⟧]*)?⟧[\s\S]*?⟦\/\1⟧/gi,'');
  text=text.replace(/⟦[^⟧]*⟧/g,'');
  text=text.replace(/\[MAWS_RESULT:(?:(?!\[MAWS_)[^\]])+\]/g,'');
  text=text.replace(/\[[A-Z][A-Z0-9_]{1,50}(?::|\|)[^\]\n]*\]/g,'');
- text=text.replace(/(^|\n|[—–][ \t]*)\[[A-Z][A-Z0-9_]{1,30}\](?=[ \t]|$)/g,'$1');
+ text=text.replace(/(^|\n|[—–][ \t]*)\[(?!HUD(?:_SUMMARY)?\])[A-Z][A-Z0-9_]{1,30}\](?=[ \t]|$)/g,'$1');
  }
  if(!preferences.html)return normalizePhoneMessages(text.replace(/\n{3,}/g,'\n\n').trim());
  // Decode inert text first, then strip HTML without mounting DOM or executing it.
@@ -1439,6 +1460,11 @@ function cleanRpVisualText(value,preferences={serviceTags:true,comments:true,htm
   const n=key[1].toLowerCase()==='x'?parseInt(key.slice(2),16):parseInt(key.slice(1),10);
   return n>=0&&n<=0x10ffff?String.fromCodePoint(n):all;
  });
+ // <thinking> opened twice and closed once: the reasoning ends where it was closed, the story after it stays.
+ for(const tag of ['think','thinking','reasoning','analysis','reflection']){
+  const count=pattern=>(text.match(new RegExp(pattern,'gi'))||[]).length,closed=count('</'+tag+'\\s*>');
+  if(closed&&count('<'+tag+'(?=[\\s>])[^>]*>')>closed)text=text.replace(new RegExp('<'+tag+'(?=[\\s>])[^>]*>[\\s\\S]*?</'+tag+'\\s*>','gi'),'');
+ }
  const stack=[];let result='',offset=0;
  const hidden=()=>stack.length&&stack[stack.length-1].hidden;
  const tagPattern=/<\/?[A-Za-z][A-Za-z0-9_:-]*(?:"[^"]*"|'[^']*'|[^'">])*?>/g;
@@ -1460,6 +1486,11 @@ function cleanRpVisualText(value,preferences={serviceTags:true,comments:true,htm
   offset=match.index+token.length;
  }
  if(!hidden())result+=text.slice(offset);
+ // <thinking> that was never closed holds the whole post. The chat shows that text, so the scene must not lose it.
+ if(!result.trim()){
+  const lower=text.toLowerCase(),opened=text.replace(/<(think|thinking|reasoning|analysis|reflection)\b[^>]*>/gi,(all,tag,at)=>lower.indexOf('</'+tag.toLowerCase(),at)<0?'':all);
+  if(opened!==text)return cleanRpVisualText(opened,preferences);
+ }
  return normalizePhoneMessages(result.replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim());
 }
 
@@ -1511,7 +1542,7 @@ function parserNpcCards(scene,directory){
   const plain=marked?null:line.match(/^[ \t\u2007]*([\p{L}][\p{L}\p{M}\p{N} .’'_\-\u2007]{0,79})[ \t\u2007]*:[ \t\u2007]*(.+)$/u);
   const match=marked||plain;if(!match)continue;
   const name=match[1].replace(/\s+/gu,' ').trim(),appearance=match[2].trim();
-  if(!name||!appearance||appearance.length>3000||/[,;|]/u.test(name)||/^(?:none|unknown|null|нет|неизвестно|[-—])$/iu.test(appearance))continue;
+  if(!name||!appearance||/[,;|]/u.test(name)||/^(?:none|unknown|null|нет|неизвестно|[-—])$/iu.test(appearance))continue;
   // Outside an explicit appearance block, a plain name: description must begin
   // with a supported single-subject tag to avoid treating dialogue as appearance.
   if(!marked&&!insideAppearance&&!/^1(?:girl|boy|cat|dog|other)(?=$|[\s,;])/iu.test(appearance))continue;
@@ -1621,7 +1652,6 @@ function validateKind(kind){
  if(!['snapshot','comic','story_page'].includes(base))throw Error('Профиль «'+kind+'» не найден или удалён.');
  return base;
 }
-const NESS_TEXT_TIMEOUT_MS=180000;
 const NESS_METADATA_TIMEOUT_MS=30000;
 async function waitForNessOperation(run,timeoutMs,timeoutMessage,controller=null){
  return withOperationDeadline(run,timeoutMs,timeoutMessage,{controller,code:'NESS_TIMEOUT'});
@@ -1657,20 +1687,16 @@ async function requestNessText(kind,messages,externalSignal=null){
  };
  if(event)origin.eventSource?.on?.(event,changed);
  try{
-  const response=await waitForNessOperation(
-   ()=>extension.generateText(kind,messages,controller.signal),
-   NESS_TEXT_TIMEOUT_MS,
-   'Текстовая модель не ответила за 3 минуты. Проверь подключение в SP Imagen → Текстовая модель.',
-   controller
-  );
+  // How long to wait is a setting of the player, the text API keeps to it.
+  const response=await extension.generateText(kind,messages,controller.signal);
   changed();
   if(controller.signal.aborted)throw new Error('Чат изменился. Запрос отменён.');
   if(typeof response!=='string'||!response.trim())throw Error('Текстовая модель вернула пустой ответ.');
   return response;
  }catch(cause){
-  if(cause?.code==='NESS_TIMEOUT')throw cause;
+  if(cause?.code==='SP_IMAGEN_WAIT')throw cause;
   if(externalSignal?.aborted)throw new Error('Генерация остановлена пользователем.',{cause});
-  if(controller.signal.aborted)throw new Error('Запрос SP Imagen отменён из-за тайм-аута или смены чата.',{cause});
+  if(controller.signal.aborted)throw new Error('Запрос SP Imagen отменён из-за смены чата.',{cause});
   throw new Error('Запрос к текстовой модели завершился ошибкой: '+String(cause?.message||cause),{cause});
  }finally{
   if(event)origin.eventSource?.removeListener?.(event,changed);
@@ -1948,13 +1974,14 @@ return {common:"",snapshot:"",comic:"",story_page:"",catalogs:{snapshot:SNAPSHOT
 }
 
 // Module: review_scene
-async function reviewScene(providedProgress=null){
+/** `atOnce`: the player has just stopped the preparation, so the window opens without asking the model about the composition. */
+async function reviewScene(providedProgress=null,{atOnce=false}={}){
  const chat=SillyTavern.getContext()?.chat;
  if(!Array.isArray(chat))throw Error('Нет контекста чата');
  if(reviewLocks.has(chat)||typeof document!=='undefined'&&document.querySelector('#sp-imagen-review-overlay'))throw Error('Окно подготовки уже открыто.');
- reviewLocks.add(chat);try{return await reviewSceneDialog(providedProgress);}finally{reviewLocks.delete(chat);}
+ reviewLocks.add(chat);try{return await reviewSceneDialog(providedProgress,{atOnce});}finally{reviewLocks.delete(chat);}
 }
-async function reviewSceneDialog(providedProgress=null){
+async function reviewSceneDialog(providedProgress=null,{atOnce=false}={}){
  await libraryStore?.refresh();
 
   const st = SillyTavern.getContext();
@@ -1982,9 +2009,10 @@ async function reviewSceneDialog(providedProgress=null){
       compositionCatalog=settings.catalogs?.[kind]||{};
       if(!compositionCatalog||typeof compositionCatalog!=='object'||Array.isArray(compositionCatalog)||Object.values(compositionCatalog).some(x=>typeof x!=='string'))throw Error('Неверный каталог композиций '+kind);
       // Restore automatic composition selection; keep the manual fallback unchanged.
-      if(!resumeReview&&Object.keys(compositionCatalog).length){
-        providedProgress?.set('Подбор композиции', 'Подбираю композиционные приёмы к сцене; это отдельный запрос к текстовой модели.',{stoppable:false});
-        const result=await selectComposition(compositionCatalog,kind,scene,String(v.sp_imagen_rp_outfits||''));
+      if(atOnce&&!resumeReview)compositionWarning='Композиция не подобрана: подготовку остановили. Категорию можно выбрать здесь, а можно оставить так.';
+      else if(!resumeReview&&Object.keys(compositionCatalog).length){
+        providedProgress?.set('Подбор композиции', 'Подбираю композиционные приёмы к сцене; это отдельный запрос к текстовой модели.');
+        const result=await selectComposition(compositionCatalog,kind,scene,String(v.sp_imagen_rp_outfits||''),providedProgress?.signal);
         sceneAssessment=result?.assessment||null;
         if(SillyTavern.getContext().chat!==startChat||SillyTavern.getContext().chatId!==startId)throw Error('Чат изменился при подборе композиции.');
         if(result?.mood&&Object.hasOwn(compositionCatalog,result.mood))compositionMood=result.mood;
@@ -2025,10 +2053,9 @@ async function reviewSceneDialog(providedProgress=null){
   }
   const skipEmpty = x => /^(?:|null|undefined|unknown|none|not set|не установлено|нет|—|-)$/i.test(String(x ?? '').trim());
   const assignments = new Map();
-  const MAX = 60;
   const assign = (who, value, source) => {
     const text = normalizeRecordedWardrobe(value);
-    if (text===null || (!who&&skipEmpty(text)) || text.length > 2500) return;
+    if (text===null || (!who&&skipEmpty(text))) return;
     // Явные "имя: одежда" и списки NPC могут содержать несколько участников.
     const chunks = text.split(/\n|;/).map(s=>s.trim()).filter(Boolean);
     if (!who && chunks.some(c=>/^[^:：]{1,55}[:：]/.test(c))) {
@@ -2043,7 +2070,7 @@ async function reviewSceneDialog(providedProgress=null){
     const actual = subject==='user' || subject==='persona' ? (currentUser||subject)
       : subject==='char' || subject==='character' ? (currentChar||subject) : String(who || 'не указан').trim();
     const canonicalActual = canonicalActorName(actual);
-    if (assignments.size < MAX || assignments.has(normalize(canonicalActual))) assignments.set(normalize(canonicalActual),{name:canonicalActual, text:chunks.join('; '),source});
+    assignments.set(normalize(canonicalActual),{name:canonicalActual, text:chunks.join('; '),source});
   };
 // OUTFIT SOURCE — explicit wardrobe tags written directly in RP posts.
 let wardrobeStatus = getExtension?.()?.ignoresClothesTags?.() ? 'Метки одежды не читаются: в гардеробе выбрано «Без меток»' : 'Одежда не найдена в прочитанных метках или включённых карточках';
@@ -2058,7 +2085,7 @@ if (!manualMode) {
   };
   const candidates=fallback.split(/\n|;\s*(?=[^:;\n]{1,80}[_\s-]outfit\s*[:：])/i);
   for (const item of candidates) {
-    const match=item.trim().match(/^([^:：\n]{1,80})\s*[:：]\s*(.{0,4000})$/);
+    const match=item.trim().match(/^([^:：\n]{1,80})\s*[:：]\s*(.*)$/);
     if (!match || !/[_\s-]outfit\s*$/i.test(match[1])) continue;
     const name=match[1].replace(/[_\s-]+outfit\s*$/i,'').trim();
     const value=normalizeRecordedWardrobe(match[2]);
@@ -2148,15 +2175,16 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
    wardrobeReview.refresh();
   };
   refreshWardrobe();
-  let npcPending=false;
+  let npcStop=null,moodStop=null;
   npcSuggest.onclick=async()=>{
-    if(done||npcPending)return;
+    if(npcStop){npcStop.abort();return;}
+    if(done)return;
     const now=SillyTavern.getContext();if(now.chat!==startChat||now.chatId!==startId){npcInfo.textContent='Чат изменился. Открой окно заново.';return;}
     const previousText=npcEl.value;
-    npcPending=true;npcSuggest.disabled=true;next.disabled=true;npcInfo.textContent='Подбираю NPC и проверяю интернет-справки…';
+    const npcTitle=npcSuggest.textContent;npcStop=new AbortController();npcSuggest.textContent='Остановить';next.disabled=true;npcInfo.textContent='Подбираю NPC и проверяю интернет-справки…';
     try{
       v.sp_imagen_npc_request_scene=sceneEl.value.trim();
-      if(done)return;await prepareNpc({isActive:()=>!done});
+      if(done)return;await prepareNpc({isActive:()=>!done,signal:npcStop.signal});
       if(done)return;
       if(SillyTavern.getContext().chat!==startChat||SillyTavern.getContext().chatId!==startId){npcInfo.textContent='Чат изменился; результат не подставлен.';return;}
       if(npcEl.value!==previousText){npcInfo.textContent='Текст NPC изменён вручную во время запроса — оставлен без замены.';return;}
@@ -2167,7 +2195,7 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
       }
       npcInfo.textContent=String(v.sp_imagen_npc_status||'Проверь NPC.')+' Ручной выбор сохранён; удалённые NPC не восстановлены.';
     }catch(e){if(!done)npcInfo.textContent='NPC: '+String(e?.message||e)+'. Можно заполнить вручную.';}
-    finally{npcPending=false;if(!done){npcSuggest.disabled=false;next.disabled=false;}}
+    finally{npcStop=null;if(!done){npcSuggest.textContent=npcTitle;next.disabled=false;}}
   };
 
   // The original catalogue stays available even if automatic selection fails.
@@ -2182,13 +2210,14 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
     compositionSelect.onchange=()=>{const mood=compositionSelect.value;compEl.value=[mood?'Mood: '+mood+'\n'+compositionCatalog[mood]:'',compositionExtra].filter(Boolean).join('\n\n');};
     const chooseMood = ui.button('◈ Подобрать композицию по сцене',view.compControls,undefined,'quiet');
     chooseMood.onclick=async()=>{
-      if(done||chooseMood.disabled)return;
-      chooseMood.disabled=true;compositionInfo.textContent='Подбираю композицию по сцене…';
+      if(moodStop){moodStop.abort();return;}
+      if(done)return;
+      const moodTitle=chooseMood.textContent;moodStop=new AbortController();chooseMood.textContent='Остановить';compositionInfo.textContent='Подбираю композицию по сцене…';
       try{
         const current=SillyTavern.getContext();
         if(current.chat!==startChat||current.chatId!==startId)throw Error('Чат изменился.');
         const sceneAtRequest=sceneEl.value,wardrobeAtRequest=outfEl.value;
-        const result=await selectComposition(compositionCatalog,validateKind(String(v.sp_imagen_active_kind||'snapshot')),sceneAtRequest.trim(),wardrobeAtRequest);
+        const result=await selectComposition(compositionCatalog,validateKind(String(v.sp_imagen_active_kind||'snapshot')),sceneAtRequest.trim(),wardrobeAtRequest,moodStop.signal);
         if(done||SillyTavern.getContext().chat!==startChat||SillyTavern.getContext().chatId!==startId)return;
         if(sceneEl.value===sceneAtRequest&&outfEl.value===wardrobeAtRequest)wardrobeReview.setAssessment(result?.assessment||null);
         if(result?.mood && Object.hasOwn(compositionCatalog,result.mood)){
@@ -2196,8 +2225,8 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
           compositionSelect.onchange();
           compositionInfo.textContent='Композиция предложена. Текст ниже можно изменить вручную.';
         }else compositionInfo.textContent=result?.warning||'Категория не выбрана. Можно выбрать вручную.';
-      }catch(e){if(!done)compositionInfo.textContent='Подбор не удался: '+String(e?.message||e);}
-      finally{if(!done)chooseMood.disabled=false;}
+      }catch(e){if(!done)compositionInfo.textContent=moodStop.signal.aborted?'Подбор остановлен. Можно выбрать категорию вручную.':'Подбор не удался: '+String(e?.message||e);}
+      finally{moodStop=null;if(!done)chooseMood.textContent=moodTitle;}
     };
   }
 
@@ -2213,7 +2242,7 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
     let asking=false;
     const onKey=e=>{if(document.querySelector('.spi-guide-explain-overlay'))return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();void askCancel();}};
     const close=(status,force=false)=>{
-      if(done||(committing&&!force))return;done=true;wardrobeReview.dispose();castManager.dispose();
+      if(done||(committing&&!force))return;done=true;npcStop?.abort();moodStop?.abort();wardrobeReview.dispose();castManager.dispose();
       document.removeEventListener('keydown',onKey,true);
       stopViewportTracking();overlay.remove();previousFocus?.focus?.();resolve(status);
     };
@@ -2504,15 +2533,15 @@ async function manualPrepare(){
 }
 
 // Module: npc_helper
-async function prepareNpc({isActive=()=>true}={}){
+async function prepareNpc({isActive=()=>true,signal=null}={}){
 
  const st=SillyTavern.getContext(),scene=String(st.chatMetadata?.variables?.sp_imagen_npc_request_scene??st.chatMetadata?.variables?.sp_imagen_parsed_scene??'');
  if(!isActive())return '';const prior=npcJobs.get(st.chat);if(prior&&prior.scene===scene&&prior.isActive())return await prior.promise;
  const job={scene,isActive};npcJobs.set(st.chat,job);
- job.promise=runNpcRequest(st,scene,()=>isActive()&&npcJobs.get(st.chat)===job);
+ job.promise=runNpcRequest(st,scene,()=>isActive()&&npcJobs.get(st.chat)===job,signal);
  try{return await job.promise;}finally{if(npcJobs.get(st.chat)===job)npcJobs.delete(st.chat);}
 }
-async function runNpcRequest(st,scene,isActive){
+async function runNpcRequest(st,scene,isActive,signal){
  await libraryStore?.refresh();
  const v=st.chatMetadata.variables||={},chat=st.chat,chatId=st.chatId;
  v.sp_imagen_npc_draft=null;v.sp_imagen_npc_status='';
@@ -2527,17 +2556,17 @@ async function runNpcRequest(st,scene,isActive){
   const kind=v.sp_imagen_active_kind||'snapshot';
   const instruction=codePrompt('npc_presence');
   async function generate(system,data){
-   const answer=await requestNessText(kind,[{role:'system',content:system},{role:'user',content:JSON.stringify(data)}]);
+   const answer=await requestNessText(kind,[{role:'system',content:system},{role:'user',content:JSON.stringify(data)}],signal);
    const raw=answer.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();
    let rows;
    try{rows=JSON.parse(raw);}
    catch(cause){throw new Error('Модель вернула ответ NPC в неверном формате',{cause});}
-   if(!Array.isArray(rows)||rows.length>8)throw Error('Модель вернула некорректный список NPC');
+   if(!Array.isArray(rows))throw Error('Модель вернула некорректный список NPC');
    const norm=normalize;
    const names=new Set(known.flatMap(e=>[e.name,...e.aliases]).map(norm));
    const seen=new Set();
    return rows.filter(r=>{
-    if(!r||['name','english_name','fandom','appearance','clothing','basis','source_name','presence_quote','kind','presence'].some(k=>typeof r[k]!=='string'||r[k].length>3000)||!r.name.trim())return false;
+    if(!r||['name','english_name','fandom','appearance','clothing','basis','source_name','presence_quote','kind','presence'].some(k=>typeof r[k]!=='string')||!r.name.trim())return false;
     // No person can pass based on the model's assertion alone: require text evidence.
     if(r.presence!=='physical'||!['named','unnamed'].includes(r.kind)||!r.source_name.trim()||!r.presence_quote.trim())return false;
     if(!scene.includes(r.presence_quote)||!inText(r.presence_quote,r.source_name)||!inText(scene,r.source_name))return false;
@@ -2566,14 +2595,14 @@ async function runNpcRequest(st,scene,isActive){
   v.sp_imagen_npc_draft=draft;
   v.sp_imagen_npc_status=rows.length?'NPC: '+rows.length+'. Внешность и одежду можно отредактировать.':'NPC не найдены. Можно добавить вручную.';
 
- }catch(e){if(current())v.sp_imagen_npc_status='Авторазбор NPC недоступен: '+String(e?.message||e).replace(/\.$/,'')+'. Впиши NPC вручную.';}
+ }catch(e){if(current())v.sp_imagen_npc_status=signal?.aborted?'Подбор остановлен. Можно вписать NPC вручную.':'Авторазбор NPC недоступен: '+String(e?.message||e).replace(/\.$/,'')+'. Впиши NPC вручную.';}
  if(current()&&typeof st.saveMetadata==='function')await st.saveMetadata();
  return v.sp_imagen_npc_status;
 
 }
 
 // Module: composition
-async function selectComposition(catalog,kind,scene,wardrobe=''){
+async function selectComposition(catalog,kind,scene,wardrobe='',signal=null){
  validateKind(kind);scene=String(scene||'');
  const names=Object.keys(catalog);
  if(!names.length||!scene.trim())return {mood:'',warning:'',assessment:null};
@@ -2581,14 +2610,23 @@ async function selectComposition(catalog,kind,scene,wardrobe=''){
   const answer=await requestNessText(kind,[
    {role:'system',content:codePrompt('mood_choice')},
    {role:'user',content:'PROFILE: '+kind+'\nCATEGORIES:\n'+names.join('\n')+'\n\nRP POSTS:\n'+scene+'\n\nRECORDED WARDROBE:\n'+String(wardrobe||'')}
-  ]);
+  ],signal);
   const result=parseReviewAssessment(answer,catalog);
   if(!result)throw Error('Ответ не соответствует формату подготовки');
   return {mood:result.mood,warning:result.mood?'':'Настроение не определено — выбери категорию вручную.',assessment:result};
- }catch(e){return {mood:'',warning:'Автоподбор недоступен: '+String(e?.message||e)+'. Можно исправить вручную.',assessment:null};}
+ }catch(e){if(signal?.aborted)throw e;return {mood:'',warning:'Автоподбор недоступен: '+String(e?.message||e).replace(/\.$/,'')+'. Можно исправить вручную.',assessment:null};}
 }
 
 // Module: render_image
+// While a picture is drawn the player may write on or delete posts above. A paid picture
+// is lost only together with its own post: this finds where that post stands now.
+function placeOfPost(chat,chatId,message){
+ const now=SillyTavern.getContext();
+ if(now.chat!==chat||now.chatId!==chatId)throw Error('Чат сменился за время генерации, картинку некуда добавить.');
+ const at=chat.indexOf(message);
+ if(at<0)throw Error('Пост, для которого рисовалась картинка, удалён.');
+ return at;
+}
 async function renderImage(kind,providedProgress=null){
 validateKind(kind);
 
@@ -2655,7 +2693,8 @@ const filteredSource=filterProfileSources(source,profile);
  if(SillyTavern.getContext().chat!==lockedChat||SillyTavern.getContext().chatId!==beforeId)throw Error('Чат изменился.');
 const reviewMaster=loadMasterLibrary(),reviewLibrary=new Map(Object.entries({...reviewMaster.personas,...reviewMaster.characters}));
  if(prepared?.versionSignature!==undefined&&prepared.versionSignature!==libraryVersionSignature(reviewMaster,v.sp_imagen_present_ids,readLibraryPins(st)))throw Error('Версия внешности изменилась после подготовки. Подготовь сцену заново.');
-const approvedCast=buildApprovedDirectorCast(v.sp_imagen_present_ids,reviewLibrary,v.sp_imagen_tracker_npcs);
+// A profile that describes its people itself is not limited to the participants ticked in the review.
+const approvedCast=buildApprovedDirectorCast(profile?.parser?.options?.checkCast===false?null:v.sp_imagen_present_ids,reviewLibrary,v.sp_imagen_tracker_npcs);
 if(approvedCast.active)filteredSource['APPROVED IMAGE CAST']=approvedCast.listing;
 const rejectedNpcs=approvedCast.active?rejectedNpcNames(v.sp_imagen_npc_excluded||[],v.sp_imagen_tracker_npcs,approvedCast):[];
 if(rejectedNpcs.length)filteredSource['USER-EXCLUDED NPCS']=JSON.stringify(rejectedNpcs);
@@ -2820,21 +2859,20 @@ const live = SillyTavern.getContext();
     throw new Error('SP Imagen генерирует самостоятельно. Проверь подключение в настройках.');
   }
   requireOrigin();
-  progress.submitted(); // The paid request might have reached NovelAI; never promise cancellation.
+  progress.submitted(); // The paid request might have reached the service; stopping never promises the money back.
   const generated=await directExtension.generateImage(config,{reuseSnapshot:true,signal:imageController.signal});
-  requireOrigin();
-  if(live.chat[targetIndex]!==target)throw new Error('Целевой RP-пост изменился за время генерации.');
+  if(imageController.signal.aborted)throw Error('Генерация остановлена или чат изменился.');
+  const place=()=>placeOfPost(beforeChat,beforeId,target);
   progress.set('Сохранение изображения', 'Добавляю результат в галерею и жду подтверждения сохранения.', {stoppable:false});
-  const stored=await slotManager.publish(targetIndex,kind,generated);
-  requireOrigin();
-  const persisted=live.chat[targetIndex]?.extra?.ness_media_slots_v2?.[kind]?.versions;
+  const stored=await slotManager.publish(place(),kind,generated);
+  const savedAt=place(),persisted=target.extra?.ness_media_slots_v2?.[kind]?.versions;
   if(!Array.isArray(persisted)||!persisted.some(item=>item?.src===stored?.src)){
     throw new Error('SP Imagen: сохранение картинки в собственной галерее не подтвердилось.');
   }
   // A fully saved image no longer needs its draft. Keep recovery if chat save is pending.
-  if(!stored.savePending)discardPostDraft(live,targetIndex);
+  if(!stored.savePending)discardPostDraft(live,savedAt);
   finished=true;
-  try{await slotManager.focus(targetIndex,kind,true);}catch(error){console.warn('SP Imagen: gallery focus skipped',error);}
+  try{await slotManager.focus(savedAt,kind,true);}catch(error){console.warn('SP Imagen: gallery focus skipped',error);}
   finished=true;
   if(stored.savePending){
     globalThis.toastr?.warning?.('Картинка добавлена в галерею, но SillyTavern ещё не подтвердил сохранение чата. Не перезагружай страницу, пока не убедишься, что чат сохранился.', 'SP Imagen');
@@ -2842,11 +2880,11 @@ const live = SillyTavern.getContext();
     return 'SP Imagen: изображение добавлено; сохранение чата пока не подтверждено.';
   }
   progress.complete('Изображение готово', 'Сохранено в галерее выбранного RP-поста.');
-  return 'SP Imagen: '+kind+' сохранён в слоте RP-поста #'+targetIndex;
+  return 'SP Imagen: '+kind+' сохранён в слоте RP-поста #'+savedAt;
 
 }catch(error){
- progress.fail(error);
- throw error;
+ progress.fail(error,reopenAfter(lockedChat,st.chatId,activePostIndex(st)));
+ throw stopTold(progress,error);
 }finally{
  progress.signal.removeEventListener('abort',userAbort);
  if(originEvent&&onOriginChanged)st.eventSource?.removeListener?.(originEvent,onOriginChanged);
@@ -2914,18 +2952,18 @@ async function resumePost(request=null) {
     validateSavedCast?.(config.prompt);
     progress.submitted();
     const output=await spImagenExtension().generateImage(config,{reuseSnapshot:true,signal:progress.signal});
-    ensureOrigin();
+    const place=()=>placeOfPost(originalChat,originalId,post);
     progress.set('Сохранение изображения','Добавляю новую версию к исходному RP-посту.',{stoppable:false});
     const manager=getMediaSlots();
-    const stored=await manager.publish(request.index,kind,output);
-    ensureOrigin();
+    const stored=await manager.publish(place(),kind,output);
+    const savedAt=place();
     const versions=post.extra?.ness_media_slots_v2?.[kind]?.versions;
     if(!Array.isArray(versions)||!versions.some(x=>x.src===stored?.src))
       throw Error('Изображение не подтверждено галереей. Черновик сохранён.');
-    discardPostDraft(st,request.index);
-    try{await manager.focus(request.index,kind,true);}catch(error){console.warn('[SP Imagen] Could not focus saved image',error);}
+    discardPostDraft(st,savedAt);
+    try{await manager.focus(savedAt,kind,true);}catch(error){console.warn('[SP Imagen] Could not focus saved image',error);}
     progress.complete('Изображение готово','Сохранено без повторного запроса режиссёру.');
-    return 'SP Imagen: восстановленная генерация сохранена в RP-посте #'+request.index;
+    return 'SP Imagen: восстановленная генерация сохранена в RP-посте #'+savedAt;
    }finally{generationLocks.delete(originalChat);}
   }
   if(!draft.parser?.parsedScene)throw Error('Сохранённый черновик не содержит данных сцены. Не удаляй его до проверки.');
@@ -2934,7 +2972,7 @@ async function resumePost(request=null) {
   st.chatMetadata.variables ||= {};
   restoreParserToVariables(st.chatMetadata.variables,draft);
   progress.set('Сохранённая сцена','Проверь сохранённые детали и персонажей — повторного сбора постов нет.',{stoppable:false});
-  await reviewScene(progress);
+  await reviewScene(progress,{atOnce:request.atOnce===true});
   ensureOrigin();
   if(st.chatMetadata.variables.sp_imagen_preview_status!=='approved'){
    progress.close();
@@ -2944,7 +2982,7 @@ async function resumePost(request=null) {
   await prepareLibrary();
   ensureOrigin();
   return await renderImage(kind,progress);
- }catch(error){progress.fail(error);throw error;}
+ }catch(error){progress.fail(error,reopenAfter(originalChat,originalId,request.index));throw stopTold(progress,error);}
 }
 
 // Module: generate_at
@@ -2978,8 +3016,8 @@ async function generateAt(request=null){
   checkStopped();
   return await renderImage(request.kind,progress);
  }catch(error){
-  progress.fail(error);
-  throw error;
+  progress.fail(error,reopenAfter(request.chat,request.chatId,request.index,request));
+  throw stopTold(progress,error);
  }
 }
 

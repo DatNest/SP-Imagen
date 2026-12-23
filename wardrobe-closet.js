@@ -1,20 +1,18 @@
 // The photo wardrobe ("Гардероб"). Pure data rules: no DOM, no network, no SillyTavern globals.
 // An outfit is a list of separate garments, so one piece can be taken off without
 // rewriting a description. Worn outfits are stored per chat, the outfits themselves globally.
+import { libraryPhoto, photoShown } from './library-photo.js';
 import { characterNameKeys, normalizeCharacterName } from './character-identity.js';
 import { filterWardrobeForCoverage, wardrobeCoverage } from './wardrobe-state.js';
-import { MAX_DETAIL, OUTER, SHOES, WEAR_REQUEST, cleanNote, cleanPieceText, logName, readStory } from './wardrobe-story.js';
+import { OUTER, SHOES, WEAR_REQUEST, cleanNote, cleanPieceText, logName, readStory } from './wardrobe-story.js';
 export { cleanPieceText };
 
 export const CLOSET_FOLDER = 'sp-imagen-wardrobe';
 export const WORN_KEY = 'sp_imagen_closet';
-export const MAX_PIECES = 24;
 export const MAX_OUTFITS = 600;
 export const MAX_COLLECTIONS = 100;
 /** The picture on a mannequin lies among the try-ons: it belongs to the outfit, not to a person. */
 export const ON_MANNEQUIN = ':mannequin';
-// The review window silently drops a wardrobe record longer than 4000 characters.
-const MAX_WORN_TEXT = 3600;
 const MAX_WORDS = 300;
 
 export const CLOSET_SLOTS = Object.freeze({
@@ -46,7 +44,7 @@ export const closetId = (prefix = 'o') => prefix + Date.now().toString(36) + Mat
 
 export function normalizePiece(raw) {
     if (!plain(raw)) return null;
-    const text = cleanPieceText(raw.text, MAX_DETAIL), label = cleanPieceText(raw.label);
+    const text = cleanPieceText(raw.text), label = cleanPieceText(raw.label);
     if (!text && !label) return null;
     return {
         id: typeof raw.id === 'string' && raw.id ? raw.id : closetId('p'),
@@ -62,8 +60,8 @@ export function normalizeOutfit(raw) {
     return {
         id: raw.id,
         owner: typeof raw.owner === 'string' ? raw.owner : '',
-        ownerName: String(raw.ownerName || '').slice(0, 140),
-        name: String(raw.name || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Без названия',
+        ownerName: String(raw.ownerName || ''),
+        name: String(raw.name || '').replace(/\s+/g, ' ').trim() || 'Без названия',
         type: own(CLOSET_TYPES, raw.type) ? raw.type : 'other',
         photo: path(raw.photo),
         // A shared outfit looks different on everyone, so try-on pictures are kept per person.
@@ -71,7 +69,7 @@ export function normalizeOutfit(raw) {
         // What hangs on the hanger. The photo itself stays: it is the sample for the descriptions and for the image service.
         cover: ['tryon', 'mannequin'].includes(raw.cover) ? raw.cover : 'photo',
         partial: raw.partial === true,
-        pieces: list(raw.pieces).map(normalizePiece).filter(Boolean).slice(0, MAX_PIECES),
+        pieces: list(raw.pieces).map(normalizePiece).filter(Boolean),
         createdAt: Number(raw.createdAt) || 0,
         wornAt: Number(raw.wornAt) || 0,
         // Where it was moved from, so that the same outfit is not offered again.
@@ -86,19 +84,19 @@ export function normalizeOutfit(raw) {
 /** A collection only points at outfits: one outfit may be in several, deleting a collection deletes no clothes. */
 export function normalizeCollection(raw, known = null) {
     if (!plain(raw) || typeof raw.id !== 'string' || !raw.id) return null;
-    const path = value => ownedClosetPath(value) ? String(value) : '', line = (value, limit) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, limit);
+    const path = value => ownedClosetPath(value) ? String(value) : '', line = value => String(value || '').replace(/\s+/g, ' ').trim();
     return {
         id: raw.id,
         owner: typeof raw.owner === 'string' ? raw.owner : '',
-        ownerName: String(raw.ownerName || '').slice(0, 140),
-        name: line(raw.name, 60) || NEW_COLLECTION,
+        ownerName: String(raw.ownerName || ''),
+        name: line(raw.name) || NEW_COLLECTION,
         cover: path(raw.cover),
         // The cover before the last one: a drawing that came out worse must not cost the good one.
         before: path(raw.before),
         outfits: [...new Set(list(raw.outfits).filter(id => typeof id === 'string' && (!known || known.has(id))))],
-        wish: line(raw.wish, 400), idea: line(raw.idea, 900),
+        wish: line(raw.wish), idea: line(raw.idea),
         // One simple backdrop for all pictures of these outfits, as typed and in English for the artist.
-        backdrop: line(raw.backdrop, 300), backdropEnglish: line(raw.backdropEnglish, 300),
+        backdrop: line(raw.backdrop), backdropEnglish: line(raw.backdropEnglish),
         createdAt: Number(raw.createdAt) || 0,
     };
 }
@@ -126,8 +124,8 @@ export function defaultCloset() {
         collections: [],
         favourites: {},
         // Pictures for the image service are opt-in: they cost input tokens and leave the computer.
-        options: { autoDescribe: true, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, track: 'marker' },
-        vision: { mode: 'director', profileId: '', endpoint: '', approvedOrigin: '', apiKey: '', model: '' },
+        options: { autoDescribe: true, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, tryNew: false, track: 'marker' },
+        vision: { mode: 'director', profileId: '', endpoint: '', approvedOrigin: '', apiKey: '', model: '', maxTokens: null },
         // Russian words of the story ("порван рукав") with their one English translation.
         words: {},
     };
@@ -148,7 +146,7 @@ export function ensureCloset(state) {
     // How the condition of the clothes is followed: a hidden line of the model, the user's own info block, not at all.
     if (!['marker', 'chat', 'off'].includes(closet.options.track)) closet.options.track = 'marker';
     for (const key of ['autoDescribe', 'tellModel']) closet.options[key] = closet.options[key] !== false;
-    for (const key of ['sendPhotos', 'sendPortraits']) closet.options[key] = closet.options[key] === true;
+    for (const key of ['sendPhotos', 'sendPortraits', 'tryNew']) closet.options[key] = closet.options[key] === true;
     closet.vision = { ...base.vision, ...(plain(closet.vision) ? closet.vision : {}) };
     if (!['director', 'st', 'direct'].includes(closet.vision.mode)) closet.vision.mode = 'director';
     closet.words = Object.fromEntries(Object.entries(plain(closet.words) ? closet.words : {}).filter(([, text]) => typeof text === 'string' && text).slice(-MAX_WORDS));
@@ -191,7 +189,7 @@ export function untranslated(dressed, words = {}) {
 /** Garments of an outfit keep the translation themselves, everything else goes to the common list. */
 export function rememberEnglish(closet, pairs) {
     for (const [source, english] of pairs) {
-        const text = cleanPieceText(String(english ?? '').replace(/[,;]+/g, ' '), MAX_DETAIL);
+        const text = cleanPieceText(String(english ?? '').replace(/[,;]+/g, ' '));
         if (!text || needsEnglish(text)) continue;
         for (const outfit of closet.outfits) for (const piece of outfit.pieces) if (piece.text === source) piece.text = text;
         const key = wordKey(source);
@@ -217,7 +215,7 @@ export function closetPeople({ library = {}, present = [], outfits = [] } = {}) 
         for (const [id, entry] of Object.entries(library?.[group] || {})) {
             if (!plain(entry) || !String(entry.name || '').trim()) continue;
             people.push({
-                key: id, name: String(entry.name).trim(), role, icon: entry.libraryIconData || '',
+                key: id, name: String(entry.name).trim(), role, icon: entry.libraryIconData || '', photo: libraryPhoto(entry), shown: photoShown(entry),
                 aliases: [entry.promptName, ...list(entry.aliases)].filter(Boolean).map(String),
                 inLibrary: true, active: false,
             });
@@ -347,12 +345,7 @@ const pieceWords = piece => piece.note ? piece.text + ' (' + piece.note + ')' : 
 
 /** English garment phrases for the director, one comma-separated field per garment. */
 export function wornText(outfit, pieces, chatRecord) {
-    let text = '';
-    for (const piece of pieces) {
-        const next = text ? text + ', ' + pieceWords(piece) : pieceWords(piece);
-        if (next.length > MAX_WORN_TEXT) continue; // a shorter garment may still fit
-        text = next;
-    }
+    let text = pieces.map(pieceWords).join(', ');
     if (!outfit.partial) return text;
     const mine = text;
     // Separate garments: the chat record keeps dressing everything they do not replace.
@@ -364,8 +357,7 @@ export function wornText(outfit, pieces, chatRecord) {
             upper: has('top') || has('full') ? 'uncovered' : 'covered',
             lower: has('bottom') || has('full') ? 'uncovered' : 'covered',
         }).split(',').filter(part => part.trim() && !(has('shoes') && SHOES.test(part)) && !(has('outer') && OUTER.test(part))).join(',').trim();
-        const joined = rest ? text + ', ' + rest : text;
-        if (joined.length <= MAX_WORN_TEXT) text = joined;
+        if (rest) text += ', ' + rest;
     }
     if (nude) return text;
     // Nothing is known about the other half. Say so, instead of letting it read as bare skin.

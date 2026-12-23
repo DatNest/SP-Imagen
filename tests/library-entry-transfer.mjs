@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createEntryExport,parseEntryImport,applyEntryImport,ENTRY_FORMAT,ENTRY_MAX_BYTES} from '../library-entry-transfer.js';
+import {createEntryExport,parseEntryImport,applyEntryImport,ENTRY_FORMAT} from '../library-entry-transfer.js';
 import {createSpImagenLibraryRuntime} from '../library-runtime.js';
 import {MASTER_LIBRARY_KEY,MASTER_BACKUP_KEY} from '../shared-data.js';
 import {versionEntries} from '../library-versions.js';
@@ -49,7 +49,7 @@ test('Invalid imports and colliding or missing targets never change the draft',(
  const draft=original(),before=structuredClone(draft);
  const parsed=parseEntryImport(payload());
  for(const opts of [{newId:'ness'},{newId:'clark'},{newId:'constructor'},{targetId:'missing'},{targetId:'__proto__'},{}])assert.throws(()=>applyEntryImport(draft,parsed,opts));
- for(const raw of ['{',JSON.stringify(draft),JSON.stringify({format:ENTRY_FORMAT,version:2,entryType:'persona',entry:card}),JSON.stringify({format:ENTRY_FORMAT,version:1,entryType:'unknown',entry:card}),JSON.stringify({format:ENTRY_FORMAT,version:1,entryType:'persona',entry:{...card,base:''}}),JSON.stringify({format:ENTRY_FORMAT,version:1,entryType:'persona',entry:{...card,appearanceSkin:{selections:{arms:7}}}}),payload().replace('"keep":true','"__proto__":{"bad":true}'), ' '.repeat(ENTRY_MAX_BYTES+1)])assert.throws(()=>parseEntryImport(raw));
+ for(const raw of ['{',JSON.stringify(draft),JSON.stringify({format:ENTRY_FORMAT,version:2,entryType:'persona',entry:card}),JSON.stringify({format:ENTRY_FORMAT,version:1,entryType:'unknown',entry:card}),JSON.stringify({format:ENTRY_FORMAT,version:1,entryType:'persona',entry:{...card,base:''}}),JSON.stringify({format:ENTRY_FORMAT,version:1,entryType:'persona',entry:{...card,appearanceSkin:{selections:{arms:7}}}}),payload().replace('"keep":true','"__proto__":{"bad":true}'), ' '.repeat(100)])assert.throws(()=>parseEntryImport(raw));
  assert.deepEqual(draft,before);
 });
 test('Explicit single-card save preserves unrelated legacy records and makes exact backup',async()=>{
@@ -102,9 +102,9 @@ test('Import from an open editor selects matching JSON character instead of over
   const events=[],nodes=[],dialog={body:{},actions:{},closed:false,finish(){this.closed=true;}};
   const make=(label='')=>{const node={label,value:'',disabled:false,dataset:{},appendChild(){},setAttribute(){},click(){this.onclick?.();}};nodes.push(node);return node;};
   dialog.body=make('body');dialog.actions=make('actions');
-  const create=new Function('draft','dialog','make','events','parseEntryImport','applyEntryImport','ENTRY_MAX_BYTES','versionEntries',
+  const create=new Function('draft','dialog','make','events','parseEntryImport','applyEntryImport','versionEntries',
    'let busy=false,done=false,editor=null,entryTransferDialog=null,pendingEntryTransfer=false;const panel={querySelector:()=>null},document={},window={confirm:msg=>{events.push("confirm:"+msg);return true;}},tryFlush=()=>true,status=text=>events.push(text),libraryEntries=d=>["personas","characters"].flatMap(group=>Object.entries(d[group]).map(([id,entry])=>({id,group,entry}))),createNessChildDialog=(doc,p,opts)=>{events.push(opts.title);return dialog;},el=(tag,text)=>{const n=make(tag);n.textContent=text;return n;},input=()=>make("file"),area=()=>make("textarea"),field=(p,label,n)=>{n.label=label;return n;},choice=(opts,value)=>{const n=make("select");n.value=value;return n;},button=(label,p,onclick)=>{const n=make(label);n.onclick=onclick;return n;},newLibraryId=type=>type==="version"?"version_new":"character_new",closeTagPicker=()=>{},selected={clear(){}},view={resetEditor(){}},changed=()=>{},renderList=()=>{},editCharacter=(id,group,version)=>events.push("opened:"+id+":"+group+":"+version);'+fn+'return openEntryImport;');
-  return {events,nodes,open:create(draft,dialog,make,events,parseEntryImport,applyEntryImport,ENTRY_MAX_BYTES,versionEntries)};
+  return {events,nodes,open:create(draft,dialog,make,events,parseEntryImport,applyEntryImport,versionEntries)};
  }
  const draft=original(),before=structuredClone(draft),h=harness(draft);
  h.open('clark');

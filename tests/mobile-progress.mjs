@@ -91,7 +91,8 @@ test('the same mobile timer persists after submission and expands on failure', (
   advance(9000);
   progress.submitted();
   assert.equal(pill.children[1].textContent, '0:09');
-  assert.equal(actions.children[0].hidden, true); // Don't promise cancellation after sending.
+  assert.equal(actions.children[0].hidden, false); // A sent picture can be stopped too...
+  assert.match(detail.textContent, /может списать/); // ...but the money may be gone already.
   progress.fail(new Error('Проверочная ошибка'));
   assert.equal(root.dataset.mobileExpanded, 'true');
   assert.equal(root.dataset.finished, 'true');

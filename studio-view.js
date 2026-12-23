@@ -3,6 +3,7 @@
 const SVG = 'http://www.w3.org/2000/svg';
 
 const GLYPHS = Object.freeze({
+    close: '<path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/>',
     snapshot: '<rect x="5" y="3" width="14" height="18" rx="2.5"/><circle cx="12" cy="9.4" r="2.2"/><path d="M7.8 17.6c.4-2.8 2-4.3 4.2-4.3s3.8 1.5 4.2 4.3"/>',
     comic: '<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M4 11.5h16M11 3v8.5M14.5 11.5V21"/>',
     story_page: '<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M4 13h16M7.5 16h9M7.5 18.4h5M7 10l2.7-3 2.3 2.4 1.7-1.6L17 10"/>',
@@ -202,7 +203,7 @@ const thumb = source => {
 };
 
 /** Fill the main menu with what is really there. Can be called again: focus stays where it was. */
-export function paintStudio(body, page, state, { go, view, all }) {
+export function paintStudio(body, page, state, { go, view, all, move, forget }) {
     const action = id => body.querySelector(`[data-spi-action="${id}"]`);
     if (page === 'home') {
         const focused = body.contains(document.activeElement) ? document.activeElement.dataset?.studioFocus : '';
@@ -225,6 +226,17 @@ export function paintStudio(body, page, state, { go, view, all }) {
         live(action('styles'), state.styleText);
         live(action('library'), state.libraryText, state.people.slice(0, 4).map(face));
         live(action('wardrobe'), state.wearText, state.wearPhotos.slice(0, 3).map(thumb));
+        body.querySelector('.sph-move')?.remove();
+        if (state.move) {
+            const strip = make('div', 'sph-move'), open = make('button', 'sph-move-open'), no = make('button', 'sph-move-no');
+            open.type = no.type = 'button';
+            open.append(make('strong', '', 'Нашлось в других расширениях'), make('span', '', state.move.text + '. Перенести сюда'));
+            open.addEventListener('click', () => move(state.move.part));
+            no.append(glyph('close', 16)); no.title = 'Не предлагать'; no.setAttribute('aria-label', 'Не предлагать перенос');
+            no.addEventListener('click', () => { forget(); action('wardrobe')?.focus(); });
+            strip.append(open, no);
+            action('wardrobe')?.after(strip);
+        }
     } else if (page === 'settings') {
         for (const [id, stage] of [['text-api', 'director'], ['novelai', 'artist']]) {
             const found = state.stages.find(item => item.id === stage), node = action(id);

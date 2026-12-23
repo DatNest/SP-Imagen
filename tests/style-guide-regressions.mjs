@@ -87,7 +87,7 @@ test('No hidden chat save or old style overrides the image request',()=>{
  assert.ok(start>=0&&end>start);
  const body=gallery.slice(start,end);
  const request=body.indexOf('const generated = await extension.generateImage(');
- const publish=body.indexOf('await publish(index, kind, generated)');
+ const publish=body.indexOf('await publish(at, kind, generated)');
  const save=body.indexOf('current.saveMetadata?.()');
  assert.ok(request>=0&&publish>request&&save>publish,'Request must precede gallery save and metadata save.');
  assert.match(body,/useActiveStyle:\s*overrideConfig === null/);
@@ -344,7 +344,7 @@ test('Mobile drawers reuse controls and the guide reveals their targets',()=>{
  assert.match(board,/search\.dataset\.open=String\(tagSearchOpen\)/);
  assert.match(guide,/new CustomEvent\('spi-guide-reveal'/);
  assert.match(lib,/if\(dirty&&!pendingEntryTransfer&&!document\.querySelector\('\[data-spi-tour\]'\)\)return await publishDraft\(false\)/);
- assert.match(lib,/if\(dirty&&!\(await publishDraft\(true\)\)\)return;\s*finish\(\)/);
+ assert.match(lib,/if\(dirty&&!\(await publishDraft\(true\)\)&&!\(await askUnsaved\(\)\)\)return;\s*finish\(\)/);
  assert.match(lib,/if\(editor\.visibility\.flushPending\?\.\(\)===false\)throw Error/);
 });
 
@@ -352,30 +352,37 @@ test('Exit handlers preserve the draft on a failed or invalid save, and skip wri
  const lib=read('library-runtime.js');
  const backSource=lib.slice(lib.indexOf('async function leaveEditor(){'),lib.indexOf('async function publishDraft('));
  const closeSource=lib.slice(lib.indexOf('async function closeLibrary(){'),lib.indexOf('close.onclick=()=>void closeLibrary()'));
- function harness({valid=true,success=true,dirty=true,guide=false,pendingEntryTransfer=false,confirmDiscard=false}={}){
+ function harness({valid=true,success=true,dirty=true,guide=false,pendingEntryTransfer=false,confirmDiscard=false,photo,letGo=false,unsaved=false}={}){
   const events=[];
-  const create=new Function('events','valid','success','dirty','guide','pendingEntryTransfer','confirmDiscard',
+  const create=new Function('events','valid','success','dirty','guide','pendingEntryTransfer','confirmDiscard','photo','letGo','unsaved',
+   'const uploads=new Set(photo===undefined?[]:[1]);async function photosArrived(){events.push("photo");return photo;}'+
    'let busy=false,done=false,discardAsked=false,editor={visibility:{closeBoard(){}}};'+
    'const window={confirm:()=>{events.push("confirm-discard");return confirmDiscard;}},document={querySelector:()=>guide?{}:null},view={revealActions(){events.push("error")},resetEditor(){events.push("list")}},status=()=>{};'+
    backSource+'\n'+closeSource+
    '\nfunction tryFlush(){events.push("flush");return valid;}'+
    'async function publishDraft(keep){events.push(keep?"save-close":"save-back");if(success&&!keep)events.push("list");return success;}'+
+   'async function letCardGo(){events.push("card");dirty=false;return letGo;}async function askUnsaved(){events.push("ask-unsaved");return unsaved;}'+
    'function finish(){events.push("closed");}'+
    'function closeTagPicker(){}function closeNessTooltip(){}function renderList(){}'+
    'return {leaveEditor,closeLibrary};');
-  return {events,...create(events,valid,success,dirty,guide,pendingEntryTransfer,confirmDiscard)};
+  return {events,...create(events,valid,success,dirty,guide,pendingEntryTransfer,confirmDiscard,photo,letGo,unsaved)};
  }
  let h=harness();await h.leaveEditor();assert.deepEqual(h.events,['flush','save-back','list']);
  h=harness();await h.closeLibrary();assert.deepEqual(h.events,['flush','save-close','closed']);
  h=harness({success:false});await h.leaveEditor();assert.deepEqual(h.events,['flush','save-back']);
- h=harness({success:false});await h.closeLibrary();assert.deepEqual(h.events,['flush','save-close']);
- h=harness({valid:false});await h.leaveEditor();assert.deepEqual(h.events,['flush','error']);
- h=harness({valid:false});await h.closeLibrary();assert.deepEqual(h.events,['flush','error']);
+ h=harness({success:false});await h.closeLibrary();assert.deepEqual(h.events,['flush','save-close','ask-unsaved']);
+ h=harness({success:false,unsaved:true});await h.closeLibrary();assert.deepEqual(h.events,['flush','save-close','ask-unsaved','closed']);
+ h=harness({valid:false});await h.leaveEditor();assert.deepEqual(h.events,['flush','card']);
+ h=harness({valid:false,letGo:true});await h.leaveEditor();assert.deepEqual(h.events,['flush','card','list']);
+ h=harness({valid:false});await h.closeLibrary();assert.deepEqual(h.events,['flush','card']);
+ h=harness({valid:false,letGo:true});await h.closeLibrary();assert.deepEqual(h.events,['flush','card','closed']);
  h=harness({dirty:false});await h.closeLibrary();assert.deepEqual(h.events,['flush','closed']);
  h=harness({guide:true});await h.leaveEditor();assert.deepEqual(h.events,['flush','list']);
  h=harness({pendingEntryTransfer:true});await h.leaveEditor();assert.deepEqual(h.events,['flush','list']);
  h=harness({pendingEntryTransfer:true});await h.closeLibrary();assert.deepEqual(h.events,['flush','confirm-discard']);
  h=harness({pendingEntryTransfer:true,confirmDiscard:true});await h.closeLibrary();assert.deepEqual(h.events,['flush','confirm-discard','closed']);
+ h=harness({photo:true});await h.closeLibrary();assert.deepEqual(h.events,['photo','flush','save-close','closed']);
+ h=harness({photo:false});await h.closeLibrary();assert.deepEqual(h.events,['photo']);
 });
 
 test('Mobile disclosures fold after click dispatch rather than moving the tapped target on pointerdown',()=>{

@@ -1,14 +1,21 @@
-import { activeLibraryForChat } from './library-versions.js';
+import { activeLibraryForChat, readLibraryPins, resolveLibraryForChat } from './library-versions.js';
 import { PHONE_DIRECTOR_NAME, phoneDirectorPrompt } from './phone-director.js';
+import { untilStopped } from './operation-timeout.js';
 import { BRIDGE_KEY, createPhoneConnect, exposePhoneSettings, configurePhone } from './phone-adapter.js';
 import { startQuickGuide, stopQuickGuide, makeGuideSteps, addFieldHelp } from './onboarding.js';
 import { resolveImageStyle } from './image-style-selection.js';
 import { mountMovablePresetSwitch } from './movable-preset-switch.js';
 import { activeGenerationStyle, normalizeStylePresets, presetFromSettings, resolveGenerationPreset, publicGenerationSettings, selectPresetRatio, fitsClothesToFrame } from './generation-presets.js';
 import { PROFILE_KINDS, PROFILE_ASPECT_RATIOS, profileAspectRatio, normalizeProfileAspectRatio, PROFILE_SWITCHES, normalizeProfile, normalizeExtraRule, normalizeProfileStore, profileById, generationFormats, baseKindFor, migrateLegacyProfiles, promoteBuiltInProfiles, primaryProfileId, isStructuredDirectorPrompt, createCustomProfileExport, parseCustomProfileImport } from './profiles.js';
+import { EXTBLOCKS_KEY, fillPromptMacros, readExtBlocks, readTransferText, extBlocksTransfer, profilePeople, personEntry, profileWithLibrary } from './prompt-import.js';
+import { applyEntryImport } from './library-entry-transfer.js';
+import { findCharacter, buildCharacterDirectory, normalizeCharacterName } from './character-identity.js';
+import { versionEntries } from './library-versions.js';
 import { CODE_PROMPT_LABELS, CODE_PROMPT_DEFAULTS, resolveCodePrompt, userCodePrompts } from './code-prompts.js';
 import { mountViewportOverlay } from './viewport-overlay.js';
+import { liftOverInput, windowsChanged } from './dialog-shell.js';
 import { applyNessTheme, loadNessTheme, activeNessThemeForEditor } from './theme-runtime.js';
+import { createSpImagenProgress } from './progress-ui.js';
 import { eventSource, event_types, getRequestHeaders } from '../../../../script.js';
 import { createLibraryStore, createLibraryFileTransport } from './library-persistence.js';
 import { MASTER_LIBRARY_KEY, MASTER_BACKUP_KEY } from './shared-data.js';
@@ -23,7 +30,7 @@ import { experimentalProfileFor, experimentalDirectorPrompt, scrapbookDirectorPr
 import { decidePromptUpdate, DIRECTOR_MECHANICS_REVISION, directorSlots, directorUpdateMode, directorMechanicsWarnings, synchronizeDirectorProfiles, setDirectorUpdateMode, resetDirectorProfile } from './update-policy.js';
 import { NAISTERA_MODELS, NAISTERA_ORIGIN, normalizeNaisteraSettings, validateNaisteraSettings, checkNaisteraConnection, generateNaistera, publicNaisteraSettings } from './naistera.js';
 import { NOVELAI_MODELS, NOVELAI_MODEL_CHOICES, QUALITY_PRESETS, UC_PRESETS, ASPECT_POLICIES, V5_FULL_MODEL, MEDIUM_MODEL, novelAIModelControls, novelAIModelFromControls, NOVELAI_SAMPLERS, checkNovelAISubscription, defaultNovelAISettings, generateNovelAI, normalizeNovelAISettings, cfgValidationErrors } from './novelai.js';
-import { TEXT_SAMPLING_FIELDS, defaultTextApiSettings, generateTextCompletion, listSillyTavernProfiles, normalizeTextApiSettings, reasoningRequestOptions, testSillyTavernProfile, testTextApi } from './text-api.js';
+import { TEXT_SAMPLING_FIELDS, defaultTextApiSettings, generateTextCompletion, isTokenLimit, isWait, listSillyTavernProfiles, onCutAnswer, normalizeTextApiSettings, reasoningRequestOptions, testSillyTavernProfile, testTextApi } from './text-api.js';
 import { OFFICIAL_NOVELAI_ORIGIN, directTextOrigin, officialNovelAIEndpoint, isLocalGalleryImage } from './security-network.js';
 import { normalizeUniversalApiSettings, generateUniversalImage, universalReferences, universalEndpoint, UNIVERSAL_PRESETS } from './universal-api.js';
 import { closetLooks, picturedNames, planReferences, referenceInstruction } from './image-references.js';
@@ -32,8 +39,12 @@ import { paintChanges } from './wardrobe-post.js';
 import { CLOSET_FOLDER, WORN_KEY, ensureCloset, closetPeople, dressedPeople, englishPieces, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath } from './wardrobe-closet.js';
 import { characterNameKeys } from './character-identity.js';
 import { createWardrobe, shrinkPhoto } from './wardrobe-window.js';
+import { createMover } from './move-window.js';
+import { PEOPLE_FOLDER, ownedPhotoPath } from './library-photo.js';
+import { describePerson } from './appearance-photo.js';
 import { choiceCards, glyph, formatGlyph, FORMAT_HINTS, paintStudio } from './studio-view.js';
 import { createPictureGallery } from './picture-gallery.js';
+onCutAnswer(text=>globalThis.toastr?.warning(text,'SP Imagen',{timeOut:20000,extendedTimeOut:10000}));
 
 const EXTENSION_KEY = 'spImagen';
 const SP_IMAGEN_FOLDER = new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
@@ -352,9 +363,10 @@ function shell(title, className = '', options = {}) {
     overlay.append(dialog);
     const previous = document.activeElement;
     const stopViewport = mountViewportOverlay(overlay);
-    applyNessTheme(dialog, loadNessTheme() || activeNessThemeForEditor());
+    // The page goes to the background first: then the browser restyles it once, together with the colors.
     expandedDialogs.add(overlay);
     syncModalBackground();
+    applyNessTheme(dialog, loadNessTheme() || activeNessThemeForEditor());
     let closed = false;
     let collapsed = false;
     const setCollapsed = value => {
@@ -366,10 +378,11 @@ function shell(title, className = '', options = {}) {
         minimizeButton.title = value ? 'Развернуть окно' : 'Свернуть окно';
         minimizeButton.setAttribute('aria-label', minimizeButton.title);
         minimizeButton.setAttribute('aria-expanded', String(!value));
-        if (value) expandedDialogs.delete(overlay);
+        if (value) { expandedDialogs.delete(overlay); liftOverInput(); }
         else expandedDialogs.add(overlay);
         syncModalBackground();
         minimizeButton.focus();
+        windowsChanged();
     };
     minimizeButton.addEventListener('click', () => setCollapsed(!collapsed));
     let resolveClosed;
@@ -387,6 +400,7 @@ function shell(title, className = '', options = {}) {
         options.onClose?.(reason);
         resolveClosed();
         activeHub?.refresh?.();
+        windowsChanged();
     };
     const onChatChanged = () => close('chat');
     if (event_types.CHAT_CHANGED) eventSource.on?.(event_types.CHAT_CHANGED, onChatChanged);
@@ -394,11 +408,12 @@ function shell(title, className = '', options = {}) {
     backButton.addEventListener('click', () => typeof options.back === 'function' ? options.back() : close());
     const onKey = event => {
         if (document.querySelector('.spi-onboarding,.spi-guide-explain-overlay,[data-ms="image-viewer"]')) return;
-        if (overlay.inert || [...document.querySelectorAll('.spi-overlay')].at(-1) !== overlay) return;
+        // Keys pressed in the chat do not belong to a folded window.
+        if (overlay.inert || (collapsed ? !dialog.contains(event.target) : [...document.querySelectorAll('.spi-overlay:not(.spi-collapsed,.spi-parked)')].at(-1) !== overlay)) return;
         // This Escape has already closed something above the window, such as the big picture.
         if (event.key === 'Escape' && event.defaultPrevented) return;
         if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); close(); return; }
-        if (event.key !== 'Tab') return;
+        if (event.key !== 'Tab' || collapsed) return;
         const nodes = [...dialog.querySelectorAll('button,textarea,input,select')].filter(node => !node.disabled && node.getClientRects().length);
         if (!nodes.length) return;
         const first = nodes[0], last = nodes.at(-1);
@@ -524,34 +539,142 @@ function downloadPromptJson(filename, data) {
 }
 
 
+/** A set of ExtBlocks may hold dozens of long prompts. */
 function openCustomProfileTransfer(refresh=()=>{}){
-    const {dialog,close}=shell('SP Imagen · Импорт своих профилей','spi-prompt-json');
-    const intro=document.createElement('p');
-    intro.textContent='Импорт добавляет независимые пользовательские профили с новыми ID. Встроенные режимы, существующие профили и галереи не меняются.';
-    const upload=document.createElement('input');upload.type='file';upload.accept='.json,application/json';upload.hidden=true;
-    const toolbar=document.createElement('div');toolbar.className='spi-dialog-actions spi-transfer-toolbar';
+    const {dialog,close,heading}=shell('SP Imagen · Импорт своих профилей','spi-prompt-json spi-profile-import');
+    const title=heading.textContent;
+    const make=(tag,className,text='')=>{const node=document.createElement(tag);node.className=className;if(text)node.textContent=text;return node;};
+    const count=(n,one,few,many)=>n+' '+(n%10===1&&n%100!==11?one:n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?few:many);
+    const source=make('div','spi-import-step'),review=make('div','spi-import-step');review.hidden=true;
+    const intro=make('p','','Подойдёт файл профилей SP Imagen или блок ExtBlocks с промптом для картинок. Импорт только добавляет новые профили: встроенные режимы, твои профили и галереи не меняются.');
+    const upload=document.createElement('input');upload.type='file';upload.accept='.json,application/json';upload.hidden=true;upload.setAttribute('aria-label','Файл JSON с профилем или блоком ExtBlocks');
+    const toolbar=make('div','spi-dialog-actions spi-transfer-toolbar');
     const pick=button('Выбрать файл JSON',toolbar,()=>upload.click());
-    const label=document.createElement('label');label.className='spi-json-label';
-    const caption=document.createElement('span');caption.textContent='Или вставь JSON текстом';
-    const area=document.createElement('textarea');area.className='spi-json-text';area.spellcheck=false;label.append(caption,area);
-    const status=document.createElement('p');status.className='spi-status';status.setAttribute('role','status');
-    const actions=document.createElement('div');actions.className='spi-dialog-actions';
+    // ExtBlocks keeps its blocks in the settings of the same SillyTavern, even while it is switched off.
+    let local={items:[],skipped:[]};
+    try{const stored=context().extensionSettings?.[EXTBLOCKS_KEY];if(stored)local=readExtBlocks(stored);}catch(error){console.warn('[SP Imagen] ExtBlocks:',error);}
+    if(local.items.length)button('Из ExtBlocks этой Таверны · '+local.items.length,toolbar,()=>showBlocks({items:local.items,skipped:[]}));
+    const label=make('label','spi-json-label'),caption=make('span','','Или вставь JSON текстом');
+    const area=make('textarea','spi-json-text');area.spellcheck=false;label.append(caption,area);
+    const status=make('p','spi-status');status.setAttribute('role','status');
+    const actions=make('div','spi-dialog-actions');
     button('Отмена',actions,close);
-    button('Проверить и импортировать',actions,()=>{
+    const add=profiles=>{
+        settings().customProfiles.push(...profiles);saveSettings();mediaSlots?.refresh?.();refresh();close();
+        toastr.success((profiles.length===1?'Профиль «'+profiles[0].name+'» добавлен':'Добавлено: '+count(profiles.length,'профиль','профиля','профилей'))+'. Уже в меню ✧.','SP Imagen');
+    };
+    button('Проверить',actions,()=>{
+        status.textContent='';
         try{
-            if(area.value.length>1048576)throw Error('JSON больше 1 МБ.');
-            const state=settings(),profiles=parseCustomProfileImport(area.value,state.customProfiles);
-            if(!confirm('Добавить '+profiles.length+' профиль(ей)? Существующие не будут заменены.'))return;
-            state.customProfiles.push(...profiles);saveSettings();mediaSlots?.refresh?.();refresh();close();
+
+            const read=readTransferText(area.value);
+            if(read.source==='extblocks'){showBlocks(read);return;}
+            const profiles=parseCustomProfileImport(read.input,settings().customProfiles);
+            if(confirm('Добавить '+count(profiles.length,'профиль','профиля','профилей')+'? Существующие не будут заменены.'))add(profiles);
         }catch(error){status.textContent=String(error?.message||error);}
     },true);
     upload.onchange=async()=>{
-        const file=upload.files?.[0];if(!file)return;pick.disabled=true;
-        try{if(file.size>1048576)throw Error('Файл больше 1 МБ.');area.value=await file.text();status.textContent='Файл загружен. Проверь и импортируй.';}
-        catch(error){status.textContent=String(error?.message||error);}
+        const file=upload.files?.[0];if(!file)return;pick.disabled=true;status.textContent='';
+        try{
+
+            area.value=await file.text();
+            const read=readTransferText(area.value);
+            if(read.source==='extblocks'&&dialog.isConnected)showBlocks(read);
+            else status.textContent='Файл загружен. Нажми «Проверить».';
+        }catch(error){status.textContent=String(error?.message||error);}
         finally{pick.disabled=false;upload.value='';}
     };
-    dialog.append(intro,upload,toolbar,label,status,actions);
+    source.append(intro,upload,toolbar,label,status,actions);
+    function showBlocks({items,skipped}){
+        if(!items.length){status.textContent='Переносить нечего. '+skipped.slice(0,5).map(row=>'«'+row.name+'»: '+row.reason).join('; ')+(skipped.length>5?'; и ещё '+(skipped.length-5):'')+'.';return;}
+        const chosen=new Set(items);
+        const lead=make('p','','Промпт переносится слово в слово. Внешность и одежда берутся из самого промпта и из постов, как в ExtBlocks, поэтому библиотека и гардероб у профиля выключены. Включить их можно потом в «Изменить».');
+        const rows=make('div','spi-import-list');
+        for(const item of items){
+            const row=make(items.length>1?'label':'div','spi-import-block');
+            if(items.length>1){
+                const check=document.createElement('input');check.type='checkbox';check.checked=true;
+                check.onchange=()=>{if(check.checked)chosen.add(item);else chosen.delete(item);sync();};row.append(check);
+            }
+            const body=make('div','spi-import-body'),{profile}=item;
+            body.append(make('strong','',item.name),make('small','',[PROFILE_KINDS[profile.kind],profile.parser.posts?'читает '+count(profile.parser.posts,'пост','поста','постов'):'постов — по общим настройкам',count(profile.directorPrompt.length,'символ','символа','символов')].join(' · ')));
+            if(item.people.length)body.append(make('p','','Герои прямо в промпте: '+item.people.join(', ')+'. Их можно будет перенести в библиотеку кнопкой на карточке профиля.'));
+            if(item.lost.length)body.append(make('p','spi-import-lost','Не переносится: '+item.lost.join('; ')+'.'));
+            row.append(body);rows.append(row);
+        }
+        const note=make('p','spi-import-note',(skipped.length?'Пропущено: '+skipped.slice(0,8).map(row=>'«'+row.name+'» — '+row.reason).join('; ')+(skipped.length>8?'; и ещё '+(skipped.length-8):'')+'. ':'')+'Подключение к текстовой модели и запуск после каждого ответа остаются в ExtBlocks. Здесь картинка создаётся по ✧, а модель берётся из настроек SP Imagen.');
+        const problem=make('p','spi-status');problem.setAttribute('role','status');
+        const buttons=make('div','spi-dialog-actions');
+        button('Назад',buttons,()=>{review.hidden=true;source.hidden=false;heading.textContent=title;pick.focus();});
+        const confirmButton=button('',buttons,()=>{
+            try{
+                const store=settings().customProfiles;
+                add(parseCustomProfileImport(extBlocksTransfer(items.filter(item=>chosen.has(item)),store.map(profile=>profile?.name)),store));
+            }catch(error){problem.textContent=String(error?.message||error);}
+        },true);
+        const sync=()=>{confirmButton.textContent=items.length===1?'Добавить профиль':'Добавить\u00a0·\u00a0'+chosen.size;confirmButton.disabled=!chosen.size;};sync();
+        review.replaceChildren(lead,rows,note,problem,buttons);
+        source.hidden=true;review.hidden=false;heading.textContent='Перенос из ExtBlocks';confirmButton.focus({preventScroll:true});
+    }
+    dialog.append(source,review);
+}
+/** People written into the prompt of a profile become cards of the library; a copy of the profile takes them from there. */
+async function openPromptPeople(profile,refresh=()=>{}){
+    const people=profilePeople(profile);if(!people.length)return;
+    const {dialog,close,overlay}=shell('SP Imagen · Герои в библиотеку','spi-prompt-json spi-profile-import');
+    const make=(tag,className,text='')=>{const node=document.createElement(tag);node.className=className;if(text)node.textContent=text;return node;};
+    const step=make('div','spi-import-step'),status=make('p','spi-status');status.setAttribute('role','status');
+    const lead=make('p','','Каждый герой станет карточкой библиотеки. Рядом появится копия профиля «'+profile.name+'», где герои берутся из библиотеки, а одежда — из гардероба. Сам профиль останется как был. При подготовке картинки отметь, кто есть в сцене.');
+    const rows=make('div','spi-import-list'),actions=make('div','spi-dialog-actions');
+    step.append(lead,rows,status,actions);dialog.append(step);
+    button('Отмена',actions,close);
+    let api,master;
+    try{api=(await getLibraryRuntime()).utilities;await libraryStore?.refresh();master=api.loadMasterLibrary();}
+    catch(error){status.textContent=String(error?.message||error);return;}
+    if(!overlay.isConnected)return;
+    const directory=buildCharacterDirectory(master),label='ExtBlocks · '+profile.name,me=normalizeCharacterName(context().name1);
+    const picks=people.map(person=>{
+        const made=personEntry(person),known=findCharacter(directory,{name:person.name});
+        const row=make('div','spi-import-block'),head=make('label','spi-import-person'),check=document.createElement('input');check.type='checkbox';check.checked=Boolean(made.entry.base)&&person.sure;check.disabled=!made.entry.base;
+        const body=make('div','spi-import-body'),text=make('p','spi-import-looks',made.entry.base||'Описания внешности не нашлось.');text.title=made.entry.base;
+        head.append(check,make('strong','',person.name));body.append(head,text);
+        if(made.entry.outfit)body.append(make('small','','Одежда: '+made.entry.outfit));
+        if(!person.sure)body.append(make('small','','Возможно, это не герой, а заголовок. Отметь, если герой.'));
+        if(made.hidden)body.append(make('small','','Интимные детали ('+made.hidden+') лягут в раздел NSFW карточки и в обычные картинки не попадут.'));
+        if(made.dropped)body.append(make('small','','Интимные детали ('+made.dropped+') не переносятся: герой описан как несовершеннолетний.'));
+        let choice=null;
+        if(known){
+            const taken=versionEntries(master.characters[known.id]||master.personas[known.id]).some(version=>normalizeCharacterName(version.label)===normalizeCharacterName(label));
+            choice=select({keep:'Оставить карточку «'+known.record.name+'» как есть',...(taken?{}:{version:'Добавить в неё как версию внешности'})},'keep');choice.setAttribute('aria-label','Что сделать: '+person.name+' уже есть в библиотеке');
+            body.append(make('small','','Уже есть в библиотеке.'),choice);
+        }
+        check.onchange=()=>sync();row.append(body);rows.append(row);
+        return {person,made,known,check,choice};
+    });
+    const save=button('',actions,async()=>{
+        const chosen=picks.filter(pick=>pick.check.checked);save.disabled=true;status.textContent='';
+        try{
+            // The library may have changed while the window was open: read it again right before writing.
+            await libraryStore?.refresh();
+            const baseline=api.masterLibraryRaw(),draft=api.loadMasterLibrary(),used=new Set([...api.libraryEntries(draft).map(row=>row.id),...Object.keys(draft.organizer?.characters||{})]);
+            const newId=(prefix,ids)=>{let id;do{id=prefix+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);}while(ids.has(id));ids.add(id);return id;};
+            let cards=0,versions=0;const updated=new Set();
+            for(const {person,made,known,choice} of chosen){
+                if(known&&choice.value==='keep')continue;
+                const group=me&&[person.name,...person.aliases].some(name=>normalizeCharacterName(name)===me)?'personas':'characters',parsed={group,entry:made.entry};
+                if(known){applyEntryImport(draft,parsed,{targetId:known.id,asVersion:true,versionId:newId('version',new Set()),versionLabel:updated.has(known.id)?person.name+' · '+label:label});updated.add(known.id);versions++;}
+                else{applyEntryImport(draft,parsed,{newId:newId('character',used)});cards++;}
+            }
+            const store=settings().customProfiles,copy=profileWithLibrary(profile,chosen.map(pick=>pick.person),people);
+            if(!copy.directorPrompt)throw Error('В этом промпте только герои: без них профиль остался бы пустым. Сними отметку хотя бы с одного или допиши в профиль, что рисовать.');
+            // Checked before the library is written, so that nothing is left half done.
+            const [added]=parseCustomProfileImport(extBlocksTransfer([{profile:copy}],store.map(item=>item?.name)),store);
+            if(cards||versions)await api.saveMasterLibrary(draft,baseline,{preserveUserFields:true});
+            store.push(added);saveSettings();mediaSlots?.refresh?.();refresh();close();
+            toastr.success([cards&&'Новых карточек: '+cards,versions&&'версий внешности: '+versions,'профиль «'+added.name+'» добавлен'].filter(Boolean).join(', ')+'.','SP Imagen');
+        }catch(error){status.textContent=String(error?.message||error);sync();}
+    },true);
+    const sync=()=>{const count=picks.filter(pick=>pick.check.checked).length;save.textContent='Перенести\u00a0·\u00a0'+count;save.disabled=!count;};sync();
 }
 function downloadCustomProfiles(profiles,filename='SP_IMAGEN_custom_profiles.json'){
     try{downloadPromptJson(filename,createCustomProfileExport(profiles));}
@@ -616,7 +739,7 @@ function openPromptJsonTransfer() {
         if (!file) return;
         pick.disabled = true;
         try {
-            if (file.size > 1048576) throw Error('Файл больше 1 МБ.');
+
             area.value = await file.text();
             status.textContent = area.value.trim() ? `Загружен ${file.name}. Проверь и импортируй.` : 'Файл пустой. Скачай шаблон JSON (test).';
         } catch (error) { status.textContent = String(error?.message || error); }
@@ -666,7 +789,7 @@ async function resolvePromptUpdate(name, useShipped) {
 }
 
 function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
-    if (promptCenterOpen) return;
+    if (promptCenterOpen) { unfoldButtons('.spi-overlay.spi-collapsed > .spi-prompt-center .spi-minimize').at(-1)?.click(); return; }
     promptCenterOpen = true;
     const state = settings();
     const pending = new Set(Object.keys(state.pendingPrompts));
@@ -760,8 +883,10 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
     button('Экспорт своих профилей',createActions,()=>downloadCustomProfiles(normalizeProfileStore(settings()).profiles)).classList.add('spi-profile-add-button');
     const profileHelp=document.createElement('div');profileHelp.className='spi-profile-create-help';createActions.append(profileHelp);
     helpButton(profileHelp,'Создать собственный профиль',
-        'Это отдельный режим генерации с собственным именем и полным промптом режиссёра. Можно начать с одного из встроенных шаблонов и переписать его целиком.\n\nВ «Настройке разбора» задаются число читаемых RP-постов, источники (сцена, библиотека, одежда, композиция) и дополнительные указания по разбору. Эти параметры используются только при выборе этого профиля. Галочка возле него показывает или скрывает профиль в меню ✧; сохранённые изображения не удаляются.');
-    scroll.append(createActions);
+        'Это отдельный режим генерации с собственным именем и полным промптом режиссёра. Можно начать с одного из встроенных шаблонов и переписать его целиком.\n\nВ «Настройке разбора» задаются число читаемых RP-постов, источники (сцена, библиотека, одежда, композиция) и дополнительные указания по разбору. Эти параметры используются только при выборе этого профиля. Галочка возле него показывает или скрывает профиль в меню ✧; сохранённые изображения не удаляются.\n\nВ инструкции работают подстановки {{user}}, {{char}}, {{persona}} и {{description}}.\n\nГотовый промпт из ExtBlocks переносится через «Импорт JSON».');
+    const importHint=document.createElement('p');importHint.className='spi-profile-hint';
+    importHint.textContent='Поддерживается перенос из ExtBlocks: «Импорт JSON» принимает готовый промпт для картинок, файлом или прямо из ExtBlocks этой Таверны.';
+    scroll.append(createActions,importHint);
     heading('Дополнительные правила для всех профилей',scroll);
     const rulesHint=document.createElement('p');rulesHint.className='spi-profile-hint';
     rulesHint.textContent='Здесь обычные инструкции, которые дословно добавляются в системный промпт режиссёра при любом выбранном профиле. Это не новые режимы генерации и не префиксы NAI5.';
@@ -798,6 +923,8 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
             button('Изменить',actions,()=>openCustomProfileEditor(profile,renderCustom)).classList.add('spi-profile-action');
             button('Экспорт JSON',actions,()=>downloadCustomProfiles([profile],'SP_IMAGEN_'+(profile.name.replace(/[^\p{L}\p{N}_-]+/gu,'_').slice(0,80)||'profile')+'.json')).classList.add('spi-profile-action');
             button('Удалить',actions,()=>{if(!confirm('Удалить профиль «'+profile.name+'»? Его старые изображения останутся в галерее.'))return;settings().customProfiles=settings().customProfiles.filter(p=>p.id!==profile.id);saveSettings();mediaSlots?.refresh?.();renderCustom();}).classList.add('spi-profile-action');
+            const people=profilePeople(profile);
+            if(people.length){const move=button('Герои в библиотеку · '+people.length,actions,()=>void openPromptPeople(profile,renderCustom));move.classList.add('spi-profile-action');move.title='Перенести в библиотеку: '+people.map(person=>person.name).join(', ');}
             const dup=document.createElement('div');actions.append(dup);
             button('Создать копию',dup,()=>openCustomProfileEditor(null,renderCustom,{...profile,id:'',name:'Копия · '+profile.name})).classList.add('spi-profile-action','spi-profile-action-copy');
             helpButton(dup,'Копия личного профиля','Создаёт НОВЫЙ независимый профиль на основе этой инструкции. Его можно изменить и показывать отдельно в меню ✧. Исходный профиль не изменяется, галереи у них раздельные.');
@@ -879,9 +1006,9 @@ function openPromptCenter({ askUpdates = false, backToHub = false } = {}) {
 function openExtraRuleEditor(existing=null,refresh=()=>{}){
     const {dialog,close}=shell(existing?'SP Imagen · Изменить правило':'SP Imagen · Новый дополнительный промпт','spi-prompt-window spi-custom-profile-editor');
     const form=document.createElement('div');form.className='spi-custom-profile-form';
-    const name=document.createElement('input');name.type='text';name.maxLength=100;name.value=existing?.name||'';name.placeholder='Например, Ракурсы';
+    const name=document.createElement('input');name.type='text';name.value=existing?.name||'';name.placeholder='Например, Ракурсы';
     formField(form,'Название правила',name,'Видно только в списке правил; не добавляется в инструкции режиссёра.');
-    const prompt=document.createElement('textarea');prompt.className='spi-custom-prompt';prompt.maxLength=20000;prompt.value=existing?.prompt||'';prompt.spellcheck=false;
+    const prompt=document.createElement('textarea');prompt.className='spi-custom-prompt';prompt.value=existing?.prompt||'';prompt.spellcheck=false;
     formField(form,'Дополнительный промпт · дословно',prompt,'Весь текст без перефразирования передаётся режиссёру при каждом активном формате. Сам по себе он не вставляется в начало NAI5.');
     const enabled=document.createElement('input');enabled.type='checkbox';enabled.checked=existing?.enabled!==false;
     formField(form,'Применять ко всем профилям',enabled,'Сними галочку, чтобы сохранить правило, не передавая его режиссёру.');
@@ -903,13 +1030,13 @@ function openCustomProfileEditor(existing=null,refresh=()=>{},template=null){
     const seed=existing||template||{},created=!existing;
     const {dialog,close}=shell(created?'SP Imagen · Новый профиль':'SP Imagen · Редактировать профиль','spi-prompt-window spi-custom-profile-editor');
     const form=document.createElement('div');form.className='spi-custom-profile-form';
-    const name=document.createElement('input');name.type='text';name.maxLength=100;name.value=seed.name||'';name.placeholder='Например, Портрет в диалоге';
+    const name=document.createElement('input');name.type='text';name.value=seed.name||'';name.placeholder='Например, Портрет в диалоге';
     formField(form,'Название профиля',name,'Так он будет называться в меню генерации и галерее.');
     const kind=select(PROFILE_KINDS,seed.kind||'snapshot');
     formField(form,'Базовый тип разбора',kind,'Определяет стандартное число постов и доступные настройки Comic/Story Page. Полная инструкция ниже — твоя собственная.');
     const aspect=select(PROFILE_ASPECT_RATIOS,normalizeProfileAspectRatio(seed.aspectRatio));
     formField(form,'Соотношение сторон',aspect,'Как в стиле — наследовать выбранный стиль. 🔒 — закрепить формат только за этим профилем, независимо от стиля.');
-    const field=document.createElement('textarea');field.className='spi-custom-prompt spi-director-prompt';field.maxLength=100000;field.spellcheck=false;
+    const field=document.createElement('textarea');field.className='spi-custom-prompt spi-director-prompt';field.spellcheck=false;
     field.value=seed.directorPrompt||'';
     const textMode=select({yes:'С текстом',no:'Без текста'},seed.includeText===false?'no':'yes');
     formField(form,'Текст на картинке',textMode,'Для собственного Comic и Story Page. Режим без текста запрещает бабблы и надписи.');
@@ -931,7 +1058,7 @@ function openCustomProfileEditor(existing=null,refresh=()=>{},template=null){
     const posts=document.createElement('input');posts.type='number';posts.min=1;posts.max=20;posts.step=1;posts.value=seed.parser?.posts??'';
     posts.placeholder='По общим настройкам';
     formField(advanced,'Сколько RP-постов читать · 1–20',posts,'Пусто — брать число из обычных настроек выбранного типа. Меняет реальное количество считываемых постов.');
-    const parser=document.createElement('textarea');parser.className='spi-custom-prompt';parser.maxLength=10000;parser.value=seed.parser?.instructions||'';
+    const parser=document.createElement('textarea');parser.className='spi-custom-prompt';parser.value=seed.parser?.instructions||'';
     parser.placeholder='Например: выделяй жесты и текущее положение предметов; игнорируй пересказ прошлых событий.';
     formField(advanced,'Дополнительные инструкции разбору сцены',parser,'Этот текст дословно получает режиссёр. Он направляет извлечение деталей из уже собранных постов; механический сбор и очистка сохраняют настройки SP Imagen.');
     const fieldset=document.createElement('fieldset');fieldset.className='spi-profile-checks';
@@ -1030,7 +1157,7 @@ function openTextApiSettings({ back = false } = {}) {
     grid.append(source.root);
     const fine = document.createElement('details'); fine.className = 'spi-fold';
     const fineTitle = document.createElement('summary'); fineTitle.textContent = 'Тонкая настройка ответа';
-    const fineNote = document.createElement('small'); fineNote.textContent = 'Температура, длина, потоковый ответ, рассуждения. Можно не трогать';
+    const fineNote = document.createElement('small'); fineNote.textContent = 'Температура, потоковый ответ, рассуждения. Можно не трогать';
     fineTitle.append(fineNote);
     const tune = document.createElement('div'); tune.className = 'spi-form-grid';
     fine.append(fineTitle, tune); grid.after(fine);
@@ -1059,7 +1186,9 @@ function openTextApiSettings({ back = false } = {}) {
       formField(tune,limits.label+(key==='stTemperature'?' · профиль ST':''),control,samplingNotes[key]);
       sampling[key]=control;
     }
-    const maxTokens = input(draft.maxTokens, 'number'); maxTokens.min = '1000'; maxTokens.max = '100000'; maxTokens.step = '1000'; formField(tune, 'Максимум токенов', maxTokens);
+    const maxTokens = input(normalizeTextApiSettings(draft).maxTokens, 'number'); maxTokens.min = '1'; maxTokens.step = '1'; maxTokens.inputMode = 'numeric'; formField(grid, 'Токенов на ответ', maxTokens, 'Сколько модель может написать за один ответ, вместе с рассуждениями. Действует на промпты картинок, переводы, обложки коллекций и разбор фото. Ответ обрывается? Увеличь. Модель отклоняет запрос? Уменьши: у неё есть свой предел.');
+    const wait = input(normalizeTextApiSettings(draft).waitMinutes ?? '', 'number'); wait.min = '0'; wait.step = 'any'; wait.inputMode = 'decimal'; wait.placeholder = 'Сколько понадобится';
+    formField(grid, 'Ждать ответ, минут', wait, 'Если модель не успеет, запрос отменится и ответ пропадёт. Долго думает? Увеличь. Пусто: ждать, пока не ответит или пока не остановишь.');
     const streaming=input('','checkbox');streaming.checked=draft.streaming;
     formField(tune,'Streaming · потоковый ответ',streaming,'Режиссёр получает готовый результат после завершения потока.');
     const jsonMode=input('','checkbox');jsonMode.checked=draft.jsonMode;
@@ -1074,10 +1203,10 @@ function openTextApiSettings({ back = false } = {}) {
     const protocolControl=formField(tune,'Протокол reasoning',reasoningProtocol,'Для нестандартного прокси укажи протокол вручную.');
     const reasoningEffort=select({minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'XHigh'},draft.reasoningEffort);
     const effortControl=formField(tune,'Уровень',reasoningEffort,'Доступные уровни зависят от конкретной модели.');
-    const reasoningBudget=input(draft.reasoningBudget,'number');reasoningBudget.min='128';reasoningBudget.max='100000';reasoningBudget.step='128';
+    const reasoningBudget=input(draft.reasoningBudget,'number');reasoningBudget.min='1';reasoningBudget.step='1';
     const budgetControl=formField(tune,'Бюджет токенов',reasoningBudget,'Только прямой API OpenRouter.');
     const readDraft = () => {
-      if([temperature,maxTokens,...Object.values(sampling)].some(node=>!node.checkValidity()))fine.open=true;
+      if([temperature,...Object.values(sampling)].some(node=>!node.checkValidity()))fine.open=true;
       const overrides={};
       for(const [key,control] of Object.entries(sampling)){
         const limits=TEXT_SAMPLING_FIELDS[key],value=control.value.trim();
@@ -1087,9 +1216,12 @@ function openTextApiSettings({ back = false } = {}) {
       }
       if(mode.value==='direct'&&reasoningMode.value==='inherit'&&(temperature.value.trim()===''||temperature.validity.badInput||Number(temperature.value)<0||Number(temperature.value)>2))
         throw new Error('Temperature: укажи число от 0 до 2.');
+      if(!isTokenLimit(maxTokens.value))throw new Error('Токенов на ответ: укажи целое число больше нуля.');
+      if(wait.validity.badInput||wait.value.trim()&&!isWait(wait.value))throw new Error('Ждать ответ: укажи число минут больше нуля или оставь поле пустым.');
+      if(reasoningMode.value==='budget'&&!isTokenLimit(reasoningBudget.value))throw new Error('Бюджет токенов: укажи целое число больше нуля.');
       return normalizeTextApiSettings({
       ...draft,...overrides,mode:mode.value,profileId:profile.value,endpoint:endpoint.value,apiKey:token.value,
-      model:model.value,temperature:temperature.value===''?draft.temperature:Number(temperature.value),maxTokens:Number(maxTokens.value),
+      model:model.value,temperature:temperature.value===''?draft.temperature:Number(temperature.value),maxTokens:Number(maxTokens.value),waitMinutes:wait.value.trim()?Number(wait.value):null,
       streaming:streaming.checked,jsonMode:jsonMode.checked,jailbreak:jailbreak.checked,jailbreakText:jailbreakText.value,
       reasoningMode:reasoningMode.value,reasoningProtocol:reasoningProtocol.value,
       reasoningEffort:reasoningEffort.value,reasoningBudget:Number(reasoningBudget.value)
@@ -1162,12 +1294,13 @@ function openTextApiSettings({ back = false } = {}) {
     }
     fillProfiles([], draft.profileId);
     refreshMode();
+    const leaving = new AbortController();
     button('Проверить подключение', actions, async event => {
         const control = event.currentTarget; control.disabled = true; status.textContent = 'Проверяю подключение…';
         try {
             const next = approveTarget(readDraft());
-            if (next.mode === 'st') { await testSillyTavernProfile(context(), next, undefined, resolveCodePrompt(settings().codePrompts,'text_profile_connection_test')); status.textContent = 'Выбранный профиль SillyTavern ответил.'; }
-            else { const models = await testTextApi(next); status.textContent = models.length ? `Подключение работает. Моделей найдено: ${models.length}.` : 'Подключение ответило, но список моделей пуст.'; }
+            if (next.mode === 'st') { await testSillyTavernProfile(context(), next, leaving.signal, resolveCodePrompt(settings().codePrompts,'text_profile_connection_test')); status.textContent = 'Выбранный профиль SillyTavern ответил.'; }
+            else { const models = await testTextApi(next, leaving.signal); status.textContent = models.length ? `Подключение работает. Моделей найдено: ${models.length}.` : 'Подключение ответило, но список моделей пуст.'; }
         } catch (error) { status.textContent = String(error?.message || error); }
         finally { control.disabled = false; }
     });
@@ -1176,8 +1309,8 @@ function openTextApiSettings({ back = false } = {}) {
       status.textContent='Проверяю настройки реальным запросом к модели. Он может быть платным…';
       try {
        const next=approveTarget(readDraft());
-       const response=await generateTextCompletion({...next,maxTokens:Math.max(1000,Math.min(2048,next.maxTokens))},
-         [{role:'system',content:'Answer only OK.'},{role:'user',content:'OK'}],undefined,context());
+       const response=await generateTextCompletion(next,
+         [{role:'system',content:'Answer only OK.'},{role:'user',content:'OK'}],leaving.signal,context());
        status.textContent='Ответ модели: '+response.slice(0,150);
       }catch(error){status.textContent='Режим не подтверждён: '+String(error?.message||error);}
       finally{control.disabled=false;}
@@ -1196,7 +1329,7 @@ function openTextApiSettings({ back = false } = {}) {
         }catch(error){status.textContent=String(error?.message||error);return;}
         settings().textApi = next; saveSettings(); close();
     }, true);
-    void closed.then(() => { disposed = true; discoverRun++; });
+    void closed.then(() => { disposed = true; discoverRun++; leaving.abort(); });
     void refreshProfiles();
     return closed;
 }
@@ -1586,7 +1719,14 @@ function openStyleLibrary({ back = false, host = null } = {}) {
     return closed;
 }
 
+// Every SP Imagen window that is folded into the corner; the last one is the newest.
+const unfoldButtons = selector => [...document.querySelectorAll(selector)];
+const FOLDED_LIBRARY = '#sp-imagen-review-overlay[data-minimized="true"] > [data-dialog="library"] .ness-minimize';
+const FOLDED_WINDOWS = '#sp-imagen-review-overlay[data-minimized="true"] .ness-minimize, .spi-overlay.spi-collapsed:not(.spi-parked) .spi-minimize';
+
 async function openLibrary() {
+    const folded = unfoldButtons(FOLDED_LIBRARY).at(-1);
+    if (folded) { folded.click(); return; }
     migratePreviousChatData();
     return (await getLibraryRuntime()).openLibraryEditor();
 }
@@ -1624,15 +1764,13 @@ const inEnglish=dressed=>dressed.map(row=>({...row,pieces:englishPieces(row.piec
 let translating=Promise.resolve();
 function translateCloset(who,signal){
     // One at a time: two pictures started together must not get two different translations.
-    return translating=translating.catch(()=>{}).then(async()=>{
+    translating=translating.catch(()=>{}).then(async()=>{
         signal?.throwIfAborted();
         const texts=untranslated(dressedNow(who),settings().closet.words);
         if(!texts.length)return;
-        const stop=new AbortController(),end=()=>stop.abort(),timer=setTimeout(end,45000);
-        signal?.addEventListener('abort',end,{once:true});
-        try{await wardrobe.translate(texts,stop.signal);}
-        finally{clearTimeout(timer);signal?.removeEventListener('abort',end);}
+        await wardrobe.translate(texts,signal);
     });
+    return untilStopped(translating,signal);
 }
 let closetLog=true;
 function refreshClosetNote(type){
@@ -1699,14 +1837,17 @@ function withPortrait(person){
     const found=person.role==='persona'&&personas.length?personas:cards.length?cards:personas;
     // Several cards with one name: nobody knows which face is right.
     const big=found.length===1?found[0]:'';
-    return {...person,portrait:big||(person.inLibrary?person.icon:'')};
+    return {...person,portrait:person.shown?'/'+person.photo:big||(person.inLibrary?person.icon:'')};
 }
 async function loadReferences(config,pictured,signal){
     const {closet}=settings(),target=referenceTarget();
-    if(!target.kind||!(closet.options.sendPhotos||closet.options.sendPortraits))return null;
+    if(!target.kind)return null;
     const names=pictured||picturedNames(config.prompt);
     if(!names.length)return null;
-    const people=closet.options.sendPortraits?closetPeople({library:closetLibrary(),present:presentPeople(),outfits:closet.outfits}).map(withPortrait):[];
+    // The version pinned in this chat has its own photo.
+    const library=closetLibrary(),faces=closet.options.sendPortraits||JSON.stringify(library).includes('"libraryPhotoShown":true');
+    if(!closet.options.sendPhotos&&!faces)return null;
+    const people=faces?closetPeople({library:resolveLibraryForChat(library,readLibraryPins(context())).data,present:presentPeople(),outfits:closet.outfits}).map(withPortrait):[];
     const plan=planReferences({looks:config.spImagenLooks,outfits:closet.outfits,people,pictured:names,options:closet.options,limit:target.limit});
     const ready=[],lost=[];
     for(const item of plan){
@@ -1722,8 +1863,28 @@ async function loadReferences(config,pictured,signal){
     if(lost.length)toastr.warning('Не открылось фото-образец: '+lost.join(', ')+'. Рисую без него, по описанию.','SP Imagen');
     return ready.length?{images:ready.map(row=>row.image),instruction:referenceInstruction(ready.map(row=>row.item))}:null;
 }
+async function storeLibraryPhoto(image){
+    const match=String(image).match(/^data:image\/jpeg;base64,([a-z\d+/=]+)$/i);
+    if(!match)throw Error('Не удалось подготовить фото.');
+    const path=ownedPhotoPath(await saveBase64AsFile(match[1],PEOPLE_FOLDER,'face_'+Date.now().toString(36)+Math.random().toString(36).slice(2,8),'jpeg'));
+    if(!path)throw Error('Таверна вернула неизвестный путь к файлу.');
+    return path;
+}
+const dropLibraryPhotos=async paths=>{for(const path of paths)try{await dropClosetImage(path);}catch(error){console.warn('SP Imagen: a photo file was not deleted',error);}};
+const libraryPhotoFormat=()=>settings().imageProvider==='universal'?'prose':'tags';
+/** One request to the model that looks at photos in the wardrobe. */
+async function describeLibraryPhoto(source,{hint='',signal}={}){
+    let imageDataUrl;
+    try{
+        const response=await fetch(/^data:/.test(source)?source:'/'+ownedPhotoPath(source),{credentials:'same-origin',signal});
+        if(!response.ok)throw Error('HTTP '+response.status);
+        imageDataUrl=await shrinkPhoto(await response.blob(),896);
+    }catch(error){if(signal?.aborted)throw error;throw Error('Файл фото не открылся. Выбери фото заново.');}
+    const state=settings();
+    return await describePerson({imageDataUrl,hint,signal,prompt:resolveCodePrompt(state.codePrompts,'appearance_photo'),vision:state.closet.vision,textApi:state.textApi,context:context()});
+}
 async function dropClosetImage(source){
-    const path=ownedClosetPath(source);
+    const path=ownedClosetPath(source)||ownedPhotoPath(source);
     if(!path)return;
     const response=await fetch('/api/images/delete',{method:'POST',credentials:'same-origin',redirect:'error',headers:getRequestHeaders(),body:JSON.stringify({path})});
     if(!response.ok&&response.status!==404)throw Error('HTTP '+response.status);
@@ -1742,12 +1903,47 @@ const wardrobe=createWardrobe({
     dropImage:dropClosetImage,
     approveOrigin:(endpoint,approved)=>{
         const origin=directTextOrigin(endpoint);
-        if(origin!==approved&&!window.confirm('Этот сервер получит твой ключ и фото одежды.\n\nАдрес: '+origin+'\n\nРазрешить передачу только этому серверу?'))throw Error('Подключение не разрешено.');
+        if(origin!==approved&&!window.confirm('Этот сервер получит твой ключ, фото одежды и фото персонажей, которые ты попросишь описать.\n\nАдрес: '+origin+'\n\nРазрешить передачу только этому серверу?'))throw Error('Подключение не разрешено.');
         return origin;
     },
     listProfiles:()=>listSillyTavernProfiles(context()),
     onWornChange:refreshCloset,
+    openMover:options=>mover.open(options),
     notify:message=>toastr.error(message,'SP Imagen · Гардероб'),
+});
+// "Переезд в SP": what other picture extensions of this SillyTavern have saved.
+const importStyle=style=>{
+    const {negative='',...rest}=style;
+    // A service without a separate negative field reads the wish from the style itself.
+    return !negative||settings().imageProvider!=='universal'?style:{...rest,value:(style.value.replace(/[.\s]+$/,'')+'. Avoid: '+negative)};
+};
+const mover=createMover({
+    shell,theme:dialog=>applyNessTheme(dialog,loadNessTheme()||activeNessThemeForEditor()),
+    getState:settings,saveState:saveSettings,getContext:context,wardrobe:wardrobe.moving,
+    library:{
+        peek:closetLibrary,
+        open:async()=>{
+            const {utilities}=await getLibraryRuntime();
+            await libraryStore.refresh();
+            return {data:utilities.loadMasterLibrary(),raw:utilities.masterLibraryRaw()};
+        },
+        // Cards that are not moved are written back exactly as they were.
+        save:async(data,raw)=>{await (await getLibraryRuntime()).utilities.saveMasterLibrary(data,raw,{preserveUserFields:true});refreshCloset();},
+        newId:(prefix,taken)=>{let id;do{id=prefix+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);}while(taken.has(id));return id;},
+    },
+    photos:{prepare:async blob=>await shrinkPhoto(blob),store:storeLibraryPhoto,drop:dropLibraryPhotos,describe:describeLibraryPhoto,format:libraryPhotoFormat},
+    styles:{
+        list:()=>settings().novelai.styles,compose:importStyle,
+        add:styles=>{
+            const state=settings(),{provider}=resolveGenerationPreset(state);
+            for(const style of styles){
+                const own=String(state[provider]?.negativePrompt||'').trim();
+                const preset=presetFromSettings(state,provider,style.negative&&provider!=='universal'?{negativePrompt:[own,style.negative].filter(Boolean).join(', ')}:{});
+                state.novelai.styles.push({id:`spi-style-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,name:style.name,value:style.value,preset});
+            }
+            saveSettings();
+        },
+    },
 });
 
 const pictures=createPictureGallery({
@@ -1821,7 +2017,7 @@ function studioState() {
     const known=Object.keys(library?.characters||{}).length+Object.keys(library?.personas||{}).length;
     const here=presentPeople(st),count=root.closet?.outfits?.length||0;
     return {
-        shots,formats,people:here,
+        shots,formats,people:here,move:mover.offer(),
         allText:pictures.count()>1?'Все картинки чата: '+pictures.count():shots.length?'Все картинки чата':'',
         styleText:style?'Сейчас: '+style:nai.styles?.length?'Сейчас без стиля. Готовых: '+nai.styles.length:'Манера рисунка для всех картинок',
         libraryText:known?'Внешность записана: '+known:'Запиши внешность, чтобы лица не менялись',
@@ -1845,6 +2041,8 @@ function decorateHub(body,page,openChild){
     paintStudio(body,page,state,{
         view:(anchor,shot)=>pictures.view(anchor,shot.src),
         all:()=>void openChild(()=>pictures.open({back:true})),
+        move:part=>void openChild(()=>mover.open({part})),
+        forget:()=>{mover.forget();decorateHub(body,page,openChild);},
         go:id=>id==='scene'?void openChild(()=>getRuntime().then(api=>api.openSettings())):id==='director'?void openTextApiSettings({back:true}):void openNovelAISettings({back:true}),
     });
 }
@@ -1892,6 +2090,9 @@ function hubMenuGroup(parent,label,featured=false){
 function openHub(page = 'home') {
     migratePreviousChatData();
     if (activeHub?.dialog.isConnected) {
+        // The studio stands aside for a folded window of its own: open that one.
+        const folded = activeHub.parked() && unfoldButtons(FOLDED_WINDOWS).at(-1);
+        if (folded) { folded.click(); return activeHub.close; }
         activeHub.setCollapsed(false);
         activeHub.dialog.querySelector('button:not([hidden])')?.focus();
         return activeHub.close;
@@ -1949,11 +2150,26 @@ function openHub(page = 'home') {
     };
     const { overlay, dialog, close, heading, backButton, setCollapsed } = shell('SP Imagen', 'spi-hub', {
         back: () => render('home'),
-        onClose: () => { activeHub = null; },
+        onClose: () => { activeHub = null; document.removeEventListener?.('spi-window-folded', stepAside); },
     });
     // Resolve the current chat palette to opaque colors, including custom SP Imagen colors.
     applyNessTheme(dialog,loadNessTheme()||activeNessThemeForEditor());
-    activeHub = { dialog, close, setCollapsed, render };
+    // While every other window is folded, the studio steps aside too: the chat behind them works.
+    const parked = () => overlay.classList.contains('spi-parked');
+    const park = value => {
+        if (parked() === value) return;
+        overlay.classList.toggle('spi-parked', value);
+        if (value) expandedDialogs.delete(overlay);
+        else if (overlay.isConnected && !overlay.classList.contains('spi-collapsed')) expandedDialogs.add(overlay);
+        syncModalBackground();
+    };
+    function stepAside() {
+        if (!overlay.isConnected) return;
+        const others = [...document.querySelectorAll('.spi-overlay,#sp-imagen-review-overlay')].filter(node => node !== overlay);
+        park(others.length > 0 && others.every(node => node.matches('.spi-collapsed,[data-minimized="true"]')));
+    }
+    document.addEventListener?.('spi-window-folded', stepAside);
+    activeHub = { dialog, close, setCollapsed, render, parked };
     const body = document.createElement('nav');
     body.className = 'spi-hub-menu';
     body.setAttribute('aria-label', 'Разделы SP Imagen');
@@ -1969,6 +2185,7 @@ function openHub(page = 'home') {
         catch (error) { toastr.error(String(error?.message || error), 'SP Imagen'); }
         finally {
             hubChildOpen = false;
+            stepAside();
             if (overlay.isConnected) { overlay.inert = false; decorateHub(body, currentPage, openRuntimeChild); body.querySelector('button')?.focus(); }
         }
     };
@@ -2146,7 +2363,7 @@ function getDirector(kind,{includeText=true}={}) {
         return {name:builtin.name,prompt:experimentalDirectorPrompt(builtin.kind,{includeText}),source:'bundled',baseKind:builtin.kind,structured:true};
     }
     const personal=profileById(settings(),kind);
-    if(personal)return {name:personal.name,prompt:personal.directorPrompt,source:'custom',baseKind:personal.kind,structured:isStructuredDirectorPrompt(personal.directorPrompt)};
+    if(personal)return {name:personal.name,prompt:fillPromptMacros(personal.directorPrompt,macro=>context().substituteParams?.(macro)),source:'custom',baseKind:personal.kind,structured:isStructuredDirectorPrompt(personal.directorPrompt)};
     return null;
 }
 
@@ -2176,8 +2393,8 @@ function listImageStyles() {
 }
 
 function saveImageStyle({name, value, preset}) {
-    const title = String(name || '').trim().slice(0, 90);
-    const description = String(value || '').trim().slice(0, 20000);
+    const title = String(name || '').trim();
+    const description = String(value || '').trim();
     if (!title) throw new Error('Укажи название нового стиля.');
     if (!description) throw new Error('Нельзя сохранить пустой стиль.');
     const state = settings();
@@ -2406,6 +2623,19 @@ const extensionApi = {
     run,
     openHub,
     openLibrary,
+    openMover:options=>mover.open(options),
+    canMovePeople:()=>mover.hasPeople(),
+    // The photo of a library card.
+    libraryPhotos:{
+        prepare:async blob=>await shrinkPhoto(blob),
+        store:storeLibraryPhoto,
+        drop:dropLibraryPhotos,
+        describe:describeLibraryPhoto,
+        artist:referenceTarget,
+        portraits:()=>settings().closet.options.sendPortraits,
+        // NovelAI is drawn from tags, the models that read sentences do better with phrases.
+        format:libraryPhotoFormat,
+    },
     openPrompts: openPromptCenter,
     openLastPrompt,
     quickGuide: launchQuickGuide,
@@ -2441,7 +2671,7 @@ const extensionApi = {
 globalThis[BRIDGE_KEY]=createPhoneConnect({
     getState:settings,getContext:context,
     readLibrary:async()=>{const origin=context();const raw=await libraryStore.refresh();if(context().chat!==origin.chat||context().chatId!==origin.chatId)throw Error('Чат изменился.');return activeLibraryForChat(raw?JSON.parse(raw):{personas:{},characters:{}},origin,message=>toastr.warning(message,'SP Imagen'));},
-    generateText,generateImage,
+    generateText,generateImage,createProgress:createSpImagenProgress,
     closetLooks:records=>closetLooks({dressed:inEnglish(dressedNow({everyone:true})),records}),
     readWardrobe:async(endIndex,{translate=false,signal=null}={})=>{const {utilities:u}=await getRuntime();const options=u.loadGen2Settings();return u.collectConfiguredRp('snapshot',options.wardrobe,options,endIndex,{chatOnly:true,translate,signal});},
     persistImage:async source=>{

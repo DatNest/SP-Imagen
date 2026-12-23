@@ -239,7 +239,12 @@ async function fetchWithTimeout(url, options, timeoutMs, outerSignal) {
     if (outerSignal?.aborted) abort();
     else outerSignal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(() => controller.abort(new DOMException('Время ожидания NovelAI истекло.', 'TimeoutError')), timeoutMs);
-    try { return await fetch(url, credentialRequestOptions({ ...options, signal: controller.signal })); }
+    let answered = false;
+    try {
+        const response = await fetch(url, credentialRequestOptions({ ...options, signal: controller.signal }));
+        answered = true;
+        return response;
+    }
     catch (error) {
         if (controller.signal.aborted && !outerSignal?.aborted) throw new Error('Время ожидания NovelAI истекло. Повтори запуск.');
         if (outerSignal?.aborted) throw error;
@@ -252,7 +257,11 @@ async function fetchWithTimeout(url, options, timeoutMs, outerSignal) {
             throw new Error('NovelAI: Failed to fetch на этапе ' + stage + ' (' + host + '). Браузер не получил HTTP-ответ. Проверь адрес API, сеть, VPN/прокси и CORS в Console → Network. Автоматического повторного списания Anlas не будет.', { cause: error });
         }
         throw error;
-    } finally { clearTimeout(timer); outerSignal?.removeEventListener('abort', abort); }
+    } finally {
+        clearTimeout(timer);
+        // After the answer the picture is still coming: stopping has to work for it too.
+        if (!answered) outerSignal?.removeEventListener('abort', abort);
+    }
 }
 
 export async function checkNovelAISubscription(input, signal) {

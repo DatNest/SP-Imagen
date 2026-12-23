@@ -47,18 +47,30 @@ const SILLYTAVERN_COLOR_PROPERTIES = [
     '--SmartThemeWarnColor',
 ];
 
+// One window asks for the colors of the page several times in a row, and after every change
+// of the page the first answer costs a restyle of the whole chat. Nothing changes them in between.
+let page = null;
+function pageColors(doc) {
+    const ask = globalThis.getComputedStyle;
+    if (page?.doc === doc && page.ask === ask) return page;
+    const body = ask(doc.body), root = ask(doc.documentElement), read = style => Object.fromEntries(SILLYTAVERN_COLOR_PROPERTIES.map(name => [name, style.getPropertyValue(name).trim()]));
+    page = { doc, ask, body: read(body), root: read(root), scheme: body.colorScheme };
+    setTimeout(() => { page = null; });
+    return page;
+}
+
 function matchBodyScopedTheme(target) {
     // Viewport overlays intentionally live under <html> (not transformed <body>).
     // Some user themes put their CSS variables on body only. Carry those values
     // into the overlay so its colors still match the active chat's CSS theme.
     const doc = target?.ownerDocument;
     if (!doc?.body || !doc?.documentElement || typeof globalThis.getComputedStyle !== 'function') return;
-    const bodyStyle = globalThis.getComputedStyle(doc.body);
-    const rootStyle = globalThis.getComputedStyle(doc.documentElement);
+    const { body, root } = pageColors(doc);
     for (const property of SILLYTAVERN_COLOR_PROPERTIES) {
-        const bodyValue = bodyStyle.getPropertyValue(property).trim();
-        const rootValue = rootStyle.getPropertyValue(property).trim();
-        if (bodyValue && bodyValue !== rootValue) target.style.setProperty(property, bodyValue);
+        const bodyValue = body[property], rootValue = root[property];
+        const wanted = bodyValue && bodyValue !== rootValue ? bodyValue : '';
+        if (target.style.getPropertyValue(property) === wanted) continue;
+        if (wanted) target.style.setProperty(property, wanted);
         else target.style.removeProperty(property);
     }
 }
@@ -99,62 +111,65 @@ export function readableNessColor(background,preferred='',secondary=false) {
     if(contrastRatio(bg,parseCssRgb(choice))>=4.5)return choice;
     return contrastRatio(bg,[0,0,0])>=contrastRatio(bg,[255,255,255])?'#000000':'#ffffff';
 }
-function applyReadableNessColors(target) {
-    const doc=target?.ownerDocument;
-    if (!doc?.body || typeof globalThis.getComputedStyle!=='function') return;
+const CONTRAST_SURFACES = Object.freeze({
+    bg: 'var(--ness-bg)',
+    surface: 'var(--ness-surface)',
+    input: 'var(--ness-input)',
+    accent: 'var(--ness-accent)',
+    'library-card': 'color-mix(in srgb,var(--ness-bg) 84%,#754632)',
+    'library-pane': 'color-mix(in srgb,var(--ness-bg) 88%,#643c31)',
+    'library-list': 'color-mix(in srgb,var(--ness-bg) 89%,#523126)',
+    'library-mode': 'color-mix(in srgb,var(--ness-bg) 76%,#754237)',
+    'library-active': 'color-mix(in srgb,var(--ness-accent) 52%,#c88478)',
+    'library-format': 'color-mix(in srgb,color-mix(in srgb,var(--ness-accent) 52%,#c88478) 34%,var(--ness-bg))',
+    'library-chosen': 'color-mix(in srgb,color-mix(in srgb,var(--ness-accent) 52%,#c88478) 20%,var(--ness-bg))',
+    'library-cream': 'color-mix(in srgb,var(--ness-text) 86%,#f2d7b3)',
+});
+/** Colors that follow from one palette: [property, value]. */
+function measureReadableColors(doc, variables) {
     // The dialog shell can be themed before mounting. Resolve variables using
-    // an attached probe so themes scoped to the body are represented correctly.
-    const probe=doc.createElement('span');
-    probe.style.cssText='position:fixed;left:-9999px;top:-9999px;pointer-events:none;visibility:hidden;';
-    for(const key of [...SILLYTAVERN_COLOR_PROPERTIES,...Object.keys(NESS_THEME_DEFAULTS).map(k=>'--ness-'+k)]){
-        const value=target.style.getPropertyValue(key);
-        if(value)probe.style.setProperty(key,value);
-    }
-    doc.body.appendChild(probe);
+    // attached probes so themes scoped to the body are represented correctly.
+    // Every read after a change makes the browser restyle the whole page, seconds with
+    // a long chat on a phone. So all the probes are put up first and then read together.
+    const holder = doc.createElement('span'), probe = css => { const node = doc.createElement('span'); node.style.cssText = css; holder.appendChild(node); return node; };
+    holder.style.cssText = 'position:fixed;left:-9999px;top:-9999px;pointer-events:none;visibility:hidden;';
+    for (const [key, value] of variables) holder.style.setProperty(key, value);
+    const words = probe('background-color:var(--ness-bg);color:var(--ness-text)'), quiet = probe('color:var(--ness-muted)');
+    const surfaces = Object.entries(CONTRAST_SURFACES).map(([key, expression]) => [key, probe('background-color:' + expression)]);
+    const read = node => globalThis.getComputedStyle(node), found = [];
+    doc.body.appendChild(holder);
     try {
-        const resolve=expression=>{
-            probe.style.backgroundColor=expression;
-            return globalThis.getComputedStyle(probe).backgroundColor;
-        };
-        const inputText=()=>{
-            probe.style.color='var(--ness-text)';
-            return globalThis.getComputedStyle(probe).color;
-        };
-        const bg=resolve('var(--ness-bg)'),originalText=inputText();
-        const text=readableNessColor(bg,originalText);
-        if(text!==originalText&&parseCssRgb(bg)){
-            target.style.setProperty('--ness-text',text);
-            probe.style.setProperty('--ness-text',text);
+        const bg = read(words).backgroundColor, originalText = read(words).color, originalMuted = read(quiet).color, known = Boolean(parseCssRgb(bg));
+        const text = readableNessColor(bg, originalText), muted = readableNessColor(bg, originalMuted, true);
+        if (known && text !== originalText) { found.push(['--ness-text', text]); holder.style.setProperty('--ness-text', text); }
+        if (known && muted !== originalMuted) found.push(['--ness-muted', muted]);
+        for (const [key, node] of surfaces) {
+            const color = read(node).backgroundColor;
+            if (!parseCssRgb(color)) continue;
+            found.push(['--ness-contrast-' + key, readableNessColor(color, originalText)]);
+            if (key === 'input') found.push(['--ness-contrast-input-muted', readableNessColor(color, originalMuted, true)]);
         }
-        probe.style.color='var(--ness-muted)';
-        const originalMuted=globalThis.getComputedStyle(probe).color;
-        const muted=readableNessColor(bg,originalMuted,true);
-        if(muted!==originalMuted&&parseCssRgb(bg))target.style.setProperty('--ness-muted',muted);
-        const surfaces={
-            bg:'var(--ness-bg)',
-            surface:'var(--ness-surface)',
-            input:'var(--ness-input)',
-            accent:'var(--ness-accent)',
-            'library-card':'color-mix(in srgb,var(--ness-bg) 84%,#754632)',
-            'library-pane':'color-mix(in srgb,var(--ness-bg) 88%,#643c31)',
-            'library-list':'color-mix(in srgb,var(--ness-bg) 89%,#523126)',
-            'library-mode':'color-mix(in srgb,var(--ness-bg) 76%,#754237)',
-            'library-active':'color-mix(in srgb,var(--ness-accent) 52%,#c88478)',
-            'library-format':'color-mix(in srgb,color-mix(in srgb,var(--ness-accent) 52%,#c88478) 34%,var(--ness-bg))',
-            'library-chosen':'color-mix(in srgb,color-mix(in srgb,var(--ness-accent) 52%,#c88478) 20%,var(--ness-bg))',
-            'library-cream':'color-mix(in srgb,var(--ness-text) 86%,#f2d7b3)',
-        };
-        for(const [key,expression]of Object.entries(surfaces)){
-            const color=resolve(expression);
-            if(!parseCssRgb(color))continue;
-            const foreground=readableNessColor(color,originalText);
-            target.style.setProperty('--ness-contrast-'+key,foreground);
-            if(key==='input')target.style.setProperty('--ness-contrast-input-muted',readableNessColor(color,originalMuted,true));
-        }
-        if(parseCssRgb(bg))target.style.setProperty('color-scheme',relativeLuminance(parseCssRgb(bg))>.25?'light':'dark');
+        if (known) found.push(['color-scheme', relativeLuminance(parseCssRgb(bg)) > .25 ? 'light' : 'dark']);
+        return found;
     } finally {
-        probe.remove();
+        holder.remove();
     }
+}
+// The palette rarely changes and every window asks for it several times.
+const readable = new Map();
+function applyReadableNessColors(target) {
+    const doc = target?.ownerDocument;
+    if (!doc?.body || typeof globalThis.getComputedStyle !== 'function') return;
+    const names = [...SILLYTAVERN_COLOR_PROPERTIES, ...Object.keys(NESS_THEME_DEFAULTS).map(key => '--ness-' + key)];
+    const variables = names.map(key => [key, target.style.getPropertyValue(key)]).filter(([, value]) => value);
+    const { body, scheme } = pageColors(doc), key = JSON.stringify([variables, body, scheme]);
+    let found = readable.get(key);
+    if (!found) {
+        found = measureReadableColors(doc, variables);
+        if (readable.size > 20) readable.clear();
+        readable.set(key, found);
+    }
+    for (const [name, value] of found) if (target.style.getPropertyValue(name) !== value) target.style.setProperty(name, value);
 }
 
 export function applyNessTheme(panel, theme) {
@@ -190,7 +205,7 @@ export function activeNessThemeForEditor(D = globalThis.document) {
     const result = { ...NESS_THEME_DEFAULTS };
     const source = D?.body || D?.documentElement;
     if (!source || typeof globalThis.getComputedStyle !== 'function') return result;
-    const computed = globalThis.getComputedStyle(source);
+    const colors = D.body && D.documentElement ? pageColors(D).body : null, computed = colors ? null : globalThis.getComputedStyle(source);
     const mapping = {
         bg: '--SmartThemeBlurTintColor',
         surface: '--SmartThemeBlurTintColor',
@@ -202,7 +217,7 @@ export function activeNessThemeForEditor(D = globalThis.document) {
         danger: '--SmartThemeWarnColor',
     };
     for (const [key, property] of Object.entries(mapping)) {
-        result[key] = hexFromRgb(computed.getPropertyValue(property), result[key]);
+        result[key] = hexFromRgb(colors ? colors[property] : computed.getPropertyValue(property), result[key]);
     }
     return result;
 }

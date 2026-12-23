@@ -1,14 +1,7 @@
 
-/**
- * Pure, single-pass format guard for the director's FINAL prompt.
- * Never repair, reorder, split, translate, or rewrite any character/lettering.
- * This only validates block placement before a paid image request.
- */
-export function validateImagePromptLayout(value,kind='comic') {
-    const text=String(value??'');
-    if(!text.trim())throw new Error('Итоговый промпт пуст.');
+/** Where the character sections and the unquoted Text: labels begin. */
+function promptMarks(text){
     const actors=[...text.matchAll(/\|\s*(?:girl|boy|cat|dog|other)\s*,/giu)].map(m=>m.index);
-    const firstActor=actors[0]??-1;
     let inQuote=false,escaped=false;
     const textMarks=[];
     for(let i=0;i<text.length;i++){
@@ -18,6 +11,59 @@ export function validateImagePromptLayout(value,kind='comic') {
         if(c==='"'){inQuote=!inQuote;continue;}
         if(!inQuote&&text.startsWith('Text:',i)&&(i===0||/[\s;.]/u.test(text[i-1])))textMarks.push(i);
     }
+    return {actors,textMarks};
+}
+
+/** A longer piece without quotes is a description that lost its place, not lettering. It is left for the format guard. */
+const MAX_LETTERING=400;
+/**
+ * Prompts made for ExtBlocks end the section of every speaker with their own «Text: …».
+ * SP Imagen prints from one Text: at the very end, so those lines are moved there word for word.
+ * A prompt that already has the right form comes back untouched.
+ */
+export function collectLettering(value){
+    const text=String(value??''),{actors,textMarks}=promptMarks(text);
+    if(!textMarks.length||(textMarks.length===1&&(!actors.length||textMarks[0]>actors.at(-1))))return text;
+    const lines=[],own=[];
+    let visual='',at=0;
+    for(const [index,mark] of textMarks.entries()){
+        const end=Math.min(textMarks[index+1]??text.length,actors.find(actor=>actor>mark)??text.length);
+        const words=text.slice(mark+5,end).trim();
+        // Not lettering alone: another section begins inside. The guard refuses such a prompt, as it always did.
+        if(words.includes('|'))return text;
+        // Quoted words, one or several, may be followed by the rest of the description.
+        const said=[];let rest=words,match;
+        while((match=rest.match(/^[\s,;]*(?:"([^"]+)"|«([^»]+)»|“([^”]+)”)/u))){said.push((match[1]??match[2]??match[3]).trim());rest=rest.slice(match[0].length);}
+        rest=rest.replace(/^[\s,;.]+/u,'').trim();
+        if(said.length&&!/[а-яё]/iu.test(rest)){
+            if(/["«“]/u.test(rest))return text;
+        }else{
+            if(words.length>MAX_LETTERING||/(?:^|[^\p{L}])(?:panel|speech bubble|панель)\s*\d/iu.test(words))return text;
+            // «Да, red coat, smiling»: where the line ends is a guess, and a guess would be printed.
+            if(/[а-яё]/iu.test(words)&&/,\s*[a-z][^а-яё]*$/iu.test(words))return text;
+            said.splice(0,said.length,words);rest='';
+        }
+        lines.push(...said.filter(Boolean));own.push(said.length);
+        visual+=text.slice(at,mark).replace(/[\s,;]+$/u,'')+(rest?', '+rest:'')+' ';
+        at=end;
+    }
+    visual=(visual+text.slice(at)).trim();
+    // The model may add the common list itself: then every line is already there.
+    const tail=own.at(-1)||0,last=lines.slice(lines.length-tail).flatMap(line=>line.split(/\r?\n/u)).map(line=>line.trim()).filter(Boolean),before=lines.slice(0,lines.length-tail);
+    const printed=before.length&&last.length>=before.length&&before.every(line=>last.includes(line))&&textMarks.at(-1)>(actors.at(-1)??-1)&&/\n\s*$/u.test(text.slice(0,textMarks.at(-1)))?last:lines;
+    return printed.length?visual+'\n\nText: '+printed.join('\n\n'):visual;
+}
+
+/**
+ * Pure, single-pass format guard for the director's FINAL prompt.
+ * Never repair, reorder, split, translate, or rewrite any character/lettering.
+ * This only validates block placement before a paid image request.
+ */
+export function validateImagePromptLayout(value,kind='comic') {
+    const text=String(value??'');
+    if(!text.trim())throw new Error('Итоговый промпт пуст.');
+    const {actors,textMarks}=promptMarks(text);
+    const firstActor=actors[0]??-1;
     if(textMarks.length>1)throw new Error('В промпте несколько блоков Text:. Нужен ровно один, в самом конце после персонажей.');
     const textAt=textMarks[0]??-1;
     if(textAt>=0&&firstActor>=0&&textAt<actors.at(-1))

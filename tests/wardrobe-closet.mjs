@@ -109,12 +109,11 @@ test('Separate garments join the chat record and never leave a half bare', () =>
     assert.equal(looksPartial('beach', [piece('4', 'bottom', 'swim trunks')]), false);
 });
 
-test('A very long outfit is cut at a garment border', () => {
-    const many = Array.from({ length: 24 }, (_, i) => piece('p' + i, 'acc', 'very detailed ring number ' + i + ' ' + 'x'.repeat(110)));
+test('A very long outfit reaches the artist whole', () => {
+    const many = Array.from({ length: 80 }, (_, i) => piece('p' + i, 'acc', 'very detailed ring number ' + i + ' ' + 'x'.repeat(110)));
     const text = wornText(outfit('big', '', many), many);
-    assert.ok(text.length <= 3600 && text.length > 2800);
-    assert.match(read('runtime.js'), /\(\.\{0,4000\}\)\$/, 'the review takes the whole record');
-    assert.ok(many.some(item => text.endsWith(item.text)));
+    assert.equal(text, many.map(item => item.text).join(', '));
+    assert.ok(read('runtime.js').includes('[:：]\\s*(.*)$/'), 'the review takes the whole record');
 });
 
 test('The chat note names what is worn in the user language', () => {
@@ -217,9 +216,9 @@ test('A detailed description is kept whole and is never cut inside a word', () =
     const seen = parseVisionOutfit(JSON.stringify({ name: 'x', type: 'casual', items: [{ slot: 'top', en: long, ru: 'чёрный топ' }] }));
     assert.equal(seen.pieces[0].text, long);
     assert.equal(normalizeOutfit({ id: 'x', pieces: seen.pieces }).pieces[0].text, long);
-    const cut = normalizeOutfit({ id: 'x', pieces: [{ text: 'word '.repeat(90) + 'end' }] }).pieces[0].text;
-    assert.ok(cut.length <= 320 && cut.endsWith('word'));
-    assert.equal(cleanPieceText('x'.repeat(500)).length, 160);
+    const huge = 'word '.repeat(900) + 'end';
+    assert.equal(normalizeOutfit({ id: 'x', pieces: [{ text: huge }] }).pieces[0].text, huge);
+    assert.equal(cleanPieceText('x'.repeat(5000)).length, 5000);
 });
 
 test('Detailed accessories do not decide whether the body is covered', () => {

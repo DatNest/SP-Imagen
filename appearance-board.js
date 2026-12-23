@@ -29,7 +29,7 @@ const promptPhrasePresent=(source,phrase)=>{
  const whole=promptPhraseKey(source),part=promptPhraseKey(phrase);
  return Boolean(part&&(' '+whole+' ').includes(' '+part+' '));
 };
-const validLabel=s=>String(s||'').trim().slice(0,50);
+const validLabel=s=>String(s||'').trim();
 const keyOK=id=>id===SKIN_ALWAYS||Object.hasOwn(SKIN_PRESETS,id);
 export function normalizeSkinTags(raw){
  const data=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{};
@@ -39,9 +39,9 @@ export function normalizeSkinTags(raw){
   const id=String(tag?.id||'');
   if(rawText&&/^[a-z][a-z0-9_]{0,48}$/.test(id)&&!ids.has(id)){
    ids.add(id);
-   const text=rawText.slice(0,1200),identity=norm(text),prior=byText.get(identity);
+   const text=rawText,identity=norm(text),prior=byText.get(identity);
    if(prior)remap.set(id,prior);
-   else if(items.length<600){
+   else{
     byText.set(identity,id);remap.set(id,id);
     items.push({id,text,section:String(tag.section||'')});
    }
@@ -52,7 +52,7 @@ export function normalizeSkinTags(raw){
  const sections=(Array.isArray(data.sections)?data.sections:[]).filter(x=>{
   if(!x||typeof x.id!=='string'||!/^[a-z][a-z0-9_]{0,48}$/.test(x.id)||!validLabel(x.title)||sectionIdsSeen.has(x.id))return false;
   sectionIdsSeen.add(x.id);return true;
- }).slice(0,60)
+ })
  .map(x=>({id:x.id,title:validLabel(x.title),before:Number.isInteger(x.before)?prefix[Math.max(0,Math.min(prefix.length-1,x.before))]:Math.max(0,items.findIndex(t=>t.section===x.id))}));
  const sectionIds=new Set(sections.map(x=>x.id));
  for(const item of items)if(!sectionIds.has(item.section))item.section='';
@@ -92,7 +92,6 @@ export function normalizeAppearanceSections(raw,base){
   const oldFirst=(Array.isArray(x.tags)?x.tags:[]).find(t=>typeof t==='string'&&tags.has(t));
   const fallback=oldFirst?tagsArray.findIndex(t=>t.text===oldFirst):tagsArray.length;
   sections.push({id:x.id,title:validLabel(x.title),before:Number.isInteger(x.before)?Math.max(0,Math.min(tagsArray.length,x.before)):Math.max(0,fallback)});
-  if(sections.length>=60)break;
  }
  return sections;
 }
@@ -109,13 +108,13 @@ export function normalizeAppearanceCatalog(raw,base,skin,nsfw={},legacySections=
  const skinState=normalizeSkinTags(skin),tags=[],names=new Set(),ids=new Set();
  const add=(value,preferredId)=>{
   const valueText=String(value||'').trim().replace(/[,;\s]+$/,'').trim();
-  if(!valueText||names.has(norm(valueText))||tags.length>=700)return;
+  if(!valueText||names.has(norm(valueText)))return;
   names.add(norm(valueText));
   let id=String(preferredId||'');
   if(!/^[a-z][a-z0-9_]{0,48}$/.test(id)||ids.has(id)){
    let index=tags.length+1;while(ids.has('tag'+index))index++;id='tag'+index;
   }
-  ids.add(id);tags.push({id,text:valueText.slice(0,1200)});
+  ids.add(id);tags.push({id,text:valueText});
  };
  for(const t of Array.isArray(data.tags)?data.tags:[])if(typeof t?.text==='string')add(t.text,t.id);
  const baseTags=parseBaseTags(base);
@@ -128,7 +127,7 @@ export function normalizeAppearanceCatalog(raw,base,skin,nsfw={},legacySections=
  ];
  const sections=[],sectionIds=new Set();
  for(const x of sectionSource){
-  if(!x||!validLabel(x.title)||sections.length>=60)continue;
+  if(!x||!validLabel(x.title))continue;
   let id=String(x.id||'');
   if(!/^[a-z][a-z0-9_]{0,48}$/.test(id)||sectionIds.has(id)){
    let i=sections.length+1;while(sectionIds.has('divider'+i))i++;id='divider'+i;
@@ -502,7 +501,6 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
  function changeMany(tags,assign,recordHistory=true){
   if(readOnly()||!tags.length)return;
   const relevant=tags.filter(t=>isChosen(t,preset)!==assign&&(!assign||!fromAlways(t)));
-  if(mode==='skin'&&assign&&skin.tags.length+relevant.filter(t=>!skinTag(t)).length>600){warn('Достигнут лимит тегов открытой кожи.');return;}
   if(!relevant.length)return;
   if(recordHistory)record();
   if(mode==='skin'){
@@ -641,7 +639,6 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
   if(readOnly()||target===mode||!modeCatalog.modes[target])return false;
   const dest=modeCatalog.modes[target],exists=dest.tags.some(t=>norm(t.text)===norm(tag.text));
   if(exists){warn('Этот тег уже есть в выбранном режиме. Дубликат не создан.');return false;}
-  if(dest.tags.length>=700){warn('В выбранном режиме достигнут лимит тегов.');return false;}
   const source=mode==='base'?baseTag(tag):null;
   if(remove&&mode==='base'&&source&&parseBaseTags(baseState().base).length<2){
    warn('Нельзя перенести последний тег постоянной внешности.');return false;
@@ -682,7 +679,6 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
   if(readOnly())return;
   const inputNode=content.querySelector('[data-group-name]'),title=validLabel(inputNode?.value);
   if(!title){warn('Введи название раздела.');return;}
-  if(sectionsForMode().length>=60){warn('Достигнут лимит разделов режима.');return;}
   record();
   const id='g'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),divider={id,title,before:items().length};
   sectionsForMode().push(divider);
@@ -706,12 +702,9 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
   if(readOnly()){onError('Редактор сейчас недоступен.');return false;}
   if(!norm(text)){onError('Введи название тега.');return false;}
   if(/[,\r\n]/.test(text)){onError('Добавляй по одному тегу.');return false;}
-  if(text.length>1200){onError('Тег слишком длинный (до 1200 символов).');return false;}
   const existing=items().find(x=>norm(x.text)===norm(text));
   if(existing&&fromAlways(existing)){onError('Этот тег уже добавляется из «Всегда».');return false;}
   if(existing&&isChosen(existing,preset)){onError('Этот тег уже назначен текущему ракурсу.');return false;}
-  if(!existing&&items().length>=700){onError('Достигнут лимит тегов режима.');return false;}
-  if(mode==='skin'&&!skinTag({text})&&skin.tags.length>=600){onError('Достигнут лимит тегов открытой кожи.');return false;}
   if(!confirmed){
    let added=false;
    confirmAssignment(text,()=>{
@@ -818,7 +811,6 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
  function renameTag(tag,next){
   const text=String(next||'').trim().replace(/[,;]+$/,'').trim();
   if(!text||text===tag.text||readOnly())return;
-  if(text.length>1200){warn('Тег слишком длинный (до 1200 символов).');return;}
   if(/[,\r\n]/.test(text)){warn('В одном теге нельзя использовать запятую.');return;}
   if(items().some(x=>x!==tag&&norm(x.text)===norm(text))){warn('Такой тег уже есть в этом режиме.');return;}
   if(mode==='base'&&appearanceFormat==='prose'&&parseBaseTags(baseState().base).some(t=>norm(t.text)===norm(tag.text))){warn('Для обычного текста меняй фразу в текстовом режиме, чтобы сохранить абзац.');return;}
@@ -855,7 +847,6 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
   const values=source.split(/[,;\r\n]+/).map(t=>t.trim()).filter(Boolean);
   const unique=[],seen=new Set();
   for(const value of values)if(!seen.has(norm(value))){seen.add(norm(value));unique.push(value);}
-  if(unique.some(t=>t.length>1200)||unique.length>700){warn('Слишком длинное описание или много тегов.');return false;}
   if(readOnly())return false;
   const result=new Array(unique.length),used=new Set(),renames=[];
   for(let i=0;i<unique.length;i++){
@@ -1291,7 +1282,12 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
    }
    for(const [id,entry]of rowsById)if(!seenRows.has(id)){entry.row.remove();rowsById.delete(id);}
    for(const [id,section]of sectionsById)if(!seenSections.has(id)){section.section.remove();sectionsById.delete(id);}
-   if(!grouped){if(!bottomPlus)bottomPlus=addCompactPlus(rootFlow,()=>items().length);place(rootFlow,topPlus,0);place(rootFlow,bottomPlus,rootFlow.children.length-1);}
+   if(!grouped){
+    place(rootFlow,topPlus,0);
+    // "Before the first" and "after the last" are the same place while there are no tags.
+    if(items().length){if(!bottomPlus)bottomPlus=addCompactPlus(rootFlow,()=>items().length);place(rootFlow,bottomPlus,rootFlow.children.length-1);}
+    else{bottomPlus?.remove();bottomPlus=null;}
+   }
    if(!items().length){if(!emptyNote)emptyNote=el('p','Пока нет тегов — нажми +, чтобы добавить.',tagFlow,'ness-note');}
    else{emptyNote?.remove();emptyNote=null;}
    const total=heading.querySelector('strong');if(total)total.textContent='Все теги · '+items().length;

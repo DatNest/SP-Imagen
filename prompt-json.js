@@ -16,7 +16,7 @@ export function createPromptJson(prompts = {}, { template = false } = {}) {
 }
 
 export function parsePromptJson(text) {
-    if (typeof text !== 'string' || text.length > 1048576) throw Error('JSON слишком большой (максимум 1 МБ).');
+    if (typeof text !== 'string') throw Error('Нужен JSON.');
     const contents = text.replace(/^\uFEFF/, '').trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i, '$1');
     if (!contents) throw Error('JSON пустой. Скачай шаблон и заполни поля.');
     let raw;

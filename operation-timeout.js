@@ -26,3 +26,14 @@ export async function withOperationDeadline(run, milliseconds, message, { contro
         clearTimeout(timer);
     }
 }
+
+/** Waits for somebody else's work, but leaves at once when the player has pressed «Остановить». The work itself goes on. */
+export function untilStopped(work, signal) {
+    if (!signal) return Promise.resolve(work);
+    let stop;
+    const stopped = new Promise((_, reject) => {
+        stop = () => reject(signal.reason || new Error('Остановлено'));
+        if (signal.aborted) stop(); else signal.addEventListener('abort', stop, { once: true });
+    });
+    return Promise.race([work, stopped]).finally(() => signal.removeEventListener('abort', stop));
+}

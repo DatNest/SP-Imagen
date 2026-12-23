@@ -2,7 +2,7 @@
 export function createSpImagenProgress() {
     const controller = new AbortController();
     if (typeof document === 'undefined' || !document.body) {
-        return { signal: controller.signal, set() {}, submitted() {}, complete() {}, fail() {}, close() {} };
+        return { signal: controller.signal, set() {}, submitted() {}, complete() {}, fail() {}, close() {} }; // no page, nothing to press
     }
     // A completed/error card from a previous run must not impersonate this run.
     document.querySelectorAll('.spi-generation-progress[data-finished="true"]').forEach(node => node.remove());
@@ -36,14 +36,18 @@ export function createSpImagenProgress() {
     const cancel = document.createElement('button');
     cancel.type = 'button';
     cancel.textContent = 'Остановить';
-    cancel.title = 'Останавливает подготовку и ещё не отправленный запрос. После отправки картинки отмена может не предотвратить списание.';
+    cancel.title = 'Останавливает работу на любом шаге. Если запрос на картинку уже ушёл, сервис может всё равно списать оплату.';
     cancel.disabled = false;
     const close = document.createElement('button');
     close.type = 'button';
     close.textContent = 'Закрыть';
     close.hidden = true;
     close.onclick = () => destroy();
-    actions.append(cancel, close);
+    const again = document.createElement('button');
+    again.type = 'button';
+    again.className = 'spi-generation-again';
+    again.hidden = true;
+    actions.append(cancel, close, again);
     body.append(heading, detail, elapsed, actions);
     root.append(compact, body);
     root.dataset.mobileExpanded = 'false';
@@ -76,11 +80,11 @@ export function createSpImagenProgress() {
         heading.textContent = stage;
         compactStage.textContent = stage;
         detail.textContent = description;
-        cancel.hidden = !stoppable || dispatched;
+        cancel.hidden = !stoppable;
         updateTime();
     };
     cancel.onclick = () => {
-        if (ended || dispatched || controller.signal.aborted) return;
+        if (ended || controller.signal.aborted) return;
         controller.abort(new Error('Генерация остановлена пользователем.'));
         cancel.disabled = true;
         set('Остановка…', 'Ожидаю завершения текущего локального шага.', { stoppable: false });
@@ -105,7 +109,7 @@ export function createSpImagenProgress() {
     };
     const submitted = () => {
         dispatched = true;
-        set('Генерация изображения', 'Ожидаю ответ сервера; повторная отправка может расходовать Anlas или кредиты.', { stoppable: false });
+        set('Генерация изображения', 'Жду картинку от сервиса. Остановить можно, но этот запрос уже отправлен: сервис может списать за него оплату.');
     };
     // Mount outside theme-transformed body containers, as other SP Imagen dialogs do.
     (document.documentElement || document.body).appendChild(root);
@@ -116,7 +120,18 @@ export function createSpImagenProgress() {
         set,
         submitted,
         complete: (stage = 'Изображение готово', description = 'Картинка передана в галерею.') => finish(stage, description, false),
-        fail: error => finish(controller.signal.aborted ? 'Генерация остановлена' : 'Не удалось завершить генерацию', String(error?.message || error).slice(0, 500), true),
+        /** `reopen`: { label, title, run }, the prompt or the scene this work can go on from. */
+        fail: (error, reopen = null) => {
+            if (ended || root.dataset.finished === 'true') return;
+            const stopped = controller.signal.aborted;
+            if (reopen) {
+                again.hidden = false; again.textContent = reopen.label; again.title = reopen.title || '';
+                again.onclick = () => { destroy(); void reopen.run(); };
+            }
+            finish(stopped ? 'Генерация остановлена' : 'Не удалось завершить генерацию', stopped
+                ? [dispatched ? 'Запрос на картинку уже ушёл, сервис может списать за него оплату.' : '', reopen?.note || ''].filter(Boolean).join(' ') || 'Картинка не заказывалась.'
+                : String(error?.message || error).slice(0, 500), true);
+        },
         close: destroy,
     };
 }

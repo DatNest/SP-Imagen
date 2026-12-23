@@ -15,6 +15,8 @@ export function getVisibleViewport(win = window) {
 
 export function mountViewportOverlay(overlay, win = window) {
     const doc = win.document;
+    // Asked before the page changes: afterwards the answer costs a new layout of the whole chat.
+    let bounds = getVisibleViewport(win);
     (doc.documentElement || doc.body).appendChild(overlay);
     const visual = win.visualViewport;
     let disposed = false;
@@ -23,10 +25,11 @@ export function mountViewportOverlay(overlay, win = window) {
 
     const fit = () => {
         if (disposed || !overlay.isConnected) return;
-        const { top, left, width, height } = getVisibleViewport(win);
-        const bounds = `${top},${left},${width},${height}`;
-        if (bounds === previousBounds) return;
-        previousBounds = bounds;
+        const { top, left, width, height } = bounds || getVisibleViewport(win);
+        bounds = null;
+        const next = `${top},${left},${width},${height}`;
+        if (next === previousBounds) return;
+        previousBounds = next;
         // Explicit bounds prevent 100dvh and a different-sized visual
         // viewport (browser bars, keyboard, pinch zoom) from diverging.
         for (const [property, value] of Object.entries({

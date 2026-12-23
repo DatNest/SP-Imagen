@@ -102,7 +102,6 @@ export function mannequinPrompt({ template = '', mannequin, outfit, backdrop = '
 
 // Cover ----------------------------------------------------------------------
 
-const MAX_LISTED = 40;
 const IDEA_FORM = 'Answer with the description only, in English, in one line of comma-separated phrases. Do not use the | character.';
 
 function paletteOf(outfits) {
@@ -118,19 +117,17 @@ export function plainIdea({ name, outfits }) {
 }
 
 export function ideaMessages({ prompt = '', name, wish = '', outfits, outfit }) {
-    const say = item => oneLine(item.name) + ': ' + item.pieces.map(piece => oneLine(piece.text).slice(0, 90)).slice(0, 6).join('; ');
+    const say = item => oneLine(item.name) + ': ' + item.pieces.map(piece => oneLine(piece.text)).join('; ');
     const described = list(outfits).filter(item => item.pieces.length);
     return [{ role: 'user', content: [
         String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_cover, IDEA_FORM, '',
-        'COLLECTION NAME: ' + oneLine(name), ...(oneLine(wish) ? ['WISH OF THE CLIENT: ' + oneLine(wish).slice(0, 400)] : []),
-        'ON THE COVER: ' + say(outfit), 'ALL OUTFITS OF THE COLLECTION:', ...described.slice(0, MAX_LISTED).map(item => '- ' + say(item)),
+        'COLLECTION NAME: ' + oneLine(name), ...(oneLine(wish) ? ['WISH OF THE CLIENT: ' + oneLine(wish)] : []),
+        'ON THE COVER: ' + say(outfit), 'ALL OUTFITS OF THE COLLECTION:', ...described.map(item => '- ' + say(item)),
     ].join('\n') }];
 }
 export function cleanIdea(answer) {
     const text = String(answer ?? '').replace(/<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?\s*>/gi, ' ').replace(/^\s*```\w*|```\s*$/g, ' ').replace(/[*_#"“”]+/g, ' ').replace(/[{}[\]<>]/g, ' ');
-    const line = oneLine(text).replace(/^(?:description|cover|scene)\s*:\s*/i, '').replace(/[\s,.;]+$/, '');
-    if (line.length <= 700) return line;
-    return line.slice(0, 700).replace(/,[^,]*$/, '');
+    return oneLine(text).replace(/^(?:description|cover|scene)\s*:\s*/i, '').replace(/[\s,.;]+$/, '');
 }
 export async function coverIdea({ prompt, name, wish, outfits, outfit, textApi, context, signal, generate = generateTextCompletion }) {
     const settings = visionSettings(null, textApi);
@@ -155,7 +152,7 @@ async function askBackdrop(content, { textApi, context, signal, generate }) {
         if (signal?.aborted) throw error;
         throw new Error('Текстовая модель не ответила про фон: ' + String(error?.cause?.message || error?.message || error).slice(0, 220), { cause: error });
     }
-    const line = backdropLine(cleanIdea(answer).replace(/^backdrop\s*:\s*/i, '')), text = line.length > 300 ? line.slice(0, 300).replace(/,[^,]*$/, '') : line;
+    const text = backdropLine(cleanIdea(answer).replace(/^backdrop\s*:\s*/i, ''));
     if (!/[a-z]{3}/i.test(text) || needsEnglish(text)) throw new Error('Текстовая модель ответила не то. Попробуй ещё раз или впиши фон по-английски.');
     return text;
 }
@@ -169,9 +166,9 @@ export async function backdropIdea({ prompt = '', name, wish = '', previous = ''
     const described = list(outfits).filter(item => item.pieces.length);
     return askBackdrop([
         String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_backdrop, IDEA_FORM, '',
-        'COLLECTION NAME: ' + oneLine(name), ...(oneLine(wish) ? ['WISH OF THE CLIENT: ' + oneLine(wish).slice(0, 400)] : []),
-        ...(oneLine(idea) ? ['SCENE OF THE COVER: ' + oneLine(idea).slice(0, 700)] : []), ...(oneLine(previous) ? ['ALREADY OFFERED, INVENT A DIFFERENT ONE: ' + oneLine(previous)] : []),
-        ...(described.length ? ['OUTFITS:', ...described.slice(0, MAX_LISTED).map(item => '- ' + item.pieces.map(piece => oneLine(piece.text).slice(0, 90)).slice(0, 6).join('; '))] : []),
+        'COLLECTION NAME: ' + oneLine(name), ...(oneLine(wish) ? ['WISH OF THE CLIENT: ' + oneLine(wish)] : []),
+        ...(oneLine(idea) ? ['SCENE OF THE COVER: ' + oneLine(idea)] : []), ...(oneLine(previous) ? ['ALREADY OFFERED, INVENT A DIFFERENT ONE: ' + oneLine(previous)] : []),
+        ...(described.length ? ['OUTFITS:', ...described.map(item => '- ' + item.pieces.map(piece => oneLine(piece.text)).join('; '))] : []),
     ].join('\n'), { textApi, context, signal, generate });
 }
 export async function backdropInEnglish({ text, textApi, context, signal, generate = generateTextCompletion }) {

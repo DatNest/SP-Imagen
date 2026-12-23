@@ -206,8 +206,8 @@ export function experimentalDirectorPrompt(kind,{includeText=true,postCount=2,ma
  return result;
 }
 
-function stringField(obj,key,{empty=false,max=16000}={}){
- const v=obj?.[key];check(typeof v==='string'&&v.length<=max&&(empty||v.trim()),'Поле '+key+' пусто либо слишком длинное');
+function stringField(obj,key,{empty=false}={}){
+ const v=obj?.[key];check(typeof v==='string'&&(empty||v.trim()),'Поле '+key+' пусто');
  return v.trim();
 }
 function noSyntax(value,field){
@@ -345,7 +345,7 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
   const subject=resolveSubject?resolveSubject(actor,i):actor.subject;
   check(SUBJECTS.includes(subject),'Неизвестный subject у персонажа #'+(i+1));
   if(subject!==actor.subject)normalized.repaired=true;
-  const name=stringField(actor,'name',{max:140}),appearance=stringField(actor,'appearance',{empty:true});
+  const name=stringField(actor,'name'),appearance=stringField(actor,'appearance',{empty:true});
   const originalWardrobe=stringField(actor,'wardrobe',{empty:true}),action=stringField(actor,'action',{empty:true});
   const wardrobe=transformWardrobe?String(transformWardrobe(name,originalWardrobe)??''):originalWardrobe;
   for(const [field,value] of [['name',name],['appearance',appearance],['wardrobe',originalWardrobe],['wardrobe',wardrobe],['action',action]])noSyntax(value,field);
@@ -358,7 +358,7 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
  const readPrinted=(item,i,field)=>{
   check(item&&typeof item==='object'&&!Array.isArray(item),'Некорректный '+field+' #'+(i+1));
   check(Number.isInteger(item.panel)&&item.panel>=1&&item.panel<=10,'Некорректный номер панели '+field+' #'+(i+1));
-  const words=stringField(item,'words',{max:1800});
+  const words=stringField(item,'words');
   check(!/[\r\n|]/u.test(words),'words должен содержать одну строку без структурных символов');
   return words;
  };
@@ -368,7 +368,7 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
  const selected=eligible.slice(0,limit);
  if(selected.length!==candidates.length)normalized.repaired=true;
  const bubbles=selected.map((item,i)=>{
-  const words=readPrinted(item,i,'bubbles'),speaker=stringField(item,'speaker',{max:140}),design=stringField(item,'design');
+  const words=readPrinted(item,i,'bubbles'),speaker=stringField(item,'speaker'),design=stringField(item,'design');
   noSyntax(speaker,'speaker');noSyntax(design,'bubble.design');
   return {panel:item.panel,speaker,design,words};
  });
@@ -428,7 +428,6 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
  // Exact words are copied once, in the same panel reading order as the visual items.
  const printed=printedItems.map(x=>x.words);
  const prompt=[baseText,...sections].filter(Boolean).join(' ')+(printed.length?'\n\nText: '+printed.join('\n\n'):'');
- check(prompt.length<=45000,'Собранный промпт длиннее 45 000 символов');
  return {config:{prompt,aspect_ratio:data.aspect_ratio,image_size:'1K'},repaired:normalized.repaired,experimental:true};
 }
 

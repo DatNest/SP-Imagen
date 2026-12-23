@@ -59,7 +59,7 @@
   if(!Array.isArray(rules)||rules.length>8)throw Error('Слишком много правил замены.');
   for(const r of rules){
    if(r.enabled===false)continue;
-   if(typeof r.pattern!=='string'||!r.pattern.length||r.pattern.length>4000||typeof r.replacement!=='string'||r.replacement.length>4000)throw Error('Некорректное правило замены.');
+   if(typeof r.pattern!=='string'||!r.pattern.length||typeof r.replacement!=='string')throw Error('Некорректное правило замены.');
    let size=text.length;
    const bounded=(match,value)=>{size+=value.length-match.length;if(size>MAX_REPLACE_TEXT)throw Error('Замена создаёт слишком большой текст.');return value;};
    if(r.mode==='literal'){

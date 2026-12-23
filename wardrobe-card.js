@@ -14,7 +14,7 @@ export function normalizeCardWardrobeSource(raw, defaults) {
   const source = {...defaults, ...(raw && typeof raw === 'object' ? raw : {})};
   if (typeof source.enabled !== 'boolean') throw Error('Переключатель источника одежды должен быть включён или выключен.');
   for (const key of ['start','end']) {
-    if (typeof source[key] !== 'string' || source[key].length > 120) throw Error('Граница блока одежды должна быть строкой до 120 символов.');
+    if (typeof source[key] !== 'string' ) throw Error('Граница блока одежды должна быть строкой.');
     if (source.enabled && !source[key].trim()) throw Error('Заполни обе границы блока одежды.');
   }
   if(source.enabled && source.start === source.end) throw Error('Начало и конец блока одежды должны различаться.');
@@ -37,10 +37,10 @@ export function extractCardWardrobe(text, rule, fallbackName, { requireNames = f
     if(entries.length) {
       for (const entry of entries) {
         const name = entry[1].trim(), clothing = entry[2].trim();
-        if(name)matches.push([name,clothing.slice(0,3000)]);
+        if(name)matches.push([name,clothing]);
       }
     } else if(!requireNames && fallbackName && !body.includes('⟦ОДЕЖДА:')) {
-      matches.push([String(fallbackName).trim(),body.slice(0,3000)]);
+      matches.push([String(fallbackName).trim(),body]);
     }
   }
   return matches;

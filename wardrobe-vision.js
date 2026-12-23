@@ -1,21 +1,20 @@
 // Turning a clothing photo into separate garments with a vision-capable text model.
 // The photo goes only to the connection the user picked; nothing is retried automatically.
-import { normalizeTextApiSettings, generateTextCompletion } from './text-api.js';
+import { normalizeTextApiSettings, generateTextCompletion, isTokenLimit } from './text-api.js';
 import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
-import { MAX_DETAIL } from './wardrobe-story.js';
-import { CLOSET_SLOTS, CLOSET_TYPES, MAX_PIECES, cleanPieceText, needsEnglish, normalizePiece, looksPartial } from './wardrobe-closet.js';
+import { CLOSET_SLOTS, CLOSET_TYPES, cleanPieceText, needsEnglish, normalizePiece, looksPartial } from './wardrobe-closet.js';
 
 /** Always added after the instruction the user may edit: the wardrobe reads the answer by this form. */
 const ANSWER_FORMAT = [
     'ANSWER FORMAT',
     'Return one JSON object and nothing else:',
-    '{"name":"short outfit name in Russian, 2-4 words","type":"casual","complete":true,"items":[{"slot":"top","en":"the garment in English, described as told above","ru":"то же по-русски, коротко"}]}',
+    '{"name":"short outfit name in Russian","type":"casual","complete":true,"items":[{"slot":"top","en":"the garment in English, described as told above","ru":"то же по-русски, коротко"}]}',
     'type: one of ' + Object.keys(CLOSET_TYPES).join(', ') + '.',
     'complete: true when the image shows a whole outfit, false when it shows only separate garments (for example just a jacket or just shoes).',
     'slot: one of ' + Object.keys(CLOSET_SLOTS).join(', ') + '. outer = coats and jackets; full = dresses, jumpsuits, one-piece swimsuits; under = underwear, tights, stockings, socks; head = hats and hair accessories; acc = everything else.',
-    'en: one phrase in English per garment, at most ' + MAX_DETAIL + ' characters. No commas, semicolons or brackets inside it: join details with "and". Name only this garment, never another one it touches. Do not use the words no, not, without, or. Never write "at the top": say upper edge.',
-    'ru: a short name of the same garment in Russian, 2-6 words.',
-    'Order items from the outermost and largest to the smallest. At most 14 items.',
+    'en: one phrase in English per garment. No commas, semicolons or brackets inside it: join details with "and". Name only this garment, never another one it touches. Do not use the words no, not, without, or. Never write "at the top": say upper edge.',
+    'ru: a short name of the same garment in Russian.',
+    'Order items from the outermost and largest to the smallest.',
 ].join('\n');
 
 export function visionMessages(imageDataUrl, hint = '', prompt = '') {
@@ -23,13 +22,13 @@ export function visionMessages(imageDataUrl, hint = '', prompt = '') {
     return [{
         role: 'user',
         content: [
-            { type: 'text', text: (String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_photo) + '\n\n' + ANSWER_FORMAT + (note ? '\nThe user adds: ' + note.slice(0, 400) : '') },
+            { type: 'text', text: (String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_photo) + '\n\n' + ANSWER_FORMAT + (note ? '\nThe user adds: ' + note : '') },
             { type: 'image_url', image_url: { url: imageDataUrl } },
         ],
     }];
 }
 
-function jsonCandidates(raw) {
+export function jsonCandidates(raw) {
     const text = String(raw || '').replace(/<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?\s*>/gi, ' ');
     const out = [];
     // Balanced objects, longest first: a model may add a preface with its own braces.
@@ -56,18 +55,17 @@ export function parseVisionOutfit(raw) {
         for (const item of data.items) {
             const slot = String(item?.slot || '').trim().toLowerCase();
             const piece = normalizePiece({
-                slot, text: cleanPieceText(String(item?.en || '').replace(/[,;]+/g, ' '), MAX_DETAIL), label: item?.ru,
+                slot, text: cleanPieceText(String(item?.en || '').replace(/[,;]+/g, ' ')), label: item?.ru,
             });
             const key = piece?.text.toLowerCase();
             if (!piece || seen.has(key)) continue;
             seen.add(key); pieces.push(piece);
-            if (pieces.length >= MAX_PIECES) break;
         }
         if (!pieces.length) throw new Error('Модель не нашла на фото одежды. Попробуй другой кадр или добавь вещи вручную.');
         const type = String(data.type || '').trim().toLowerCase();
         const kind = Object.hasOwn(CLOSET_TYPES, type) ? type : 'other';
         return {
-            name: String(data.name || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+            name: String(data.name || '').replace(/\s+/g, ' ').trim(),
             type: kind,
             partial: data.complete === false || looksPartial(kind, pieces),
             pieces,
@@ -77,11 +75,17 @@ export function parseVisionOutfit(raw) {
     throw new Error('Модель ответила не списком вещей' + (answer ? ': «' + answer.slice(0, 140) + (answer.length > 140 ? '…' : '') + '»' : '') + '. Проверь, что она умеет смотреть картинки.');
 }
 
+/** The limit for a photo: the player's own number, otherwise the director's. */
+export const visionTokens = (vision, textApi) => isTokenLimit(vision?.maxTokens) ? Number(vision.maxTokens) : normalizeTextApiSettings(textApi).maxTokens;
+const VISION_PLACE = 'Гардероб → Настройки гардероба → «Токенов на ответ»';
+
 /** The request settings for a photo: the director's own model or a separate connection. */
 export function visionSettings(vision, textApi) {
     const base = normalizeTextApiSettings(textApi);
     // These options belong to the director's text format and can break a picture request.
-    const quiet = { streaming: false, jsonMode: false, jailbreak: false, maxTokens: Math.min(base.maxTokens, 8000) };
+    const quiet = { streaming: false, jsonMode: false, jailbreak: false, maxTokens: visionTokens(vision, textApi), waitMinutes: base.waitMinutes };
+    // The hint about a cut answer names the field the number has come from.
+    if (isTokenLimit(vision?.maxTokens)) quiet.limitPlace = VISION_PLACE;
     if (vision?.mode === 'st') return normalizeTextApiSettings({ ...quiet, mode: 'st', profileId: vision.profileId });
     if (vision?.mode === 'direct') return normalizeTextApiSettings({
         ...quiet, mode: 'direct', endpoint: vision.endpoint, approvedOrigin: vision.approvedOrigin, apiKey: vision.apiKey, model: vision.model,
@@ -93,7 +97,8 @@ export function visionReady(settings) {
     return settings.mode === 'st' ? Boolean(settings.profileId) : Boolean(settings.endpoint && settings.apiKey && settings.model);
 }
 
-export async function describeClothes({ imageDataUrl, hint = '', prompt = '', vision, textApi, context, signal, generate = generateTextCompletion }) {
+/** One request with a picture. The answer is the plain text of the model. */
+export async function askVision({ messages, vision, textApi, context, signal, generate = generateTextCompletion }) {
     const settings = visionSettings(vision, textApi);
     if (!visionReady(settings)) throw new Error('Не выбрано, какая модель смотрит на фото. Открой настройки гардероба.');
     if (settings.mode === 'st') {
@@ -101,8 +106,7 @@ export async function describeClothes({ imageDataUrl, hint = '', prompt = '', vi
         const kind = (() => { try { return service?.validateProfile?.(service.getProfile(settings.profileId))?.selected; } catch { return undefined; } })();
         if (kind && kind !== 'openai') throw new Error('Этот профиль работает с обычным текстом и не принимает картинки. Выбери профиль Chat Completion.');
     }
-    let answer;
-    try { answer = await generate(settings, visionMessages(imageDataUrl, hint, prompt), signal, context); }
+    try { return await generate(settings, messages, signal, context); }
     catch (error) {
         if (signal?.aborted) throw error;
         // SillyTavern hides the provider's reason in `cause`.
@@ -110,7 +114,9 @@ export async function describeClothes({ imageDataUrl, hint = '', prompt = '', vi
         const blind = /HTTP (?:400|404|415|422)\b|Bad Request|API request failed/.test(reason) ? ' Скорее всего, эта модель не принимает картинки: выбери другую в настройках гардероба.' : '';
         throw new Error('Модель не посмотрела фото: ' + reason + blind, { cause: error });
     }
-    return parseVisionOutfit(answer);
+}
+export async function describeClothes({ imageDataUrl, hint = '', prompt = '', ...ask }) {
+    return parseVisionOutfit(await askVision({ messages: visionMessages(imageDataUrl, hint, prompt), ...ask }));
 }
 
 export const needsTranslation = pieces => pieces.some(piece => needsEnglish(piece.text));
@@ -128,5 +134,5 @@ export async function translateWords({ texts, prompt = '', textApi, context, sig
     try { list = JSON.parse(answer.slice(answer.indexOf('['), answer.lastIndexOf(']') + 1)); } catch { /* reported below */ }
     if (!Array.isArray(list) || list.length !== texts.length || list.some(text => typeof text !== 'string' || !cleanPieceText(text) || needsEnglish(text)))
         throw new Error('Не получилось перевести вещи на английский. Попробуй ещё раз или впиши перевод вручную.');
-    return list.map(text => cleanPieceText(text.replace(/[,;]+/g, ' '), MAX_DETAIL));
+    return list.map(text => cleanPieceText(text.replace(/[,;]+/g, ' ')));
 }

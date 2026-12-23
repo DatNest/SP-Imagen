@@ -50,10 +50,10 @@ test('ST reasoning overrides coexist with explicitly selected sampling values',a
  assert.equal(requests[0][4].reasoning_effort,'low');
  assert.equal(requests[0][4].max_completion_tokens,8000);
 });
-test('Connection test uses the same sampling overrides with short token limit',async()=>{
+test('Connection test uses the same sampling overrides and the limit of the player',async()=>{
  const {context,requests}=makeContext();
  await testSillyTavernProfile(context,{mode:'st',profileId:'p1',stTemperature:0,topP:.8});
- assert.equal(requests[0][2],1024);
+ assert.equal(requests[0][2],16000);
  assert.deepEqual(requests[0][4],{temperature:0,top_p:.8});
 });
 test('Direct API applies optional supported fields and preserves manual reasoning omission',async()=>{

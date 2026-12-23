@@ -88,6 +88,7 @@ export function filterWardrobeForCoverage(value,coverage){
 export function deriveReviewMode(scene){
  // Local, conservative content label detection. Nudity or missing clothes
  // alone does not determine the rating. The user can correct the result.
+ // Only a guess by the latest moment: a word in a much older post must not decide it. Nothing that is sent gets shorter.
  const recent=String(scene||'').slice(-16000);
  return /(?:^|[\s[\](])(?:NSFW|18\+|mature content|explicit content|adult content)(?=$|[\s:.,;\])])|(?:эротическ|интимн(?:ая|ой|ую)\s+сцен|sexual content|intimate scene)/iu.test(recent)?'nsfw':'sfw';
 }
@@ -102,7 +103,7 @@ export function parseReviewAssessment(raw,catalog={}){
  const mood=value.mood==='NONE'?'':typeof value.mood==='string'&&Object.hasOwn(catalog,value.mood)?value.mood:null;
  if(mood===null)return null;
  const rating=['sfw','nsfw'].includes(value.rating)?value.rating:null;
- const coverage=(Array.isArray(value.coverage)?value.coverage:[]).slice(0,40).filter(row=>typeof row?.name==='string'&&row.name.trim().length>0&&row.name.length<=140).map(row=>({name:row.name.trim(),...normalizeCoverage(row)}));
+ const coverage=(Array.isArray(value.coverage)?value.coverage:[]).filter(row=>typeof row?.name==='string'&&row.name.trim().length>0).map(row=>({name:row.name.trim(),...normalizeCoverage(row)}));
  return {mood,rating,coverage};
 }
 // Only explicit, named records are classified; no row is not a blank row.
@@ -111,7 +112,8 @@ export function readReviewedWardrobe(text){
  let current=null;
  const flush=()=>{if(current){const value=normalizeRecordedWardrobe(current.parts.join('; ').trim());if(value!==null)result.set(current.name,value);current=null;}};
  for(const line of String(text||'').split(/\r?\n/)){
-  const match=line.match(/^\s*(.+?)[_\s-]+outfit\s*[:：]\s*(.*?)\s*$/iu);
+  // Most lines have no record; the search below is slow on a long one.
+  const match=/outfit\s*[:：]/iu.test(line)&&line.trim().match(/^(.+?)[_\s-]+outfit\s*[:：]\s*(.*?)$/iu);
   if(match){flush();current={name:match[1].trim(),parts:[match[2]]};}
   else if(current&&line.trim())current.parts.push(line.trim());
  }

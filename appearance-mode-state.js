@@ -48,7 +48,7 @@ export function autoRegionAssignments(entry){
  const rows=[],seen=new Set();
  let hasLowerFront=false;
  for(const tag of tags){
-  const text=String(tag?.text??'').trim().replace(/[,;\s]+$/,'').trim().slice(0,1200);
+  const text=String(tag?.text??'').trim().replace(/[,;\s]+$/,'').trim();
   const identity=key(text);
   if(!identity||used.has(identity)||seen.has(identity))continue;
   seen.add(identity);
@@ -75,7 +75,7 @@ export function withAutoRegionAssignments(entry){
 const key = s => String(s||'').trim().replace(/[,;\s]+$/,'').normalize('NFKC')
   .replace(/[\u200B\u200C\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g,'')
   .replace(/\s+/g,' ').trim().toLowerCase();
-const validTitle = s => String(s||'').trim().slice(0,50);
+const validTitle = s => String(s||'').trim();
 const properId = s => /^[a-z][a-z0-9_]{0,48}$/.test(s);
 
 function modeData(raw, sourceTags, initialSections, prefix) {
@@ -84,9 +84,9 @@ function modeData(raw, sourceTags, initialSections, prefix) {
   const fromSource=Array.isArray(sourceTags)?sourceTags:[];
   const tags=[],ids=new Set(),names=new Set();
   const append=(text,suggested)=>{
-    const value=String(text||'').trim().replace(/[,;\s]+$/,'').trim().slice(0,1200);
+    const value=String(text||'').trim().replace(/[,;\s]+$/,'').trim();
     const identity=key(value);
-    if(!value||!identity||names.has(identity)||tags.length>=700)return;
+    if(!value||!identity||names.has(identity))return;
     names.add(identity);
     let id=String(suggested||'');
     if(!properId(id)||ids.has(id)){
@@ -114,7 +114,7 @@ function modeData(raw, sourceTags, initialSections, prefix) {
   const indexMap=old.length?oldPrefix:sourcePrefix;
   for(const section of definitions){
     const title=validTitle(section?.title);
-    if(!title||sections.length>=60)continue;
+    if(!title)continue;
     let id=String(section.id||'');
     if(!properId(id)||sectionIds.has(id)){
       let n=sections.length+1;
@@ -163,7 +163,7 @@ export function normalizeAppearanceModeCatalog(raw,base,skin,nsfw={},legacySecti
     const oldNames=new Set(modes.base.tags.map(t=>key(t.text)));
     for(const t of extras)if(!oldNames.has(key(t.text))){
       let id=String(t.id||'');if(!properId(id)||modes.base.tags.some(x=>x.id===id))id='bextra'+(modes.base.tags.length+1);
-      modes.base.tags.push({id,text:String(t.text).trim().slice(0,1200)});
+      modes.base.tags.push({id,text:String(t.text).trim()});
       oldNames.add(key(t.text));
     }
   }

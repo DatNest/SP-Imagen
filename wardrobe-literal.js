@@ -10,7 +10,7 @@ const hasSlot = value => String(value || '').includes(WARDROBE_NAME_PLACEHOLDER)
 export function parseLabeledWardrobeRows(text,label='') {
   const labels = label ? [String(label).trim().toLocaleLowerCase()] : RECOGNIZED_LABELS;
   const pairs = [];
-  const lines = String(text || '').replace(/<br\s*\/?\s*>/gi, '\n').replace(/<\/(?:p|div|li|tr)>/gi, '\n').split(/\r?\n/).slice(0,1500);
+  const lines = String(text || '').replace(/<br\s*\/?\s*>/gi, '\n').replace(/<\/(?:p|div|li|tr)>/gi, '\n').split(/\r?\n/);
   for (const line of lines) {
     const fields = line.split('|');
     if (fields.length < 2) continue;
@@ -83,7 +83,7 @@ export function boundedWardrobe(text,rule,{fallbackName='',requireNames=false}={
         if (next && next.index<to) continue;
       }
       const wear=cleanWear(input.slice(from,to).replace(/<[^>]*>/g,' '));
-      if (name&&wear.length<=3000) {
+      if (name) {
         pairs.push([name,wear]);
         ranges.push([found.index,after]);
       }
@@ -110,7 +110,7 @@ export function boundedWardrobe(text,rule,{fallbackName='',requireNames=false}={
       // A single-person card/persona may deliberately omit the name from the bounded body.
       if(!found.length && fallbackName && !requireNames && !content.includes('|')){
         const wear=cleanWear(content.replace(/<[^>]*>/g,' '));
-        if(wear.length<=3000)found.push([fallbackName,wear]);
+        found.push([fallbackName,wear]);
       }
       if(found.length){pairs.push(...found);ranges.push([a,b+end.length]);}
       pos=b+end.length;
