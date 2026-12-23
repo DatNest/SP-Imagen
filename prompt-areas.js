@@ -1,0 +1,239 @@
+// The finished prompt by areas: the scene, every character, the printed words. The prompt stays
+// one raw text; everything here only finds a piece in it or returns the text without that piece.
+import { NESS_APPEARANCE_PRESETS } from './shared-data.js';
+import { parseDirectorJson } from './experimental-director.js';
+
+const SUBJECTS = 'girl|boy|cat|dog|other';
+const LOCKED = /^(?:speech bubble|lettering)\s+\d+\s*:/iu;
+const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Positions of a character outside of quoted words. */
+function outsideQuotes(text, wanted) {
+    const found = [];
+    let quoted = false, escaped = false;
+    for (let i = 0; i < text.length; i++) {
+        if (escaped) { escaped = false; continue; }
+        if (text[i] === '\\') { escaped = true; continue; }
+        if (text[i] === '"') { quoted = !quoted; continue; }
+        if (!quoted && wanted(text, i)) found.push(i);
+    }
+    return found;
+}
+const trimmed = (text, from, to) => {
+    while (from < to && /[\s;,]/.test(text[from])) from++;
+    while (to > from && /[\s;,]/.test(text[to - 1])) to--;
+    return { from, to };
+};
+/** Commas and spaces are rearranged on the way to the final prompt: the words are what matters. */
+function locate(text, piece, from, to) {
+    const words = String(piece || '').split(/[\s,;]+/u).filter(Boolean);
+    if (!words.length) return null;
+    const direct = text.indexOf(String(piece).trim(), from);
+    if (direct >= from && direct + String(piece).trim().length <= to) return trimmed(text, direct, direct + String(piece).trim().length);
+    const match = new RegExp(words.map(escape).join('[\\s,;]+'), 'u').exec(text.slice(from, to));
+    return match ? { from: from + match.index, to: from + match.index + match[0].length } : null;
+}
+
+/** The common part, the sections of the characters and the printed words. */
+export function splitPrompt(value) {
+    const text = String(value ?? '');
+    const marks = outsideQuotes(text, (source, i) => source.startsWith('Text:', i) && (i === 0 || /[\s;.]/u.test(source[i - 1])));
+    const heads = [...text.matchAll(new RegExp('\\|\\s*(?:1\\s*)?(' + SUBJECTS + ')\\s*,\\s*([^,;|\\r\\n]*)', 'giu'))];
+    // Text: is the last block. One that stands before a character is a mistake of the prompt, not the block.
+    const printedAt = marks.length === 1 && marks[0] > (heads.at(-1)?.index ?? -1) ? marks[0] : -1, end = printedAt < 0 ? text.length : printedAt;
+    const people = heads.map((head, i) => ({
+        from: head.index, to: heads[i + 1]?.index ?? end, body: head.index + head[0].length,
+        subject: head[1].toLowerCase(), name: head[2].trim(),
+    }));
+    return { text, base: { from: 0, to: people[0]?.from ?? end }, people, printed: printedAt < 0 ? null : { from: printedAt, to: text.length } };
+}
+
+/** The common part piece by piece. What the code has built (borders, bubbles, lettering) is told apart from the description. */
+export function scenePieces(value, map = {}) {
+    const { text, base } = splitPrompt(value), pieces = [], cuts = outsideQuotes(text.slice(0, base.to), (source, i) => source[i] === ';');
+    const spans = [...cuts, base.to].map((end, i) => trimmed(text, i ? cuts[i - 1] + 1 : 0, end)).filter(span => span.to > span.from);
+    const borders = map.borders ? locate(text, 'panel borders: ' + map.borders, 0, base.to) : null;
+    let panel = 0, open = null;
+    for (const span of spans) {
+        const words = text.slice(span.from, span.to), last = pieces.at(-1);
+        if (borders && span.from >= borders.from && span.to <= borders.to) {
+            if (last?.kind === 'borders') last.to = span.to; else pieces.push({ kind: 'borders', panel: 0, ...span });
+            continue;
+        }
+        if (open) { open.to = span.to; if (open.done(words)) open = null; continue; }
+        if (LOCKED.test(words)) {
+            // Balloons and signs may stand after all the panels, their own panel is written inside.
+            const inside = words.match(/\b(?:within|in|inside) panel (\d{1,2})\b/iu);
+            const piece = { kind: /^speech/iu.test(words) ? 'bubble' : 'lettering', panel: inside ? Number(inside[1]) : panel, ...span };
+            piece.done = part => /saying\s*"/u.test(part) || /attached tail points to/iu.test(part);
+            pieces.push(piece);
+            if (!piece.done(words)) open = piece;
+            continue;
+        }
+        if (/^panel borders:/iu.test(words)) { pieces.push({ kind: 'borders', panel: 0, ...span }); continue; }
+        const numbered = words.match(/^Panel\s+(\d{1,2}):/iu);
+        if (numbered) panel = Number(numbered[1]);
+        if (!numbered && last?.kind === 'scene' && last.panel === panel) last.to = span.to; else pieces.push({ kind: 'scene', panel, ...span });
+    }
+    for (const piece of pieces) delete piece.done;
+    // The common tags stand before the scene itself.
+    const first = pieces.find(piece => piece.kind === 'scene' && !piece.panel);
+    const opening = first && map.opening ? locate(text, map.opening, first.from, first.to) : null;
+    if (opening && opening.to < first.to) {
+        const rest = trimmed(text, opening.to, first.to);
+        pieces.splice(pieces.indexOf(first), 1, { kind: 'opening', panel: 0, from: first.from, to: opening.to }, ...(rest.to > rest.from ? [{ kind: 'scene', panel: 0, ...rest }] : []));
+    }
+    return pieces;
+}
+
+/** `views`: { preset: text } of this character in the library, so older pictures get their camera view too. */
+export function personPieces(value, person, known = {}, views = {}) {
+    const text = String(value), pieces = [], free = span => span && !pieces.some(piece => span.from < piece.to && piece.from < span.to);
+    let view = known.view ? locate(text, known.view, person.body, person.to) : null, preset = known.preset || '';
+    if (!view || !preset) {
+        let best = null;
+        for (const [id, words] of Object.entries(views)) {
+            const span = words && locate(text, words, person.body, person.to);
+            if (span && (!best || span.to - span.from > best.to - best.from)) best = { ...span, preset: id };
+        }
+        if (best && (!view || !preset || best.to - best.from > view.to - view.from)) { view = { from: best.from, to: best.to }; preset = best.preset; }
+    }
+    if (view) pieces.push({ kind: 'view', preset, ...view });
+    for (const [kind, words] of [['skin', known.skin], ['wear', known.wear]]) {
+        const span = locate(text, words, person.body, person.to);
+        if (free(span)) pieces.push({ kind, ...span });
+    }
+    pieces.sort((a, b) => a.from - b.from);
+    // Everything between the known pieces was written by the model for this very scene.
+    const found = pieces.length, edges = [person.body, ...pieces.flatMap(piece => [piece.from, piece.to]), person.to];
+    for (let i = 0; i < edges.length; i += 2) {
+        const rest = trimmed(text, edges[i], edges[i + 1]);
+        if (rest.to > rest.from) pieces.push({ kind: !found ? 'whole' : i === edges.length - 2 && pieces[found - 1].kind !== 'view' ? 'action' : i ? 'extra' : 'looks', ...rest });
+    }
+    return pieces.sort((a, b) => a.from - b.from);
+}
+export const viewLabel = preset => NESS_APPEARANCE_PRESETS[preset]?.label || '';
+
+/** Cut a piece together with the separator it leaves behind. */
+export function cutPiece(value, from, to) {
+    const text = String(value), before = text.slice(0, from).replace(/[ \t]+$/u, ''), after = text.slice(to);
+    const next = after.replace(/^[ \t]*[,;]?[ \t]*/u, '');
+    if (!next || /^[|\r\n]/u.test(next)) return before.replace(/[,;]$/u, '') + (next.startsWith('|') ? ' ' : '') + (next && !next.startsWith('|') ? after.replace(/^[ \t]*[,;]?/u, '') : next);
+    return (before ? before + ' ' : '') + next;
+}
+export function replacePiece(value, from, to, words) {
+    const next = String(words || '').trim();
+    return next ? String(value).slice(0, from) + next + String(value).slice(to) : cutPiece(value, from, to);
+}
+
+function lowerCount(text, subject) {
+    const end = splitPrompt(text).base.to, match = new RegExp('(^|[,;]\\s*)(\\d+)(\\s*)' + subject + 's?(?![\\p{L}])(\\s*[,;]?\\s*)', 'iu').exec(text.slice(0, end));
+    if (!match) return text;
+    const left = Number(match[2]) - 1, start = match.index, stop = start + match[0].length;
+    if (left > 0) return text.slice(0, start) + match[1] + left + match[3] + subject + (left === 1 ? '' : 's') + match[4] + text.slice(stop);
+    return text.slice(0, start) + match[1] + text.slice(stop);
+}
+/** source#hug without its target#hug, or a lonely mutual#hug, says nothing to the artist. */
+function dropLonelyActions(text) {
+    const people = splitPrompt(text).people, has = (tag, self) => people.some((person, i) => i !== self && new RegExp('(?:^|[\\s,;:])' + escape(tag) + '(?=\\s*(?:[,;|]|$))', 'iu').test(text.slice(person.body, person.to)));
+    for (let i = people.length - 1; i >= 0; i--) {
+        const person = people[i];
+        // From the end to the start: the places found earlier stay right.
+        for (const match of [...text.slice(person.body, person.to).matchAll(/(source|target|mutual)#([^,;|\r\n]+)/giu)].reverse()) {
+            const role = match[1].toLowerCase(), pair = { source: 'target', target: 'source', mutual: 'mutual' }[role] + '#' + match[2].trim();
+            if (!has(pair, i)) text = cutPiece(text, person.body + match.index, person.body + match.index + match[0].trimEnd().length);
+        }
+    }
+    return text;
+}
+/** The balloons of somebody who is gone, with the words that would be printed. */
+function dropBubbles(text, name) {
+    const mine = new RegExp('(?:tail to|beside|tail points to) ' + escape(name) + "(?=,|'s\\b)", 'iu');
+    const gone = [], pieces = scenePieces(text).filter(piece => piece.kind === 'bubble' && mine.test(text.slice(piece.from, piece.to)));
+    for (const piece of pieces.reverse()) {
+        const words = text.slice(piece.from, piece.to).match(/(?:saying|containing)\s*("(?:[^"\\]|\\.)*")/u)?.[1];
+        if (words) try { gone.push(JSON.parse(words)); } catch { /* the words stay in the list */ }
+        text = cutPiece(text, piece.from, piece.to);
+    }
+    if (!pieces.length) return text;
+    const { printed } = splitPrompt(text);
+    if (printed) {
+        const lines = text.slice(printed.from + 5).trim().split(/\r?\n[ \t]*\r?\n/u);
+        for (const words of gone) { const at = lines.findIndex(line => line.trim() === words.trim()); if (at >= 0) lines.splice(at, 1); }
+        text = text.slice(0, printed.from).trimEnd() + (lines.length ? '\n\nText: ' + lines.join('\n\n') : '');
+        if (!lines.length) for (const piece of scenePieces(text).filter(piece => piece.kind === 'scene').reverse()) {
+            const tags = text.slice(piece.from, piece.to).match(/(^|;\s*)((?:text|speech bubble)(?:\s*,\s*(?:text|speech bubble))*)(?=\s*(?:;|$))/iu);
+            if (tags) { const from = piece.from + tags.index + tags[1].length; text = cutPiece(text, from, from + tags[2].length); }
+        }
+    }
+    let number = 0;
+    const end = splitPrompt(text).base.to;
+    return text.slice(0, end).replace(/(^|;\s*)(Speech bubble\s+)\d+(\s*:)/giu, (_, before, label, colon) => before + label + ++number + colon) + text.slice(end);
+}
+
+/** Remove a character: the section, the head count, the balloons and the actions done together with them. */
+export function removePerson(value, index) {
+    let text = String(value);
+    const person = splitPrompt(text).people[index];
+    if (!person) return text;
+    const same = splitPrompt(text).people.filter(item => item.name.toLowerCase() === person.name.toLowerCase()).length > 1;
+    const before = text.slice(0, person.from).trimEnd(), after = text.slice(person.to);
+    text = before + (after.trim() ? after.startsWith('|') ? ' ' + after : '\n\n' + after.trimStart() : '');
+    text = lowerCount(text, person.subject);
+    if (!same && person.name) text = dropBubbles(text, person.name);
+    return dropLonelyActions(text);
+}
+
+/** Where somebody is still named. Code cannot rewrite such a phrase, the player sees it instead. */
+export function mentions(value, name, others = []) {
+    const text = String(value), end = splitPrompt(text).printed?.from ?? text.length, first = String(name).trim().split(/\s+/u)[0] || '';
+    const shared = others.some(other => String(other).trim().split(/\s+/u)[0].toLowerCase() === first.toLowerCase());
+    const words = [...new Set([String(name).trim(), shared || first.length < 2 ? '' : first])].filter(Boolean).sort((a, b) => b.length - a.length);
+    if (!words.length) return [];
+    const found = [], look = new RegExp('(^|[^\\p{L}\\p{N}_])(' + words.map(escape).join('|') + ')(?![\\p{L}\\p{N}_])', 'gu');
+    for (const match of text.slice(0, end).matchAll(look)) found.push({ from: match.index + match[1].length, to: match.index + match[0].length });
+    return found;
+}
+
+/** Ask for the description of the scene only. The characters are sent for understanding and stay as they are. */
+export function sceneRequest(value, { mood = '', techniques = '', wish = '', map = {} } = {}) {
+    const { text, people } = splitPrompt(value), pieces = scenePieces(text, map).filter(piece => ['scene', 'opening'].includes(piece.kind));
+    const panels = [...new Set(pieces.map(piece => piece.panel).filter(Boolean))];
+    const system = 'You edit the shared scene description of a finished image prompt. Give it a new composition and change nothing else: the same instant, place, participants, their actions and contacts. '
+        + 'Rewrite camera angle, viewpoint, shot size, framing, depth, light and atmosphere according to the requested composition. Keep words about the kind of picture, such as single illustration or the number of panels, and every established fact about the place. '
+        + 'Write compact English visual phrases. Do not describe the looks, clothes or separate actions of the characters, do not count them, and do not invent people or events. If the character sections contradict a wider or closer framing, keep the framing compatible with what they describe. '
+        + 'Never use the characters | and #, quoted words, speech bubbles or the label Text:. '
+        + 'Return only JSON: ' + (panels.length ? '{"scene":"what stands before the first panel","panels":{' + panels.map(n => '"' + n + '":"description of panel ' + n + ' without its number"').join(',') + '}}.' : '{"scene":"the whole new scene description"}.');
+    const user = 'REQUESTED COMPOSITION\n' + [mood && mood + (techniques ? ': ' + techniques : ''), wish].filter(Boolean).join('\n')
+        + '\n\nCURRENT SCENE DESCRIPTION\n' + pieces.map(piece => text.slice(piece.from, piece.to)).join('; ')
+        + (people.length ? '\n\nCHARACTER SECTIONS (do not repeat or change)\n' + people.map(person => text.slice(person.from, person.to).trim()).join('\n') : '');
+    return [{ role: 'system', content: system }, { role: 'user', content: user }];
+}
+/** Put the new description in place of the old one. Counts, borders, balloons and characters stay word for word. */
+export function applyScene(value, answer, map = {}) {
+    let text = splitPrompt(value).text, data;
+    try { data = parseDirectorJson(answer).data; } catch { throw Error('Модель вернула не ту форму ответа. Промпт не изменён.'); }
+    const pieces = scenePieces(text, map).filter(piece => ['scene', 'opening'].includes(piece.kind));
+    const clean = (words, what) => {
+        const line = typeof words === 'string' ? words.replace(/\s+/gu, ' ').trim().replace(/^[;,\s]+|[;,\s]+$/gu, '') : '';
+        if (!line) throw Error('В ответе модели пусто: ' + what + '. Промпт не изменён.');
+        if (/[|#"]|(?:^|[\s;.])Text:|Speech bubble\s+\d|Lettering\s+\d|\[\[/iu.test(line)) throw Error('Модель добавила в описание служебные знаки. Промпт не изменён.');
+        return line;
+    };
+    // The head count was made by code: whatever the model says about it, the old one stays.
+    const count = text.slice(0, splitPrompt(text).base.to).match(new RegExp('^\\s*(\\d+\\s*(?:' + SUBJECTS + ')s?(?:\\s*,\\s*\\d+\\s*(?:' + SUBJECTS + ')s?)*)', 'iu'))?.[1].trim() || '';
+    const noCount = words => words.replace(new RegExp('^(?:\\d+\\s*(?:' + SUBJECTS + ')s?\\s*[,;]\\s*)+', 'iu'), '');
+    const groups = new Map();
+    for (const piece of pieces) groups.set(piece.panel, [...(groups.get(piece.panel) || []), piece]);
+    const next = new Map();
+    for (const panel of groups.keys()) {
+        if (!panel) next.set(0, [count, noCount(clean(data?.scene, 'описание сцены'))].filter(Boolean).join(', '));
+        else next.set(panel, 'Panel ' + panel + ': ' + clean(data?.panels?.[panel], 'панель ' + panel).replace(/^Panel\s+\d+\s*:\s*/iu, ''));
+    }
+    if (!next.size) throw Error('В промпте не нашлось описания сцены.');
+    for (const [panel, list] of [...groups].reverse()) {
+        for (const piece of list.slice(1).reverse()) text = cutPiece(text, piece.from, piece.to);
+        text = text.slice(0, list[0].from) + next.get(panel) + text.slice(list[0].to);
+    }
+    return text;
+}

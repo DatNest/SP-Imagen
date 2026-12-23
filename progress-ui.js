@@ -2,7 +2,7 @@
 export function createSpImagenProgress() {
     const controller = new AbortController();
     if (typeof document === 'undefined' || !document.body) {
-        return { signal: controller.signal, set() {}, submitted() {}, complete() {}, fail() {}, close() {} }; // no page, nothing to press
+        return { signal: controller.signal, set() {}, submitted() {}, complete() {}, ready() {}, fail() {}, close() {} }; // no page, nothing to press
     }
     // A completed/error card from a previous run must not impersonate this run.
     document.querySelectorAll('.spi-generation-progress[data-finished="true"]').forEach(node => node.remove());
@@ -89,7 +89,7 @@ export function createSpImagenProgress() {
         cancel.disabled = true;
         set('Остановка…', 'Ожидаю завершения текущего локального шага.', { stoppable: false });
     };
-    const finish = (stage, description, failed) => {
+    const finish = (stage, description, failed, stay = false) => {
         if (ended || root.dataset.finished === 'true') return;
         heading.textContent = stage;
         compactStage.textContent = stage;
@@ -105,7 +105,12 @@ export function createSpImagenProgress() {
         cancel.hidden = true;
         close.hidden = false;
         if (timer !== null) { clearInterval(timer); timer = null; }
-        if (!failed) setTimeout(destroy, 4500);
+        if (!failed && !stay) setTimeout(destroy, 4500);
+    };
+    const offer = reopen => {
+        if (!reopen) return;
+        again.hidden = false; again.textContent = reopen.label; again.title = reopen.title || '';
+        again.onclick = () => { destroy(); void reopen.run(); };
     };
     const submitted = () => {
         dispatched = true;
@@ -120,14 +125,13 @@ export function createSpImagenProgress() {
         set,
         submitted,
         complete: (stage = 'Изображение готово', description = 'Картинка передана в галерею.') => finish(stage, description, false),
+        /** The prompt waits for the player, the picture is not ordered yet. The card stays until it is closed. */
+        ready: (stage, description, reopen) => { offer(reopen); finish(stage, description, false, true); },
         /** `reopen`: { label, title, run }, the prompt or the scene this work can go on from. */
         fail: (error, reopen = null) => {
             if (ended || root.dataset.finished === 'true') return;
             const stopped = controller.signal.aborted;
-            if (reopen) {
-                again.hidden = false; again.textContent = reopen.label; again.title = reopen.title || '';
-                again.onclick = () => { destroy(); void reopen.run(); };
-            }
+            offer(reopen);
             finish(stopped ? 'Генерация остановлена' : 'Не удалось завершить генерацию', stopped
                 ? [dispatched ? 'Запрос на картинку уже ушёл, сервис может списать за него оплату.' : '', reopen?.note || ''].filter(Boolean).join(' ') || 'Картинка не заказывалась.'
                 : String(error?.message || error).slice(0, 500), true);

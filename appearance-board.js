@@ -1368,7 +1368,7 @@ export function skinAppearanceInstruction(records){
   +'Choose a listed region only when the relevant area is genuinely visible, not merely because the character is in the image. Region-specific library details are inserted by code; do not write them yourself.\n'
   +'Skin-equipped character IDs and available parts:\n'+names;
 }
-export function insertSkinAppearance(prompt,records,baseMarkerPrompt='',{warnings=[]}={}){
+export function insertSkinAppearance(prompt,records,baseMarkerPrompt='',{warnings=[],report=null}={}){
  let source=String(prompt||'');
  const openings=[...source.matchAll(/\[\[NESS_SKIN\b/gi)],seenMarkers=new Set(),ignoredMarkers=new Set();
  if(!openings.length&&/\bNESS_SKIN\s*:/i.test(source))
@@ -1456,6 +1456,7 @@ export function insertSkinAppearance(prompt,records,baseMarkerPrompt='',{warning
     line=parseBaseTags(line).filter(t=>!baseKeys.has(promptTagKey(t.text))).map(t=>t.text).join(', ');
    }
   }
+  if(line)report?.push({id,parts:visibleChosen,text:line});
   return line?line+'; ':'';
  });
  if(result.includes('[[NESS_SKIN:'))throw Error('Режиссёр оставил неподставленную [[NESS_SKIN]] ОТКРЫТОЙ КОЖИ; проверь ID, названия открытых областей и закрывающие ]]. Это НЕ ракурс базовой внешности.');

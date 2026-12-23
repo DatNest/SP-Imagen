@@ -148,8 +148,8 @@ test('How long to wait for an answer is decided by the player', async () => {
 test('Every request of a picture can be stopped by hand, however long the wait is', () => {
     const runtime = read('runtime.js'), calls = runtime.split('await requestNessText(kind,').slice(1);
     // The signal is the last argument of each call.
-    assert.equal(calls.length, 4);
-    for (const call of calls) assert.match(call.slice(0, 700), /^(?:directorMessages,imageController\.signal|\[[\s\S]*?\],signal)\)/);
+    assert.equal(calls.length, 5);
+    for (const call of calls) assert.match(call.slice(0, 700), /^(?:directorMessages,imageController\.signal|sceneRequest\(prompt,\{[^}]*\}\),signal|\[[\s\S]*?\],signal)\)/);
     assert.match(runtime, /Подбор композиции', '[^']+'\);/);
     assert.match(runtime, /done=true;npcStop\?\.abort\(\);moodStop\?\.abort\(\);/);
 });

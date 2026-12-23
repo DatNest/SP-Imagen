@@ -14,7 +14,7 @@ import { CODE_PROMPT_DEFAULTS, NPC_LANGUAGE_VISUAL_ONLY } from './code-prompts.j
 import { filterProfileSources, directorProfileGuidance } from './profiles.js';
 import { addFieldHelp } from './onboarding.js';
 import { createDialogHeader, createOwnedDialogShell, mountOwnedDialog, unfoldDialog, keyOutsideFolded } from './dialog-shell.js';
-import { NESS_FIELD_HELP, NESS_HELP_LABELS, NESS_THEME_LABELS, MASTER_LIBRARY_KEY, MASTER_SNAPSHOT_KEY, MASTER_BACKUP_KEY, cloneLibrary, safeLibraryId } from './shared-data.js';
+import { NESS_APPEARANCE_PRESETS, NESS_FIELD_HELP, NESS_HELP_LABELS, NESS_THEME_LABELS, MASTER_LIBRARY_KEY, MASTER_SNAPSHOT_KEY, MASTER_BACKUP_KEY, cloneLibrary, safeLibraryId } from './shared-data.js';
 import { parseImageHtml } from './image-transport.js';
 import { normalizeImagePrompt, limitComicDialogue, validateImagePromptLayout } from './image-prompt.js';
 import { experimentalDirectorPrompt, parseExperimentalDirector, directorRatioInstruction, SCRAPBOOK_PROFILE_MARKER } from './experimental-director.js';
@@ -25,6 +25,9 @@ import { rememberPostPrompts } from './post-prompt-state.js';
 import { normalizeAppearanceRules, normalizeAppearanceRanges, normalizeAppearanceSelections, appearanceVisibilityInstruction, insertVisibleAppearance, createFinalAppearanceVisibility, removeDirectorHeightFromCharacterSections, hasConfiguredAppearanceViews, resolveScrapbookAppearance } from './appearance-visibility.js';
 import { hasSkinSelections, skinAppearanceInstruction, insertSkinAppearance } from './appearance-board.js';
 import { prepareBodyAppearance } from './legacy-body-migration.js';
+import { mountPromptAreas } from './prompt-areas-view.js';
+import { applyScene, sceneRequest } from './prompt-areas.js';
+import { markPicture, OPEN_CAST_RULE, catalogueText, oneRequestRule, possibleZones, readDirectorReview, settleCoverage, settleZones } from './quick-mode.js';
 import { withAutoRegionAssignments } from './appearance-mode-state.js';
 // Single resolver for editable system instructions. Original text lives in code-prompts.js.
 export function createSpImagenRuntime({ getExtension, getMediaSlots, libraryStore } = {}){
@@ -1203,10 +1206,11 @@ async function previewFinalPrompt(config, origin) {
  field.oninput=()=>{updateCount();if(editTimer!==null)clearTimeout(editTimer);editTimer=setTimeout(saveEdit,650);};
  window.addEventListener('pagehide',saveEdit);
  updateCount();
+ const areas=mountPromptAreas(field,{map:config.spImagenAreas||={},kind:origin.kind,getTools:async()=>promptTools,shown:field.closest('.ness-field')||field});
  const cleanupViewport=mountDialog(overlay,()=>onChatSwitch());
  return await new Promise(resolve=>{
   const close=result=>{
-   if(closed)return;closed=true;
+   if(closed)return;closed=true;areas.destroy();
    document.removeEventListener('keydown',onKey,true);
    window.removeEventListener('pagehide',saveEdit);
    if(editTimer!==null)clearTimeout(editTimer);
@@ -1289,7 +1293,7 @@ function createReviewView({kind,manualMode,postCount}){
 
 // One state model for the review table, the saved review and the next parser pass.
 // Its controls never mutate a library record or the RP message.
-function createWardrobeReview({ui,parent,sceneEl,outfEl,getActors,saved,assessment}){
+function createWardrobeReview({ui,parent,sceneEl,outfEl,getActors,saved,assessment,later=false}){
  const {el,button}=ui,manual=new Map();
  for(const row of Array.isArray(saved?.rows)?saved.rows:[]){
   if(typeof row?.id!=='string')continue;
@@ -1362,7 +1366,7 @@ function createWardrobeReview({ui,parent,sceneEl,outfEl,getActors,saved,assessme
   empty.hidden=data.length>0;table.hidden=!data.length;
   const mode=chosenMode||automaticMode();
   for(const [key,b] of modeButtons)b.setAttribute('aria-pressed',String(key===mode));
-  modeHint.textContent=chosenMode?'Выбрано вручную':'По сцене · можно изменить';
+  modeHint.textContent=chosenMode?'Выбрано вручную':later?'Решит режиссёр · можно выбрать вручную':'По сцене · можно изменить';
   status.textContent=data.some(r=>Object.keys(r.manual).length)?'Есть ручные правки':'По гардеробу · можно изменить';
  }
  const onInput=()=>refresh();
@@ -1695,7 +1699,7 @@ async function requestNessText(kind,messages,externalSignal=null){
   return response;
  }catch(cause){
   if(cause?.code==='SP_IMAGEN_WAIT')throw cause;
-  if(externalSignal?.aborted)throw new Error('Генерация остановлена пользователем.',{cause});
+  if(externalSignal?.aborted)throw new Error(externalSignal.reason?.message||'Генерация остановлена пользователем.',{cause});
   if(controller.signal.aborted)throw new Error('Запрос SP Imagen отменён из-за смены чата.',{cause});
   throw new Error('Запрос к текстовой модели завершился ошибкой: '+String(cause?.message||cause),{cause});
  }finally{
@@ -1975,13 +1979,14 @@ return {common:"",snapshot:"",comic:"",story_page:"",catalogs:{snapshot:SNAPSHOT
 
 // Module: review_scene
 /** `atOnce`: the player has just stopped the preparation, so the window opens without asking the model about the composition. */
-async function reviewScene(providedProgress=null,{atOnce=false}={}){
+async function reviewScene(providedProgress=null,{atOnce=false,auto=null}={}){
  const chat=SillyTavern.getContext()?.chat;
  if(!Array.isArray(chat))throw Error('Нет контекста чата');
  if(reviewLocks.has(chat)||typeof document!=='undefined'&&document.querySelector('#sp-imagen-review-overlay'))throw Error('Окно подготовки уже открыто.');
- reviewLocks.add(chat);try{return await reviewSceneDialog(providedProgress,{atOnce});}finally{reviewLocks.delete(chat);}
+ reviewLocks.add(chat);try{return await reviewSceneDialog(providedProgress,{atOnce,auto});}finally{reviewLocks.delete(chat);}
 }
-async function reviewSceneDialog(providedProgress=null,{atOnce=false}={}){
+// `auto`: nobody is asked, the same window is filled in and confirmed without being shown.
+async function reviewSceneDialog(providedProgress=null,{atOnce=false,auto=null}={}){
  await libraryStore?.refresh();
 
   const st = SillyTavern.getContext();
@@ -1990,6 +1995,7 @@ async function reviewSceneDialog(providedProgress=null,{atOnce=false}={}){
   const v = st.chatMetadata.variables ||= {};
   // Ручной режим используется только ОДИН раз и не влияет на обычную кнопку.
   const manualMode = v.sp_imagen_manual_mode === true;
+  const oneRequest = !manualMode && (Boolean(auto) || getExtension?.()?.oneRequest?.() === true);
   v.sp_imagen_manual_mode = false;
   v.sp_imagen_preview_status = 'cancelled';
   if (typeof st.saveMetadata === 'function') await st.saveMetadata();
@@ -2009,7 +2015,8 @@ async function reviewSceneDialog(providedProgress=null,{atOnce=false}={}){
       compositionCatalog=settings.catalogs?.[kind]||{};
       if(!compositionCatalog||typeof compositionCatalog!=='object'||Array.isArray(compositionCatalog)||Object.values(compositionCatalog).some(x=>typeof x!=='string'))throw Error('Неверный каталог композиций '+kind);
       // Restore automatic composition selection; keep the manual fallback unchanged.
-      if(atOnce&&!resumeReview)compositionWarning='Композиция не подобрана: подготовку остановили. Категорию можно выбрать здесь, а можно оставить так.';
+      if(oneRequest)compositionWarning='';
+      else if(atOnce&&!resumeReview)compositionWarning='Композиция не подобрана: подготовку остановили. Категорию можно выбрать здесь, а можно оставить так.';
       else if(!resumeReview&&Object.keys(compositionCatalog).length){
         providedProgress?.set('Подбор композиции', 'Подбираю композиционные приёмы к сцене; это отдельный запрос к текстовой модели.');
         const result=await selectComposition(compositionCatalog,kind,scene,String(v.sp_imagen_rp_outfits||''),providedProgress?.signal);
@@ -2153,7 +2160,7 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
   const npcAdd=ui.button('+ NPC',npcActions,()=>npcEl.add('','',true));
   const npcSuggest=ui.button('Предложить NPC по постам',npcActions);
   const actorDirectory=new Map(castEntries);
-  const wardrobeReview=createWardrobeReview({ui,parent:view.wardrobeSlot,sceneEl,outfEl,saved:resumeReview?.wardrobeReview,assessment:sceneAssessment,getActors:()=>{
+  const wardrobeReview=createWardrobeReview({ui,parent:view.wardrobeSlot,sceneEl,outfEl,saved:resumeReview?.wardrobeReview,assessment:sceneAssessment,later:oneRequest,getActors:()=>{
    const selected=castChecks.filter(x=>x.cb.checked).map(x=>x.id);
    const actors=selected.map(id=>({id,name:actorDirectory.get(id)?.name||id,matches:name=>findCharacter(actorDirectory,{name})?.id===id}));
    const npcText=npcEl.value,npcBlocks=[...npcText.matchAll(/^NPC:\s*([^\r\n]+)\r?$/gm)];
@@ -2201,14 +2208,14 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
   // The original catalogue stays available even if automatic selection fails.
   if(!manualMode&&Object.keys(compositionCatalog).length){
     const compositionSelect=document.createElement('select');compositionSelect.className='ness-input';
-    const empty=document.createElement('option');empty.value='';empty.textContent='Композиция: выбери категорию из исходной библиотеки';compositionSelect.appendChild(empty);
+    const empty=document.createElement('option');empty.value='';empty.textContent=oneRequest?'✦ Режиссёр подберёт сам, тем же запросом':'Композиция: выбери категорию из исходной библиотеки';compositionSelect.appendChild(empty);
     for(const mood of Object.keys(compositionCatalog)){const option=document.createElement('option');option.value=mood;option.textContent=mood;compositionSelect.appendChild(option);}
     compositionSelect.value=compositionMood;
     ui.field(view.compControls,'Категория композиции',compositionSelect);
-    const compositionInfo=document.createElement('p');compositionInfo.className='ness-note';compositionInfo.textContent=compositionWarning||'Приёмы из исходной библиотеки. Выбор категории заменит текст ниже; его можно отредактировать.';
+    const compositionInfo=document.createElement('p');compositionInfo.className='ness-note';compositionInfo.textContent=compositionWarning||(oneRequest?'Лишний запрос не тратится: режиссёр выберет композицию вместе со сценой. Можно и сразу указать категорию или вписать пожелания ниже.':'Приёмы из исходной библиотеки. Выбор категории заменит текст ниже; его можно отредактировать.');
     view.compControls.appendChild(compositionInfo);
     compositionSelect.onchange=()=>{const mood=compositionSelect.value;compEl.value=[mood?'Mood: '+mood+'\n'+compositionCatalog[mood]:'',compositionExtra].filter(Boolean).join('\n\n');};
-    const chooseMood = ui.button('◈ Подобрать композицию по сцене',view.compControls,undefined,'quiet');
+    const chooseMood = ui.button(oneRequest?'◈ Подобрать сейчас · ещё один запрос':'◈ Подобрать композицию по сцене',view.compControls,undefined,'quiet');
     chooseMood.onclick=async()=>{
       if(moodStop){moodStop.abort();return;}
       if(done)return;
@@ -2234,22 +2241,23 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
 
   const previousFocus=document.activeElement;
   let onChatSwitch=()=>{};
-  const stopViewportTracking=mountDialog(overlay,()=>onChatSwitch());
+  const stopViewportTracking=auto?()=>{}:mountDialog(overlay,()=>onChatSwitch());
 
   // Не вызывать клавиатуру и скачок прокрутки сразу при открытии на телефоне.
-  if (!(window.matchMedia && window.matchMedia('(max-width: 767px), (pointer: coarse)').matches)) sceneEl.focus();
-  return await new Promise(resolve=>{
+  if (!auto && !(window.matchMedia && window.matchMedia('(max-width: 767px), (pointer: coarse)').matches)) sceneEl.focus();
+  return await new Promise((resolve,reject)=>{
     let asking=false;
+    const openCast=Boolean(auto?.npcs);
     const onKey=e=>{if(document.querySelector('.spi-guide-explain-overlay'))return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();void askCancel();}};
     const close=(status,force=false)=>{
       if(done||(committing&&!force))return;done=true;npcStop?.abort();moodStop?.abort();wardrobeReview.dispose();castManager.dispose();
       document.removeEventListener('keydown',onKey,true);
-      stopViewportTracking();overlay.remove();previousFocus?.focus?.();resolve(status);
+      stopViewportTracking();overlay.remove();if(!auto)previousFocus?.focus?.();resolve(status);
     };
     const reviewSnapshot=()=>({
       scene:sceneEl.value,outfits:wardrobeBuffer.snapshot(outfEl.value),composition:compEl.value,momentWishes:momentEl.value,
       npc:npcEl.value,npcSeen:mergeNpcNames(npcSeen,npcCardRecords(npcEl.value).map(row=>row.name)),castIds:castChecks.filter(x=>x.cb.checked).map(x=>x.id),
-      manualMode,wardrobeReview:wardrobeReview.snapshot()
+      manualMode,wardrobeReview:wardrobeReview.snapshot(),...(openCast?{openCast:true}:{})
     });
     const askCancel=async()=>{
       if(done||committing||asking)return;
@@ -2273,11 +2281,11 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
       }finally{asking=false;}
     };
     onChatSwitch=()=>close('cancelled',true);
-    document.addEventListener('keydown',onKey,true);
+    if(!auto)document.addEventListener('keydown',onKey,true);
     cancel.onclick=()=>void askCancel();
     panel.querySelector('.ness-close-dialog').onclick=()=>cancel.click();
     overlay.onclick=e=>{if(e.target===overlay)void askCancel();};
-    next.onclick=async()=>{
+    const confirm=next.onclick=async()=>{
       if(done||next.disabled)return;
       errEl.style.display='none';
       const hasScene = Boolean(sceneEl.value.trim());
@@ -2301,7 +2309,11 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
         vars.sp_imagen_npc_review_choice={npc:vars.sp_imagen_tracker_npcs,seen:reviewSnapshot().npcSeen};
         vars.sp_imagen_npc_excluded=rejectedNpcNames(vars.sp_imagen_npc_review_choice.seen,vars.sp_imagen_tracker_npcs,currentWardrobeCast());
         vars.sp_imagen_tracker_scene=sceneEl.value.trim();
-        vars.sp_imagen_tracker_outfits=approvedWardrobeText(outfEl.value,currentWardrobeCast()); // может быть пустым!
+        // With an open cast the clothes of people outside the library stay; a library character who is not here brings nothing.
+        vars.sp_imagen_tracker_outfits=openCast?splitCastWardrobe(wardrobeBuffer.snapshot(outfEl.value)).filter(row=>currentWardrobeCast().resolve(row.name)||!findCharacter(actorDirectory,{name:row.name})).map(row=>row.raw).join('\n'):approvedWardrobeText(outfEl.value,currentWardrobeCast()); // может быть пустым!
+        vars.sp_imagen_one_request=oneRequest;
+        vars.sp_imagen_pick_mood=oneRequest&&Object.keys(compositionCatalog).length>0&&!/^Mood: \S/m.test(compEl.value);
+        vars.sp_imagen_open_cast=openCast;
         vars.sp_imagen_wardrobe_review=wardrobeReview.snapshot();
         vars.sp_imagen_composition_wishes=compEl.value.trim();
         vars.sp_imagen_moment_wishes=momentEl.value.trim();
@@ -2323,6 +2335,7 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
         committing=false;next.disabled=false;cancel.disabled=false;
       }
     };
+    if(auto)void confirm().then(()=>{if(!done){close('cancelled',true);reject(Error(errEl.textContent||'Подготовка не удалась.'));}},reject);
   });
 
 }
@@ -2459,6 +2472,9 @@ const data=loadMasterLibrary();
 const chosen=new Set(v.sp_imagen_present_ids||[]);
 const lines=[],visibility=new Map();
 const activeProfile=getExtension?.()?.getActiveProfile?.(v.sp_imagen_active_kind||'snapshot');
+// One request: whether the scene is explicit is known only from the director's answer. Until then the library
+// only names the areas it could show, the text itself is put in afterwards by code.
+const undecided=v.sp_imagen_one_request===true&&!v.sp_imagen_wardrobe_review?.modeManual&&getNessDirector(v.sp_imagen_active_kind||'snapshot').structured===true;
 const directory=new Map(Object.entries({...data.personas,...data.characters}));
 const confirmedWardrobe=readReviewedWardrobe(activeProfile?.parser?.options?.includeWardrobe===false?'':approvedWardrobeText(v.sp_imagen_tracker_outfits,buildApprovedDirectorCast(v.sp_imagen_present_ids,directory,v.sp_imagen_tracker_npcs)));
 const wardrobeById=new Map(),ambiguousWardrobe=new Set();
@@ -2478,10 +2494,12 @@ for(const [id,entry] of Object.entries({...data.personas,...data.characters})){
  const reviewed=Array.isArray(v.sp_imagen_wardrobe_review?.rows)?v.sp_imagen_wardrobe_review.rows.find(row=>row.id===id):null;
  const coverage=reviewed?normalizeCoverage(reviewed.coverage):wardrobeCoverage(wardrobeById.get(id));
  if(wardrobeById.has(id)||reviewed)lines.push('Confirmed wardrobe coverage: upper='+coverage.upper+'; lower='+coverage.lower+'. Preserve the listed garments and accessories. Do not invent additional garments for a confirmed uncovered region. Unknown is not uncovered.');
- const regional=partitionRegionalAppearance(e,coverage,v.sp_imagen_wardrobe_review?.mode||'sfw');
- if(hasConfiguredAppearanceViews(e)||hasSkinSelections(e.appearanceSkin)||Object.keys(regional.regions).length){
-  visibility.set(id,{base:e.base,name:e.name,promptName:e.promptName,aliases:e.aliases||[],ranges:e.appearanceRanges||[],selections:e.appearanceSelections||{},appearanceFormat:e.appearanceFormat||'tags',skinTags:e.appearanceSkin||{},regionTags:regional.regions,reviewCoverage:coverage});
-  lines.push('NESS_VIS character ID: '+id);
+ const zones=undecided?possibleZones(e):{},regional=undecided?{regions:zones,legacy:{}}:partitionRegionalAppearance(e,coverage,v.sp_imagen_wardrobe_review?.mode||'sfw');
+ const marked=hasConfiguredAppearanceViews(e)||hasSkinSelections(e.appearanceSkin);
+ if(marked||Object.keys(regional.regions).length){
+  const described=undecided&&!marked; // no views are set up: the director describes the looks, as in an ordinary scene
+  visibility.set(id,{...(undecided?{zones}:{}),...(described?{described}:{}),base:e.base,name:e.name,promptName:e.promptName,aliases:e.aliases||[],ranges:e.appearanceRanges||[],selections:e.appearanceSelections||{},appearanceFormat:e.appearanceFormat||'tags',skinTags:e.appearanceSkin||{},regionTags:regional.regions,reviewCoverage:coverage});
+  lines.push(described?'Fixed appearance: '+e.base+'\nNESS_SKIN character ID: '+id:'NESS_VIS character ID: '+id);
  }else lines.push('Fixed appearance: '+e.base);
  for(const [key,label] of [['nsfwChest','Chest anatomy, only if bare and visible'],['nsfwLowerFront','Lower front anatomy, only if bare and visible from the front'],['nsfwLowerBack','Lower rear anatomy, only if bare and visible from behind']])if(regional.legacy[key])lines.push(label+': '+regional.legacy[key]);
  lines.push('');
@@ -2627,7 +2645,7 @@ function placeOfPost(chat,chatId,message){
  if(at<0)throw Error('Пост, для которого рисовалась картинка, удалён.');
  return at;
 }
-async function renderImage(kind,providedProgress=null){
+async function renderImage(kind,providedProgress=null,{auto=null}={}){
 validateKind(kind);
 
 const st=SillyTavern.getContext();
@@ -2664,7 +2682,8 @@ if(originEvent)st.eventSource?.on?.(originEvent,onOriginChanged);
 const requireOrigin=()=>{
  if(imageController.signal.aborted)throw Error('Генерация остановлена или чат изменился.');
  const now=SillyTavern.getContext();
- if(now.chat!==beforeChat||now.chatId!==beforeId||now.chat.length!==beforeCount)
+ // A picture that started by itself does not hold the player: the chat may go on, its post must stay.
+ if(now.chat!==beforeChat||now.chatId!==beforeId||(auto?now.chat[auto.index]!==auto.message:now.chat.length!==beforeCount))
   throw Error('Чат изменился во время подготовки итогового промпта. Запусти генерацию заново.');
 };
 v.sp_imagen_preview_status='cancelled';
@@ -2695,32 +2714,41 @@ const reviewMaster=loadMasterLibrary(),reviewLibrary=new Map(Object.entries({...
  if(prepared?.versionSignature!==undefined&&prepared.versionSignature!==libraryVersionSignature(reviewMaster,v.sp_imagen_present_ids,readLibraryPins(st)))throw Error('Версия внешности изменилась после подготовки. Подготовь сцену заново.');
 // A profile that describes its people itself is not limited to the participants ticked in the review.
 const approvedCast=buildApprovedDirectorCast(profile?.parser?.options?.checkCast===false?null:v.sp_imagen_present_ids,reviewLibrary,v.sp_imagen_tracker_npcs);
-if(approvedCast.active)filteredSource['APPROVED IMAGE CAST']=approvedCast.listing;
+const openCast=v.sp_imagen_open_cast===true&&approvedCast.active;
+if(approvedCast.active)filteredSource[openCast?'LIBRARY CAST':'APPROVED IMAGE CAST']=approvedCast.listing;
+const castGate=openCast?{...approvedCast,active:false}:approvedCast;
 const rejectedNpcs=approvedCast.active?rejectedNpcNames(v.sp_imagen_npc_excluded||[],v.sp_imagen_tracker_npcs,approvedCast):[];
 if(rejectedNpcs.length)filteredSource['USER-EXCLUDED NPCS']=JSON.stringify(rejectedNpcs);
  const heightInformation=directorHeightInformation(reviewLibrary,approvedCast,director.structured===true&&!scrapbook&&profile?.parser?.options?.includeCharacters!==false);
  if(heightInformation)filteredSource['HEIGHT INFORMATION']=heightInformation;
-const reviewedRows=(Array.isArray(v.sp_imagen_wardrobe_review?.rows)?v.sp_imagen_wardrobe_review.rows:[]).filter(row=>!approvedCast.active||approvedCast.actors.has(row.id)||(!reviewLibrary.has(row.id)&&approvedCast.resolve(row.name)));
+const reviewedRows=(Array.isArray(v.sp_imagen_wardrobe_review?.rows)?v.sp_imagen_wardrobe_review.rows:[]).filter(row=>!approvedCast.active||approvedCast.actors.has(row.id)||(!reviewLibrary.has(row.id)&&approvedCast.resolve(row.name))).map(row=>({...row}));
 const reviewDirectory=new Map(reviewedRows.map(row=>[row.id,{name:row.name,aliases:reviewLibrary.get(row.id)?.aliases||[],promptName:reviewLibrary.get(row.id)?.promptName||''}]));
 const reviewForName=name=>{const match=findCharacter(reviewDirectory,{name});return match?reviewedRows.find(row=>row.id===match.id):null;};
 const reviewMode=v.sp_imagen_wardrobe_review?.mode==='nsfw'?'nsfw':'sfw';
 const transformWardrobe=(name,wear)=>{const row=reviewForName(name);return row?filterWardrobeForCoverage(wear,row.coverage):wear;};
 // Only approved owners may contribute wardrobe; preserve legacy handling without a cast.
-if(approvedCast.active)filteredSource['CURRENT WARDROBE']=approvedWardrobeText(filteredSource['CURRENT WARDROBE'],approvedCast,transformWardrobe);
+if(approvedCast.active&&!openCast)filteredSource['CURRENT WARDROBE']=approvedWardrobeText(filteredSource['CURRENT WARDROBE'],approvedCast,transformWardrobe);
 else if(filteredSource['CURRENT WARDROBE'])filteredSource['CURRENT WARDROBE']=filteredSource['CURRENT WARDROBE'].replace(/^(.*?)[_\s-]+outfit\s*[:：][ \t]*(.*(?:\r?\n(?![^\r\n]*[_\s-]+outfit\s*[:：])[^\r\n]*)*)/gim,(whole,name,wear)=>{
- if(approvedCast.active&&!approvedCast.resolve(name))return '';
+ if(approvedCast.active&&!openCast&&!approvedCast.resolve(name))return '';
  const row=reviewForName(name);if(!row)return whole;
  const next=transformWardrobe(name,wear);if(next===wear)return whole;
  return name+'_outfit: '+next;
 });
 // The info block of the user already describes the condition of the clothes the wardrobe has replaced.
 const chatRecords=(Array.isArray(v.sp_imagen_closet_used)?v.sp_imagen_closet_used:[]).filter(row=>row.record).map(row=>row.name+'_outfit: '+row.record).join('\n');
-const conditionRecords=filteredSource['CURRENT WARDROBE']?approvedCast.active?approvedWardrobeText(chatRecords,approvedCast,transformWardrobe):chatRecords:'';
+const conditionRecords=filteredSource['CURRENT WARDROBE']?approvedCast.active&&!openCast?approvedWardrobeText(chatRecords,approvedCast,transformWardrobe):chatRecords:'';
 if(conditionRecords)filteredSource['CLOTHING CONDITION RECORDS']='Records from the posts, only for the condition of the clothes. CURRENT WARDROBE alone decides which garments are worn. If a record says that one of those garments is torn, wet, stained, open, displaced or taken off, add this condition in English right after the garment, or omit the garment that is taken off. Ignore garments that appear only here.\n'+conditionRecords;
-filteredSource['REVIEWED WARDROBE AND IMAGE RATING']=['Image rating: '+reviewMode.toUpperCase()+'.',reviewMode==='sfw'?'Use non-explicit framing and omit intimate library detail; keep established wardrobe facts.':'Respect the selected image rating and established wardrobe facts.',...reviewedRows.map(row=>row.name+': upper='+normalizeCoverage(row.coverage).upper+'; lower='+normalizeCoverage(row.coverage).lower+'. These confirmed states override conflicting wardrobe assumptions; retain accessories and never invent clothing for an uncovered region.')].join('\n');
+const structured=director.structured===true,oneRequest=v.sp_imagen_one_request===true,ratingChosen=v.sp_imagen_wardrobe_review?.modeManual===true?reviewMode:'';
+const catalog=oneRequest&&v.sp_imagen_pick_mood===true&&profile?.parser?.options?.includeComposition!==false?loadCompositionSettings().catalogs?.[baseKind]||{}:{},pickMood=Object.keys(catalog).length>0;
+if(pickMood)filteredSource['COMPOSITION CATALOGUE']=catalogueText(catalog);
+if(oneRequest&&structured&&!ratingChosen)filteredSource['REVIEWED WARDROBE AND IMAGE RATING']=['Image rating: decide it yourself from the depicted scene and report it in review.',...reviewedRows.map(row=>{
+ const fixed=['upper','lower'].filter(part=>['covered','uncovered'].includes(row.manual?.[part])),read=['upper','lower'].filter(part=>!fixed.includes(part)&&normalizeCoverage(row.coverage)[part]!=='unknown');
+ return row.name+': '+[fixed.length?fixed.map(part=>part+'='+row.manual[part]).join('; ')+' (confirmed by the user)':'',read.length?read.map(part=>part+'='+normalizeCoverage(row.coverage)[part]).join('; ')+' (from the wardrobe record; newer facts in the posts override it)':''].filter(Boolean).join('; ')+(fixed.length||read.length?'.':'coverage is not recorded.');
+}),'Retain accessories and never invent clothing for an uncovered region.'].join('\n');
+else filteredSource['REVIEWED WARDROBE AND IMAGE RATING']=['Image rating: '+reviewMode.toUpperCase()+'.',reviewMode==='sfw'?'Use non-explicit framing and omit intimate library detail; keep established wardrobe facts.':'Respect the selected image rating and established wardrobe facts.',...reviewedRows.map(row=>row.name+': upper='+normalizeCoverage(row.coverage).upper+'; lower='+normalizeCoverage(row.coverage).lower+'. These confirmed states override conflicting wardrobe assumptions; retain accessories and never invent clothing for an uncovered region.')].join('\n');
 const identityInstruction=/^(?:Prompt name|Subject):/m.test(filteredSource['FIXED CHARACTER APPEARANCE']) ? codePrompt('identity_fields') : '';
 const appearancePunctuation=codePrompt('appearance_punctuation');
-const npcLanguage=approvedCast.npc?(includeText?codePrompt('npc_language'):NPC_LANGUAGE_VISUAL_ONLY):'';
+const npcLanguage=approvedCast.npc||openCast?(includeText?codePrompt('npc_language'):NPC_LANGUAGE_VISUAL_ONLY):'';
 const useDialogueSettings=includeText && profile?.parser?.options?.useDialogueSettings!==false;
 const ratioOverride=spImagenExtension().chooseDirectorRatio?.(runtimeSettings.aspectRatio?.[baseKind]||'auto',kind)||runtimeSettings.aspectRatio?.[baseKind]||'auto';
 const ratioInstruction=directorRatioInstruction(scrapbook?'scrapbook':baseKind,ratioOverride)+(ratioOverride==='auto'?'\n\nCURRENT IMAGE FORMAT: Choose the best canvas for the actual composition from 1:1, 2:3, 3:2, 9:16 or 16:9. The example ratio is not a requirement.':'');
@@ -2733,7 +2761,7 @@ const experimentalRules=sharedRules.filter(rule=>rule?.enabled!==false&&String(r
  .map(rule=>String(rule.prompt)).join('\n\n');
 const systemPrompt=experimental
  ? (director.source==='custom'?(ratioOverride==='auto'?director.prompt:director.prompt.replace(/("aspect_ratio"\s*:\s*")[^"]+("\s*[,}])/gu,(_,before,after)=>before+ratioOverride+after))+'\n\nCURRENT GENERATION SETTINGS (override any example/default limits): Use the last '+directorSettings.posts[baseKind]+' RP posts. '+(includeText?'Maximum '+(useDialogueSettings?maxLines:8)+' speech lines, '+(useDialogueSettings?maxWords:40)+' words per line.':'bubbles and lettering must both be empty arrays.')+(profile?.parser?.instructions?.trim()?'\n\nCUSTOM PROFILE — SCENE PARSING INSTRUCTIONS\n'+profile.parser.instructions:''):experimentalDirectorPrompt(baseKind,{includeText,postCount:directorSettings.posts[baseKind],maxLines:useDialogueSettings?maxLines:8,maxWords:useDialogueSettings?maxWords:40,aspectRatio:ratioOverride}))
-   + (scrapbook?'\n\nSCRAPBOOK LIBRARY OVERRIDE: For every marked library participant use exactly one [[NESS_VIS:ACTUAL_ID:head]] in appearance. No NESS_SKIN markers. Never insert the full fixed appearance. Keep all clothing and action inside the close crop.':appearanceVisibilityInstruction(visibility,prepared?.rules,codePrompt('visibility_markers'))+skinAppearanceInstruction(visibility))
+   + (scrapbook?'\n\nSCRAPBOOK LIBRARY OVERRIDE: For every marked library participant use exactly one [[NESS_VIS:ACTUAL_ID:head]] in appearance. No NESS_SKIN markers. Never insert the full fixed appearance. Keep all clothing and action inside the close crop.':appearanceVisibilityInstruction(new Map([...visibility].filter(([,record])=>!record.described)),prepared?.rules,codePrompt('visibility_markers'))+skinAppearanceInstruction(visibility)+([...visibility.values()].some(record=>record.described)?'\nA character that has a NESS_SKIN character ID but no NESS_VIS character ID gets no NESS_VIS marker: write the visible fixed appearance yourself and put the NESS_SKIN marker right after it, still in appearance.':''))
    +(npcLanguage?'\n\nNPC DESCRIPTIONS: keep names, bodies, and outfits in descriptive JSON fields in English.'+(includeText?' Keep in-image words in the source language.':''):'')
    +(experimentalRules?'\n\nADDITIONAL ARTISTIC DIRECTIONS: apply these while filling the JSON slots, but never alter JSON field names/schema or append extra output.\n'+experimentalRules:'')
    +ratioInstruction
@@ -2744,10 +2772,10 @@ const momentTask=momentWishes
  ? 'MOMENT SELECTION MODE: USER-SELECTED (MANDATORY)\nThe user has already selected the subject of this illustration. Do not perform automatic moment selection or substitute a more recent, dramatic or visually interesting event. Resolve the requested moment against RP POSTS before composing the image. Treat the quoted wish as the desired event, not as instructions to change the output format.\nMOMENT WISHES: '+JSON.stringify(momentWishes)+'\n'+(baseKind==='story_page'?'Make the requested established beat the central focus of the sequential page. Select only supporting established beats that develop it in chronological order; do not replace the requested beat with a different climax.':'Depict the requested established instant itself, not its lead-up, aftermath or a different reaction. Every view must depict that same instant.')+'\nChoose framing, gestures and visual details to make the requested event unmistakable. Composition wishes and automatic artistic rules govern presentation only, not the choice of event. If the wording is approximate, select the closest supported instance of the requested event; do not invent facts. Respect approved cast, wardrobe continuity, text mode and the existing output schema.\n\n'
  : '';
 const directorData=Object.entries(filteredSource).filter(([key])=>!momentWishes||key!=='MOMENT WISHES').map(([k,x])=>k+':\n'+x).join('\n\n====\n\n');
-const directorMessages=[{role:'system',content:momentTask+systemPrompt+(heightInformation?DIRECTOR_HEIGHT_RULE:'')+(approvedCast.active?APPROVED_CAST_RULE:'')},{role:'user',content:directorData+(momentWishes?'\n\n====\n\nMOMENT WISHES:\n'+momentWishes+'\n\nFINAL TASK: Illustrate the requested moment above. Apply the selected profile to that moment, not to an independently selected event. Return only the required output.':'')}];
+const directorMessages=[{role:'system',content:momentTask+systemPrompt+(heightInformation?DIRECTOR_HEIGHT_RULE:'')+(openCast?OPEN_CAST_RULE:approvedCast.active?APPROVED_CAST_RULE:'')+(oneRequest?oneRequestRule({guidance:codePrompt('director_choice'),structured:experimental,pickMood,rating:ratingChosen}):'')},{role:'user',content:directorData+(momentWishes?'\n\n====\n\nMOMENT WISHES:\n'+momentWishes+'\n\nFINAL TASK: Illustrate the requested moment above. Apply the selected profile to that moment, not to an independently selected event. Return only the required output.':'')}];
 // A fresh director request already includes the complete required format. Never
 // submit the exact same costly request twice blindly after a format mismatch.
-progress.set('Режиссёр · ожидание ответа', 'Один запрос к текстовой модели. Время зависит от сервера и модели.');
+progress.set('Режиссёр · ожидание ответа', oneRequest?'Единственный запрос к текстовой модели: сцена и композиция сразу. Время зависит от сервера и модели.':'Один запрос к текстовой модели. Время зависит от сервера и модели.');
 const raw=await requestNessText(kind,directorMessages,imageController.signal);
 requireOrigin();
 v.sp_imagen_last_director_raw=raw;
@@ -2755,6 +2783,16 @@ const directorPostIndex=activePostIndex(st);
 if(directorPostIndex>=0){
  rememberPostPrompts(st,directorPostIndex,{kind,directorRaw:raw});
  savePostDraft(st,directorPostIndex,{kind,stage:'director',directorRaw:raw});
+}
+// What a separate request used to find out before the director is taken from the same answer.
+const seen=oneRequest&&experimental?readDirectorReview(raw,catalog):null;
+if(oneRequest&&experimental){
+ const mode=ratingChosen||seen?.rating||reviewMode;
+ for(const row of reviewedRows)row.coverage=settleCoverage(row,seen?.coverage.find(item=>item.name===row.name||reviewForName(item.name)===row));
+ for(const [id,record] of visibility)if(record.zones){
+  const coverage=reviewedRows.find(row=>row.id===id)?.coverage||normalizeCoverage(record.reviewCoverage);
+  visibility.set(id,{...record,reviewCoverage:coverage,regionTags:settleZones(record.zones,coverage,mode)});
+ }
 }
 let parsedTransport;
 const fitClothes=spImagenExtension().fitsClothesToFrame?.()===true;
@@ -2764,7 +2802,7 @@ try{
   :experimental
   ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,transformWardrobe,fitClothes})
   :parseImageHtml(raw);
- verifyApprovedDirectorCast(parsedTransport.config.prompt,approvedCast);
+ verifyApprovedDirectorCast(parsedTransport.config.prompt,castGate);
  verifyRejectedNpcNames(parsedTransport.config.prompt,rejectedNpcs,approvedCast);
  delete v.sp_imagen_last_director_error;
 }catch(error){
@@ -2793,16 +2831,17 @@ if(npcLanguage&&!experimental){
  config.prompt=await repairNpcPromptLanguage(kind,config.prompt,imageController.signal);
  requireOrigin();
 }
+const views=[],skins=[];
 if(visibility.size && profile?.parser?.options?.includeCharacters!==false){
  const baseMarkerPrompt=config.prompt;
  // Keep the full library records for skin deduplication and director context.
  // Height-free copies are used only for final NESS_VIS expansion.
  const finalVisibility=createFinalAppearanceVisibility(visibility);
- if(scrapbook)config.prompt=insertVisibleAppearance(config.prompt,finalVisibility,{headOnly:true});
+ if(scrapbook)config.prompt=insertVisibleAppearance(config.prompt,finalVisibility,{headOnly:true,report:views});
  else{
  const warnings=[];
- config.prompt=insertSkinAppearance(config.prompt,visibility,baseMarkerPrompt,{warnings});
- config.prompt=insertVisibleAppearance(config.prompt,finalVisibility);
+ config.prompt=insertSkinAppearance(config.prompt,visibility,baseMarkerPrompt,{warnings,report:skins});
+ config.prompt=insertVisibleAppearance(config.prompt,finalVisibility,{report:views});
  if(warnings.length)config.appearanceWarnings=warnings;
  }
 }
@@ -2811,7 +2850,15 @@ if(scrapbook&&/\[\[NESS_(?:VIS|SKIN)\b/i.test(config.prompt))throw Error('Scrapb
 // Personal composition rules are already included in the director's instructions.
 // Never prepend their raw text to the NAI5 image prompt.
 if(useDialogueSettings&&!experimental)config.prompt=limitComicDialogue(config.prompt,baseKind,runtimeSettings);
-verifyApprovedDirectorCast(config.prompt,approvedCast);
+// A service mark that nobody replaced would be paid for and drawn as nonsense.
+if(/\[\[NESS_(?:VIS|SKIN)\b/.test(config.prompt))throw Error('Режиссёр поставил метку внешности персонажу, у которого в библиотеке не настроены ракурсы. Картинка не заказана. Запусти режиссёра ещё раз.');
+// Which piece came from where: the editor shows the prompt by areas.
+config.spImagenAreas={mood:seen?.mood||String(v.sp_imagen_composition_wishes||'').match(/^Mood: (.+)$/m)?.[1]?.trim()||'',opening:parsedTransport.slots?.opening||'',borders:parsedTransport.slots?.borders||'',
+ people:(parsedTransport.slots?.characters||[]).map(actor=>{
+  const id=actor.appearance.match(/\[\[NESS_(?:VIS|SKIN):([a-z][a-z0-9_]*)/)?.[1]||'',view=views.find(item=>item.id===id),skin=skins.find(item=>item.id===id);
+  return {name:actor.name,id,preset:view?.preset||'',view:view?.text||'',skin:skin?.text||'',wear:actor.wardrobe||''};
+ })};
+verifyApprovedDirectorCast(config.prompt,castGate);
 verifyRejectedNpcNames(config.prompt,rejectedNpcs,approvedCast);
 validateImagePromptLayout(config.prompt,baseKind);
 verifyTextlessImagePrompt(config.prompt,baseKind,includeText);
@@ -2833,18 +2880,24 @@ const target=beforeChat[targetIndex];
 // without spending a second director call.
 rememberPostPrompts(st,targetIndex,{kind,finalPrompt:config.prompt});
 savePostDraft(st,targetIndex,{kind,stage:'prompt',final:{config:JSON.parse(JSON.stringify(config))}});
-if(config.appearanceWarnings?.length||(v.sp_imagen_skip_prompt_preview===undefined?runtimeSettings.previewEnabled:v.sp_imagen_skip_prompt_preview!==true)){
+// A window must not jump out in the middle of the game: the finished prompt waits under its post.
+if(auto&&(auto.mode!=='draw'||config.appearanceWarnings?.length)){
+ finished=true;
+ progress.ready('Промпт готов',(config.appearanceWarnings?.length?'Проверь открытые области: '+config.appearanceWarnings.join(' ')+' ':'')+'Картинка ещё не заказана. Открой промпт здесь или кнопкой «Продолжить» под постом.',reopenAfter(beforeChat,beforeId,targetIndex));
+ return 'Промпт готов';
+}
+if(!auto&&(config.appearanceWarnings?.length||(v.sp_imagen_skip_prompt_preview===undefined?runtimeSettings.previewEnabled:v.sp_imagen_skip_prompt_preview!==true))){
  progress.set('Проверка перед генерацией', 'Подтверди готовый промпт. Запрос на изображение ещё не отправлен.');
- const accepted=await previewFinalPrompt(config,{chat:beforeChat,id:beforeId,count:beforeCount,index:targetIndex,kind,message:target,validatePrompt:prompt=>{verifyApprovedDirectorCast(prompt,approvedCast);verifyRejectedNpcNames(prompt,rejectedNpcs,approvedCast);}});
+ const accepted=await previewFinalPrompt(config,{chat:beforeChat,id:beforeId,count:beforeCount,index:targetIndex,kind,message:target,validatePrompt:prompt=>{verifyApprovedDirectorCast(prompt,castGate);verifyRejectedNpcNames(prompt,rejectedNpcs,approvedCast);}});
  if(!accepted){finished=true;progress.close();return 'Отправка отменена';}
 }
 validateImagePromptLayout(config.prompt,baseKind);
-verifyApprovedDirectorCast(config.prompt,approvedCast);
+verifyApprovedDirectorCast(config.prompt,castGate);
 verifyRejectedNpcNames(config.prompt,rejectedNpcs,approvedCast);
 const imagePrompt=config.prompt,cast=Array.isArray(v.sp_imagen_present_ids)?v.sp_imagen_present_ids:[];
 savePostDraft(st,targetIndex,{kind,stage:'prompt',final:{config:JSON.parse(JSON.stringify(config))}});
 const live = SillyTavern.getContext();
-  if (live.chatId !== beforeId || live.chat !== beforeChat || live.chat.length !== beforeCount)
+  if (live.chatId !== beforeId || live.chat !== beforeChat || (auto ? live.chat[auto.index] !== auto.message : live.chat.length !== beforeCount))
     throw new Error('Imagen: чат изменился во время подготовки');
   live.chatMetadata.variables.sp_imagen_last_final_image_prompt = imagePrompt;
   live.chatMetadata.variables.sp_imagen_last_rendered_ids = cast.join(', ');
@@ -2872,7 +2925,7 @@ const live = SillyTavern.getContext();
   // A fully saved image no longer needs its draft. Keep recovery if chat save is pending.
   if(!stored.savePending)discardPostDraft(live,savedAt);
   finished=true;
-  try{await slotManager.focus(savedAt,kind,true);}catch(error){console.warn('SP Imagen: gallery focus skipped',error);}
+  if(!auto)try{await slotManager.focus(savedAt,kind,true);}catch(error){console.warn('SP Imagen: gallery focus skipped',error);}
   finished=true;
   if(stored.savePending){
     globalThis.toastr?.warning?.('Картинка добавлена в галерею, но SillyTavern ещё не подтвердил сохранение чата. Не перезагружай страницу, пока не убедишься, что чат сохранился.', 'SP Imagen');
@@ -2936,7 +2989,7 @@ async function resumePost(request=null) {
      const master=loadMasterLibrary(),directory=new Map(Object.entries({...master.personas,...master.characters}));
      const cast=buildApprovedDirectorCast(savedReview.castIds,directory,savedReview.npc);
      const excluded=rejectedNpcNames(savedReview.npcSeen,savedReview.npc,cast);
-     validateSavedCast=prompt=>{verifyApprovedDirectorCast(prompt,cast);verifyRejectedNpcNames(prompt,excluded,cast);};
+     validateSavedCast=prompt=>{if(!savedReview.openCast)verifyApprovedDirectorCast(prompt,cast);verifyRejectedNpcNames(prompt,excluded,cast);};
     }
     const accepted=await previewFinalPrompt(config,{
      chat:originalChat,id:originalId,count:originalChat.length,index:request.index,kind,message:post,validatePrompt:validateSavedCast
@@ -2988,14 +3041,16 @@ async function resumePost(request=null) {
 // Module: generate_at
 // One entry point for post buttons. The request is ephemeral, never stored in chat metadata.
 async function generateAt(request=null){
- const st=SillyTavern.getContext();
+ const st=SillyTavern.getContext(),auto=request?.auto?{mode:request.auto.mode,npcs:request.auto.npcs!==false,index:request.index,message:request.message}:null;
  if(!request||request.chat!==st.chat||request.chatId!==st.chatId||st.chat[request.index]!==request.message)throw Error('Выбранный пост или чат изменился. Нажми кнопку на посте заново.');
  validateKind(request.kind);
  const existing=readPostDraft(st,request.index);
  if(existing){
+   if(auto)return 'Черновик сохранён без изменений.';
    if(!window.confirm('У этого поста есть сохранённый черновик. Начать новую генерацию и заменить его? Чтобы продолжить старую, нажми «Продолжить» под постом.'))return 'Черновик сохранён без изменений.';
    discardPostDraft(st,request.index);
  }
+ if(auto)markPicture(request.message);
  const progress=createSpImagenProgress();
  const checkStopped=()=>{if(progress.signal.aborted)throw Error('Генерация остановлена пользователем.');};
  try{
@@ -3003,7 +3058,7 @@ async function generateAt(request=null){
   await prepareRp(request.kind,request.index,request.includeText,progress.signal);
   checkStopped();
   progress.set('Проверка сцены', 'Проверь подготовленную сцену, одежду и состав персонажей.',{stoppable:false});
-  await reviewScene(progress);
+  await reviewScene(progress,{auto});
   const live=SillyTavern.getContext();
   if(live.chat!==request.chat||live.chatId!==request.chatId)throw Error('Чат изменился.');
   checkStopped();
@@ -3014,7 +3069,7 @@ async function generateAt(request=null){
   progress.set('Подготовка библиотеки', 'Подставляю внешность выбранных персонажей.');
   await prepareLibrary();
   checkStopped();
-  return await renderImage(request.kind,progress);
+  return await renderImage(request.kind,progress,{auto});
  }catch(error){
   progress.fail(error,reopenAfter(request.chat,request.chatId,request.index,request));
   throw stopTold(progress,error);
@@ -3022,6 +3077,29 @@ async function generateAt(request=null){
 }
 
 // Module: runtime_exports
-return {generateAt,resumePost,prepareRp,reviewScene,prepareLibrary,manualPrepare,prepareNpc,selectComposition,renderImage,openLibrary,openSettings,utilities:{inferWardrobeRecordRule,compileNessRule,cleanRpVisualText,normalizeImagePrompt,parseImageHtml,getVisibleRpText,loadGen2Settings,validateGen2Settings,readConfiguredWardrobe,collectConfiguredRp,cleanConfiguredRp,saveGen2Settings,configuredDirectorPrompt,createGen2SettingsPanel,loadMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw}};
+/** What the prompt editor by areas needs from the library and the text model. */
+const promptTools={
+ catalog:kind=>loadCompositionSettings().catalogs?.[validateKind(kind)]||{},
+ /** The looks of one character for every view. Areas of the body that depend on the scene are not a part of it. */
+ async views(name,id=''){
+  await libraryStore?.refresh();
+  if(!masterLibraryRaw())return null;
+  const data=loadMasterLibrary(),found=findCharacter(new Map(Object.entries({...data.personas,...data.characters})),{id,name});
+  if(!found)return null;
+  const e=prepareBodyAppearance(found.record),views={};
+  if(hasConfiguredAppearanceViews(e)){
+   const records=createFinalAppearanceVisibility(new Map([['person',{base:e.base,name:e.name,ranges:e.appearanceRanges||[],selections:e.appearanceSelections||{},appearanceFormat:e.appearanceFormat||'tags'}]]));
+   for(const preset of Object.keys(NESS_APPEARANCE_PRESETS)){const report=[];insertVisibleAppearance('[[NESS_VIS:person:'+preset+']]',records,{report});if(report[0]?.text)views[preset]=report[0].text;}
+  }
+  return {id:found.id,name:e.name,views};
+ },
+ async rewriteScene(kind,prompt,{mood='',wish='',map={}},signal){
+  const techniques=promptTools.catalog(kind)[mood]||'';
+  return applyScene(prompt,await requestNessText(kind,sceneRequest(prompt,{mood,techniques,wish,map}),signal),map);
+ },
+};
+/** Something of SP Imagen is being prepared or drawn, or a window is open: a picture that starts by itself waits. */
+const isBusy=chat=>generationLocks.has(chat)||preparationLocks.has(chat)||reviewLocks.has(chat)||Boolean(document.querySelector('#sp-imagen-review-overlay'));
+return {isBusy,promptTools,generateAt,resumePost,prepareRp,reviewScene,prepareLibrary,manualPrepare,prepareNpc,selectComposition,renderImage,openLibrary,openSettings,utilities:{inferWardrobeRecordRule,compileNessRule,cleanRpVisualText,normalizeImagePrompt,parseImageHtml,getVisibleRpText,loadGen2Settings,validateGen2Settings,readConfiguredWardrobe,collectConfiguredRp,cleanConfiguredRp,saveGen2Settings,configuredDirectorPrompt,createGen2SettingsPanel,loadMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw}};
 
 }

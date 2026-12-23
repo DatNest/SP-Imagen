@@ -12,6 +12,8 @@ import { applyEntryImport } from './library-entry-transfer.js';
 import { findCharacter, buildCharacterDirectory, normalizeCharacterName } from './character-identity.js';
 import { versionEntries } from './library-versions.js';
 import { CODE_PROMPT_LABELS, CODE_PROMPT_DEFAULTS, resolveCodePrompt, userCodePrompts } from './code-prompts.js';
+import { normalizeQuickMode, describeAuto } from './quick-mode.js';
+import { createAutoDraw } from './auto-draw.js';
 import { mountViewportOverlay } from './viewport-overlay.js';
 import { liftOverInput, windowsChanged } from './dialog-shell.js';
 import { applyNessTheme, loadNessTheme, activeNessThemeForEditor } from './theme-runtime.js';
@@ -194,6 +196,7 @@ function settings() {
     value.codePrompts ??= {};
     value.customProfiles ??= [];
     value.activeProfiles ??= {};
+    value.quick = normalizeQuickMode(value.quick);
     ensureCloset(value);
     const migrated=migrateLegacyProfiles(value);
     const promoted=promoteBuiltInProfiles(value);
@@ -1965,6 +1968,87 @@ function setCleanPostFiles(on){
     // From this moment the pictures of the open chat are remembered.
     mediaSlots?.refresh?.();
 }
+/** One line for the menu: what is switched on. */
+function quickSummary(){
+    const {oneRequest,auto}=settings().quick;
+    const own=auto.mode==='off'?'':auto.mode==='draw'?'рисует сам после ответа':'готовит промпт сам после ответа';
+    return own?own[0].toUpperCase()+own.slice(1):oneRequest?'Один запрос на картинку':'Один запрос и картинка сразу после ответа';
+}
+/** Saved at once, like every switch in the menu. */
+function openQuickMode(){
+    const {dialog}=shell('SP Imagen · Быстрый режим','spi-connection-window spi-quick',{back:true});
+    const change=edit=>{edit(settings().quick);settings();saveSettings();refresh();};
+    const part=(title,text)=>{const node=document.createElement('section');node.className='spq-part';const h=document.createElement('h3');h.textContent=title;const p=document.createElement('p');p.textContent=text;node.append(h,p);dialog.append(node);return node;};
+
+    const one=part('Один запрос на картинку','Обычно композицию подбирает отдельный запрос, а сцену пишет режиссёр вторым. Здесь режиссёр делает и то и другое сразу. Внешность, одежду и сборку промпта по-прежнему делает код.');
+    const track=document.createElement('div');track.className='spq-track';track.setAttribute('aria-hidden','true');
+    for(const [name,cls] of [['Композиция','spq-text'],['Сцена','spq-text'],['Картинка','spq-picture']]){const chip=document.createElement('span');chip.className=cls;chip.textContent=name;track.append(chip);}
+    const count=document.createElement('p');count.className='spq-count';count.setAttribute('role','status');
+    one.append(track,count);
+    const single=input('','checkbox');formField(one,'Один запрос и для кнопки ✧',single,'Окно «Подготовка» откроется без ожидания, композицию режиссёр выберет вместе со сценой. SFW или NSFW и открытые области он тоже определит сам, если не выбрать их в окне.');
+    single.addEventListener('change',()=>change(quick=>{quick.oneRequest=single.checked;}));
+
+    const after=part('Сразу после ответа','Картинка начинается сама, как только модель дописала ответ. Окна не открываются, писать дальше можно не дожидаясь. Здесь всегда один запрос к текстовой модели.');
+    const mode=select({off:'Выключено',ask:'Готовить промпт',draw:'Рисовать сразу'},'off');
+    const cards=choiceCards(mode,[
+        {value:'off',title:'Выключено',text:'Только по кнопке ✧ под постом',glyph:'hide'},
+        {value:'ask',title:'Готовить промпт',text:'Промпт ждёт под постом, картинка по твоей кнопке',glyph:'director'},
+        {value:'draw',title:'Рисовать сразу',text:'Картинка сама появляется в посте',glyph:'frame'},
+    ],'Что делать после ответа');
+    const price=document.createElement('p');price.className='spq-price';price.setAttribute('role','status');
+    const grid=document.createElement('div');grid.className='spi-form-grid spq-grid';
+    after.append(cards.root,price,grid);
+    mode.addEventListener('change',()=>change(quick=>{quick.auto.mode=mode.value;}));
+    const when=formField(grid,'Когда начинать',select({every:'По счёту ответов',word:'По словам в ответе'},'every'));
+    when.addEventListener('change',()=>change(quick=>{quick.auto.when=when.value;}));
+    const every=input('1','number');every.min='1';every.step='1';every.inputMode='numeric';
+    formField(grid,'Через сколько ответов',every,'1 означает после каждого. Счёт идёт от прошлой автоматической картинки этого чата.');
+    every.addEventListener('change',()=>change(quick=>{quick.auto.every=Number(every.value);}));
+    const words=document.createElement('textarea');words.rows=2;words.placeholder='обнял, фото, дракон';
+    formField(grid,'Слова через запятую',words,'Хватит любого из них. Часть слова тоже подходит: «обня» найдёт и «обнял», и «обняла».');
+    words.addEventListener('input',()=>change(quick=>{quick.auto.words=words.value;}));
+    const formats=generationFormats(settings(),{visibleOnly:true});
+    const kind=formField(grid,'Профиль картинки',select(Object.fromEntries(formats.map(item=>[item.id,item.name])),''));
+    kind.closest('.spi-field')?.classList.add('spq-wide');
+    kind.addEventListener('change',()=>change(quick=>{quick.auto.kind=kind.value;}));
+    const swipes=input('','checkbox');formField(grid,'И на новых свайпах',swipes,'Каждый новый вариант ответа получит свою картинку.');
+    swipes.addEventListener('change',()=>change(quick=>{quick.auto.swipes=swipes.checked;}));
+    const npcs=input('','checkbox');formField(grid,'Разрешить NPC',npcs,'Люди, которых нет в библиотеке, попадут в кадр, если по постам они там. Если выключить, в кадре будут только герои библиотеки, чьё имя есть в постах, а ответ с кем-то ещё отклонится.');
+    npcs.addEventListener('change',()=>change(quick=>{quick.auto.npcs=npcs.checked;}));
+    const row=control=>control.closest('.spi-field');
+    function refresh(){
+        const {oneRequest,auto}=settings().quick;
+        single.checked=oneRequest;track.dataset.one=String(oneRequest);
+        count.textContent=oneRequest?'Кнопка ✧: 1 запрос к текстовой модели и 1 картинка':'Кнопка ✧: 2 запроса к текстовой модели и 1 картинка';
+        mode.value=auto.mode;cards.sync();price.textContent=describeAuto(auto);
+        grid.hidden=auto.mode==='off';when.value=auto.when;
+        if(document.activeElement!==every)every.value=String(auto.every);
+        if(document.activeElement!==words)words.value=auto.words;
+        row(every).hidden=auto.when!=='every';row(words).hidden=auto.when!=='word';
+        const line=document.querySelector('[data-spi-action="quick"] .spi-hub-copy small');if(line)line.textContent=quickSummary();
+        kind.value=autoKind();swipes.checked=auto.swipes;npcs.checked=auto.npcs;
+    }
+    every.addEventListener('blur',refresh);
+    refresh();
+}
+/** The chosen profile, or the first visible one when it was deleted or hidden. */
+function autoKind(){
+    const formats=generationFormats(settings(),{visibleOnly:true}),chosen=settings().quick.auto.kind;
+    return formats.some(item=>item.id===chosen)?chosen:formats[0]?.id||'';
+}
+const autoDraw=createAutoDraw({
+    settings:()=>settings().quick.auto,getContext:context,
+    isTyping:()=>Boolean(document.body.dataset.generating||document.body.dataset.swiping),
+    isBusy:async chat=>(await getRuntime()).isBusy(chat),
+    isStory:async message=>Boolean((await getRuntime()).utilities.getVisibleRpText(message)),
+    draw:async request=>{
+        const kind=autoKind();
+        if(!kind)throw Error('Нет ни одного видимого профиля картинки. Включи его в «Профилях».');
+        return await (await getRuntime()).generateAt({...request,kind,includeText:true});
+    },
+    // The progress card has already told what went wrong.
+    onError:error=>console.warn('[SP Imagen] picture after a reply:',error),
+});
 function addPictureFilesSwitch(body){
     const section=hubMenuGroup(body,'Картинки');
     const toggle=input('','checkbox');toggle.checked=settings().cleanPostFiles===true;
@@ -2048,6 +2132,7 @@ function decorateHub(body,page,openChild){
 }
 
 const HUB_ICONS = Object.freeze({
+    quick:'<path d="M13.5 2.5 5 13.5h6l-1.500 8L18.500 10h-6z"/>',
     wardrobe: '<path d="M10 5.2a2.2 2.2 0 1 1 3.3 1.9c-.9.5-1.3 1-1.3 1.9v.8"/><path d="M12 9.8 2.6 17c-.8.7-.4 2 .7 2h17.4c1.1 0 1.5-1.3.7-2z"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="8"/>',
     styles: '<path d="M19.500 3.500c-4 1.700-8.200 5.300-10 9l2.500 2.500c3.700-1.800 6.800-6.700 7.500-11.500z"/><path d="M8.300 13.600c-2.400 0-3.300 1.600-3.500 3.200-.1 1.200-.7 2.200-1.800 2.900 4 1.200 8.200.2 8.200-3.400"/>',
@@ -2135,6 +2220,7 @@ function openHub(page = 'home') {
             const tools=hubMenuGroup(body,'Настройки студии');
             hubMenuAction(tools,{id:'generation',title:'Сцена · что читать',description:'Сколько постов читать, откуда одежда и реплики',icon:'generation'},()=>void openRuntimeChild(()=>getRuntime().then(api=>api.openSettings())));
             hubMenuAction(tools,{id:'text-api',title:'Режиссёр · текстовая модель',description:'Подключение режиссёра',icon:'text'},()=>void openTextApiSettings({back:true}));
+            hubMenuAction(tools,{id:'quick',title:'Быстрый режим',description:quickSummary(),icon:'quick'},()=>openQuickMode());
             hubMenuAction(tools,{id:'novelai',title:'Художник · кто рисует',description:'Художник и стили',icon:'novelai'},()=>void openNovelAISettings({back:true}));
             hubMenuAction(tools,{id:'connect',title:'Подключить телефон',description:'Кошка-телефон и Ness Fork',icon:'phone'},()=>render('connect'));
             addPictureFilesSwitch(body);
@@ -2644,6 +2730,8 @@ const extensionApi = {
     generateImage,
     snapshotGenerationConfig,
     fitsClothesToFrame: () => fitsClothesToFrame(settings()),
+    oneRequest: () => settings().quick.oneRequest,
+    promptTools: async () => (await getRuntime()).promptTools,
     chooseDirectorRatio: (legacy,kind)=>chooseGenerationRatio(settings(),kind,legacy,{advance:true}),
     listImageStyles,
     saveImageStyle,
@@ -2684,6 +2772,12 @@ globalThis[BRIDGE_KEY]=createPhoneConnect({
 eventSource.on(event_types.APP_READY, initialize);
 // Recomputed right before a request too: the persona or the library may have changed since.
 if(event_types.GENERATION_AFTER_COMMANDS)eventSource.on(event_types.GENERATION_AFTER_COMMANDS,(type,_options,dryRun)=>{if(initialized&&!dryRun)refreshClosetNote(String(type||'normal'));});
+// A picture right after a reply, see «Быстрый режим». Nothing happens while it is switched off.
+if(event_types.GENERATION_STARTED)eventSource.on(event_types.GENERATION_STARTED,(type,_options,dryRun)=>autoDraw.started(type,dryRun));
+if(event_types.GENERATION_STOPPED)eventSource.on(event_types.GENERATION_STOPPED,()=>autoDraw.halted());
+if(event_types.CHARACTER_MESSAGE_RENDERED)eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED,(index,type)=>{if(initialized)autoDraw.replied(index,type);});
+for(const name of ['MESSAGE_UPDATED','MESSAGE_EDITED'])if(event_types[name])eventSource.on(event_types[name],index=>autoDraw.edited(index));
+if(event_types.CHAT_CHANGED)eventSource.on(event_types.CHAT_CHANGED,()=>autoDraw.forget());
 if(event_types.PERSONA_CHANGED)eventSource.on(event_types.PERSONA_CHANGED,()=>followClothes());
 if(event_types.MESSAGE_DELETED)eventSource.on(event_types.MESSAGE_DELETED,()=>followClothes({deleted:true}));
 for(const name of ['GENERATION_ENDED','GENERATION_STOPPED'])if(event_types[name])eventSource.on(event_types[name],repaintAfterReply);

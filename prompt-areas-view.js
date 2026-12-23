@@ -1,0 +1,222 @@
+// The prompt editor by areas. It lives above an ordinary text field and that field stays the truth:
+// drafts, checks and sending go on reading it as before.
+import { splitPrompt, scenePieces, personPieces, cutPiece, replacePiece, removePerson, mentions, viewLabel } from './prompt-areas.js';
+
+const HUES = ['#d9688c', '#4f94d8', '#d08a2e', '#8f74dc', '#3f9f7c', '#b4688f'];
+const SCENE = '#5b9c57', PRINTED = '#8b8b93';
+const SUBJECT = { girl: 'девушка', boy: 'парень', cat: 'кошка', dog: 'собака', other: 'персонаж' };
+const KIND = {
+    opening: ['кадр', 'Общий вид кадра. Написал режиссёр.'], scene: ['фон и композиция', 'Место, свет и композиция. Написал режиссёр.'],
+    borders: ['рамки', 'Рамки панелей. Собрал код.'], bubble: ['реплика', 'Облачко с репликой. Собрал код, те же слова стоят в «Надписях».'], lettering: ['надпись', 'Надпись внутри картинки. Собрал код, те же слова стоят в «Надписях».'],
+    view: ['ракурс', 'Внешность из библиотеки'], skin: ['открытые области', 'Открытые области. Взяты из библиотеки.'], wear: ['одежда', 'Одежда на этой картинке.'],
+    extra: ['дописано', 'Это добавил режиссёр: одежда, поза или детали.'], action: ['действие', 'Поза и действия. Написал режиссёр.'], looks: ['внешность', 'Эту внешность написал режиссёр, в библиотеке её нет.'], whole: ['описание', 'Описание персонажа целиком. Для этой картинки не записано, что из него взято из библиотеки.'],
+};
+const CSS = `
+:host { display:block; min-width:0; color:inherit; font:14px/1.5 var(--st-font,system-ui,sans-serif); text-align:start;
+  --line:color-mix(in srgb,currentColor 24%,transparent); --soft:color-mix(in srgb,currentColor 8%,transparent); --ink:color-mix(in srgb,currentColor 78%,transparent); }
+:host([hidden]),[hidden] { display:none!important; }
+*,*::before,*::after { box-sizing:border-box; }
+.bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-block-end:10px; }
+.tabs { display:flex; gap:3px; padding:3px; border-radius:11px; background:var(--soft); }
+button { min-height:36px; margin:0; padding:6px 12px; border:1px solid var(--line); border-radius:9px; background:transparent; color:inherit; font:inherit; cursor:pointer;
+  transition:background-color .15s ease-out,scale .15s ease-out; }
+.tabs button { border-color:transparent; border-radius:8px; }
+.tabs button[aria-pressed=true] { background:color-mix(in srgb,currentColor 16%,transparent); font-weight:600; }
+.undo { margin-inline-start:auto; }
+button:active:not(:disabled) { scale:.96; }
+button:disabled { opacity:.55; cursor:default; }
+button.main { background:color-mix(in srgb,currentColor 14%,transparent); font-weight:600; }
+@media(hover:hover) { button:hover:not(:disabled) { background:var(--soft); } .piece:hover { background:color-mix(in srgb,var(--hue) 38%,transparent); } }
+:is(button,select,input,textarea,.piece):focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.area { margin-block-end:10px; padding:10px 12px 12px; border-radius:14px; background:color-mix(in srgb,var(--hue) 11%,transparent); }
+.head { display:flex; align-items:center; gap:9px; min-height:36px; margin-block-end:6px; }
+.dot { flex:none; width:11px; height:11px; border-radius:50%; background:var(--hue); }
+.name { display:flex; flex:1; flex-wrap:wrap; align-items:baseline; gap:0 9px; min-width:0; }
+.head strong { font-weight:650; overflow-wrap:anywhere; }
+.head small { color:var(--ink); font-size:13px; }
+.head button { flex:none; max-width:55%; }
+.text { margin:0; padding-inline-end:5px; font-size:14px; line-height:1.95; white-space:pre-wrap; overflow-wrap:anywhere; }
+.plain { color:var(--ink); }
+.piece { padding:2px 5px; border-radius:7px; background:color-mix(in srgb,var(--hue) 24%,transparent); -webkit-box-decoration-break:clone; box-decoration-break:clone; cursor:pointer; transition:background-color .15s ease-out; }
+.piece[aria-expanded=true] { background:color-mix(in srgb,var(--hue) 44%,transparent); }
+.piece b { margin-inline-end:6px; color:var(--ink); font-size:12px; font-weight:600; }
+mark { padding:0 1px; border-bottom:2px dashed currentColor; background:transparent; color:inherit; font-weight:700; }
+.sheet { display:grid; gap:9px; margin-block-start:11px; padding:11px; border:1px solid var(--line); border-radius:11px; }
+.sheet p { margin:0; }
+.sheet label { display:grid; gap:5px; font-weight:600; }
+.row { display:flex; flex-wrap:wrap; gap:8px; }
+textarea,select,input { width:100%; min-width:0; min-height:40px; margin:0; padding:8px 10px; border:1px solid var(--line); border-radius:9px; background:var(--field,var(--ness-input,var(--SmartThemeBlurTintColor,Canvas))); color:var(--ness-contrast-input,inherit); font:14px/1.5 var(--st-font,system-ui,sans-serif); }
+textarea { min-height:96px; resize:vertical; }
+option { background:var(--ness-input,var(--SmartThemeBlurTintColor,Canvas)); color:var(--ness-contrast-input,inherit); }
+.note { margin:0 0 10px; padding:9px 12px; border-radius:11px; background:var(--soft); }
+.note:empty { display:none; }
+@media(max-width:767px),(pointer:coarse) { button { min-height:44px; } textarea,select,input { font-size:16px; } .area { padding:9px 10px 11px; } }
+@media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none!important; } }
+`;
+
+/**
+ * `field`: the text field of the whole prompt. `map`: what the code remembers about its pieces, changed in place.
+ * `getTools()`: views from the library, the composition catalogue and the request that rewrites the scene.
+ * `isLocked()`: a picture is being drawn from this text. `shown`: the element that hides together with the field.
+ */
+export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools = async () => null, isLocked = () => false, shown = field, doc = document } = {}) {
+    const host = doc.createElement('div'), root = host.attachShadow({ mode: 'open' });
+    host.setAttribute('data-prompt-areas', '');
+    const el = (tag, cls = '', text = '', parent = null) => { const node = doc.createElement(tag); if (cls) node.className = cls; if (text) node.textContent = text; parent?.append(node); return node; };
+    const button = (text, parent, action, cls = '') => { const node = el('button', cls, text, parent); node.type = 'button'; node.addEventListener('click', action); return node; };
+    root.append(Object.assign(doc.createElement('style'), { textContent: CSS }));
+    const bar = el('div', 'bar', '', root), tabs = el('div', 'tabs', '', bar), note = el('p', 'note', '', root), list = el('div', '', '', root);
+    tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Как показывать промпт'); note.setAttribute('role', 'status');
+    const byParts = button('По частям', tabs, () => show(true)), whole = button('Весь текст', tabs, () => show(false));
+    const undo = button('↶ Вернуть', bar, () => { const last = history.pop(); if (last) { restoreMap(last.map); gone = last.gone; open = ''; write(last.text, false); } }, 'undo');
+    const history = [], library = new Map();
+    let gone = [], open = '', tools = null, request = null, closed = false, parts = true, focusOn = '';
+
+    // SillyTavern swipes and sends by keys: typing here is not for it. Escape still closes the window.
+    host.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
+    const copyMap = () => JSON.parse(JSON.stringify(map));
+    const restoreMap = saved => { for (const key of Object.keys(map)) delete map[key]; Object.assign(map, saved); };
+    const remember = () => { history.push({ text: field.value, map: copyMap(), gone: [...gone] }); };
+    function write(text, keep = true) {
+        if (keep && text !== field.value) remember();
+        field.value = text;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        draw();
+    }
+    const known = (person, people) => {
+        const twins = people.filter(item => item.name === person.name), saved = (map.people || []).filter(item => item.name === person.name);
+        return saved[twins.indexOf(person)] || null;
+    };
+
+    function sheet(area, build) { const node = el('div', 'sheet', '', area); build(node); return node; }
+    function pieceSheet(area, piece, words, person) {
+        sheet(area, node => {
+            const about = piece.kind === 'view' && viewLabel(piece.preset) ? 'Ракурс: ' + viewLabel(piece.preset) + '. Внешность из библиотеки.' : KIND[piece.kind][1];
+            el('p', '', about, node);
+            const views = person && library.get(person.name)?.views;
+            if (piece.kind === 'view' && views && Object.keys(views).length) {
+                const label = el('label', '', 'Другой ракурс', node), choice = el('select', '', '', label);
+                if (!views[piece.preset]) { const own = el('option', '', 'Как сейчас', choice); own.value = ''; }
+                for (const id of Object.keys(views)) { const option = el('option', '', viewLabel(id), choice); option.value = id; }
+                choice.value = views[piece.preset] ? piece.preset : '';
+                choice.addEventListener('change', () => { if (choice.value && !isLocked()) setView(person, piece, choice.value, views[choice.value]); });
+            }
+            const label = el('label', '', 'Текст этой части', node), area2 = el('textarea', '', '', label);
+            area2.value = words; area2.spellcheck = false;
+            const row = el('div', 'row', '', node);
+            button('Применить', row, () => { if (isLocked()) return; open = ''; write(replacePiece(field.value, piece.from, piece.to, area2.value)); }, 'main');
+            // Balloons and lettering are repeated in the printed list, so they are not cut one by one.
+            if (!['bubble', 'lettering', 'borders'].includes(piece.kind)) button(piece.kind === 'view' ? 'Убрать внешность' : 'Убрать эту часть', row, () => { if (isLocked()) return; open = ''; write(cutPiece(field.value, piece.from, piece.to)); });
+            button('Закрыть', row, () => { focusOn = open; open = ''; draw(); });
+        });
+    }
+    function setView(person, piece, preset, words) {
+        remember();
+        const saved = known(person, splitPrompt(field.value).people);
+        if (saved) Object.assign(saved, { preset, view: words });
+        else (map.people ||= []).push({ name: person.name, id: '', preset, view: words, skin: '', wear: '' });
+        write(replacePiece(field.value, piece.from, piece.to, words), false);
+    }
+    function sceneSheet(area) {
+        sheet(area, node => {
+            const catalog = tools?.catalog?.(kind) || {}, names = Object.keys(catalog);
+            const label = el('label', '', 'Композиция из библиотеки', node), choice = el('select', '', '', label);
+            const none = el('option', '', 'Не выбрана, только мои слова', choice); none.value = '';
+            for (const name of names) { const option = el('option', '', name + (name === map.mood ? ' · сейчас' : ''), choice); option.value = name; }
+            const wish = el('input', '', '', el('label', '', 'Или своими словами', node)); wish.type = 'text'; wish.placeholder = 'вид сверху, крупный план, контровой свет';
+            el('p', '', 'Один запрос к текстовой модели. Меняется только сцена: персонажи, одежда и реплики останутся слово в слово.', node);
+            const row = el('div', 'row', '', node), go = button('Переписать сцену', row, async () => {
+                if (request) { request.abort(Error('stopped')); return; }
+                if (isLocked()) return;
+                if (!choice.value && !wish.value.trim()) { note.textContent = 'Выбери композицию или напиши, что поменять.'; return; }
+                const before = field.value, mood = choice.value, own = request = new AbortController();
+                go.textContent = 'Остановить'; back.disabled = choice.disabled = wish.disabled = true; note.textContent = 'Режиссёр переписывает сцену…';
+                try {
+                    const next = await tools.rewriteScene(kind, before, { mood, wish: wish.value.trim(), map }, own.signal);
+                    if (closed || own.signal.aborted) return;
+                    if (field.value !== before || isLocked()) throw Error('Пока шёл запрос, промпт изменился. Новая сцена не вставлена.');
+                    remember(); open = ''; map.opening = ''; map.mood = mood;
+                    request = null; write(next, false);
+                    note.textContent = 'Сцена переписана. Прежнюю вернёт кнопка «Вернуть».';
+                } catch (error) {
+                    if (closed) return;
+                    note.textContent = own.signal.aborted ? 'Остановлено. Промпт не изменён.' : String(error?.message || error);
+                    go.textContent = 'Переписать сцену'; back.disabled = choice.disabled = wish.disabled = false;
+                } finally { if (request === own) request = null; }
+            }, 'main');
+            const back = button('Закрыть', row, () => { focusOn = 'scene'; open = ''; draw(); });
+            if (!tools?.rewriteScene) go.disabled = true;
+        });
+    }
+    /** Raw text of an area: every character of it is shown, the found pieces are tinted. */
+    function fill(area, from, to, pieces, id, person, marks = []) {
+        const text = field.value, body = el('p', 'text', '', area);
+        const put = (parent, start, end) => {
+            let at = start;
+            for (const mark of marks) if (mark.from >= start && mark.to <= end) { parent.append(text.slice(at, mark.from)); el('mark', '', text.slice(mark.from, mark.to), parent); at = mark.to; }
+            parent.append(text.slice(at, end));
+        };
+        let at = from, chosen = null;
+        for (const [i, piece] of pieces.entries()) {
+            if (piece.from > at) put(el('span', 'plain', '', body), at, piece.from);
+            const key = id + ':' + i, node = el('span', 'piece', '', body), label = piece.kind === 'view' && viewLabel(piece.preset) ? 'ракурс: ' + viewLabel(piece.preset).toLowerCase() : KIND[piece.kind][0];
+            node.setAttribute('role', 'button'); node.tabIndex = 0; node.setAttribute('aria-expanded', String(open === key)); node.dataset.key = key;
+            node.title = (piece.kind === 'view' && viewLabel(piece.preset) ? 'Ракурс: ' + viewLabel(piece.preset) : KIND[piece.kind][1]) + ' Нажми, чтобы изменить.';
+            el('b', '', label + (piece.panel ? ', панель ' + piece.panel : ''), node); put(node, piece.from, piece.to);
+            const toggle = () => { if (request) return; open = open === key ? '' : key; focusOn = key; draw(); };
+            node.addEventListener('click', () => { if (!String(root.getSelection?.() || doc.getSelection?.() || '')) toggle(); });
+            node.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(); } });
+            if (open === key) chosen = piece;
+            at = piece.to;
+        }
+        if (at < to) put(el('span', 'plain', '', body), at, to);
+        if (chosen) pieceSheet(area, chosen, text.slice(chosen.from, chosen.to), person);
+    }
+    function block(hue, title, detail) {
+        const area = el('section', 'area', '', list), head = el('div', 'head', '', area);
+        area.style.setProperty('--hue', hue); area.setAttribute('aria-label', title);
+        el('span', 'dot', '', head).setAttribute('aria-hidden', 'true'); const name = el('div', 'name', '', head); el('strong', '', title, name); if (detail) el('small', '', detail, name);
+        return { area, head };
+    }
+    function draw() {
+        if (closed) return;
+        undo.hidden = !history.length;
+        byParts.setAttribute('aria-pressed', String(parts)); whole.setAttribute('aria-pressed', String(!parts));
+        list.hidden = !parts; shown.hidden = parts; shown.style.display = parts ? 'none' : '';
+        if (!parts) return;
+        const text = field.value, { base, people, printed } = splitPrompt(text), present = people.map(person => person.name);
+        const left = gone.filter(name => !present.includes(name)).map(name => ({ name, found: mentions(text, name, present) })).filter(item => item.found.length);
+        const marks = left.flatMap(item => item.found).sort((a, b) => a.from - b.from).filter((mark, i, all) => !i || mark.from >= all[i - 1].to);
+        list.replaceChildren();
+        const scene = block(SCENE, 'Сцена', map.mood ? 'композиция: ' + map.mood : 'фон и композиция'), change = button('Другая композиция', scene.head, () => { if (request) return; open = open === 'scene' ? '' : 'scene'; focusOn = 'scene'; draw(); });
+        change.dataset.key = 'scene'; change.setAttribute('aria-expanded', String(open === 'scene'));
+        fill(scene.area, base.from, base.to, scenePieces(text, map), 's', null, marks);
+        if (left.length) el('p', 'note', 'В промпте ещё упоминается ' + left.map(item => item.name).join(', ') + '. Эти места подчёркнуты: нажми на часть текста и поправь её или выбери «Другая композиция».', scene.area).style.margin = '10px 0 0';
+        if (open === 'scene') sceneSheet(scene.area);
+        people.forEach((person, i) => {
+            const view = library.get(person.name), { area, head } = block(HUES[i % HUES.length], person.name || 'Без имени', SUBJECT[person.subject] + (view ? ', из библиотеки' : ''));
+            button('Убрать', head, () => { if (isLocked() || request) return; remember(); gone = [...gone, person.name]; open = '';
+                const saved = known(person, people); if (saved) map.people.splice(map.people.indexOf(saved), 1);
+                write(removePerson(field.value, i), false); note.textContent = person.name + ': персонаж убран, счёт людей в начале промпта исправлен.'; }).setAttribute('aria-label', 'Убрать из кадра: ' + person.name);
+            fill(area, person.from, person.to, personPieces(text, person, known(person, people) || {}, view?.views || {}), 'p' + i, person, marks);
+        });
+        if (printed) fill(block(PRINTED, 'Надписи', 'эти слова появятся на картинке').area, printed.from, printed.to, [], 't', null);
+        if (focusOn) { const target = [...list.querySelectorAll('[data-key]')].find(node => node.dataset.key === focusOn); focusOn = ''; target?.focus({ preventScroll: true }); }
+        void lookUp(people);
+    }
+    /** Views come from the library once per name; the areas are drawn again when something was found. */
+    async function lookUp(people) {
+        const names = [...new Set(people.map(person => person.name))].filter(name => name && !library.has(name));
+        if (!names.length || !tools?.views) return;
+        for (const name of names) library.set(name, null);
+        let found = false;
+        for (const name of names) try { const entry = await tools.views(name, (map.people || []).find(item => item.name === name)?.id); if (entry) { library.set(name, entry); found = true; } } catch (error) { console.warn('[SP Imagen] prompt areas:', error); }
+        // Never redraw under an open sheet: somebody may be typing there.
+        if (found && !open) draw();
+    }
+    function show(value) { if (request) return; parts = value; open = ''; note.textContent = ''; draw(); if (!value) field.focus({ preventScroll: true }); }
+    shown.before(host);
+    draw();
+    void Promise.resolve().then(getTools).then(value => { tools = value; if (!open) draw(); }).catch(error => console.warn('[SP Imagen] prompt areas:', error));
+    return { host, redraw: () => { if (parts && !open) draw(); }, showText: () => show(false), destroy() { closed = true; request?.abort(Error('closed')); host.remove(); } };
+}

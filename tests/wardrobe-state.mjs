@@ -77,7 +77,7 @@ test('Regional data still uses the established visibility replacement, never the
  const s=readFileSync(new URL('../runtime.js',import.meta.url),'utf8');
  assert.match(s,/regionTags:regional\.regions/);
  assert.match(s,/if\(regional\.legacy\[key\]\)lines\.push/);
- assert.match(s,/config\.prompt=insertSkinAppearance\(config\.prompt,visibility,baseMarkerPrompt,\{warnings\}\)/);
+ assert.match(s,/config\.prompt=insertSkinAppearance\(config\.prompt,visibility,baseMarkerPrompt,\{warnings,report:skins\}\)/);
 });
 
 test('Review changes filter only the structured garment field and preserve accessories',()=>{
@@ -127,7 +127,7 @@ test('Confirmed review, regional assignment, marker compilation and preview diag
  assert.deepEqual(partitionRegionalAppearance(source,coverage,'sfw'),{regions:{},legacy:{}});
  const rt=readFileSync(new URL('../runtime.js',import.meta.url),'utf8');
  assert.match(rt,/reviewCoverage:coverage/);
- assert.match(rt,/if\(config\.appearanceWarnings\?\.length\|\|/);
+ assert.match(rt,/if\(!auto&&\(config\.appearanceWarnings\?\.length\|\|/);
 });
 test('Ordinary exposed-skin markings recover only from explicit coverage and matching framing',()=>{
  const record={name:'Alex',base:'brown hair',reviewCoverage:{upper:'uncovered',lower:'covered'},skinTags:{tags:[{id:'mark',text:'small shoulder scar'}],selections:{upper_front:['mark']}}};

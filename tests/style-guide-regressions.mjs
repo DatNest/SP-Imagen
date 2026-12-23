@@ -482,15 +482,15 @@ test('Hub redesign retains real navigation actions, guide anchors and all settin
  const document={createElement:tag=>new Node(tag),createElementNS:(ns,tag)=>new Node(tag),createTextNode:text=>({textContent:text})};
  const events=[],dialog=new Node('dialog'),overlay=new Node('overlay'),heading=new Node('h2'),backButton=new Node('button');
  const run= new Function('document','events','dialog','overlay','heading','backButton',
- 'const decorateHub=()=>{},addPictureFilesSwitch=()=>{};let activeHub=null,hubChildOpen=false;const migratePreviousChatData=()=>{},shell=()=>({overlay,dialog,heading,backButton,close(){},setCollapsed(){}}),button=(label,parent,action)=>{const n=document.createElement("button");n.click=action;parent.append(n);return n;},hasNew=()=>true,applyNessTheme=()=>events.push("theme"),loadNessTheme=()=>null,activeNessThemeForEditor=()=>({}),openPromptCenter=()=>events.push("profiles"),openAllCodePrompts=()=>events.push("all"),openLastPrompt=()=>events.push("last"),openLibrary=()=>events.push("library"),getRuntime=()=>Promise.resolve({openSettings:()=>events.push("generation")}),openTextApiSettings=()=>events.push("text"),openNovelAISettings=()=>events.push("novelai"),launchQuickGuide=()=>events.push("guide");'+body+';openHub();');
+ 'const decorateHub=()=>{},addPictureFilesSwitch=()=>{},quickSummary=()=>"",openQuickMode=()=>events.push("quick");let activeHub=null,hubChildOpen=false;const migratePreviousChatData=()=>{},shell=()=>({overlay,dialog,heading,backButton,close(){},setCollapsed(){}}),button=(label,parent,action)=>{const n=document.createElement("button");n.click=action;parent.append(n);return n;},hasNew=()=>true,applyNessTheme=()=>events.push("theme"),loadNessTheme=()=>null,activeNessThemeForEditor=()=>({}),openPromptCenter=()=>events.push("profiles"),openAllCodePrompts=()=>events.push("all"),openLastPrompt=()=>events.push("last"),openLibrary=()=>events.push("library"),getRuntime=()=>Promise.resolve({openSettings:()=>events.push("generation")}),openTextApiSettings=()=>events.push("text"),openNovelAISettings=()=>events.push("novelai"),launchQuickGuide=()=>events.push("guide");'+body+';openHub();');
  run(document,events,dialog,overlay,heading,backButton);
  const walk=n=>[n,...(n.children||[]).flatMap(walk)],find=id=>walk(dialog).find(n=>n.dataset?.spiAction===id);
  assert.deepEqual(['prompts','styles','library','settings','all-prompts','last-prompt'].map(id=>!!find(id)),[true,true,true,true,true,true]);
  assert.equal(find('prompts').dataset.spiPrompts,'');
  find('prompts').click();find('all-prompts').click();find('last-prompt').click();find('settings').click();
- assert.deepEqual(['generation','text-api','novelai','connect'].map(id=>!!find(id)),[true,true,true,true]);
- find('text-api').click();find('novelai').click();
- assert.deepEqual(events,['theme','profiles','all','last','text','novelai']);
+ assert.deepEqual(['generation','text-api','quick','novelai','connect'].map(id=>!!find(id)),[true,true,true,true,true]);
+ find('text-api').click();find('quick').click();find('novelai').click();
+ assert.deepEqual(events,['theme','profiles','all','last','text','quick','novelai']);
  const css=readFileSync(new URL('../style.css',import.meta.url),'utf8');
  assert.match(css,/\.spi-dialog\.spi-hub\s*\{[^}]*background:var\(--ness-bg/);
  assert.match(css,/\.spi-hub-group\.spi-hub-grid\s*\{grid-template-columns:repeat\(2/);

@@ -71,7 +71,7 @@ test('The preparation opens at once after a stop, the composition is not asked f
     const text = read('runtime.js');
     assert.match(text, /run\('sp_ness_resume_post',draft\.kind,\{atOnce:true\}\)/);
     assert.match(text, /reviewScene\(progress,\{atOnce:request\.atOnce===true\}\)/);
-    assert.match(text, /reviewSceneDialog\(providedProgress,\{atOnce\}\)/); assert.match(text, /async function reviewSceneDialog\(providedProgress=null,\{atOnce=false\}=\{\}\)/);
+    assert.match(text, /reviewSceneDialog\(providedProgress,\{atOnce,auto\}\)/); assert.match(text, /async function reviewSceneDialog\(providedProgress=null,\{atOnce=false,auto=null\}=\{\}\)/);
 });
 
 test('Trying on every new photo is the choice of the player', () => {
