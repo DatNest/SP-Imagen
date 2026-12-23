@@ -120,11 +120,13 @@ export function savePostDraft(ctx, index, changes, { replace = false } = {}) {
     notifyDraftChanged(ctx,index,message);
     return draft;
 }
-export function discardPostDraft(ctx, index) {
+/** `home`: the saved copy of another variant of this reply, when the draft was made there. */
+export function discardPostDraft(ctx, index, home = null) {
     const message = ctx?.chat?.[index];
     if (!message) return;
-    if (message.extra) delete message.extra[DRAFT_FIELD];
-    keepLocal(ctx.chatId,index,message,null);
+    const owner = home || message;
+    if (owner.extra) delete owner.extra[DRAFT_FIELD];
+    keepLocal(ctx.chatId,index,owner === message ? message : { name: message.name, send_date: owner.send_date },null);
     saveChatSoon(ctx);
     notifyDraftChanged(ctx,index,message);
 }

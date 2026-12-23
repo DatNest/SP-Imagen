@@ -87,7 +87,7 @@ test('No hidden chat save or old style overrides the image request',()=>{
  assert.ok(start>=0&&end>start);
  const body=gallery.slice(start,end);
  const request=body.indexOf('const generated = await extension.generateImage(');
- const publish=body.indexOf('await publish(at, kind, generated)');
+ const publish=body.indexOf('await publish(at, kind, generated, made)');
  const save=body.indexOf('current.saveMetadata?.()');
  assert.ok(request>=0&&publish>request&&save>publish,'Request must precede gallery save and metadata save.');
  assert.match(body,/useActiveStyle:\s*overrideConfig === null/);

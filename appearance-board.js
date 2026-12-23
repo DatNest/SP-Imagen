@@ -1418,16 +1418,20 @@ export function insertSkinAppearance(prompt,records,baseMarkerPrompt='',{warning
   return whole;
  });
  const inserted=new Set();
- const result=source.replace(/\[\[NESS_SKIN:([a-z][a-z0-9_]*):([a-z_, \t]+)\]\][ \t]*(?:[,;][ \t]*)?/g,(whole,id,definition)=>{
+ const result=source.replace(/([ \t]*,?[ \t]*)\[\[NESS_SKIN:([a-z][a-z0-9_]*):([a-z_, \t]+)\]\][ \t]*(?:([,;])[ \t]*)?/g,(whole,lead,id,definition,separator,offset)=>{
+  // After a NESS_VIS marker the separator comes with the text that replaces it. After looks written by the
+  // director it has to stay, or the looks and the clothes run together.
+  const written=/[^\s;|,\]]$/u.test(source.slice(0,offset));
+  const put=line=>!written?lead+(line?line+'; ':''):line?(lead.includes(',')?lead:', ')+line+'; ':separator?(separator===';'?'; ':', '):lead;
   const record=records.get(id);
   if(!record)throw Error('Метка кожи с неизвестным персонажем '+id+'.');
-  if(!hasVisibleRegionData(record))return '';
+  if(!hasVisibleRegionData(record))return put('');
   if(inserted.has(id))throw Error('Некорректная повторная метка открытой кожи персонажа '+id+'. Сохрани исходный ответ режиссёра для проверки.');
   inserted.add(id);
   const chosen=definition.split(',').map(s=>s.trim());
   if(chosen.length===1&&chosen[0]==='none'){
    if(describedParts(id,record).length)warn('«'+(record.name||id)+'»: открытая область отмечена в подготовке, но режиссёр указал, что она не видна в кадре. Проверь ракурс.');
-   return '';
+   return put('');
   }
   if(!chosen.length||chosen.some(p=>!Object.hasOwn(SKIN_PRESETS,p)))
    throw Error('Режиссёр выбрал неизвестную область кожи персонажа '+id+'.');
@@ -1436,7 +1440,7 @@ export function insertSkinAppearance(prompt,records,baseMarkerPrompt='',{warning
   const covered=chosen.filter(part=>coverageFor(part)==='covered');
   if(covered.length)warn('«'+(record.name||id)+'»: отметки для участков, закрытых одеждой, не добавлены.');
   const visibleChosen=chosen.filter(part=>coverageFor(part)!=='covered');
-  if(!visibleChosen.length)return '';
+  if(!visibleChosen.length)return put('');
   const skinLine=formatSkinParts(record.skinTags,visibleChosen),regionalLine=formatRegionalParts(record,visibleChosen);
   let line=[skinLine,regionalLine].filter(Boolean).join(', ');
   // Skin-catalogue and regional assignments can describe the same physical mark.
@@ -1457,7 +1461,7 @@ export function insertSkinAppearance(prompt,records,baseMarkerPrompt='',{warning
    }
   }
   if(line)report?.push({id,parts:visibleChosen,text:line});
-  return line?line+'; ':'';
+  return put(line);
  });
  if(result.includes('[[NESS_SKIN:'))throw Error('Режиссёр оставил неподставленную [[NESS_SKIN]] ОТКРЫТОЙ КОЖИ; проверь ID, названия открытых областей и закрывающие ]]. Это НЕ ракурс базовой внешности.');
  if(ignoredMarkers.size)console.warn('[SP Imagen] Удалены лишние NESS_SKIN для персонажей без настроенных тегов кожи: '+[...ignoredMarkers].join(', '));

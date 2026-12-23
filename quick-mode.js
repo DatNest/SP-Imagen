@@ -51,6 +51,8 @@ export function wantsPicture(chat, index, type, auto) {
     if (type === 'swipe' && !auto.swipes) return false;
     const mark = message.extra?.[AUTO_MARK];
     if (mark === markOf(message)) return false; // the reply was only continued
+    if (mark && !auto.swipes) return false; // another variant, even when it is only continued
+    if (chat[index + 1]?.extra?.tool_invocations) return false; // half of an answer: the model went to use a tool
     if (auto.when === 'word') return hasQuickWord(text, auto.words);
     // Another variant of a reply that already had its picture gets one too.
     return Boolean(mark) || repliesSincePicture(chat, index) >= auto.every;
@@ -89,7 +91,7 @@ export function readDirectorReview(raw, catalog = {}) {
     return {
         mood: known,
         rating: ['sfw', 'nsfw'].includes(rating) ? rating : null,
-        coverage: (Array.isArray(review.coverage) ? review.coverage : []).filter(row => typeof row?.name === 'string' && row.name.trim()).map(row => ({ name: row.name.trim(), ...normalizeCoverage(row) })),
+        coverage: (Array.isArray(review.coverage) ? review.coverage : []).filter(row => typeof row?.name === 'string' && row.name.trim()).map(row => ({ name: row.name.trim(), ...normalizeCoverage({ upper: String(row.upper ?? '').trim().toLowerCase(), lower: String(row.lower ?? '').trim().toLowerCase() }) })),
     };
 }
 

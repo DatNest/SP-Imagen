@@ -7,7 +7,7 @@ const SCENE = '#5b9c57', PRINTED = '#8b8b93';
 const SUBJECT = { girl: 'девушка', boy: 'парень', cat: 'кошка', dog: 'собака', other: 'персонаж' };
 const KIND = {
     opening: ['кадр', 'Общий вид кадра. Написал режиссёр.'], scene: ['фон и композиция', 'Место, свет и композиция. Написал режиссёр.'],
-    borders: ['рамки', 'Рамки панелей. Собрал код.'], bubble: ['реплика', 'Облачко с репликой. Собрал код, те же слова стоят в «Надписях».'], lettering: ['надпись', 'Надпись внутри картинки. Собрал код, те же слова стоят в «Надписях».'],
+    tags: ['метка текста', 'Говорит художнику, что на картинке есть слова. Собрал код.'], borders: ['рамки', 'Рамки панелей. Собрал код.'], bubble: ['реплика', 'Облачко с репликой. Собрал код, те же слова стоят в «Надписях».'], lettering: ['надпись', 'Надпись внутри картинки. Собрал код, те же слова стоят в «Надписях».'],
     view: ['ракурс', 'Внешность из библиотеки'], skin: ['открытые области', 'Открытые области. Взяты из библиотеки.'], wear: ['одежда', 'Одежда на этой картинке.'],
     extra: ['дописано', 'Это добавил режиссёр: одежда, поза или детали.'], action: ['действие', 'Поза и действия. Написал режиссёр.'], looks: ['внешность', 'Эту внешность написал режиссёр, в библиотеке её нет.'], whole: ['описание', 'Описание персонажа целиком. Для этой картинки не записано, что из него взято из библиотеки.'],
 };
@@ -68,9 +68,11 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
     const bar = el('div', 'bar', '', root), tabs = el('div', 'tabs', '', bar), note = el('p', 'note', '', root), list = el('div', '', '', root);
     tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Как показывать промпт'); note.setAttribute('role', 'status');
     const byParts = button('По частям', tabs, () => show(true)), whole = button('Весь текст', tabs, () => show(false));
-    const undo = button('↶ Вернуть', bar, () => { const last = history.pop(); if (last) { restoreMap(last.map); gone = last.gone; open = ''; write(last.text, false); } }, 'undo');
+    // What was typed in the whole text is one step of its own: going back never loses it silently.
+    const keepTyped = () => { if (typed !== null && field.value !== typed) history.push({ text: typed, map: copyMap(), gone: [...gone] }); typed = parts ? null : field.value; };
+    const undo = button('↶ Вернуть', bar, () => { if (request || isLocked()) return; keepTyped(); const last = history.pop(); if (last) { restoreMap(last.map); gone = last.gone; open = ''; write(last.text, false); if (typed !== null) typed = field.value; } }, 'undo');
     const history = [], library = new Map();
-    let gone = [], open = '', tools = null, request = null, closed = false, parts = true, focusOn = '';
+    let gone = [], open = '', tools = null, request = null, closed = false, parts = true, focusOn = '', typed = null;
 
     // SillyTavern swipes and sends by keys: typing here is not for it. Escape still closes the window.
     host.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
@@ -214,7 +216,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
         // Never redraw under an open sheet: somebody may be typing there.
         if (found && !open) draw();
     }
-    function show(value) { if (request) return; parts = value; open = ''; note.textContent = ''; draw(); if (!value) field.focus({ preventScroll: true }); }
+    function show(value) { if (request || value === parts) return; keepTyped(); parts = value; typed = value ? null : field.value; open = ''; note.textContent = ''; draw(); if (!value) field.focus({ preventScroll: true }); }
     shown.before(host);
     draw();
     void Promise.resolve().then(getTools).then(value => { tools = value; if (!open) draw(); }).catch(error => console.warn('[SP Imagen] prompt areas:', error));

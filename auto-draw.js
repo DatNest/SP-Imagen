@@ -1,17 +1,19 @@
 // Starts a picture right after a reply of the main model. It only decides when: the work itself
 // is the same as after a press of ✧, with the same card and the same stop button.
 import { wantsPicture } from './quick-mode.js';
+import { noteVariant } from './reply-variant.js';
 
 /**
  * `settings()`: the normalized choice of the player. `draw(request)`: one picture, resolves when it is done.
  * `isBusy(chat)`: something of SP Imagen is running or a window is open. `isTyping()`: SillyTavern is still writing.
  */
 export function createAutoDraw({ settings, getContext, draw, isBusy, isTyping, isStory = () => true, pause = 400, onError = () => {} }) {
-    let queue = [], running = false, stopped = false, timer = null;
-    const forget = () => { queue = []; if (timer !== null) { clearTimeout(timer); timer = null; } };
+    // `begun`: what SillyTavern has started writing. Other extensions show old replies anew with the same event: that is not a new reply.
+    let queue = [], running = false, stopped = false, timer = null, begun = null, oldStream = null;
+    const forget = () => { queue = []; begun = null; if (timer !== null) { clearTimeout(timer); timer = null; } };
     const alive = item => {
         const now = getContext();
-        return now.chat === item.chat && now.chatId === item.chatId && item.chat.includes(item.message) && item.message.mes === item.text;
+        return now.chat === item.chat && now.chatId === item.chatId && item.chat.includes(item.message) && noteVariant(item.message).swipe === item.swipe;
     };
     const look = () => { if (timer === null && !running && queue.length) timer = setTimeout(() => { timer = null; void step(); }, pause); };
     async function step() {
@@ -19,7 +21,9 @@ export function createAutoDraw({ settings, getContext, draw, isBusy, isTyping, i
         running = true;
         try {
             // Several replies in a row (a group, a continued reply) are finished first.
-            if (isTyping() || await isBusy(queue[0].chat)) return;
+            let busy = isTyping();
+            if (!busy) try { busy = await isBusy(queue[0].chat); } catch (error) { queue.shift(); throw error; } // never the same mistake for ever
+            if (busy) return;
             const item = queue.shift();
             if (!item) return;
             const auto = settings();
@@ -29,23 +33,29 @@ export function createAutoDraw({ settings, getContext, draw, isBusy, isTyping, i
             await draw({ chat: item.chat, chatId: item.chatId, index, message: item.message, auto: { mode: auto.mode, npcs: auto.npcs } });
         } catch (error) {
             // Stopped by the player: the pictures that wait behind it are not wanted either.
-            if (error?.told) forget(); else onError(error);
+            if (error?.told) queue = []; else onError(error);
         } finally { running = false; look(); }
     }
     return {
-        started(type, dryRun) { if (!dryRun && type !== 'quiet') stopped = false; },
+        started(type, dryRun) {
+            if (dryRun || type === 'quiet' || type === 'impersonate') return;
+            const now = getContext(), chat = now.chat || [];
+            stopped = false; oldStream = now.streamingProcessor || null;
+            begun = { chat, from: chat.length - 1, last: chat.at(-1), same: ['swipe', 'continue', 'append', 'appendFinal'].includes(type) };
+        },
         /** The reply was cut off by the player: half a sentence is not a scene. */
         halted() { stopped = true; },
         replied(index, type) {
-            const now = getContext(), chat = now.chat, message = chat?.[Number(index)];
-            if (stopped || !message || settings().mode === 'off') return;
+            const now = getContext(), chat = now.chat, message = chat?.[Number(index)], stream = now.streamingProcessor === oldStream ? null : now.streamingProcessor;
+            if (!begun || begun.chat !== chat || Number(index) < begun.from || (message === begun.last && !begun.same)) return;
+            begun = null;
+            // A stream that broke by itself is reported like a finished reply, too.
+            if (stopped || stream?.isStopped || stream?.abortController?.signal?.aborted || !message || settings().mode === 'off') return;
             // A continued reply comes again with a longer text: the last one counts.
             queue = queue.filter(item => item.message !== message);
-            queue.push({ chat, chatId: now.chatId, message, text: message.mes, type: String(type || 'normal') });
+            queue.push({ chat, chatId: now.chatId, message, swipe: noteVariant(message).swipe, type: String(type || 'normal') });
             look();
         },
-        /** Another extension corrected the reply (a translation, a cleanup) while it waited. */
-        edited(index) { const message = getContext().chat?.[Number(index)]; for (const item of queue) if (item.message === message) item.text = message.mes; },
         forget,
         get waiting() { return queue.length; },
     };

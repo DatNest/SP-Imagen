@@ -4,6 +4,7 @@ import { NESS_APPEARANCE_PRESETS } from './shared-data.js';
 import { parseDirectorJson } from './experimental-director.js';
 
 const SUBJECTS = 'girl|boy|cat|dog|other';
+const TAGS = /^(?:text|speech bubbles?)(?:\s*,\s*(?:text|speech bubbles?))*$/iu;
 const LOCKED = /^(?:speech bubble|lettering)\s+\d+\s*:/iu;
 const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -38,6 +39,8 @@ function locate(text, piece, from, to) {
 export function splitPrompt(value) {
     const text = String(value ?? '');
     const marks = outsideQuotes(text, (source, i) => source.startsWith('Text:', i) && (i === 0 || /[\s;.]/u.test(source[i - 1])));
+    // A single quote mark, like in 5'9" tall, turns the quotes around: then the block is found by its own line.
+    if (!marks.length) { const own = [...text.matchAll(/\n[ \t]*\r?\n(Text:)/gu)].at(-1); if (own) marks.push(own.index + own[0].length - 5); }
     const heads = [...text.matchAll(new RegExp('\\|\\s*(?:1\\s*)?(' + SUBJECTS + ')\\s*,\\s*([^,;|\\r\\n]*)', 'giu'))];
     // Text: is the last block. One that stands before a character is a mistake of the prompt, not the block.
     const printedAt = marks.length === 1 && marks[0] > (heads.at(-1)?.index ?? -1) ? marks[0] : -1, end = printedAt < 0 ? text.length : printedAt;
@@ -70,6 +73,7 @@ export function scenePieces(value, map = {}) {
             if (!piece.done(words)) open = piece;
             continue;
         }
+        if (TAGS.test(words)) { pieces.push({ kind: 'tags', panel, ...span }); continue; } // tells the artist that there are words in the picture
         if (/^panel borders:/iu.test(words)) { pieces.push({ kind: 'borders', panel: 0, ...span }); continue; }
         const numbered = words.match(/^Panel\s+(\d{1,2}):/iu);
         if (numbered) panel = Number(numbered[1]);
@@ -79,7 +83,7 @@ export function scenePieces(value, map = {}) {
     // The common tags stand before the scene itself.
     const first = pieces.find(piece => piece.kind === 'scene' && !piece.panel);
     const opening = first && map.opening ? locate(text, map.opening, first.from, first.to) : null;
-    if (opening && opening.to < first.to) {
+    if (opening) {
         const rest = trimmed(text, opening.to, first.to);
         pieces.splice(pieces.indexOf(first), 1, { kind: 'opening', panel: 0, from: first.from, to: opening.to }, ...(rest.to > rest.from ? [{ kind: 'scene', panel: 0, ...rest }] : []));
     }
@@ -146,9 +150,18 @@ function dropLonelyActions(text) {
     }
     return text;
 }
+const NOT_NAMES = new Set(['the', 'a', 'an', 'of', 'and', 'mr', 'mrs', 'ms', 'miss', 'dr', 'sir', 'lady', 'lord', 'old', 'young', 'big', 'little']);
+const nameWords = name => String(name || '').trim().split(/\s+/u).filter(Boolean);
+/** The full name and those words of it that mean nobody else here. */
+function callsOf(name, others = []) {
+    const taken = new Set(others.flatMap(nameWords).map(word => word.toLowerCase()));
+    const short = nameWords(name).filter(word => word.length > 1 && /^\p{Lu}/u.test(word) && !NOT_NAMES.has(word.toLowerCase().replace(/\.$/u, '')) && !taken.has(word.toLowerCase()));
+    return [...new Set([String(name || '').trim(), ...short])].filter(Boolean).sort((a, b) => b.length - a.length);
+}
 /** The balloons of somebody who is gone, with the words that would be printed. */
 function dropBubbles(text, name) {
-    const mine = new RegExp('(?:tail to|beside|tail points to) ' + escape(name) + "(?=,|'s\\b)", 'iu');
+    const calls = callsOf(name, splitPrompt(text).people.map(person => person.name));
+    const mine = new RegExp('(?:tail to|beside|tail points to) (?:' + calls.map(escape).join('|') + ")(?=,|'s\\b)", 'iu');
     const gone = [], pieces = scenePieces(text).filter(piece => piece.kind === 'bubble' && mine.test(text.slice(piece.from, piece.to)));
     for (const piece of pieces.reverse()) {
         const words = text.slice(piece.from, piece.to).match(/(?:saying|containing)\s*("(?:[^"\\]|\\.)*")/u)?.[1];
@@ -161,7 +174,7 @@ function dropBubbles(text, name) {
         const lines = text.slice(printed.from + 5).trim().split(/\r?\n[ \t]*\r?\n/u);
         for (const words of gone) { const at = lines.findIndex(line => line.trim() === words.trim()); if (at >= 0) lines.splice(at, 1); }
         text = text.slice(0, printed.from).trimEnd() + (lines.length ? '\n\nText: ' + lines.join('\n\n') : '');
-        if (!lines.length) for (const piece of scenePieces(text).filter(piece => piece.kind === 'scene').reverse()) {
+        if (!lines.length) for (const piece of scenePieces(text).filter(piece => ['scene', 'tags'].includes(piece.kind)).reverse()) {
             const tags = text.slice(piece.from, piece.to).match(/(^|;\s*)((?:text|speech bubble)(?:\s*,\s*(?:text|speech bubble))*)(?=\s*(?:;|$))/iu);
             if (tags) { const from = piece.from + tags.index + tags[1].length; text = cutPiece(text, from, from + tags[2].length); }
         }
@@ -186,9 +199,7 @@ export function removePerson(value, index) {
 
 /** Where somebody is still named. Code cannot rewrite such a phrase, the player sees it instead. */
 export function mentions(value, name, others = []) {
-    const text = String(value), end = splitPrompt(text).printed?.from ?? text.length, first = String(name).trim().split(/\s+/u)[0] || '';
-    const shared = others.some(other => String(other).trim().split(/\s+/u)[0].toLowerCase() === first.toLowerCase());
-    const words = [...new Set([String(name).trim(), shared || first.length < 2 ? '' : first])].filter(Boolean).sort((a, b) => b.length - a.length);
+    const text = String(value), end = splitPrompt(text).printed?.from ?? text.length, words = callsOf(name, others);
     if (!words.length) return [];
     const found = [], look = new RegExp('(^|[^\\p{L}\\p{N}_])(' + words.map(escape).join('|') + ')(?![\\p{L}\\p{N}_])', 'gu');
     for (const match of text.slice(0, end).matchAll(look)) found.push({ from: match.index + match[1].length, to: match.index + match[0].length });

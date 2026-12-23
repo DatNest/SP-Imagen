@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs';
 import { AUTO_MARK, markPicture, normalizeQuickMode, wantsPicture, repliesSincePicture, describeAuto, oneRequestRule, readDirectorReview, settleCoverage, settleZones, catalogueText } from '../quick-mode.js';
 import { parseExperimentalDirector } from '../experimental-director.js';
 import { createAutoDraw } from '../auto-draw.js';
+import { insertSkinAppearance } from '../appearance-board.js';
+import { homeOf, noteVariant } from '../reply-variant.js';
 
 const reply = (mes, extra = {}) => ({ name: 'Mira', mes, extra }), user = mes => ({ is_user: true, mes });
 const auto = (over = {}) => normalizeQuickMode({ auto: { mode: 'draw', ...over } }).auto;
@@ -87,7 +89,12 @@ function stand(over = {}) {
     const chat = [reply('Greeting'), user('Hi'), reply('One'), reply('Two')], now = { chat, chatId: 'a' }, drawn = [], state = { typing: false, busy: false, auto: auto(over) };
     let act = async () => {};
     const own = createAutoDraw({ settings: () => state.auto, getContext: () => now, isTyping: () => state.typing, isBusy: async () => state.busy, pause: 2, draw: async request => { drawn.push(request.index); await act(request); } });
-    return { chat, now, drawn, state, own, does: fn => { act = fn; } };
+    const say = (index, type = 'normal') => {
+        const same = type === 'continue' || type === 'swipe', later = now.chat.splice(same ? index + 1 : index);
+        own.started(type, false); if (!same) now.chat.push(later.shift());
+        own.replied(index, type); now.chat.push(...later);
+    };
+    return { chat, now, drawn, state, own, say, does: fn => { act = fn; } };
 }
 
 /** Waits for the result, not for a time: a busy computer is slower. */
@@ -99,26 +106,81 @@ async function drew(s, wanted) {
 test('Replies are drawn one after another, after the typing and the other work is over', async () => {
     const s = stand(); s.state.typing = true; let running = 0, most = 0;
     s.does(async () => { most = Math.max(most, ++running); await wait(8); running--; });
-    s.own.replied(2, 'normal'); s.own.replied(3, 'normal'); await wait(15); assert.deepEqual(s.drawn, []);
+    s.say(2, 'normal'); s.say(3, 'normal'); await wait(15); assert.deepEqual(s.drawn, []);
     s.state.typing = false; s.state.busy = true; await wait(15); assert.deepEqual(s.drawn, []);
     s.state.busy = false; await drew(s, [2, 3]); assert.equal(most, 1);
 });
 
 test('A stopped reply, a deleted one, another chat and a switched off mode order nothing', async () => {
-    let s = stand(); s.own.started('normal', false); s.own.halted(); s.own.replied(2, 'normal'); await wait(10); assert.deepEqual(s.drawn, []);
-    s.own.started('normal', true); s.own.replied(2, 'normal'); await wait(10); assert.deepEqual(s.drawn, [], 'a dry run is not a new reply');
-    s.own.started('normal', false); s.own.replied(2, 'normal'); await drew(s, [2]);
-    s = stand(); s.state.typing = true; s.own.replied(3, 'normal'); s.chat.pop(); s.state.typing = false; await wait(10); assert.deepEqual(s.drawn, []);
-    s = stand(); s.state.typing = true; s.own.replied(3, 'normal'); s.now.chat = [reply('x')]; s.state.typing = false; await wait(10); assert.deepEqual(s.drawn, []);
-    s = stand(); s.state.typing = true; s.own.replied(3, 'normal'); s.state.auto = auto({ mode: 'off' }); s.state.typing = false; await wait(10); assert.deepEqual(s.drawn, []);
+    let s = stand(); s.own.started('normal', false); s.own.halted(); s.own.replied(3, 'normal'); await wait(10); assert.deepEqual(s.drawn, []);
+    s.own.started('normal', true); s.own.replied(3, 'normal'); await wait(10); assert.deepEqual(s.drawn, [], 'a dry run is not a new reply');
+    s.say(2, 'normal'); await drew(s, [2]);
+    s = stand(); s.state.typing = true; s.say(3, 'normal'); s.chat.pop(); s.state.typing = false; await wait(10); assert.deepEqual(s.drawn, []);
+    s = stand(); s.state.typing = true; s.say(3, 'normal'); s.now.chat = [reply('x')]; s.state.typing = false; await wait(10); assert.deepEqual(s.drawn, []);
+    s = stand(); s.state.typing = true; s.say(3, 'normal'); s.state.auto = auto({ mode: 'off' }); s.state.typing = false; await wait(10); assert.deepEqual(s.drawn, []);
     assert.equal(s.own.waiting, 0);
 });
 
+test('A broken stream and a variant that was turned away order nothing', async () => {
+    let s = stand(); const broken = { isStopped: true }, last = s.chat.pop(); s.own.started('normal', false); s.chat.push(last); s.now.streamingProcessor = broken; s.own.replied(3, 'normal'); await wait(10); assert.deepEqual(s.drawn, []);
+    s.say(3, 'normal'); await drew(s, [3]); // the old broken stream says nothing about the next reply
+    s = stand(); s.state.typing = true; s.say(3, 'normal'); s.chat[3].swipe_id = 1; s.state.typing = false; await wait(15); assert.deepEqual(s.drawn, []);
+});
+
+test('A paid picture stays with the variant it was drawn for', () => {
+    const post = { mes: 'one', swipe_id: 0, swipes: ['one'], swipe_info: [{ extra: {} }], extra: { shown: true } }, made = noteVariant(post);
+    assert.equal(homeOf(post, made), post);
+    Object.assign(post, { mes: 'two', swipe_id: 1, swipes: ['one', 'two'], swipe_info: [{ extra: { first: true } }, { extra: {} }] });
+    assert.equal(homeOf(post, made), post.swipe_info[0]);
+    Object.assign(post, { swipe_id: 2, mes: 'three', swipes: ['zero', 'one', 'three'], swipe_info: [{}, { extra: { moved: true } }, {}] });
+    assert.equal(homeOf(post, made), post.swipe_info[1], 'found by its text after another variant was deleted');
+    assert.equal(homeOf({ mes: 'edited', swipe_id: 0, swipes: ['edited'], swipe_info: [{}] }, made).mes, 'edited', 'an edited reply is the same variant');
+    assert.equal(homeOf({ mes: 'x' }, made).mes, 'x', 'no variants at all'); assert.equal(homeOf(post, null), post);
+    const lost = { mes: 'two', swipe_id: 1, swipes: ['one', 'two'] }; assert.equal(homeOf(lost, made), lost, 'nowhere to put it: a paid picture is never lost');
+});
+
 test('A continued or translated reply is drawn once with its last text, a stop drops the queue, an error does not', async () => {
-    let s = stand(); s.state.typing = true; s.own.replied(3, 'normal'); s.chat[3].mes = 'Two and more'; s.own.replied(3, 'continue'); s.chat[3].mes = 'Два'; s.own.edited(3); s.state.typing = false; await drew(s, [3]);
-    s = stand(); s.does(async () => { throw Object.assign(Error('stop'), { told: true }); }); s.own.replied(2, 'normal'); s.own.replied(3, 'normal'); await drew(s, [2]);
-    s = stand(); s.does(async () => { throw Error('down'); }); s.own.replied(2, 'normal'); s.own.replied(3, 'normal'); await drew(s, [2, 3]);
-    s = stand(); s.own.replied(2, 'normal'); s.own.forget(); await wait(10); assert.deepEqual(s.drawn, []);
+    let s = stand(); s.state.typing = true; s.say(3, 'normal'); s.chat[3].mes = 'Two and more'; s.say(3, 'continue'); s.chat[3].mes = 'Два'; s.state.typing = false; await drew(s, [3]);
+    s = stand(); s.does(async () => { throw Object.assign(Error('stop'), { told: true }); }); s.say(2, 'normal'); s.say(3, 'normal'); await drew(s, [2]);
+    s = stand(); s.does(async () => { throw Error('down'); }); s.say(2, 'normal'); s.say(3, 'normal'); await drew(s, [2, 3]);
+    s = stand(); s.say(2, 'normal'); s.own.forget(); await wait(10); assert.deepEqual(s.drawn, []);
+});
+
+test('Only a reply that was just written starts a picture', async () => {
+    const s = stand(); s.own.replied(3, 'normal'); s.own.replied(2, undefined); await wait(12); assert.deepEqual(s.drawn, [], 'another extension shows old replies anew');
+    s.say(3, 'normal'); await drew(s, [3]); s.drawn.length = 0; s.own.replied(3, undefined); await wait(12); assert.deepEqual(s.drawn, []);
+    s.own.started('normal', false); s.own.replied(3, undefined); s.own.replied(2, undefined); await wait(12); assert.deepEqual(s.drawn, [], 'the last reply is shown anew while the next one is being written');
+});
+
+test('An error of the check does not repeat for ever', async () => {
+    const chat = [reply('Greeting'), user('Hi'), reply('One')], errors = [], now = { chat, chatId: 'a' };
+    const own = createAutoDraw({ settings: () => auto(), getContext: () => now, isTyping: () => false, isBusy: async () => { throw Error('broken'); }, pause: 2, draw: async () => {}, onError: error => errors.push(error) });
+    const last = chat.pop(); own.started('normal', false); chat.push(last); own.replied(2, 'normal'); await wait(40); assert.equal(errors.length, 1); assert.equal(own.waiting, 0);
+});
+
+test('A continued swipe with swipes off and the first half before a tool order nothing', () => {
+    const chat = [reply('Greeting'), user('Hi'), { ...reply('One'), swipe_id: 1, extra: { [AUTO_MARK]: 1 } }];
+    assert.equal(wantsPicture(chat, 2, 'continue', auto({ every: 5 })), false); assert.equal(wantsPicture(chat, 2, 'continue', auto({ every: 5, swipes: true })), true);
+    const half = [reply('Greeting'), user('Hi'), reply('I will look'), { is_system: true, mes: '', extra: { tool_invocations: [{}] } }, reply('Here')];
+    assert.equal(wantsPicture(half, 2, 'normal', auto()), false); assert.equal(wantsPicture(half, 4, 'normal', auto()), true);
+});
+
+test('An automatic picture that cannot start says why', () => {
+    const runtime = readFileSync(new URL('../runtime.js', import.meta.url), 'utf8');
+    assert.match(runtime, /const giveUp=reason=>\{reject\(Error\(reason\)\);close\('cancelled',true\);\}/, 'closing the window first would swallow the reason');
+    assert.doesNotMatch(runtime, /close\('cancelled',true\);reject\(/);
+});
+
+test('Looks written by the director and the clothes never run together', () => {
+    const records = new Map([['character_mira', { name: 'Mira', base: 'brown hair', regionTags: { upper_front: 'ZONEUP' }, reviewCoverage: { upper: 'uncovered', lower: 'unknown' } }]]);
+    const run = (text, over = {}) => insertSkinAppearance(text, new Map([['character_mira', { ...records.get('character_mira'), ...over }]]), text);
+    const P = tail => '1girl, room | girl, Mira, brown hair' + tail;
+    assert.equal(run(P(' [[NESS_SKIN:character_mira:none]]; red coat; smiling')), P('; red coat; smiling'));
+    assert.equal(run(P(', [[NESS_SKIN:character_mira:none]]; red coat')), P('; red coat'));
+    assert.equal(run(P(' [[NESS_SKIN:character_mira:upper_front]]; red coat')), P(', ZONEUP; red coat'));
+    assert.equal(run(P(' [[NESS_SKIN:character_mira:upper_front]]; red coat'), { regionTags: {} }), P('; red coat'), 'nothing may be shown');
+    assert.match(run(P(' [[NESS_SKIN:character_mira:none]] | boy, Oren')), /brown hair \| boy, Oren/);
+    assert.equal(run('| girl, Mira, [[NESS_VIS:character_mira:head]] [[NESS_SKIN:character_mira:none]]; red coat'), '| girl, Mira, [[NESS_VIS:character_mira:head]] red coat', 'after the marker the old way');
 });
 
 test('The connection to SillyTavern and the windows is in place', () => {

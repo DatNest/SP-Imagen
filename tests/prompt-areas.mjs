@@ -55,7 +55,7 @@ test('In a comic the balloons and the printed words of a removed character go to
         lettering: [{ panel: 2, design: 'paper note', words: 'Hi' }],
     }, 'comic');
     const kinds = scenePieces(config.prompt, { opening: '2 panels, comic page', borders: 'thin ink lines; cream gutters' }).map(piece => piece.kind + piece.panel);
-    assert.deepEqual(kinds, ['opening0', 'scene0', 'borders0', 'scene0', 'scene1', 'bubble1', 'bubble1', 'scene2', 'lettering2', 'bubble2']);
+    assert.deepEqual(kinds, ['opening0', 'tags0', 'borders0', 'scene0', 'scene1', 'bubble1', 'bubble1', 'scene2', 'lettering2', 'bubble2']);
     const text = removePerson(config.prompt, 0);
     assert.doesNotMatch(text, /Идём|Нет|Mira/); assert.match(text, /Speech bubble 1: In panel 1, square balloon/); assert.match(text, /\n\nText: Стой\n\nHi$/);
     validateImagePromptLayout(text, 'comic');
@@ -87,7 +87,7 @@ test('A comic keeps its borders, balloons and panel numbers', () => {
     const text = build({ ...map, scene: 'rain; Panel 1: bridge; far hills; Panel 2: hands', bubbles: [{ panel: 1, speaker: 'Mira', design: 'round', words: 'Да' }] }, 'comic').config.prompt;
     assert.match(sceneRequest(text, { map })[0].content, /"1":.*"2":/);
     const next = applyScene(text, JSON.stringify({ scene: 'comic page, fog', panels: { 1: 'Panel 1: low angle bridge', 2: 'macro hands' } }), map);
-    assert.match(next, /^1boy, 2girls, comic page, fog; panel borders: ink; paper; Panel 1: low angle bridge; Speech bubble 1: .*"Да"; Panel 2: macro hands \| girl, Mira/);
+    assert.match(next, /^1boy, 2girls, comic page, fog; text, speech bubble; panel borders: ink; paper; Panel 1: low angle bridge; Speech bubble 1: .*"Да"; Panel 2: macro hands \| girl, Mira/);
     validateImagePromptLayout(next, 'comic');
     assert.throws(() => applyScene(text, JSON.stringify({ scene: 'x', panels: { 1: 'y' } }), map), /панель 2/);
 });
@@ -98,4 +98,21 @@ test('A plain prompt without characters is still one scene, and a strange one do
     assert.equal(splitPrompt('1girl, lake | 1girl, Mira, hat').people[0].name, 'Mira');
     const twins = removePerson('2girls, lake; Speech bubble 1: In panel 1, round, tail to A, saying "hi" | girl, A | girl, A', 0);
     assert.match(twins, /^1girl/); assert.match(twins, /saying "hi"/, 'the other one still speaks');
+});
+
+test('Another composition keeps the tags that announce the words in a comic', () => {
+    const text = build({ opening: 'comic page', borders: 'ink', scene: 'Panel 1: bridge', bubbles: [{ panel: 1, speaker: 'Mira', design: 'round', words: 'Да' }] }, 'comic').config.prompt;
+    const next = applyScene(text, '{"scene":"comic page, fog","panels":{"1":"low angle bridge"}}', { opening: 'comic page', borders: 'ink' });
+    assert.match(next, /fog; text, speech bubble; panel borders: ink; Panel 1: low angle bridge/); validateImagePromptLayout(next, 'comic');
+    assert.doesNotMatch(sceneRequest(text, { map: { opening: 'comic page' } })[1].content.split('CHARACTER SECTIONS')[0], /text, speech bubble/);
+});
+
+test('A single quote mark, a short name in a balloon, a title in a name', () => {
+    const tall = '2girls, bridge; Lettering 1: within panel 1, sign, saying "Hi" | girl, Mira, 5\'9" tall | girl, Tess Grey, red hair\n\nText: Hi';
+    assert.ok(splitPrompt(tall).printed); assert.match(removePerson(tall, 1), /\n\nText: Hi$/); assert.match(removePerson(tall, 0), /Tess Grey, red hair\n\nText: Hi$/);
+    const short = '2girls, comic page; text, speech bubble; Panel 1: bridge; Speech bubble 1: In panel 1, round, tail to Grey, saying "Yes" | girl, Mira, tall | girl, Tess Grey, red hair\n\nText: Yes';
+    assert.doesNotMatch(removePerson(short, 1), /Yes|bubble/i);
+    const words = (text, name, others) => mentions(text, name, others).map(item => text.slice(item.from, item.to));
+    assert.deepEqual(words('The Stranger near The door, Stranger', 'The Stranger'), ['The Stranger', 'Stranger']);
+    assert.deepEqual(words('Tess waves, Grey smiles', 'Tess Grey', ['Anna Grey']), ['Tess']);
 });

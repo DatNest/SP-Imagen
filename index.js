@@ -2776,7 +2776,6 @@ if(event_types.GENERATION_AFTER_COMMANDS)eventSource.on(event_types.GENERATION_A
 if(event_types.GENERATION_STARTED)eventSource.on(event_types.GENERATION_STARTED,(type,_options,dryRun)=>autoDraw.started(type,dryRun));
 if(event_types.GENERATION_STOPPED)eventSource.on(event_types.GENERATION_STOPPED,()=>autoDraw.halted());
 if(event_types.CHARACTER_MESSAGE_RENDERED)eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED,(index,type)=>{if(initialized)autoDraw.replied(index,type);});
-for(const name of ['MESSAGE_UPDATED','MESSAGE_EDITED'])if(event_types[name])eventSource.on(event_types[name],index=>autoDraw.edited(index));
 if(event_types.CHAT_CHANGED)eventSource.on(event_types.CHAT_CHANGED,()=>autoDraw.forget());
 if(event_types.PERSONA_CHANGED)eventSource.on(event_types.PERSONA_CHANGED,()=>followClothes());
 if(event_types.MESSAGE_DELETED)eventSource.on(event_types.MESSAGE_DELETED,()=>followClothes({deleted:true}));

@@ -69,7 +69,7 @@ test('Gallery image opens in in-page viewer, and success clears the post draft',
  assert.doesNotMatch(gallery,/frame\.addEventListener\('click', \(\) => host\.open/);
  assert.match(gallery,/function closeImageViewer\(\)/);
  assert.match(gallery,/event\.key==='Escape'&&imageViewer/);
- assert.match(runtime,/if\(!stored\.savePending\)discardPostDraft\(live,savedAt\)/);
+ assert.match(runtime,/if\(!stored\.savePending\)discardPostDraft\(live,savedAt,home\)/);
  assert.match(runtime,/validateImagePromptLayout\(config\.prompt,baseKind\)/);
 });
 

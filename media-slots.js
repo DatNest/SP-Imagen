@@ -8,6 +8,7 @@ import { spImagenOwnedImagePath, isReferencedInCurrentChat, deleteSpImagenOwnedF
 import { createPostPictureCleanup, picturesInOtherChats } from './post-picture-cleanup.js';
 import { isLocalGalleryImage } from './security-network.js';
 import { mountPromptAreas } from './prompt-areas-view.js';
+import { homeOf, noteVariant } from './reply-variant.js';
 import { followShape, formatGlyph, FORMAT_HINTS } from './studio-view.js';
 export async function installSpImagenMediaSlots(options) {
   'use strict';
@@ -1333,7 +1334,8 @@ export async function installSpImagenMediaSlots(options) {
     return view.toggle;
   }
 
-  async function publish(index, kind, item) {
+  /** `made`: the variant of the reply the picture was drawn for, see reply-variant.js. */
+  async function publish(index, kind, item, made = null) {
     if (!(validKind(kind)||validCustomId(kind)) || !safeUrl(item?.src)) throw new Error('Неверный слот или адрес изображения.');
     const current = context();
     const originalChat = current.chat, originalId = current.chatId;
@@ -1356,13 +1358,14 @@ export async function installSpImagenMediaSlots(options) {
     if (place() < 0) {
       throw new Error('Чат изменился до сохранения картинки.');
     }
-    const hadExtra = Boolean(message.extra);
-    const previous = hadExtra && Object.hasOwn(message.extra, STORE)
-      ? JSON.parse(JSON.stringify(message.extra[STORE])) : undefined;
+    const home = homeOf(message, made);
+    const hadExtra = Boolean(home.extra);
+    const previous = hadExtra && Object.hasOwn(home.extra, STORE)
+      ? JSON.parse(JSON.stringify(home.extra[STORE])) : undefined;
     const storedItem = { ...item, src: storedSrc };
     try {
-      migrateMessage(message);
-      const slots = slotsOf(message, true);
+      migrateMessage(home);
+      const slots = slotsOf(home, true);
       if(!slots[kind]||!Array.isArray(slots[kind].versions))
         slots[kind]={versions:[],selected:0,collapsed:true};
       slots[kind].label=String(item?.config?.profileName||slots[kind].label||LABEL[kind]);
@@ -1393,10 +1396,10 @@ export async function installSpImagenMediaSlots(options) {
     } catch (error) {
       // Confirmed save failures restore the previous state. Timeouts are
       // handled above because their final outcome is unknown.
-      if (message.extra) {
-        if (previous === undefined) delete message.extra[STORE];
-        else message.extra[STORE] = previous;
-        if (!hadExtra && !Object.keys(message.extra).length) delete message.extra;
+      if (home.extra) {
+        if (previous === undefined) delete home.extra[STORE];
+        else home.extra[STORE] = previous;
+        if (!hadExtra && !Object.keys(home.extra).length) delete home.extra;
       }
       paint();
       throw error;
@@ -1603,7 +1606,7 @@ export async function installSpImagenMediaSlots(options) {
     }
     const lock = lockOf(index, kind), attempt = attemptKey(kind, item), here = () => context().chat === chat && context().chatId === current.chatId ? chat.indexOf(message) : -1;
     if (busy.has(lock)) throw new Error('Эта картинка уже генерируется.');
-    const controller = new AbortController();
+    const controller = new AbortController(), made = noteVariant(message);
     busy.add(lock); drawing.set(lock, { controller, message });
     paintPost(index);
     try {
@@ -1620,7 +1623,7 @@ export async function installSpImagenMediaSlots(options) {
       const at = here();
       if (at < 0) throw new Error('Чат изменился во время повторной генерации.');
       paintPost(at);
-      await publish(at, kind, generated);
+      await publish(at, kind, generated, made);
       attempts.delete(attempt);
       // The image is safely published before updating last-prompt history.
       if (typeof generated.config?.prompt === 'string' && generated.config.prompt.trim()) {
@@ -1783,6 +1786,8 @@ export async function installSpImagenMediaSlots(options) {
     revealPicture,
     get supportedKinds(){return availableKinds();},
     publish,
+    /** A picture of the gallery is being drawn again, or its editor is open. */
+    busy: () => busy.size > 0 || Boolean(promptPopup),
     focus,
     refresh: paint,
     refreshMenu: () => installMenuCommands(true),
