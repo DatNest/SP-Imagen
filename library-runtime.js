@@ -5,7 +5,7 @@ import { addFieldHelp } from './onboarding.js';
 import { createDialogHeader, createOwnedDialogShell, mountOwnedDialog, unfoldDialog, keyOutsideFolded } from './dialog-shell.js';
 import { NESS_FIELD_HELP, NESS_HELP_LABELS, NESS_THEME_LABELS, NESS_APPEARANCE_ALWAYS, NESS_APPEARANCE_PRESETS, NESS_APPEARANCE_RULES, MASTER_LIBRARY_KEY, MASTER_SNAPSHOT_KEY, MASTER_BACKUP_KEY, cloneLibrary, safeLibraryId } from './shared-data.js';
 import { normalizeAppearanceRules, normalizeAppearanceRanges, normalizeAppearanceSelections, visibleAppearanceRanges } from './appearance-visibility.js';
-import { createAppearanceBoard, normalizeSkinTags, normalizeAppearanceSections, normalizeAppearanceCatalog, parseBaseTags, SKIN_PRESETS, NSFW_PRESETS } from './appearance-board.js';
+import { createAppearanceBoard, normalizeSkinTags, normalizeAppearanceSections, normalizeAppearanceCatalog, moveBaseRanges, parseBaseTags, SKIN_PRESETS, NSFW_PRESETS } from './appearance-board.js';
 import { openCharacterIconEditor } from './character-icon-editor.js';
 import { LEGACY_BODY_FIELDS, prepareBodyAppearance } from './legacy-body-migration.js';
 import { applyCommittedIcon } from './library-persistence.js';
@@ -225,7 +225,12 @@ function bindNessTooltip(D,anchor,text,{hover=true,onToggle=()=>{},id=''}={}){
   (D.querySelector('#sp-imagen-review-overlay')||D.body).appendChild(popup);positionNessPopover(popup,anchor);
   popup.onmouseenter=cancelHide;popup.onmouseleave=later;D.addEventListener('pointerdown',outside,true);D.addEventListener('scroll',scroll,true);nessOpenTip=hide;onToggle(true);return popup;
  }
- if(hover){anchor.onmouseenter=show;anchor.onmouseleave=later;anchor.onfocus=show;anchor.onblur=later;}
+ // Only a real mouse and the keyboard: an iPhone takes the first tap for "hover" and swallows it when a hint appears.
+ if(hover){
+  const byMouse=run=>e=>{if(e.pointerType==='mouse')run();};
+  anchor.onpointerenter=byMouse(show);anchor.onpointerleave=byMouse(later);
+  anchor.onfocus=()=>{if(!anchor.matches||anchor.matches(':focus-visible'))show();};anchor.onblur=later;
+ }
  return {show,hide,later,cancelHide,toggle(){if(popup?.isConnected)hide();else show();},get body(){return popup;}};
 }
 
@@ -1196,7 +1201,7 @@ async function openLibraryEditor(){
  }
  let listLayout='grid';try{if(window.localStorage?.getItem('sp-imagen-library-layout')==='list')listLayout='list';}catch{}
  const updateListLayout=()=>{view.layoutList.setAttribute('aria-pressed',String(listLayout==='list'));view.layoutGrid.setAttribute('aria-pressed',String(listLayout==='grid'));};
- const virtualList=createVirtualList(document,list,renderLibraryRow,{rowHeight:()=>window.matchMedia?.('(max-width:767px), (pointer:coarse)')?.matches?80:84,emptyText:'Нет персонажей с таким тегом или именем.',columns:()=>!window.matchMedia?.('(max-width:767px), (pointer:coarse)')?.matches&&listLayout==='grid'?Math.max(1,Math.min(3,Math.floor(list.clientWidth/300))):1,updateRow:(row,record)=>rowUpdates.get(row)?.(record),mountRow:(row,{id})=>{const tags=row.querySelector('.ness-record-tags');if(tags)tags.scrollLeft=recordTagScroll.get(id)||0;}});
+ const virtualList=createVirtualList(document,list,renderLibraryRow,{rowHeight:()=>window.matchMedia?.('(max-width:767px), (pointer:coarse)')?.matches?80:84,emptyText:'Здесь никого нет. Добавь персонажа или сбрось поиск и тег.',columns:()=>!window.matchMedia?.('(max-width:767px), (pointer:coarse)')?.matches&&listLayout==='grid'?Math.max(1,Math.min(3,Math.floor(list.clientWidth/300))):1,updateRow:(row,record)=>rowUpdates.get(row)?.(record),mountRow:(row,{id})=>{const tags=row.querySelector('.ness-record-tags');if(tags)tags.scrollLeft=recordTagScroll.get(id)||0;}});
  const selectListLayout=next=>{if(listLayout===next)return;closeTagPicker();listLayout=next;updateListLayout();try{window.localStorage?.setItem('sp-imagen-library-layout',next);}catch{}virtualList.refresh();};
  view.layoutList.onclick=()=>selectListLayout('list');view.layoutGrid.onclick=()=>selectListLayout('grid');updateListLayout();
  let searchTimer=null;
@@ -1555,23 +1560,17 @@ async function openLibraryEditor(){
       skin:inlineBoard.getSkin(),sections:inlineBoard.getSections(),
       catalog:inlineBoard.getCatalog(),nsfw:nsfwState
     };},
-    flushPending:()=>inlineBoard.flushPending(),closeBoard:()=>{inlineBoard.closeBoard();drawers.dispose();},refresh:()=>inlineBoard.refresh()
+    flushPending:()=>{commitBase();return inlineBoard.flushPending();},closeBoard:()=>{inlineBoard.closeBoard();drawers.dispose();},refresh:()=>inlineBoard.refresh()
   };
-  fields.base.oninput=()=>{
+  let baseTyped=false;
+  fields.base.oninput=()=>{baseTyped=true;markAppearanceEdited();};
+  fields.base.onchange=()=>commitBase();
+  function commitBase(){
+    if(!baseTyped)return;
+    baseTyped=false;
     const newBase=fields.base.value,oldBase=appearanceState.base;
     if(newBase===oldBase)return;
-    // Keep marked offsets when edits happen before or after a preserved phrase;
-    // clear only ranges overlapping an edited span (same rule as old editor).
-    let prefix=0,suffix=0;
-    while(prefix<Math.min(newBase.length,oldBase.length)&&newBase[prefix]===oldBase[prefix])prefix++;
-    while(suffix<Math.min(newBase.length,oldBase.length)-prefix
-      &&newBase.at(-suffix-1)===oldBase.at(-suffix-1))suffix++;
-    const delta=newBase.length-oldBase.length;
-    const remap=(list,allow)=>normalizeAppearanceRanges(newBase,(list||[]).flatMap(range=>{
-      if(range.end<=prefix)return [range];
-      if(range.start>=oldBase.length-suffix)return [{...range,start:range.start+delta,end:range.end+delta}];
-      return [];
-    }),allow);
+    const remap=(list,allow)=>normalizeAppearanceRanges(newBase,moveBaseRanges(oldBase,newBase,list),allow);
     appearanceState={
       base:newBase,
       ranges:remap(appearanceState.ranges,false),
@@ -1581,9 +1580,10 @@ async function openLibraryEditor(){
     };
     inlineBoard.refresh();
     markAppearanceEdited();
-  };
+  }
   visibility.setFormat(appearanceFormat.value);
   function selectAppearanceFormat(next){
+   commitBase();
    const baseMode=inlineBoard.getMode()==='base';
    if(next==='prose'&&baseMode)fields.base.value=parseBaseTags(appearanceState.base).map(t=>t.text).join(', ');
    if(!visibility.setFormat(next))return;
@@ -1633,7 +1633,7 @@ async function openLibraryEditor(){
   if(!records.length)return;
   const dialog=createNessChildDialog(document,panel,{title:records.length===1?'Удалить персонажа?':'Удалить выбранных персонажей?',onClose:()=>{deleteDialog=null;}});deleteDialog=dialog;
   el('p',records.length===1?'Удалить «'+records[0].entry.name+'» из библиотеки навсегда?':'Удалить выбранных персонажей ('+records.length+') из библиотеки навсегда?',dialog.body,'ness-note');
-  el('p','Удаление вступит в силу после сохранения библиотеки.',dialog.body,'ness-note');
+  el('p','Удаление сохранится вместе с библиотекой, в том числе когда ты её закроешь. Вернуть можно из резервных копий, кнопка ◷.',dialog.body,'ness-note');
   button('Отмена',dialog.actions,dialog.finish);
   button('Продолжить',dialog.actions,()=>{
    if(busy||done)return;
@@ -1785,14 +1785,14 @@ async function openLibraryEditor(){
  }
  const upload=view.upload;
  view.importButton.onclick=()=>{if(busy||done)return;if(editor)return openEntryImport(editor.id);upload.click();};
- upload.onchange=async()=>{if(editor){upload.value='';status('Открыта карточка. Для импорта всей библиотеки вернись к списку.');return;}if(busy||!upload.files?.[0]||!tryFlush())return;if(pendingEntryTransfer){upload.value='';status('Сначала сохрани импортированную карточку.');return;}setBusy(true);try{const value=validateMasterLibrary(JSON.parse((await upload.files[0].text()).replace(/^\uFEFF/,'')),{preserveCurrent:true});editor?.visibility?.closeBoard?.();draft=value;editor=null;selected.clear();view.resetEditor();changed(true);renderTags();renderList();status('Импортировано в черновик. Нажми «Сохранить».');}catch(e){status('Импорт не выполнен: '+e.message);}finally{upload.value='';setBusy(false);}};
+ upload.onchange=async()=>{if(editor){upload.value='';status('Открыта карточка. Для импорта всей библиотеки вернись к списку.');return;}if(busy||!upload.files?.[0]||!tryFlush())return;if(pendingEntryTransfer){upload.value='';status('Сначала сохрани импортированную карточку.');return;}setBusy(true);try{const value=validateMasterLibrary(JSON.parse((await upload.files[0].text()).replace(/^\uFEFF/,'')),{preserveCurrent:true}),had=libraryEntries(draft).length,comes=libraryEntries(value).length;if(had&&!window.confirm('Библиотека из файла ЗАМЕНИТ текущую целиком.\n\nСейчас персонажей: '+had+'. В файле: '+comes+'.\n\nПрежняя библиотека останется в резервных копиях (кнопка ◷). Чтобы добавить одного персонажа, открой его карточку или нажми «Импорт карточки».\n\nЗаменить?')){status('Импорт отменён, библиотека прежняя.');return;}editor?.visibility?.closeBoard?.();draft=value;editor=null;selected.clear();view.resetEditor();changed(true);renderTags();renderList();status('Библиотека заменена той, что в файле. Она сохранится при закрытии или кнопкой «Сохранить».');}catch(e){status('Импорт не выполнен: '+(e instanceof SyntaxError?'это не файл библиотеки SP Imagen.':e.message));}finally{upload.value='';setBusy(false);}};
  view.recoveryButton.onclick=async()=>{
   if(busy||!tryFlush())return;if(pendingEntryTransfer){status('Сначала сохрани импортированную карточку.');return;}setBusy(true);
   try{
    await libraryStore?.refresh();if(libraryStore&&libraryStore.raw!==baseline)throw Error('Библиотека изменилась. Открой редактор заново.');
    const dialog=createNessChildDialog(document,panel,{title:'Резервные копии библиотеки'}),versions=libraryStore?.history||[];
    if(!versions.length)el('p','Пока нет предыдущих сохранений.',dialog.body,'ness-note');
-   for(const raw of versions){const data=validateMasterLibrary(JSON.parse(raw),{preserveCurrent:true});const row=el('div',undefined,dialog.body,'ness-row');el('span',(data.savedAt?new Date(data.savedAt).toLocaleString():'Без даты')+' · '+libraryEntries(data).length+' записей · '+libraryEntries(data).filter(x=>x.entry.libraryIconData).length+' иконок',row);
+   for(const raw of versions){const data=validateMasterLibrary(JSON.parse(raw),{preserveCurrent:true});const row=el('div',undefined,dialog.body,'ness-row');el('span',(data.savedAt?new Date(data.savedAt).toLocaleString():'Без даты')+' · персонажей: '+libraryEntries(data).length+' · иконок: '+libraryEntries(data).filter(x=>x.entry.libraryIconData).length,row);
     button('В черновик',row,()=>{if(dirty&&!window.confirm('Заменить несохранённый черновик этой копией?'))return;editor?.visibility?.closeBoard?.();draft=data;editor=null;selected.clear();view.resetEditor();changed(true);renderTags();renderList();status('Резервная копия в черновике. Нажми «Сохранить» для восстановления.');dialog.finish();});
    }
    button('Закрыть',dialog.actions,dialog.finish);
@@ -1823,8 +1823,12 @@ async function openLibraryEditor(){
   // Closed in the middle of the save: only now it is known which files the library mentions.
   finally{saving=false;if(done)dropUnsavedPhotos();setBusy(false);renderList();}
  }
+ const onHide=()=>{if(document.visibilityState==='hidden'&&dirty&&!busy&&!done&&!pendingEntryTransfer&&!recoveryPending&&!document.querySelector('[data-spi-tour]')){try{flushEditor();}catch{return;}void publishDraft(true);}}; // an unfinished card is left alone
+ const onUnload=e=>{if(dirty&&!done){e.preventDefault();e.returnValue='';}};
+ document.addEventListener('visibilitychange',onHide);window.addEventListener('beforeunload',onUnload);
  return await new Promise(resolve=>{
   const finish=()=>{if(done)return;done=true;
+   document.removeEventListener('visibilitychange',onHide);window.removeEventListener('beforeunload',onUnload);
    for(const job of photoJobs.values())job.controller?.abort();
    if(!saving)dropUnsavedPhotos();
    editor?.visibility?.closeBoard?.();guideOpenFirstRecord=()=>false;rulesDialog?.finish();deleteDialog?.finish();recoveryDialog?.finish();entryTransferDialog?.finish();leaveDialog?.finish();versionDialog?.finish();closeTagPicker();if(searchTimer!==null)clearTimeout(searchTimer);virtualList.dispose();view.disposeView();document.removeEventListener('keydown',onKey,true);stopViewport();overlay.remove();previousFocus?.focus?.();resolve('Библиотека закрыта');};
@@ -1836,9 +1840,9 @@ async function openLibraryEditor(){
    if(dirty&&!(await publishDraft(true))&&!(await askUnsaved()))return;
    finish();
   }
-  close.onclick=()=>void closeLibrary();
-  panel.querySelector('.ness-close-dialog').onclick=()=>close.click();
-  const onKey=e=>{if(overlay.inert||document.querySelector('.spi-guide-explain-overlay'))return;if(keyOutsideFolded(panel,e))return;if(e.key==='Escape'&&!rulesDialog&&!panel.querySelector('[data-ness-child-dialog]')){if(e.target===search&&view.searchIsOpen()){e.preventDefault();e.stopPropagation();view.closeSearch();return;}if(e.target?.closest?.('.ness-tagboard-search,.ness-tagboard-inline-add-input,.ness-tagboard-rename-input,.ness-tagboard-section-input,[data-group-name],.ness-tagboard-context-menu[open],.ness-tag-duplicate-dialog[open]'))return;e.preventDefault();e.stopPropagation();if(panel.querySelector('.ness-record-tag-popover'))closeTagPicker();else close.onclick();}};document.addEventListener('keydown',onKey,true);
+  close.onclick=()=>void(editor&&close.textContent.includes('Назад')?leaveEditor():closeLibrary());
+  panel.querySelector('.ness-close-dialog').onclick=()=>void closeLibrary();
+  const onKey=e=>{if(overlay.inert||document.querySelector('.spi-guide-explain-overlay'))return;if(keyOutsideFolded(panel,e))return;if(e.key==='Escape'&&!rulesDialog&&!panel.querySelector('[data-ness-child-dialog]')){if(e.target===search&&view.searchIsOpen()){e.preventDefault();e.stopPropagation();view.closeSearch();return;}if(e.target?.closest?.('.ness-tagboard-search,.ness-tagboard-inline-add-input,.ness-tagboard-rename-input,.ness-tagboard-section-input,[data-group-name],.ness-tagboard-context-menu[open],.ness-tag-duplicate-dialog[open]'))return;e.preventDefault();e.stopPropagation();if(panel.querySelector('.ness-record-tag-popover'))closeTagPicker();else void closeLibrary();}};document.addEventListener('keydown',onKey,true);
   save.onclick=()=>publishDraft(view.isMobile()&&Boolean(editor));
  });
 }

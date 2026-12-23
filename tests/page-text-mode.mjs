@@ -67,7 +67,7 @@ test('No text prompt validator rejects stray lettering BEFORE any paid request',
       clean+'; Speech bubble 1: saying "Привет!"',
       '1girl, text, 3 panels comic page | girl, Mia, waving',
       '1girl, caption boxes; Panel 1: hello | girl, Mia, waving'
-    ])assert.throws(()=>verifyTextlessImagePrompt(bad,kind,false),/NovelAI не запускался/);
+    ])assert.throws(()=>verifyTextlessImagePrompt(bad,kind,false),/Картинка не заказывалась/);
     assert.doesNotThrow(()=>verifyTextlessImagePrompt(clean+'\n\nText: Привет!',kind,true));
   }
   assert.doesNotThrow(()=>verifyTextlessImagePrompt(clean+'\n\nText: Привет!','snapshot',false));

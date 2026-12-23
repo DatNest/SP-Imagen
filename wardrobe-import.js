@@ -24,7 +24,7 @@ function typeOf(id, labels) {
 
 /** Only pictures of this SillyTavern: a link from the settings must not lead anywhere else. */
 export function sillyImage(item) {
-    const inline = [item?.base64, item?.imagePath].find(value => typeof value === 'string' && /^\s*data:image\//i.test(value));
+    const inline = [item?.base64, item?.imagePath].find(value => typeof value === 'string' && /^\s*data:image\/(?!svg)/i.test(value));
     if (inline) return inline.trim();
     const path = typeof item?.imagePath === 'string' ? item.imagePath.trim().replace(/^\/+/, '') : '';
     if (/^user\/images\/[^\\?#]+$/i.test(path) && !/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(path)) return path;
@@ -33,7 +33,8 @@ export function sillyImage(item) {
     return /^[a-z\d+/]{40}/i.test(raw) ? 'data:image/png;base64,' + raw : '';
 }
 
-const descriptionOf = value => String(value ?? '').replace(/<think\b[^<>]*>[\s\S]*?<\/think\s*>/gi, ' ').replace(/<\/?think\b[^<>]*>/gi, ' ').replace(/[*_`#]+/g, '').trim();
+const withoutThoughts = text => /<\/think\s*>/i.test(text) ? text.replace(/<think\b[^<>]*>[\s\S]*?<\/think\s*>/gi, ' ') : text;
+const descriptionOf = value => withoutThoughts(String(value ?? '')).replace(/<\/?think\b[^<>]*>/gi, ' ').replace(/[*_`#]+/g, '').trim();
 
 // Where one garment may end and another begin. The words between them are not needed in a list.
 const SEAM = /(,\s+|\s+(?:and|with|over|under|underneath|beneath|и|с|со|поверх|под)\s+)/iu;

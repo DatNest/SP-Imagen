@@ -1,6 +1,7 @@
 // All pictures of the open chat in one window: look, find the post, delete.
 // Nothing is requested here: the list comes from the chat itself.
 import { followShape, glyph } from './studio-view.js';
+import { savePicture } from './picture-save.js';
 
 const make = (tag, className = '', text) => {
     const node = document.createElement(tag);
@@ -64,6 +65,7 @@ export function createPictureGallery({ shell, slots, jump, notify, onChange = ()
         manager.viewImage(anchor, src, items[start].label, {
             items, start,
             actions: [
+                { title: 'Скачать', run: async item => { await savePicture(item.src, 'sp-imagen'); } },
                 { title: 'К посту', run: async (item, close) => { close(); leave(); await jump(item); } },
                 { title: 'Удалить', danger: true, run: async (item, close, drop) => { if (await remove([item.src])) { drop(); changed(); } } },
             ],

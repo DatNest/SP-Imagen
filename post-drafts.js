@@ -43,8 +43,9 @@ function keepLocal(chatId, index, message, draft) {
         }
     } catch (error) { console.warn('[SP Imagen] Не удалось сохранить резервный черновик в браузере', error); }
 }
+/** `index` is checked only for the copies in the browser: a post moves up when something above it is deleted. */
 function validDraft(draft, message, index) {
-    return Boolean(draft && draft.version === 1 && draft.index === index
+    return Boolean(draft && draft.version === 1 && (index === null || draft.index === index)
         && draft.fingerprint === postFingerprint(message)
         && validKind(draft.kind));
 }
@@ -53,7 +54,8 @@ export function readPostDraft(ctx, index) {
     if (!message) return null;
     const stored = message.extra?.[DRAFT_FIELD];
     const browser = localDraft(ctx.chatId,index,message);
-    const validStored = validDraft(stored, message, index) ? stored : null;
+    const validStored = validDraft(stored, message, null) ? stored : null;
+    if (validStored) validStored.index = index;
     const validBrowser = validDraft(browser, message, index) ? browser : null;
     const draft = validBrowser && (!validStored || Number(validBrowser.updatedAt) > Number(validStored.updatedAt))
         ? validBrowser : validStored;

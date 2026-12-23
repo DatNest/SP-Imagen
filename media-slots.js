@@ -7,6 +7,7 @@ import { getRequestHeaders } from '../../../../script.js';
 import { spImagenOwnedImagePath, isReferencedInCurrentChat, deleteSpImagenOwnedFile, chatPictures, forgetPicture } from './gallery-file-cleanup.js';
 import { createPostPictureCleanup, picturesInOtherChats } from './post-picture-cleanup.js';
 import { isLocalGalleryImage } from './security-network.js';
+import { savePicture } from './picture-save.js';
 import { followShape, formatGlyph, FORMAT_HINTS } from './studio-view.js';
 export async function installSpImagenMediaSlots(options) {
   'use strict';
@@ -29,7 +30,9 @@ export async function installSpImagenMediaSlots(options) {
   const generationProfiles=()=>getExtension?.()?.getGenerationProfiles?.()||KINDS.map(k=>({id:k,name:LABEL[k],visible:true}));
   const availableKinds=slots=>[...new Set([...KINDS,...generationProfiles().map(x=>x.id).filter(validCustomId),...Object.keys(slots||{}).filter(validCustomId)])];
   const validKind=id=>KINDS.includes(id)||generationProfiles().some(x=>x.id===id&&validCustomId(id));
-  const LIMIT = 10;
+  // Every post with pictures costs time each time the chat is drawn, so the player chooses how many there are. null: all of them.
+  const shownPosts = () => { const count = getExtension?.()?.picturePosts; return count === null ? Infinity : Number.isInteger(count) && count > 0 ? count : 10; };
+  const revealed = new Set(); // older posts that were opened from the window of all pictures
   const CLEANUP_KEY = '__spImagenOwnedMediaSlotsCleanup';
   const mounted = new Map();
   const busy = new Set();
@@ -118,7 +121,7 @@ export async function installSpImagenMediaSlots(options) {
     const chat = current?.chat;
     if (!Array.isArray(chat)) return;
     let changed = false;
-    for (let index = Math.max(0, chat.length - LIMIT); index < chat.length; index++) {
+    for (let index = Math.max(0, chat.length - shownPosts()); index < chat.length; index++) {
       changed = migrateMessage(chat[index]) || changed;
     }
     if (changed) void current.saveChat?.().catch(error => console.error('[SP Imagen] migration save', error));
@@ -160,6 +163,12 @@ export async function installSpImagenMediaSlots(options) {
       overflow: auto; font: 12px/1.5 ui-monospace, monospace; padding: 9px; border: 1px solid var(--ms-line);
       border-radius: 6px; background: color-mix(in srgb, var(--ms-panel) 65%, transparent); }
     .prompt-source-select { display:block;inline-size:100%;min-block-size:38px;margin-block:8px;padding:6px 8px;border:1px solid var(--ms-line);border-radius:8px;background:var(--ms-panel);color:inherit;font:inherit; }
+    /* Safari paints a list of its own over these colours, and the letters get lost on it. */
+    .prompt-source-select, .editor-style-row select {
+      -webkit-appearance: none !important; appearance: none !important; padding-inline-end: 30px !important; text-overflow: ellipsis;
+      background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%) !important;
+      background-position: right 17px center, right 12px center !important; background-size: 5px 5px !important; background-repeat: no-repeat !important;
+    }
     .prompt-actions { display: flex; justify-content: flex-end; gap: 8px; margin-block-start: 9px; flex-wrap: wrap; }
     .prompt-actions button { border: 1px solid var(--ms-line); border-radius: 6px; padding: 7px 10px; }
     .prompt-inputs { display: grid; gap: 10px; margin-block-start: 10px; }
@@ -261,11 +270,13 @@ export async function installSpImagenMediaSlots(options) {
       min-inline-size: 0; min-block-size: 0;
       cursor: default;
     }
-    .image-viewer-stage .image-viewer-image {
-      display: block; inline-size: auto; block-size: auto;
-      max-inline-size: min(96vw, 1400px); max-block-size: calc(100dvh - 48px);
-      object-fit: contain; border-radius: 6px;
-      box-shadow: 0 12px 45px rgba(0,0,0,.35);
+    /* The picture lies in the page itself: some phone browsers look for it there when it is pressed for long. */
+    .image-viewer-stage ::slotted(.image-viewer-image) {
+      display: block !important; inline-size: auto !important; block-size: auto !important; margin: 0 !important; padding: 0 !important; border: 0 !important;
+      max-inline-size: min(100vw - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right)), 1400px) !important; max-block-size: calc(100dvh - 48px) !important;
+      object-fit: contain !important; border-radius: 6px !important;
+      box-shadow: 0 12px 45px rgba(0,0,0,.35) !important; opacity: 1 !important; filter: none !important; pointer-events: auto !important;
+      -webkit-touch-callout: default !important; -webkit-user-select: auto !important; user-select: auto !important;
     }
     .image-viewer-close {
       position: absolute; top: 7px; right: 7px; z-index: 1;
@@ -276,7 +287,7 @@ export async function installSpImagenMediaSlots(options) {
     }
     .image-viewer-close:hover { background: rgba(18,14,18,.95); }
     .has-tools { grid-template-rows: minmax(0,1fr) auto; gap: 10px; }
-    .has-tools .image-viewer-stage .image-viewer-image { max-block-size: calc(100dvh - 104px); min-inline-size: 200px; min-block-size: 120px; color: #fff; font: 500 15px/1.5 system-ui,sans-serif; }
+    .has-tools .image-viewer-stage ::slotted(.image-viewer-image) { max-block-size: calc(100dvh - 104px) !important; min-inline-size: 200px !important; min-block-size: 120px !important; color: #fff !important; font: 500 15px/1.5 system-ui,sans-serif !important; }
     .image-viewer-arrow {
       position: absolute; top: calc(50% - 54px); display: grid; place-items: center;
       inline-size: 46px; block-size: 64px; border: 0; border-radius: 14px;
@@ -446,7 +457,7 @@ export async function installSpImagenMediaSlots(options) {
     close.title='Закрыть просмотр';close.setAttribute('aria-label','Закрыть просмотр изображения');
     close.addEventListener('click',closeImageViewer);
     backdrop.addEventListener('click',event=>{if(event.target===backdrop)closeImageViewer();});
-    stage.append(image,close);backdrop.append(stage);root.append(backdrop);
+    stage.append(element('slot'),close);backdrop.append(stage);root.append(backdrop);node.append(image);
     if(gallery)addViewerTools({node,root,backdrop,stage,image},gallery);
     // Next to the SP Imagen windows: on phones the page body is a layer of its own, below them.
     (doc.documentElement||doc.body).append(node);imageViewer={node,anchor};
@@ -466,7 +477,9 @@ export async function installSpImagenMediaSlots(options) {
     };
     const back=arrow('‹','Предыдущая картинка',-1),next=arrow('›','Следующая картинка',1);
     function draw(){
-      const item=items[at];image.src=item.src;image.alt=item.label;
+      const item=items[at];
+      if(safeUrl(item.src)){image.src=item.src;image.alt=item.label;}
+      else{image.removeAttribute('src');image.alt='Эту картинку нельзя показать';}
       caption.textContent=item.label+' · '+(at+1)+' из '+items.length;
       back.disabled=at===0;next.disabled=at===items.length-1;
     }
@@ -563,6 +576,10 @@ export async function installSpImagenMediaSlots(options) {
   const drawing = new Map(), attempts = new Map();
   function stopDrawing(lock) {
     drawing.get(lock)?.controller.abort(new Error('Остановлено.'));
+  }
+  const STOP_AFTER = 1000;
+  function pressStop(lock) {
+    if (performance.now() - (drawing.get(lock)?.since || 0) > STOP_AFTER) stopDrawing(lock);
   }
   const attemptKey = (kind, item) => `${context().chatId}|${kind}|${item?.src}`;
   const attemptOf = (kind, item) => attempts.get(attemptKey(kind, item)) || null;
@@ -804,7 +821,7 @@ export async function installSpImagenMediaSlots(options) {
         note.textContent = 'В обычном режиме появится новая версия картинки. Здесь это только пример, без генерации.';
         return;
       }
-      if (running) { stopDrawing(lock); return; }
+      if (running) { pressStop(lock); return; }
       try {
         const next = clone(config) || {};
         next.prompt = promptArea.value.trim();
@@ -813,16 +830,16 @@ export async function installSpImagenMediaSlots(options) {
         next.spImagenDirect.style = {...clone(chosenStyle), value:styleInput.value.trim()};
         if(chosenPreset){next.spImagenDirect.provider=chosenPreset.provider;next.spImagenDirect.settings=clone(chosenPreset.settings);}
         setRunning(true);
-        note.textContent = 'Рисую новую версию. Остановить можно, но отправленный запрос сервис может оплатить всё равно.';
+        note.textContent = 'Рисую новую версию. Остановить можно, но запрос уже отправлен: сервис может списать за него оплату.';
         await regenerate(index, kind, next);
         if (promptPopup?.node === node) closePromptPopup();
       } catch (error) {
         setRunning(false);
         // The edits are kept for the next time, so closing the window must not ask about losing them.
         if (attemptOf(kind, item)) { initialPrompt = promptArea.value; initialStyleText = styleInput.value; keptStyle = clone(chosenStyle); }
-        note.textContent = error?.stopped ? 'Остановлено. Промпт на месте: поправь его и запусти снова.' : 'Картинка не получилась. Промпт на месте, его можно поправить и отправить снова.';
+        note.textContent = error?.stopped ? 'Остановлено. Промпт на месте: поправь его и запусти снова.' : 'Картинка не получилась. ' + String(error?.message || error) + ' Промпт на месте, его можно поправить и отправить снова.';
         // The open editor says it itself.
-        if (!error?.stopped || promptPopup?.node !== node) tellFailure(error);
+        if (promptPopup?.node !== node) tellFailure(error);
       }
     });
     positionEditorModal(node);
@@ -971,7 +988,7 @@ export async function installSpImagenMediaSlots(options) {
       {previewOnly:guideDemo?.view?.index===index,item:currentItem,attempt:guideDemo?.view?.index===index?null:attemptOf(kind,currentItem)}
     ));
     editorButton.classList.add('prompt-edit');
-    const regen=galleryButton('↻','Повторить с текущим активным стилем',()=>drawing.has(lockOf(index,kind))?stopDrawing(lockOf(index,kind)):regenerate(index,kind)),
+    const regen=galleryButton('↻','Повторить с текущим активным стилем',()=>drawing.has(lockOf(index,kind))?pressStop(lockOf(index,kind)):regenerate(index,kind)),
       download=galleryButton('↓','Скачать',()=>saveSelected(index,kind)),
       remove=galleryButton('🗑','Удалить из галереи',()=>deleteSelected(index,kind));
     actions.append(editorButton,regen,download,remove);bar.append(navigation,actions);section.append(heading,frame,bar);
@@ -1022,7 +1039,7 @@ export async function installSpImagenMediaSlots(options) {
     const saved=newestSavedPrompt(slots);
     const source=collectPostPrompts(view.message,draft,saved);
     const items=[];
-    if(source.finalPrompt)items.push({id:'final',label:'Итоговый промпт NovelAI',text:source.finalPrompt});
+    if(source.finalPrompt)items.push({id:'final',label:'Итоговый промпт',text:source.finalPrompt});
     if(source.directorRaw)items.push({id:'director',label:'Ответ режиссёра · JSON / HTML',text:source.directorRaw});
     if(source.parsedScene)items.push({id:'parsed',label:'Собранные RP-посты',text:source.parsedScene});
     return items;
@@ -1136,13 +1153,14 @@ export async function installSpImagenMediaSlots(options) {
     const chat = current?.chat;
     const chatElement = doc.getElementById('chat');
     if (!Array.isArray(chat) || !chatElement) return;
-    const first = Math.max(0, chat.length - LIMIT);
+    const first = Math.max(0, chat.length - shownPosts());
     for (const [index, view] of mounted) {
-      if (index >= first && view.node.isConnected && view.anchor.isConnected && view.message === chat[index]) continue;
+      if ((index >= first || revealed.has(view.message)) && view.node.isConnected && view.anchor.isConnected && view.message === chat[index]) continue;
       unmountPost(view);
       mounted.delete(index);
     }
-    for (let index = first; index < chat.length; index++) {
+    const older = [...revealed].map(message => chat.indexOf(message)).filter(index => index >= 0 && index < first);
+    for (const index of [...older, ...Array.from({ length: chat.length - first }, (_, at) => first + at)]) {
       const messageElement = chatElement.querySelector(`.mes[mesid="${index}"]`);
       const anchor = messageElement?.querySelector('.mes_text');
       if (!anchor) continue;
@@ -1170,7 +1188,7 @@ export async function installSpImagenMediaSlots(options) {
     const parsed='Мира сидит у окна с чашкой чая. На ней голубая рубашка. Свет падает на стол.';
     const data={schema:'sp-imagen-slots-v1',aspect_ratio:'2:3',opening:'single cinematic illustration',scene:'sunlit cafe, medium shot, Mira sitting at a table beside a window',borders:'',bubbles:[],characters:[{subject:'girl',name:'Mira',appearance:'adult woman, blue eyes',wardrobe:'blue shirt',action:'holding a ceramic cup, looking out the window'}],lettering:[]};
     return [
-      {id:'final',label:'Итоговый промпт NovelAI',text:'1girl, '+data.opening+'; '+data.scene+' | girl, Mira, adult woman, blue eyes; blue shirt; holding a ceramic cup, looking out the window'},
+      {id:'final',label:'Итоговый промпт',text:'1girl, '+data.opening+'; '+data.scene+' | girl, Mira, adult woman, blue eyes; blue shirt; holding a ceramic cup, looking out the window'},
       {id:'director',label:'Ответ режиссёра · JSON',text:JSON.stringify(data,null,2)},
       {id:'parsed',label:'Собранные RP-посты',text:parsed}
     ];
@@ -1326,7 +1344,20 @@ export async function installSpImagenMediaSlots(options) {
     return view.toggle;
   }
 
-  async function publish(index, kind, item) {
+  /** Which swipe of the post a picture is ordered for. The Tavern swaps message.extra on every swipe. */
+  const markSwipe = message => ({ id: Number(message?.swipe_id) || 0, text: message?.mes, count: message?.swipes?.length || 1 });
+  /** Where that swipe keeps its pictures now: the post itself while the swipe is on the screen. */
+  function homeOf(message, mark) {
+    const swipes = message.swipes;
+    if (!mark || !Array.isArray(swipes) || !swipes.length) return { home: message };
+    const known = swipes[mark.id] === mark.text ? mark.id : swipes.indexOf(mark.text);
+    const at = known >= 0 ? known : swipes.length >= mark.count ? mark.id : -1;
+    if (at < 0 || at === message.swipe_id) return { home: message };
+    message.swipe_info = Array.isArray(message.swipe_info) ? message.swipe_info : [];
+    const home = message.swipe_info[at] ||= { send_date: message.send_date, extra: {} };
+    return { home, swipe: at };
+  }
+  async function publish(index, kind, item, mark = null) {
     if (!(validKind(kind)||validCustomId(kind)) || !safeUrl(item?.src)) throw new Error('Неверный слот или адрес изображения.');
     const current = context();
     const originalChat = current.chat, originalId = current.chatId;
@@ -1349,17 +1380,19 @@ export async function installSpImagenMediaSlots(options) {
     if (place() < 0) {
       throw new Error('Чат изменился до сохранения картинки.');
     }
-    const hadExtra = Boolean(message.extra);
-    const previous = hadExtra && Object.hasOwn(message.extra, STORE)
-      ? JSON.parse(JSON.stringify(message.extra[STORE])) : undefined;
-    const storedItem = { ...item, src: storedSrc };
+    const { home, swipe } = homeOf(message, mark);
+    const hadExtra = Boolean(home.extra);
+    const previous = hadExtra && Object.hasOwn(home.extra, STORE)
+      ? JSON.parse(JSON.stringify(home.extra[STORE])) : undefined;
+    const storedItem = { ...item, src: storedSrc, ...(swipe === undefined ? {} : { swipe }) };
     try {
-      migrateMessage(message);
-      const slots = slotsOf(message, true);
+      migrateMessage(home);
+      const slots = slotsOf(home, true);
       if(!slots[kind]||!Array.isArray(slots[kind].versions))
         slots[kind]={versions:[],selected:0,collapsed:true};
       slots[kind].label=String(item?.config?.profileName||slots[kind].label||LABEL[kind]);
       addVersion(slots[kind], storedItem);
+      if (swipe !== undefined) delete home.extra.sp_imagen_post_draft_v1; // the work that this draft was kept for is done
       paintPost(place());
       // A chat-save timeout is NOT proof of failure: the host's save promise
       // might still finish. Keep the image attached rather than rolling back
@@ -1386,10 +1419,10 @@ export async function installSpImagenMediaSlots(options) {
     } catch (error) {
       // Confirmed save failures restore the previous state. Timeouts are
       // handled above because their final outcome is unknown.
-      if (message.extra) {
-        if (previous === undefined) delete message.extra[STORE];
-        else message.extra[STORE] = previous;
-        if (!hadExtra && !Object.keys(message.extra).length) delete message.extra;
+      if (home.extra) {
+        if (previous === undefined) delete home.extra[STORE];
+        else home.extra[STORE] = previous;
+        if (!hadExtra && !Object.keys(home.extra).length) delete home.extra;
       }
       paint();
       throw error;
@@ -1546,7 +1579,9 @@ export async function installSpImagenMediaSlots(options) {
   async function revealPicture({ index, kind, src, swipe }) {
     const current = context(), slot = slotsOf(current.chat?.[index], false)?.[kind];
     const at = slot?.versions?.findIndex(item => item.src === src) ?? -1;
+    if (swipe !== null) host.toastr?.info?.('Эта картинка в другом свайпе. Листай свайпы этого поста, и она появится под ним.', 'SP Imagen', { timeOut: 9000 });
     if (swipe !== null || at < 0) return;
+    revealed.add(current.chat[index]);
     const changed = slot.selected !== at || slot.collapsed !== false;
     slot.selected = at;
     slot.collapsed = false;
@@ -1563,16 +1598,7 @@ export async function installSpImagenMediaSlots(options) {
       openLegacyRemote(item.src);
       return;
     }
-    const response = await host.fetch(item.src);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const url = host.URL.createObjectURL(await response.blob());
-    const link = doc.createElement('a');
-    link.href = url;
-    link.download = `ness-${kind}.png`;
-    doc.body.appendChild(link);
-    link.click();
-    link.remove();
-    host.URL.revokeObjectURL(url);
+    await savePicture(item.src, `ness-${kind}`, host);
   }
 
   function instruction(config) {
@@ -1597,7 +1623,8 @@ export async function installSpImagenMediaSlots(options) {
     const lock = lockOf(index, kind), attempt = attemptKey(kind, item), here = () => context().chat === chat && context().chatId === current.chatId ? chat.indexOf(message) : -1;
     if (busy.has(lock)) throw new Error('Эта картинка уже генерируется.');
     const controller = new AbortController();
-    busy.add(lock); drawing.set(lock, { controller, message });
+    const mark = markSwipe(message), entry = { controller, message, since: performance.now(), left: false };
+    busy.add(lock); drawing.set(lock, entry);
     paintPost(index);
     try {
       // Repeat applies the active preset; explicit editor submission uses its saved or chosen preset.
@@ -1613,7 +1640,8 @@ export async function installSpImagenMediaSlots(options) {
       const at = here();
       if (at < 0) throw new Error('Чат изменился во время повторной генерации.');
       paintPost(at);
-      await publish(at, kind, generated);
+      const stored = await publish(at, kind, generated, mark);
+      if (stored.swipe !== undefined) host.toastr?.info?.('Картинка готова. Она в свайпе №' + (stored.swipe + 1) + ' этого поста: для него её и заказали.', 'SP Imagen', { timeOut: 9000 });
       attempts.delete(attempt);
       // The image is safely published before updating last-prompt history.
       if (typeof generated.config?.prompt === 'string' && generated.config.prompt.trim()) {
@@ -1626,7 +1654,7 @@ export async function installSpImagenMediaSlots(options) {
     } catch (error) {
       if (overrideConfig) attempts.set(attempt, clone(overrideConfig));
       if (!controller.signal.aborted) throw error;
-      throw Object.assign(new Error('Генерация остановлена.' + (overrideConfig ? ' Промпт с правками откроется кнопкой 📝 под картинкой.' : '')), { stopped: true });
+      throw Object.assign(new Error((entry.left ? 'Открыт другой чат, поэтому рисование остановлено. Запрос уже ушёл, сервис может списать за него оплату.' : 'Генерация остановлена.') + (overrideConfig ? ' Промпт с правками откроется кнопкой 📝 под картинкой.' : '')), { stopped: true });
     } finally {
       busy.delete(lock); drawing.delete(lock);
       paintPost(here());
@@ -1657,7 +1685,10 @@ export async function installSpImagenMediaSlots(options) {
       return;
     }
     const generationChat = ['sp_ness_generate_at','sp_ness_resume_post'].includes(command) ? current.chat : null;
-    if (generationChat && pendingGenerationClicks.has(generationChat)) return;
+    if (generationChat && pendingGenerationClicks.has(generationChat)) {
+      host.toastr?.info?.('Одна картинка этого чата уже делается. Закончи её или нажми «Остановить» в карточке внизу, потом начни следующую. Свёрнутое окно подготовки тоже считается.', 'SP Imagen', { preventDuplicates: true });
+      return;
+    }
     if (generationChat) pendingGenerationClicks.add(generationChat);
     try { await runAction(() => extension.run(command, kind, request)); }
     finally {
@@ -1725,12 +1756,12 @@ export async function installSpImagenMediaSlots(options) {
   host.addEventListener('resize', viewportChanged);
   host.visualViewport?.addEventListener('resize', viewportChanged);
   host.visualViewport?.addEventListener('scroll', viewportChanged);
-  const chatChanged = () => { endGuideDemo(); closeToolsMenu(); closePromptPopup(); closeImageViewer(); postCleanup.reset(); migrateTail(); installMenuCommands(); paint(); };
+  const chatChanged = () => { revealed.clear(); endGuideDemo(); closeToolsMenu(); closePromptPopup(); closeImageViewer(); postCleanup.reset(); migrateTail(); installMenuCommands(); paint(); };
   const messageChanged = () => paint();
   subscribe('CHAT_CHANGED', chatChanged);
   // The picture of a closed chat has nowhere to go, and its stop button is gone together with the post.
-  subscribe('CHAT_CHANGED', () => { for (const [lock, { message }] of drawing) if (!context().chat?.includes(message)) stopDrawing(lock); });
-  for (const name of ['CHARACTER_MESSAGE_RENDERED', 'USER_MESSAGE_RENDERED', 'MESSAGE_EDITED', 'MESSAGE_UPDATED', 'MESSAGE_SWIPED', 'MESSAGE_DELETED']) {
+  subscribe('CHAT_CHANGED', () => { for (const [lock, { message }] of drawing) if (!context().chat?.includes(message)) { drawing.get(lock).left = true; stopDrawing(lock); } });
+  for (const name of ['CHARACTER_MESSAGE_RENDERED', 'USER_MESSAGE_RENDERED', 'MESSAGE_EDITED', 'MESSAGE_UPDATED', 'MESSAGE_SWIPED', 'MESSAGE_DELETED', 'MORE_MESSAGES_LOADED']) {
     subscribe(name, messageChanged);
   }
   for (const name of ['MESSAGE_DELETED', 'MESSAGE_SWIPE_DELETED']) subscribe(name, postCleanup.deleted);
@@ -1770,6 +1801,7 @@ export async function installSpImagenMediaSlots(options) {
     guideStep,
     endGuideDemo,
     viewImage: showImageViewer,
+    markSwipe,
     closeImage: closeImageViewer,
     listPictures,
     deletePictures,

@@ -83,6 +83,39 @@ export function parseBaseTags(base){
  }
  return items;
 }
+/** Which tag of the new text each old tag has become: the same words anywhere, otherwise the reworded one in the same place. */
+export function pairBaseTags(before,after){
+ const old=parseBaseTags(before),fresh=parseBaseTags(after),taken=new Set(),pairs=old.map(from=>{
+  const at=fresh.findIndex((tag,i)=>!taken.has(i)&&tag.text===from.text);
+  if(at>=0)taken.add(at);
+  return {from,to:at>=0?fresh[at]:null};
+ });
+ const lost=pairs.filter(pair=>!pair.to),rest=fresh.filter((_,i)=>!taken.has(i));
+ if(lost.length&&lost.length===rest.length)lost.forEach((pair,i)=>{pair.to=rest[i];});
+ return pairs;
+}
+/** Marked pieces of the old text at their places in the new one. A reworded or moved tag keeps its mark, a removed one loses it. */
+export function moveBaseRanges(before,after,list){
+ let prefix=0,suffix=0;const least=Math.min(before.length,after.length);
+ while(prefix<least&&after[prefix]===before[prefix])prefix++;
+ while(suffix<least-prefix&&after.at(-suffix-1)===before.at(-suffix-1))suffix++;
+ const pairs=pairBaseTags(before,after);
+ return (list||[]).flatMap(range=>{
+  const at=(start,end)=>({...range,start,end,text:after.slice(start,end)});
+  const inside=pairs.filter(({from})=>from.start>=range.start&&from.end<=range.end);
+  if(inside.length&&inside[0].from.start===range.start&&inside.at(-1).from.end===range.end){
+   const kept=inside.filter(({to})=>to);
+   if(kept.length===inside.length&&after.slice(kept[0].to.start,kept.at(-1).to.end)===range.text)return [at(kept[0].to.start,kept.at(-1).to.end)];
+   return kept.map(({to})=>at(to.start,to.end));
+  }
+  // A piece of a sentence: it stays only when the edit has not touched it.
+  if(range.end<=prefix)return [range];
+  if(range.start>=before.length-suffix)return [at(range.start+after.length-before.length,range.end+after.length-before.length)];
+  const found=range.text?after.indexOf(range.text):-1;
+  if(found>=0&&after.indexOf(range.text,found+1)<0&&before.indexOf(range.text)===before.lastIndexOf(range.text))return [at(found,found+range.text.length)];
+  return [];
+ });
+}
 export function normalizeAppearanceSections(raw,base){
  const tagsArray=parseBaseTags(base),tags=new Set(tagsArray.map(x=>x.text));
  const sections=[],ids=new Set();

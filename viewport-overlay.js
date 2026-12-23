@@ -13,6 +13,15 @@ export function getVisibleViewport(win = window) {
     };
 }
 
+function shieldTaps(doc, win) {
+    if (!win.matchMedia?.('(pointer:coarse)')?.matches || typeof doc.createElement !== 'function') return;
+    const shield = doc.createElement('div');
+    shield.setAttribute('aria-hidden', 'true');
+    shield.style.cssText = 'position:fixed;inset:0;width:100vw;height:100dvh;z-index:2147483647;background:transparent';
+    (doc.documentElement || doc.body).appendChild(shield);
+    win.setTimeout(() => shield.remove(), 350);
+}
+
 export function mountViewportOverlay(overlay, win = window) {
     const doc = win.document;
     // Asked before the page changes: afterwards the answer costs a new layout of the whole chat.
@@ -52,6 +61,7 @@ export function mountViewportOverlay(overlay, win = window) {
     return () => {
         if (disposed) return;
         disposed = true;
+        shieldTaps(doc, win);
         if (frame !== null) win.cancelAnimationFrame?.(frame);
         win.removeEventListener('resize', queueFit);
         visual?.removeEventListener('resize', queueFit);

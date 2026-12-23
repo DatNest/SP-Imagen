@@ -5,7 +5,7 @@ export const EXPERIMENTAL_DIRECTOR_IDS=Object.freeze({custom_test_snapshot:'snap
 const TITLES={snapshot:'Snapshot',comic:'Comic',story_page:'Story Page'};
 const SUBJECTS=['boy','girl','cat','dog','other'];
 const RATIOS=new Set(['1:1','2:3','3:2','9:16','16:9']);
-const fail=reason=>{throw new Error('Режиссёр: '+reason+'. NovelAI не запускался, ответ режиссёра сохранён.');};
+const fail=reason=>{throw new Error('Режиссёр: '+reason+'.');};
 const check=(valid,reason)=>{if(!valid)fail(reason);};
 export const isExperimentalDirectorId=id=>Object.hasOwn(EXPERIMENTAL_DIRECTOR_IDS,String(id||''));
 export function experimentalProfileFor(id){
@@ -237,7 +237,7 @@ function parseJSON(raw){
    }
   }
   if(!quoted&&out!==s)try{return {data:JSON.parse(out),repaired:true};}catch{}
-  throw new Error('Режиссёр вернул повреждённый JSON. NovelAI не запускался; исходный ответ сохранён.',{cause});
+  throw new Error('В ответе повреждённый JSON.',{cause});
  }
 }
 const boundary=s=>String(s).trim().replace(/[;\s]+$/u,'');

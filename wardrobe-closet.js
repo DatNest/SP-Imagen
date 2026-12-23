@@ -97,6 +97,8 @@ export function normalizeCollection(raw, known = null) {
         // Whose picture stands in front of the fan. Empty: the newest one.
         front: typeof raw.front === 'string' ? raw.front : '',
         wish: line(raw.wish), idea: line(raw.idea),
+        // Which text of the prompt has invented the scene, see promptStamp.
+        ideaFrom: typeof raw.ideaFrom === 'string' ? raw.ideaFrom : '',
         // One simple backdrop for all pictures of these outfits, as typed and in English for the artist.
         backdrop: line(raw.backdrop), backdropEnglish: line(raw.backdropEnglish),
         createdAt: Number(raw.createdAt) || 0,

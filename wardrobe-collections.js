@@ -2,7 +2,7 @@
 // Pure rules and one text request: no DOM, no SillyTavern globals.
 import { generateTextCompletion } from './text-api.js';
 import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
-import { visionReady, visionSettings } from './wardrobe-vision.js';
+import { jsonCandidates, visionReady, visionSettings } from './wardrobe-vision.js';
 import { backdropLine, needsEnglish, wornText } from './wardrobe-closet.js';
 
 const list = value => Array.isArray(value) ? value : [];
@@ -103,6 +103,15 @@ export function mannequinPrompt({ template = '', mannequin, outfit, backdrop = '
 // Cover ----------------------------------------------------------------------
 
 const IDEA_FORM = 'Answer with the description only, in English, in one line of comma-separated phrases. Do not use the | character.';
+// The technical half of the cover request. It is added to any text of the prompt, also to an edited one.
+const COVER_FORM = [
+    'HOW TO ANSWER',
+    'Return one JSON object and nothing else: {"idea":"the uniting idea in one sentence","scene":"the finished prompt for the artist"}',
+    '"scene" goes straight into an image model such as NovelAI. Write it in English, in one line, as comma-separated danbooru tags and short precise phrases: a tag where a fitting one exists, a phrase for everything else.',
+    'Order of "scene": camera angle and framing (full body, cowboy shot, upper body, from below); the pose, the gesture and what the model interacts with; the place, the backdrop and the frame; objects and animals; light; colour palette; mood; artistic movement and compositional technique.',
+    'The model is the only person in the picture, and the pose is never sexual. Leave the names of magazines out of "scene": they turn into lettering. Do not use the | character or double quotes inside it.',
+    'Make it as long as the image needs.',
+].join('\n');
 
 function paletteOf(outfits) {
     const count = new Map();
@@ -120,7 +129,7 @@ export function ideaMessages({ prompt = '', name, wish = '', outfits, outfit }) 
     const say = item => oneLine(item.name) + ': ' + item.pieces.map(piece => oneLine(piece.text)).join('; ');
     const described = list(outfits).filter(item => item.pieces.length);
     return [{ role: 'user', content: [
-        String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_cover, IDEA_FORM, '',
+        String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_cover, '', COVER_FORM, '',
         'COLLECTION NAME: ' + oneLine(name), ...(oneLine(wish) ? ['WISH OF THE CLIENT: ' + oneLine(wish)] : []),
         'ON THE COVER: ' + say(outfit), 'ALL OUTFITS OF THE COLLECTION:', ...described.map(item => '- ' + say(item)),
     ].join('\n') }];
@@ -129,6 +138,27 @@ export function cleanIdea(answer) {
     const text = String(answer ?? '').replace(/<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?\s*>/gi, ' ').replace(/^\s*```\w*|```\s*$/g, ' ').replace(/[*_#"“”]+/g, ' ').replace(/[{}[\]<>]/g, ' ');
     return oneLine(text).replace(/^(?:description|cover|scene)\s*:\s*/i, '').replace(/[\s,.;]+$/, '');
 }
+/** The scene out of the JSON answer. An answer cut off in the middle or written in plain words is still good. */
+export function sceneOf(answer) {
+    for (const json of jsonCandidates(answer)) {
+        try {
+            const data = JSON.parse(json), scene = data?.scene ?? data?.prompt ?? data?.description;
+            if (typeof scene === 'string' && scene.trim()) return scene;
+            if (Array.isArray(scene) && scene.length) return scene.join(', ');
+        } catch { /* the next one */ }
+    }
+    const text = String(answer ?? '').replace(/<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?\s*>/gi, ' ');
+    const cut = text.match(/"scene"\s*:\s*"((?:[^"\\]|\\.)*)/);
+    return cut ? cut[1].replace(/\\[nrt]/g, ' ').replace(/\\(.)/g, '$1') : answer;
+}
+/** "Sorry, I cannot..." instead of a scene. Only for plain words: a scene in the asked form is not guessed about. */
+const refused = answer => sceneOf(answer) === answer && /\b(?:sorry|apologi[sz]e|as an ai|i(?:'m| am) (?:unable|not able)|i (?:can(?:no|')?t|cannot|won't|will not)|here is a (?:poem|story))\b/i.test(String(answer).replace(/<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?\s*>/gi, ' ').replace(/’/g, "'"));
+/** Which text of the prompt has invented a scene: after a change of the prompt the old scene is not used again. */
+export function promptStamp(text) {
+    let hash = 5381;
+    for (const char of String(text || '')) hash = (hash * 33 ^ char.codePointAt(0)) >>> 0;
+    return hash.toString(36);
+}
 export async function coverIdea({ prompt, name, wish, outfits, outfit, textApi, context, signal, generate = generateTextCompletion }) {
     const settings = visionSettings(null, textApi);
     if (!visionReady(settings)) return plainIdea({ name, outfits });
@@ -136,10 +166,10 @@ export async function coverIdea({ prompt, name, wish, outfits, outfit, textApi, 
     try { answer = await generate(settings, ideaMessages({ prompt, name, wish, outfits, outfit }), signal, context); }
     catch (error) {
         if (signal?.aborted) throw error;
-        throw new Error('Текстовая модель не придумала сцену: ' + String(error?.cause?.message || error?.message || error).slice(0, 220) + ' Картинка не рисовалась.', { cause: error });
+        throw new Error('Текстовая модель не придумала сцену: ' + String(error?.cause?.message || error?.message || error) + ' Картинка не рисовалась.', { cause: error });
     }
-    const idea = cleanIdea(answer);
-    if (idea.length < 12 || needsEnglish(idea)) throw new Error('Текстовая модель ответила не то. Картинка не рисовалась, попробуй ещё раз.');
+    const idea = cleanIdea(sceneOf(answer));
+    if (idea.length < 12 || needsEnglish(idea) || refused(answer)) throw new Error('Текстовая модель ответила не то. Картинка не рисовалась, попробуй ещё раз.');
     return idea;
 }
 
@@ -153,7 +183,7 @@ async function askBackdrop(content, { textApi, context, signal, generate }) {
         throw new Error('Текстовая модель не ответила про фон: ' + String(error?.cause?.message || error?.message || error).slice(0, 220), { cause: error });
     }
     const text = backdropLine(cleanIdea(answer).replace(/^backdrop\s*:\s*/i, ''));
-    if (!/[a-z]{3}/i.test(text) || needsEnglish(text)) throw new Error('Текстовая модель ответила не то. Попробуй ещё раз или впиши фон по-английски.');
+    if (!/[a-z]{3}/i.test(text) || needsEnglish(text) || refused(answer)) throw new Error('Текстовая модель ответила не то. Попробуй ещё раз или впиши фон по-английски.');
     return text;
 }
 /** One text request. `previous`: the last invented backdrop when the user asks for another one. */
@@ -262,7 +292,9 @@ export function coverPrompt({ entry = null, mannequin = null, outfit, idea = '' 
     const subject = /^(?:girl|boy|cat|dog|other)$/i.test(String(entry?.subject || '').trim()) ? entry.subject.trim().toLowerCase() : '';
     const appearance = oneLine(entry?.base).replace(/[\s,]+$/, '');
     const who = mannequin ? ['other', mannequinWords(mannequinFor(mannequin, outfit))] : [subject || 'other', appearance];
+    // The scene names the camera itself. The usual framing is only for a scene that says nothing about it.
+    const framed = /\b(?:full[- ]body|upper[- ]body|cowboy shot|portrait|close[- ]?up|(?:long|wide|medium|low|high|dutch|bird'?s|worm'?s)[- ](?:eye[- ])?(?:full[- ])?(?:angle|shot|view)|from (?:above|below|behind|the side|side))\b/i.test(idea);
     return [mannequin ? 'no humans' : 'solo', !mannequin && subject && subject !== 'other' ? '1' + subject : '',
-        'high-end fashion editorial composition', mannequin ? 'three-quarter view' : 'cowboy shot', 'one strong focal point', 'calm uncluttered lower part of the frame', 'clean image without any lettering', oneLine(idea)].filter(Boolean).join(', ')
+        'high-end fashion editorial composition', framed ? '' : mannequin ? 'three-quarter view' : 'cowboy shot', 'one strong focal point', 'clean image without any lettering', oneLine(idea)].filter(Boolean).join(', ')
         + ' | ' + [...who, clothesOf(outfit)].filter(Boolean).join(', ');
 }
