@@ -10,6 +10,9 @@ export const CLOSET_FOLDER = 'sp-imagen-wardrobe';
 export const WORN_KEY = 'sp_imagen_closet';
 export const MAX_PIECES = 24;
 export const MAX_OUTFITS = 600;
+export const MAX_COLLECTIONS = 100;
+/** The picture on a mannequin lies among the try-ons: it belongs to the outfit, not to a person. */
+export const ON_MANNEQUIN = ':mannequin';
 // The review window silently drops a wardrobe record longer than 4000 characters.
 const MAX_WORN_TEXT = 3600;
 const MAX_WORDS = 300;
@@ -66,7 +69,7 @@ export function normalizeOutfit(raw) {
         // A shared outfit looks different on everyone, so try-on pictures are kept per person.
         tryOns: Object.fromEntries(Object.entries(plain(raw.tryOns) ? raw.tryOns : {}).filter(([, file]) => ownedClosetPath(file))),
         // What hangs on the hanger. The photo itself stays: it is the sample for the descriptions and for the image service.
-        cover: raw.cover === 'tryon' ? 'tryon' : 'photo',
+        cover: ['tryon', 'mannequin'].includes(raw.cover) ? raw.cover : 'photo',
         partial: raw.partial === true,
         pieces: list(raw.pieces).map(normalizePiece).filter(Boolean).slice(0, MAX_PIECES),
         createdAt: Number(raw.createdAt) || 0,
@@ -75,13 +78,52 @@ export function normalizeOutfit(raw) {
         ...(typeof raw.from === 'string' && raw.from ? { from: raw.from.slice(0, 100) } : {}),
         // Garments cut out of a ready description. The mark goes when a model looks at the photo or the user edits the list.
         ...(raw.rough === true ? { rough: true } : {}),
+        // Which collection gives the backdrop: its id, or 'none'. Without it the choice is made by the place of the outfit.
+        ...(typeof raw.backdrop === 'string' && raw.backdrop ? { backdrop: raw.backdrop.slice(0, 100) } : {}),
     };
+}
+
+/** A collection only points at outfits: one outfit may be in several, deleting a collection deletes no clothes. */
+export function normalizeCollection(raw, known = null) {
+    if (!plain(raw) || typeof raw.id !== 'string' || !raw.id) return null;
+    const path = value => ownedClosetPath(value) ? String(value) : '', line = (value, limit) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, limit);
+    return {
+        id: raw.id,
+        owner: typeof raw.owner === 'string' ? raw.owner : '',
+        ownerName: String(raw.ownerName || '').slice(0, 140),
+        name: line(raw.name, 60) || NEW_COLLECTION,
+        cover: path(raw.cover),
+        // The cover before the last one: a drawing that came out worse must not cost the good one.
+        before: path(raw.before),
+        outfits: [...new Set(list(raw.outfits).filter(id => typeof id === 'string' && (!known || known.has(id))))],
+        wish: line(raw.wish, 400), idea: line(raw.idea, 900),
+        // One simple backdrop for all pictures of these outfits, as typed and in English for the artist.
+        backdrop: line(raw.backdrop, 300), backdropEnglish: line(raw.backdropEnglish, 300),
+        createdAt: Number(raw.createdAt) || 0,
+    };
+}
+export const NEW_COLLECTION = 'Новая коллекция';
+export const collectionsFor = (closet, person) => closet.collections.filter(item => !item.owner || (person && ownsOutfit(person, item)));
+/** What this person can wear of a collection, in the order of the rail. */
+export const collectionOutfits = (closet, person, collection) => { const ids = new Set(collection.outfits); return (person ? outfitsFor(closet, person) : closet.outfits).filter(outfit => ids.has(outfit.id)); };
+/** Collections that can give this outfit their backdrop, and the one that does. `open`: the collection on the screen. */
+export const backdropsFor = (closet, person, outfit) => collectionsFor(closet, person).filter(item => item.backdrop && item.outfits.includes(outfit.id));
+export function backdropFor(closet, person, outfit, open = '') {
+    if (outfit.backdrop === 'none') return null;
+    const all = backdropsFor(closet, person, outfit), by = id => all.find(item => item.id === id);
+    return by(outfit.backdrop) || by(open) || all[0] || null;
+}
+/** What hangs on the hanger: the chosen picture, or whatever there is. */
+export function outfitPicture(outfit, person) {
+    const fitted = person && outfit.tryOns[person.key], dummy = outfit.tryOns[ON_MANNEQUIN];
+    return (outfit.cover === 'tryon' && fitted) || (outfit.cover === 'mannequin' && dummy) || outfit.photo || fitted || dummy || '';
 }
 
 export function defaultCloset() {
     return {
         version: 1,
         outfits: [],
+        collections: [],
         favourites: {},
         // Pictures for the image service are opt-in: they cost input tokens and leave the computer.
         options: { autoDescribe: true, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, track: 'marker' },
@@ -98,6 +140,7 @@ export function ensureCloset(state) {
     const closet = state.closet;
     closet.version = 1;
     if (!Array.isArray(closet.outfits)) closet.outfits = [];
+    if (!Array.isArray(closet.collections)) closet.collections = [];
     if (!plain(closet.favourites)) closet.favourites = {};
     closet.options = { ...base.options, ...(plain(closet.options) ? closet.options : {}) };
     // Whose clothes win: the outfit, the tag in the post, or the outfit alone, and no tag is read at all.
@@ -115,6 +158,8 @@ export function ensureCloset(state) {
 export function repairOutfits(closet) {
     const seen = new Set();
     closet.outfits = closet.outfits.map(normalizeOutfit).filter(item => item && !seen.has(item.id) && seen.add(item.id));
+    const listed = new Set();
+    closet.collections = list(closet.collections).map(item => normalizeCollection(item, seen)).filter(item => item && !listed.has(item.id) && listed.add(item.id));
     return closet;
 }
 
@@ -392,11 +437,13 @@ export function ownedClosetPath(source) {
 
 // Try-on -------------------------------------------------------------------
 
-export function tryOnPrompt({ entry, outfit, pieces }) {
+/** The | divides the scene from the person, so it cannot stay inside a backdrop. */
+export const backdropLine = text => String(text || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,.]+|[\s,.]+$/g, '');
+export function tryOnPrompt({ entry, outfit, pieces, backdrop = '' }) {
     const subject = /^(?:girl|boy|cat|dog|other)$/i.test(String(entry?.subject || '').trim()) ? entry.subject.trim().toLowerCase() : '';
     const appearance = String(entry?.base || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/[\s,]+$/, '').trim();
     const clothes = wornText({ ...outfit, partial: false }, pieces);
     return 'solo, ' + (subject && subject !== 'other' ? '1' + subject + ', ' : '')
-        + 'full body, standing, looking at viewer, simple background | '
+        + 'full body, standing, looking at viewer, ' + (backdropLine(backdrop) || 'simple background') + ' | '
         + [subject || 'other', appearance, clothes].filter(Boolean).join(', ');
 }

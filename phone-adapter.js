@@ -1,3 +1,4 @@
+import { framePrompt } from './frame-clothing.js';
 import { generationFormats, profileById, normalizeProfileStore, isStructuredDirectorPrompt } from './profiles.js';
 import { experimentalDirectorPrompt, experimentalProfileFor, parseExperimentalDirector, SCRAPBOOK_PROFILE_MARKER, directorRatioInstruction } from './experimental-director.js';
 import { parseImageHtml } from './image-transport.js';
@@ -6,7 +7,7 @@ import { appearanceVisibilityInstruction, insertVisibleAppearance, resolveScrapb
 import { skinAppearanceInstruction, insertSkinAppearance } from './appearance-board.js';
 import { prepareBodyAppearance } from './legacy-body-migration.js';
 import { normalizeCharacterName, characterNameKeys, findCharacter } from './character-identity.js';
-import { resolveGenerationPreset, publicGenerationSettings } from './generation-presets.js';
+import { resolveGenerationPreset, publicGenerationSettings, fitsClothesToFrame } from './generation-presets.js';
 
 import { phoneWardrobeMode, phoneWardrobeCandidates, phoneWardrobeForActor, resolvePhoneWardrobe } from './phone-wardrobe.js';
 import { PHONE_PROFILE, PHONE_DIRECTOR_NAME, phoneDirectorProfile } from './phone-director.js';
@@ -151,12 +152,13 @@ export function createPhoneConnect({getState,getContext,readLibrary,generateText
     onStatus?.('SP Imagen · режиссёр составляет промпт…');
     const raw=await generateText(profile.id,[{role:'system',content:sys},{role:'user',content:'PHONE IMAGE DESCRIPTION:\n'+scene+(style?'\n\nADDITIONAL VISUAL DIRECTION FROM PHONE:\n'+String(style):'')+'\n\nLIBRARY IDENTITY CANDIDATES (only if pictured):\n'+lines.join('\n')+(wardrobe.length?'\n\nCURRENT RP WARDROBE (only for pictured subjects):\n'+JSON.stringify(wardrobeData):'')}],signal);
     ensure();
-    const parsed=structured?parseExperimentalDirector(raw,{kind:profile.kind,includeText:!scrapbook,resolveSubject:(actor,index)=>resolvePhoneSubject(actor,index,records),...(wardrobe.length?{transformWardrobe:(name,wear)=>resolvePhoneWardrobe(wardrobe,name,wear,wardrobeMode)}:{}),...(scrapbook?{resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,records)}:{})}):parseImageHtml(raw);
+    const parsed=structured?parseExperimentalDirector(raw,{kind:profile.kind,includeText:!scrapbook,fitClothes:fitsClothesToFrame(state),resolveSubject:(actor,index)=>resolvePhoneSubject(actor,index,records),...(wardrobe.length?{transformWardrobe:(name,wear)=>resolvePhoneWardrobe(wardrobe,name,wear,wardrobeMode)}:{}),...(scrapbook?{resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,records)}:{})}):parseImageHtml(raw);
     const config={...parsed.config,aspect_ratio:ratio,kind:profile.id,structuredDirector:structured,spImagenDirect:snapshot};
     const looks=wardrobe.length?closetLooks(wardrobe.map(row=>[row.name,row.outfit])):[];
     if(looks.length)config.spImagenLooks=looks;
     validateImagePromptLayout(config.prompt,profile.kind);
     if(!structured)config.prompt=normalizeImagePrompt(config.prompt);
+    if(!structured&&fitsClothesToFrame(state))config.prompt=framePrompt(config.prompt,{wardrobe:wardrobe.map(row=>row.outfit),single:profile.kind==='snapshot'});
     const markerPrompt=config.prompt;
     if(records.size){if(!scrapbook)config.prompt=insertSkinAppearance(config.prompt,records,markerPrompt);config.prompt=insertVisibleAppearance(config.prompt,records,{headOnly:!!scrapbook});}
     if(/\[\[PHONE_OUTFIT:/iu.test(config.prompt))throw Error('Режиссёр оставил нераспознанную ссылку на гардероб. Картинка не отправлена.');

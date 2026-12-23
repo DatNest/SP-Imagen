@@ -1,3 +1,4 @@
+import { frameSlots } from './frame-clothing.js';
 import { SP_IMAGEN_PROMPTS } from './official-prompts.js';
 /** Built-in one-call JSON director. JS assembles all final NovelAI section separators. */
 export const EXPERIMENTAL_DIRECTOR_IDS=Object.freeze({custom_test_snapshot:'snapshot',custom_test_comic:'comic',custom_test_story_page:'story_page'});
@@ -311,7 +312,7 @@ export function normalizeExperimentalDirectorSlots(source){
  return {data,repaired};
 }
 
-export function parseExperimentalDirector(raw,{kind='comic',includeText=true,maxLines=null,maxWords=null,resolveAppearance=null,transformWardrobe=null,resolveSubject=null}={}){
+export function parseExperimentalDirector(raw,{kind='comic',includeText=true,maxLines=null,maxWords=null,resolveAppearance=null,transformWardrobe=null,resolveSubject=null,fitClothes=false}={}){
  const base=EXPERIMENTAL_DIRECTOR_IDS[kind]||kind;
  check(['snapshot','comic','story_page'].includes(base),'Неизвестный профиль');
  const parsed=parseJSON(raw);
@@ -322,24 +323,24 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
  check(RATIOS.has(data.aspect_ratio),'Неверный aspect_ratio');
  const rawOpening=stringField(data,'opening');
  // Subject counts come only from the actual character entries.
- const opening=rawOpening.split(/([,;])/u).filter((part,i,all)=>!/^\s*\d+\s*(?:boys?|girls?|cats?|dogs?|others?)\s*$/iu.test(part)&&!(i>0&&i%2===1&&/^\s*\d+\s*(?:boys?|girls?|cats?|dogs?|others?)\s*$/iu.test(all[i-1]))).join('').replace(/^[\s,;]+|[\s,;]+$/gu,'').trim()||'illustration',scene=normalizeExperimentalSceneLabels(stringField(data,'scene')),borders=stringField(data,'borders',{empty:true});
+ const directorOpening=rawOpening.split(/([,;])/u).filter((part,i,all)=>!/^\s*\d+\s*(?:boys?|girls?|cats?|dogs?|others?)\s*$/iu.test(part)&&!(i>0&&i%2===1&&/^\s*\d+\s*(?:boys?|girls?|cats?|dogs?|others?)\s*$/iu.test(all[i-1]))).join('').replace(/^[\s,;]+|[\s,;]+$/gu,'').trim()||'illustration',scene=normalizeExperimentalSceneLabels(stringField(data,'scene')),borders=stringField(data,'borders',{empty:true});
  // Page framing is part of the director contract, not an optional decoration.
  // Never silently compile a frameless Comic or Story Page, or invent missing artwork.
  check(base==='snapshot'||Boolean(boundary(borders)),'В поле borders отсутствует описание рамок и фона страницы');
- for(const [field,value] of [['opening',opening],['scene',scene],['borders',borders]])noSyntax(value,field);
+ for(const [field,value] of [['opening',directorOpening],['scene',scene],['borders',borders]])noSyntax(value,field);
  if(resolveAppearance){
   const tooWide=/\b(?:full[- ]body|full[- ]length|long shot|wide (?:shot|establishing shot)|establishing shot|(?:knee|thigh|hip)[- ]up|head[- ]to[- ]toe)\b/i;
   const close=/\b(?:close[- ]?up|head[- ]and[- ]shoulders|bust(?:[- ]shot)?|chest[- ]up|waist[- ]up|head[- ]to[- ]waist|half[- ]body)\b/i;
-  check(!tooWide.test(opening+' '+scene),'Scrapbook: режиссёр выбрал слишком широкий ракурс');
+  check(!tooWide.test(directorOpening+' '+scene),'Scrapbook: режиссёр выбрал слишком широкий ракурс');
   const panelScenes=scene.match(/Panel\s+\d+:[\s\S]*?(?=;\s*Panel\s+\d+:|$)/gi);
   check(panelScenes?.length?panelScenes.every(p=>close.test(p)):close.test(scene),'Scrapbook: в каждой сцене должен быть указан крупный план, бюст или кадр по пояс');
  }
- check(!/\b\d+\s*(?:boys?|girls?|cats?|dogs?|others?)\b/iu.test(opening),'Количество участников должно быть отдельным тегом');
+ check(!/\b\d+\s*(?:boys?|girls?|cats?|dogs?|others?)\b/iu.test(directorOpening),'Количество участников должно быть отдельным тегом');
  check(Array.isArray(data.characters)&&data.characters.length<=16,'characters должен быть массивом до 16 участников');
  const allowBubbles=base!=='snapshot'&&includeText;
  if(allowBubbles)check(Array.isArray(data.bubbles),'bubbles должен быть массивом');
  if(includeText)check(Array.isArray(data.lettering)&&data.lettering.length<=16,'lettering должен быть массивом до 16 записей');
- const characters=data.characters.map((actor,i)=>{
+ const directed=data.characters.map((actor,i)=>{
   check(actor&&typeof actor==='object'&&!Array.isArray(actor),'Некорректный персонаж #'+(i+1));
   const subject=resolveSubject?resolveSubject(actor,i):actor.subject;
   check(SUBJECTS.includes(subject),'Неизвестный subject у персонажа #'+(i+1));
@@ -351,6 +352,8 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
   check(!/[,;]/u.test(name),'Имя персонажа содержит разделитель');
   return {subject,name,appearance:resolveAppearance?resolveAppearance(name,appearance):appearance,wardrobe,action};
  });
+ // The director is asked to leave out what the framing hides, but nothing guarantees it.
+ const {opening,characters}=!fitClothes?{opening:directorOpening,characters:directed}:frameSlots({opening:directorOpening,scene,characters:directed,single:base==='snapshot',strict:Boolean(resolveAppearance)});
  check(new Set(characters.map(x=>x.subject+':'+x.name.toLocaleLowerCase())).size===characters.length,'Один персонаж продублирован');
  const readPrinted=(item,i,field)=>{
   check(item&&typeof item==='object'&&!Array.isArray(item),'Некорректный '+field+' #'+(i+1));

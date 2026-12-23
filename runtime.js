@@ -1,3 +1,4 @@
+import { framePrompt } from './frame-clothing.js';
 import { glyph } from './studio-view.js';
 import { activeLibraryForChat, readLibraryPins, chosenLibraryVersion, versionEntries, saveLibraryPin, validateLibraryVersions, libraryVersionSignature } from './library-versions.js';
 import { validateEntryData } from './library-entry-transfer.js';
@@ -2717,11 +2718,12 @@ if(directorPostIndex>=0){
  savePostDraft(st,directorPostIndex,{kind,stage:'director',directorRaw:raw});
 }
 let parsedTransport;
+const fitClothes=spImagenExtension().fitsClothesToFrame?.()===true;
 try{
  parsedTransport=experimental&&scrapbook
-  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,transformWardrobe,resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,visibility)})
+  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,fitClothes,transformWardrobe,resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,visibility)})
   :experimental
-  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,transformWardrobe})
+  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,transformWardrobe,fitClothes})
   :parseImageHtml(raw);
  verifyApprovedDirectorCast(parsedTransport.config.prompt,approvedCast);
  verifyRejectedNpcNames(parsedTransport.config.prompt,rejectedNpcs,approvedCast);
@@ -2745,6 +2747,8 @@ verifyTextlessImagePrompt(config.prompt,baseKind,includeText);
 // misplaced character sections as terminal printed Text.
 validateImagePromptLayout(config.prompt,baseKind);
 if(!experimental)config.prompt=normalizeImagePrompt(config.prompt,{parseLettering:includeText});
+// A structured director is already framed slot by slot, see parseExperimentalDirector.
+if(fitClothes&&!experimental)config.prompt=framePrompt(config.prompt,{wardrobe:readReviewedWardrobe(filteredSource['CURRENT WARDROBE']).values(),single:baseKind==='snapshot'});
 if(npcLanguage&&!experimental){
  progress.set('Перевод NPC', 'Перевожу только нужные описания из подготовленного NPC-блока.');
  config.prompt=await repairNpcPromptLanguage(kind,config.prompt,imageController.signal);

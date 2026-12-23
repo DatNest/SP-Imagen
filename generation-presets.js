@@ -42,6 +42,8 @@ export function resolveGenerationPreset(state,config,{reuseSnapshot=false,useAct
  const settings=provider==='naistera'?normalizeNaisteraSettings(merged):provider==='universal'?normalizeUniversalApiSettings({...state?.universalApi,...override}):normalizeNovelAISettings(merged);
  return {provider,settings,snapshot};
 }
+// Every NAISTERA model is NovelAI too. Other services keep the clothes as the director wrote them.
+export const fitsClothesToFrame=state=>providerOf(state?.imageProvider)!=='universal'&&state?.novelai?.fitClothes!==false;
 export function publicGenerationSettings(provider,settings){
  return {...publicFields(provider,settings),...(provider==='novelai'?{neverSpendAnlas:settings.neverSpendAnlas}:{})};
 }

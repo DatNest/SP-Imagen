@@ -57,6 +57,7 @@ export function defaultNovelAISettings() {
         model: 'nai-diffusion-5-full',
         mode: 'anime',
         neverSpendAnlas: true,
+        fitClothes: true,
         resolution: 'normal',
         steps: 23,
         cfgScale: 7,
@@ -112,6 +113,7 @@ export function normalizeNovelAISettings(value) {
     const settings = { ...defaults, ...input };
     settings.enabled = true;
     settings.neverSpendAnlas = settings.neverSpendAnlas !== false;
+    settings.fitClothes = settings.fitClothes !== false;
     settings.endpoint = String(settings.endpoint || defaults.endpoint).trim().replace(/\/+$/, '');
     settings.apiKey = String(settings.apiKey || '').trim();
     if (!Object.hasOwn(NOVELAI_MODELS, settings.model)) settings.model = defaults.model;

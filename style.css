@@ -2504,6 +2504,132 @@ body:has(.spi-overlay:not(.spi-collapsed),#sp-imagen-review-overlay:not([data-mi
 .spi-wardrobe .spw-check input { flex:none; width:20px; height:20px; margin:1px 0 0; }
 .spw-wire { justify-self:start; }
 
+/* Collections: garment bags on the same rail. The open one shows its cover. */
+.spw-tabs { display:flex; flex:none; align-items:center; gap:8px; }
+.spw-source-pick.is-two { grid-template-columns:auto auto; }
+.spw-tabs small { font-size:12px; font-variant-numeric:tabular-nums; }
+.spi-wardrobe .spw-tabs .spw-source-pick .spw-btn { min-height:38px; padding-inline:16px; font-size:14px; }
+.spw-bags {
+  --spw-gap:12px; display:flex; flex:1; gap:var(--spw-gap); min-height:380px; max-height:560px; margin:0 -6px; padding:4px 6px 14px;
+  overflow:auto hidden; overscroll-behavior-x:contain; scrollbar-width:thin;
+  background:linear-gradient(var(--spw-edge),var(--spw-line)) 0 13px / 100% 5px no-repeat; /* the rail stays while the bags slide along it */
+}
+.spw-bag { position:relative; display:flex; flex:0 0 82px; flex-direction:column; align-items:center; min-width:0; transition:flex-basis .32s var(--spw-ease); }
+.spw-bag.is-open { flex-basis:min(340px,100%); }
+.spw-bag > .spw-hook { flex:none; z-index:1; margin-block-end:-11px; pointer-events:none; }
+.spw-bag-cloth {
+  position:relative; flex:1; width:100%; min-height:0; overflow:hidden; box-sizing:border-box; border-radius:41px 41px 14px 14px / 30px 30px 14px 14px;
+  background:color-mix(in srgb,var(--spw-soft) 72%,var(--spw-accent) 28%); box-shadow:0 8px 18px rgb(0 0 0 / .22); transition:border-radius .32s var(--spw-ease);
+}
+.spw-bag.is-open .spw-bag-cloth { border-radius:110px 110px 16px 16px / 44px 44px 16px 16px; }
+.spw-bag-cloth::after { content:""; position:absolute; inset:0; z-index:3; border-radius:inherit; box-shadow:inset 0 0 0 1px rgb(128 128 128 / .32); pointer-events:none; }
+.spw-bag-face { position:absolute; inset:0; display:block; width:100%; height:100%; margin:0; padding:0; border:0; background:none; color:var(--spw-text); font:inherit; cursor:pointer; }
+.spi-wardrobe .spw-bag-face:focus-visible { outline-offset:-5px; border-radius:inherit; }
+/* The picture keeps the size of the open bag, so the closed one is a slit into it and nothing is squeezed on the way. */
+.spw-bag-face > img { position:absolute; inset-block:0; inset-inline-start:50%; width:340px; max-width:none; height:100%; translate:-50% 0; object-fit:cover; object-position:50% 20%; }
+.spw-bag-face::after { content:""; position:absolute; inset:0; background:color-mix(in srgb,var(--spw-bg) 80%,var(--spw-accent)); opacity:.56; transition:opacity .32s var(--spw-ease); }
+.spw-bag.is-open .spw-bag-face::after { opacity:0; }
+.spw-fan { position:absolute; inset:0 0 26%; display:grid; place-items:center; }
+.spw-fan > i { grid-area:1/1; width:142px; aspect-ratio:4/5; overflow:hidden; border:5px solid var(--spw-bg); border-radius:10px; box-shadow:0 5px 14px rgb(0 0 0 / .3); }
+.spw-fan > i:nth-child(1) { rotate:-9deg; translate:-46px 8px; }
+.spw-fan > i:nth-child(2) { rotate:7deg; translate:46px 12px; }
+.spw-fan > i:nth-child(3) { rotate:-1deg; translate:0 -4px; }
+.spw-fan > i:only-child { rotate:-2deg; translate:0 0; }
+.spw-fan img { width:100%; height:100%; object-fit:cover; object-position:50% 20%; }
+.spi-wardrobe .spw-fan > svg { width:56px; height:56px; opacity:.55; stroke-width:1.1; }
+.spw-zip { position:absolute; inset:0 auto 0 50%; z-index:1; width:8px; translate:-50% 0; background:repeating-linear-gradient(var(--spw-text) 0 2px,transparent 2px 5px) 50% 0 / 6px 100% no-repeat; opacity:.55; transition:opacity .2s var(--spw-ease); }
+.spw-zip::after { content:""; position:absolute; inset:26px auto auto 50%; width:9px; height:19px; translate:-50% 0; border-radius:3px 3px 6px 6px; background:var(--spw-text); transition:translate .32s var(--spw-ease); }
+.spw-bag.is-open .spw-zip { opacity:0; }
+.spw-bag.is-open .spw-zip::after { translate:-50% 300px; }
+.spw-bag-side {
+  position:absolute; inset:auto auto 18px 50%; z-index:2; display:flex; flex-direction:row-reverse; align-items:center; gap:10px; max-height:68%; padding:12px 7px; box-sizing:border-box; translate:-50% 0;
+  writing-mode:vertical-rl; border-radius:9px; background:var(--spw-bg); transition:opacity .2s var(--spw-ease);
+}
+.spw-bag-side b { rotate:180deg; overflow:hidden; max-height:100%; font:650 14px/1.3 system-ui,sans-serif; text-overflow:ellipsis; white-space:nowrap; }
+.spw-bag-side small { writing-mode:horizontal-tb; font-size:12px; font-variant-numeric:tabular-nums; }
+.spw-bag.is-open .spw-bag-side { opacity:0; }
+.spw-bag-more { position:absolute; inset:auto 0 0; z-index:2; display:grid; gap:10px; justify-items:center; width:min(340px,100cqw); padding:14px; box-sizing:border-box; opacity:0; pointer-events:none; transition:opacity .2s var(--spw-ease); }
+.spw-bag.is-open .spw-bag-more { opacity:1; transition-delay:.12s; }
+.spw-bag.is-open .spw-bag-more .spw-btn { pointer-events:auto; }
+/* A woven label: the name is readable on any cover. */
+.spw-patch { display:grid; justify-items:center; gap:2px; max-width:100%; padding:10px 20px 11px; box-sizing:border-box; border-radius:7px; background:var(--spw-bg); outline:1.5px dashed var(--spw-edge); outline-offset:-5px; text-align:center; box-shadow:0 4px 12px rgb(0 0 0 / .28); }
+.spi-wardrobe .spw-patch h3 { font-size:20px; line-height:1.2; text-wrap:balance; }
+.spw-patch small { font-size:13px; }
+.spw-bag-more .spw-actions { justify-content:center; }
+.spi-wardrobe .spw-bag-more .spw-btn { border-color:var(--spw-line); background:var(--spw-bg); }
+.spi-wardrobe .spw-bag-more .spw-btn.is-main { border-color:var(--spw-accent); background:var(--spw-tint); }
+.spw-bag-cloth > .spw-busy { inset:44px 12px auto; }
+.spw-bag:not(.is-open) .spw-busy { display:none; }
+.spw-bag.is-new .spw-bag-cloth { display:grid; align-content:center; justify-items:center; gap:10px; margin:0; padding:8px 2px; border:1.5px dashed var(--spw-edge); background:none; color:var(--spw-text); font:550 13px/1.3 system-ui,sans-serif; text-align:center; box-shadow:none; cursor:pointer; }
+.spw-bag.is-new .spw-bag-cloth::after { content:none; }
+.spw-bag.is-new .spw-bag-cloth > span { overflow-wrap:break-word; }
+.spw-bags-empty { display:grid; align-content:center; justify-items:center; gap:10px; flex:1; padding:24px 16px; text-align:center; }
+.spw-bags-empty strong { font-size:17px; }
+.spw-bags-empty p { max-width:42ch; color:var(--spw-muted); text-wrap:pretty; }
+
+/* The page of a collection */
+.spw-shelf { display:flex; flex:none; flex-wrap:wrap; align-items:center; gap:10px 14px; }
+.spw-shelf-cover { position:relative; flex:none; width:58px; height:72px; margin:0; padding:0; overflow:hidden; border:0; border-radius:20px 20px 9px 9px / 14px 14px 9px 9px; background:color-mix(in srgb,var(--spw-soft) 72%,var(--spw-accent) 28%); color:var(--spw-text); cursor:pointer; }
+.spw-shelf-cover > img { width:100%; height:100%; object-fit:cover; object-position:50% 20%; }
+.spw-shelf-cover .spw-fan { inset:0; }
+.spw-shelf-cover .spw-fan > i { width:36px; border-width:2px; border-radius:5px; translate:0 0; }
+.spw-shelf-cover .spw-fan > i:nth-child(1):not(:only-child) { translate:-8px 2px; }
+.spw-shelf-cover .spw-fan > i:nth-child(2) { translate:8px 3px; }
+.spi-wardrobe .spw-shelf-cover .spw-fan > svg { width:30px; height:30px; }
+.spw-shelf-copy { display:grid; flex:1 1 130px; gap:2px; min-width:0; }
+.spi-wardrobe .spw-shelf-copy h3 { font-size:20px; line-height:1.2; }
+.spw-shelf-copy small { font-size:13px; }
+.spi-wardrobe .has-dot::before,.spi-wardrobe .spw-dots .spw-btn::before { content:""; flex:none; width:15px; height:15px; border-radius:50%; background:var(--spw-dot); box-shadow:inset 0 0 0 1px rgb(128 128 128 / .5); }
+.spw-pick { align-content:start; flex:1; }
+.spw-pick .spw-card::before { content:none; }
+
+/* Cover and mannequin */
+.spw-edit-photo .spw-bag.is-still { flex:none; width:100%; }
+.spw-bag.is-still .spw-bag-cloth { flex:none; width:100%; aspect-ratio:2/3; border-radius:80px 80px 16px 16px / 34px 34px 16px 16px; }
+.spw-bag.is-still .spw-bag-face { cursor:default; }
+.spw-bag.is-still .spw-bag-face > img { inset:0; width:100%; translate:none; }
+.spw-bag.is-still .spw-bag-more { width:100%; padding:10px; }
+.spw-bag.is-still .spw-fan > i { width:104px; }
+.spw-choice { display:grid; gap:7px; min-width:0; font-size:13px; font-weight:600; }
+.spi-wardrobe .spw-choice .spw-chips { flex:none; }
+.spi-wardrobe .spw-choice .spw-chips .spw-btn { border-color:var(--spw-line); }
+.spi-wardrobe .spw-choice .spw-chips .spw-btn[aria-pressed=true] { border-color:var(--spw-accent); }
+.spw-draw { display:grid; gap:16px; min-width:0; padding-block-start:18px; border-block-start:1px solid var(--spw-line); }
+.spw-wall { justify-items:start; gap:12px; }
+.spw-wall > .spw-field { width:100%; }
+.spw-wall > .spw-field small { line-height:1.45; }
+.spw-behind { display:flex; align-items:center; gap:10px; min-width:0; font-size:13px; font-weight:600; }
+.spw-behind select { flex:1; min-width:0; max-width:340px; text-overflow:ellipsis; }
+.spw-draw-set { display:grid; gap:16px; min-width:0; }
+.spw-draw-go { display:grid; justify-items:start; gap:8px; }
+.spw-scene { display:grid; justify-items:start; gap:4px; }
+.spw-scene:empty { display:none; }
+.spw-scene .spw-said { margin:0; padding:10px 12px; border-radius:10px; background:var(--spw-soft); }
+.spw-scene .spw-said p { font-size:13px; }
+.spw-strip-row { display:flex; gap:10px; margin:-4px; padding:4px 4px 8px; overflow:auto hidden; overscroll-behavior-x:contain; scrollbar-width:thin; }
+.spw-mini { display:grid; flex:0 0 72px; gap:5px; align-content:start; margin:0; padding:0; border:0; border-radius:11px; background:none; color:var(--spw-text); font:400 12px/1.25 system-ui,sans-serif; text-align:center; cursor:pointer; transition:scale .15s var(--spw-ease); }
+.spw-mini:active { scale:.96; }
+.spw-mini .spw-photo { border-radius:11px; box-shadow:none; }
+.spi-wardrobe .spw-mini .spw-photo svg { width:26px; height:26px; }
+.spw-mini[aria-pressed=true] .spw-photo { box-shadow:0 0 0 2px var(--spw-bg),0 0 0 4px var(--spw-accent); }
+.spw-mini > span:last-child { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
+.spw-dummy-set { display:grid; grid-template-columns:110px minmax(0,1fr); align-items:start; gap:16px; }
+.spi-wardrobe .spw-prompt > .spw-dummy-set { display:grid; }
+.spw-dummy-opts { display:grid; gap:14px; min-width:0; }
+.spi-wardrobe .spw-figure { display:block; width:100%; height:auto; max-height:100%; }
+.spw-stage { position:relative; display:grid; place-items:end center; width:100%; aspect-ratio:2/3; overflow:hidden; box-sizing:border-box; padding:14px 14px 10px; border-radius:16px; background:linear-gradient(var(--spw-soft) 78%,color-mix(in srgb,var(--spw-soft) 80%,var(--spw-text) 20%) 78%,var(--spw-soft)); box-shadow:inset 0 0 0 1px var(--spw-line); }
+.spw-stage.is-drawn { padding:0; }
+.spi-wardrobe .spw-stage .spw-figure { height:100%; }
+.spw-stage > img { width:100%; height:100%; object-fit:cover; object-position:50% 20%; }
+.spw-dummy-head { display:grid; gap:4px; }
+.spi-wardrobe .spw-dummy-head h3 { font-size:18px; }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .spw-bag:not(.is-open):has(:is(.spw-bag-face,button.spw-bag-cloth):hover) { animation:spw-hang 1.2s ease-in-out; transform-origin:50% 12px; }
+  .spw-stage:hover .spw-figure { animation:spw-turn-about 1.6s ease-in-out; }
+}
+@keyframes spw-hang { 20% { transform:rotate(1.6deg); } 45% { transform:rotate(-1.2deg); } 70% { transform:rotate(.6deg); } }
+@keyframes spw-turn-about { 25% { transform:scaleX(.9); } 60% { transform:scaleX(1.03); } }
+
 /* Moving in from another wardrobe */
 .spw-strip { display:flex; flex:none; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:8px 8px 8px 14px; border:1px solid var(--spw-line); border-radius:14px; background:var(--spw-soft); font-size:13px; line-height:1.4; }
 .spw-strip > svg { flex:none; width:22px; height:22px; color:var(--spw-accent); }
@@ -2601,7 +2727,34 @@ button.spw-send { cursor:pointer; }
   .spw-chips { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
   .spi-wardrobe .spw-chips .spw-btn { flex:none; min-height:40px; }
   .spi-wardrobe .spw-source-pick .spw-btn { min-height:44px; }
+  .spi-wardrobe .spw-tabs .spw-source-pick { flex:1; grid-template-columns:1fr 1fr; }
+  .spi-wardrobe .spw-tabs .spw-source-pick .spw-btn { min-height:44px; padding-inline:8px; }
+  /* On a narrow screen the bags lie one above another: a slit 80px wide cannot be read there. */
+  .spw-bags { flex-direction:column; min-height:0; max-height:none; overflow:visible; background:none; }
+  .spw-bag { flex:none; width:100%; }
+  .spw-bag > .spw-hook { display:none; }
+  .spw-bag-cloth { flex:none; height:78px; border-radius:14px; transition:height .32s var(--spw-ease); }
+  .spw-bag.is-open .spw-bag-cloth { height:min(430px,118cqw); border-radius:16px; }
+  .spw-bag-face > img { inset:0; width:100%; translate:none; }
+  .spw-fan { inset:0 0 110px; }
+  .spw-bag:not(.is-open) .spw-fan { opacity:0; }
+  .spw-zip { inset:auto 0 12px; width:auto; height:8px; translate:none; background:repeating-linear-gradient(90deg,var(--spw-text) 0 2px,transparent 2px 5px) 0 50% / 100% 6px no-repeat; }
+  .spw-zip::after { inset:50% auto auto 18px; width:19px; height:9px; translate:0 -50%; }
+  .spw-bag.is-open .spw-zip::after { translate:80cqw -50%; }
+  .spw-bag-side { inset:10px auto auto 12px; flex-direction:row; max-width:calc(100% - 24px); max-height:none; padding:6px 12px; translate:none; writing-mode:horizontal-tb; }
+  .spw-bag-side b { rotate:none; min-width:0; }
+  .spw-bag-more { width:100%; }
+  .spw-bag.is-new .spw-bag-cloth { height:60px; grid-template-columns:auto auto; justify-content:center; align-items:center; }
+  .spw-shelf .spw-actions { flex:1 1 100%; }
+  .spw-shelf .spw-actions .is-main { flex:1; }
+  .spw-pick { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .spw-edit-photo .spw-bag.is-still,.spw-stage { width:min(230px,100%); justify-self:center; }
+  .spw-bag.is-still .spw-bag-cloth { height:auto; }
+  .spw-dummy-set { grid-template-columns:76px minmax(0,1fr); gap:12px; }
+  .spw-choice .spw-chips { flex-wrap:wrap; overflow:visible; }
 }
+/* The smallest phones: the name of the outfit needs the room more than the photo. */
+@container spw (max-width:310px) { .spw-mirror { grid-template-columns:84px minmax(0,1fr); gap:12px; } }
 @media (max-width:620px) {
   .spi-overlay:has(> .spi-wardrobe):not(.spi-collapsed) { padding:0; }
   .spi-dialog.spi-wardrobe { width:100%; height:100%; padding:12px 12px max(12px,env(safe-area-inset-bottom,0px)); gap:12px; border:0; border-radius:0; }

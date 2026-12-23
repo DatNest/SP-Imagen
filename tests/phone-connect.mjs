@@ -44,6 +44,23 @@ test('Both modular interfaces use the same director; selected style and ratio ar
   assert.equal(calls.length,4);assert.match(await saveImageToFile('x'),/sp-imagen-phone/);
  }finally{delete globalThis[BRIDGE_KEY];}
 });
+const chat=[];
+test('Phone pictures leave out clothes below the frame, with either kind of director',async()=>{
+ const wear='blue coat with silver buttons, black boots';
+ for(const slots of [true,false]){
+  const state=make();state.customProfiles=[{id:'custom_plain',name:'Plain',kind:'snapshot',directorPrompt:'Write one image prompt.',visible:true}];
+  let sent='';
+  const api=createPhoneConnect({getState:()=>state,getContext:()=>({chat:chat,chatId:'a'}),readLibrary:async()=>({}),
+   readWardrobe:async()=>({wardrobe:new Map([['Rita',wear]])}),
+   generateText:async()=>slots?output([{subject:'girl',name:'Rita',appearance:'brown hair',wardrobe:wear,action:'waving'}]).replace(/"scene":"[^"]*"/,'"scene":"cafe, waist-up shot"'):JSON.stringify({prompt:'1girl, cafe, waist-up shot | girl, Rita, brown hair; '+wear+'; waving',aspect_ratio:'2:3',image_size:'1K'}),
+   generateImage:async config=>{sent=config.prompt;return {src:'ok'};}});
+  await api.generate('Rita waving',null,null,{providerSettings:{...api.getSettings(),...(slots?{}:{spiDirectorId:'custom_plain'})},wardrobeMode:'rp'});
+  assert.match(sent,/blue coat with silver buttons; waving/);assert.doesNotMatch(sent,/boots/);
+  state.novelai.fitClothes=false;
+  await api.generate('Rita waving',null,null,{providerSettings:{...api.getSettings(),...(slots?{}:{spiDirectorId:'custom_plain'})},wardrobeMode:'rp'});
+  assert.match(sent,/black boots/);
+ }
+});
 test('No paid image call after malformed director output, cancellation, invalid profile or changed chat',async()=>{
  const state=make(),ctx={chat:[],chatId:'a'};let paid=0,mode='bad';
  const api=createPhoneConnect({getState:()=>state,getContext:()=>ctx,readLibrary:async()=>({}),generateText:async()=>{if(mode==='changed')ctx.chatId='b';return mode==='bad'?'invalid':output();},generateImage:async()=>{paid++;return {src:'ok'};}});

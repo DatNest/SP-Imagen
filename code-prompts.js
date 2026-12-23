@@ -17,7 +17,10 @@ export const CODE_PROMPT_LABELS = Object.freeze({
   "text_profile_connection_test": "Пробный запрос подключения текстовой модели",
   "settings_export_assistant": "Инструкция помощнику: настройка импорта и экспорта",
   "wardrobe_photo": "Гардероб: описание одежды по фото",
-  "wardrobe_translate": "Гардероб: перевод вещей на английский"
+  "wardrobe_translate": "Гардероб: перевод вещей на английский",
+  "wardrobe_cover": "Гардероб: сцена для обложки коллекции",
+  "wardrobe_mannequin": "Гардероб: картинка на манекене",
+  "wardrobe_backdrop": "Гардероб: фон нарядов коллекции"
 });
 
 // Visual-only NPC descriptions for Comic/Story Page without printed lettering.
@@ -53,7 +56,25 @@ const WARDROBE_PHOTO = [
   'Example of the level of detail, not of the content: matte black fitted cropped top with one long sleeve on the right arm and bare left shoulder and hem slanting from the left ribs down to the right hip',
 ].join('\n');
 const WARDROBE_TRANSLATE = 'Translate each garment, or the condition of a garment, into one English phrase for an illustrator. Keep every detail and its exact place, add nothing.';
-const DEFAULT_PROMPTS = Object.freeze({ ...CODE_PROMPT_TEXTS, wardrobe_photo: WARDROBE_PHOTO, wardrobe_translate: WARDROBE_TRANSLATE });
+// The answer form is added by wardrobe-collections.js, like for the photo.
+const WARDROBE_COVER = [
+  'You are the art director of a virtuoso fashion magazine. Below is a clothing collection: its name and all its outfits.',
+  'Find the one idea that unites these outfits and invent a cover that reveals this idea and the atmosphere of the whole collection. The model wears only the outfit marked ON THE COVER.',
+  'Do not describe or change the clothes, the face and the hair: the artist already has them.',
+  'Describe what the artist can draw: the place and the backdrop, two or three telling objects, the light, the colour palette, the pose and the mood. One bold image is better than a list of props.',
+  'Follow the wish of the client if there is one. Keep it tasteful: no nudity, no erotic pose.',
+  'No words, letters, numbers or logos in the picture. 35-60 words.',
+].join('\n');
+const WARDROBE_BACKDROP = [
+  'A clothing collection needs one calm backdrop. Every outfit of it will be drawn in front of this backdrop, so that all the pictures look like one series.',
+  'Choose a simple studio backdrop: one or two colours or a soft gradient, at most one light texture or motif, and the light.',
+  'It must suit every outfit and leave it clearly visible: no furniture, no buildings, no people, no busy pattern.',
+  'Follow the wish of the client if there is one. If the scene of the cover is given, take its colours and mood, not its objects.',
+  'Describe the backdrop only: no clothes, no pose. No words, letters or logos in the picture. 8-20 words.',
+].join('\n');
+// {{mannequin}}, {{backdrop}} and {{clothes}} are filled in by the wardrobe. The part after | is the figure itself.
+const WARDROBE_MANNEQUIN = 'no humans, {{mannequin}}, full body, front view, standing on a slim metal stand, soft boutique light, {{backdrop}}, soft shadow on the floor, refined fashion catalogue composition, clean image without any lettering | other, mannequin, {{clothes}}';
+const DEFAULT_PROMPTS = Object.freeze({ ...CODE_PROMPT_TEXTS, wardrobe_photo: WARDROBE_PHOTO, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP });
 export { DEFAULT_PROMPTS as CODE_PROMPT_DEFAULTS };
 
 export function resolveCodePrompt(overrides, key) {

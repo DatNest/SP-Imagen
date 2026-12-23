@@ -4,7 +4,7 @@ import { BRIDGE_KEY, createPhoneConnect, exposePhoneSettings, configurePhone } f
 import { startQuickGuide, stopQuickGuide, makeGuideSteps, addFieldHelp } from './onboarding.js';
 import { resolveImageStyle } from './image-style-selection.js';
 import { mountMovablePresetSwitch } from './movable-preset-switch.js';
-import { activeGenerationStyle, normalizeStylePresets, presetFromSettings, resolveGenerationPreset, publicGenerationSettings, selectPresetRatio } from './generation-presets.js';
+import { activeGenerationStyle, normalizeStylePresets, presetFromSettings, resolveGenerationPreset, publicGenerationSettings, selectPresetRatio, fitsClothesToFrame } from './generation-presets.js';
 import { PROFILE_KINDS, PROFILE_ASPECT_RATIOS, profileAspectRatio, normalizeProfileAspectRatio, PROFILE_SWITCHES, normalizeProfile, normalizeExtraRule, normalizeProfileStore, profileById, generationFormats, baseKindFor, migrateLegacyProfiles, promoteBuiltInProfiles, primaryProfileId, isStructuredDirectorPrompt, createCustomProfileExport, parseCustomProfileImport } from './profiles.js';
 import { CODE_PROMPT_LABELS, CODE_PROMPT_DEFAULTS, resolveCodePrompt, userCodePrompts } from './code-prompts.js';
 import { mountViewportOverlay } from './viewport-overlay.js';
@@ -1279,6 +1279,8 @@ function renderNovelAIConnection({dialog,close,onSaved}) {
     const neverSpend=input('','checkbox');neverSpend.checked=state.novelai.neverSpendAnlas;
     formField(grid,'Ни в коем случае не тратить Anlas',neverSpend,'Глобальная защита NovelAI, не зависит от пресета.');
     const proxyToken=tokenField('Токен NAISTERA',state.naistera.apiKey,'Отдельное подключение; расходует квоту NAISTERA.');
+    const fitClothes=input('','checkbox');fitClothes.checked=state.novelai.fitClothes;
+    formField(grid,'Одежда по кадру',fitClothes,'Убирает из промпта одежду, которой не видно в кадре: например, ботинки в портрете по пояс. Для NovelAI и NAISTERA.');
     const check=async(event,proxy)=>{
         const control=event.currentTarget;control.disabled=true;status.textContent='Проверяю подключение…';
         try{
@@ -1288,13 +1290,13 @@ function renderNovelAIConnection({dialog,close,onSaved}) {
     };
     button('Проверить NovelAI',actions,e=>void check(e,false));
     button('Проверить NAISTERA',actions,e=>void check(e,true));
-    const initial=JSON.stringify([token.value,proxyToken.value,neverSpend.checked]);
-    const dirty=()=>initial!==JSON.stringify([token.value,proxyToken.value,neverSpend.checked]);
+    const values=()=>JSON.stringify([token.value,proxyToken.value,neverSpend.checked,fitClothes.checked]),initial=values();
+    const dirty=()=>initial!==values();
     button('Отмена',actions,close);
     button('Сохранить',actions,()=>{
         const root=settings();
         root.novelai.apiKey=token.value.trim();root.naistera.apiKey=proxyToken.value.trim();
-        root.novelai.neverSpendAnlas=neverSpend.checked;
+        root.novelai.neverSpendAnlas=neverSpend.checked;root.novelai.fitClothes=fitClothes.checked;
         saveSettings();onSaved();
     },true);
     return dirty;
@@ -2352,6 +2354,7 @@ const extensionApi = {
     directGenerationEnabled,
     generateImage,
     snapshotGenerationConfig,
+    fitsClothesToFrame: () => fitsClothesToFrame(settings()),
     chooseDirectorRatio: (legacy,kind)=>chooseGenerationRatio(settings(),kind,legacy,{advance:true}),
     listImageStyles,
     saveImageStyle,

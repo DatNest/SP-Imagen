@@ -1,0 +1,189 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { ON_MANNEQUIN, backdropFor, backdropsFor, collectionOutfits, collectionsFor, ensureCloset, normalizeOutfit, outfitPicture, repairOutfits, tryOnPrompt } from '../wardrobe-closet.js';
+import { MANNEQUIN, backdropIdea, backdropInEnglish, cleanIdea, coverIdea, coverPrompt, grownOnly, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, plainIdea, randomOutfit, turnCover } from '../wardrobe-collections.js';
+import { CODE_PROMPT_DEFAULTS, CODE_PROMPT_LABELS } from '../code-prompts.js';
+
+const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
+const file = name => 'user/images/sp-imagen-wardrobe/wear_' + name + '.jpeg';
+const outfit = (id, pieces = [], extra = {}) => normalizeOutfit({ id, name: id, pieces: pieces.map(([slot, text, label], n) => ({ id: id + n, slot, text, label: label || text })), ...extra });
+const mira = { key: 'mira', name: 'Mira', aliases: [] }, rita = { key: 'rita', name: 'Rita', aliases: [] };
+
+test('A damaged list of collections is repaired and points only at living outfits', () => {
+    const state = { closet: { outfits: [{ id: 'a' }, { id: 'b', owner: 'mira' }], collections: [null, 5, { name: 'no id' }, { id: 'c1', name: '  Зима \n тут ', outfits: ['a', 'gone', 'a', 7, 'b'], cover: file('abcdef1'), before: 'https://example.com/x.png' }, { id: 'c1', name: 'twin' }, { id: 'c2', owner: 'rita', cover: 'user/images/other/x.png' }] } };
+    const closet = repairOutfits(ensureCloset(state));
+    assert.deepEqual(closet.collections.map(item => [item.id, item.name, item.outfits, item.cover, item.before]), [['c1', 'Зима тут', ['a', 'b'], file('abcdef1'), ''], ['c2', 'Новая коллекция', [], '', '']]);
+    assert.deepEqual(ensureCloset({ closet: { collections: 'x' } }).collections, []);
+    assert.deepEqual([collectionsFor(closet, mira).map(item => item.id), collectionsFor(closet, rita).map(item => item.id), collectionsFor(closet, undefined).map(item => item.id)], [['c1'], ['c1', 'c2'], ['c1']]);
+    // A shared collection shows everyone only what they can wear.
+    assert.deepEqual([collectionOutfits(closet, mira, closet.collections[0]).length, collectionOutfits(closet, rita, closet.collections[0]).length], [2, 1]);
+});
+
+test('The hanger shows the chosen picture, and a mannequin only when nothing else is there', () => {
+    const look = (cover, photo, tryOns) => outfitPicture(normalizeOutfit({ id: 'x', cover, photo, tryOns }), mira);
+    const photo = file('photo01'), fitted = file('fitted1'), dummy = file('dummy01');
+    assert.equal(look('photo', photo, { mira: fitted, [ON_MANNEQUIN]: dummy }), photo);
+    assert.equal(look('tryon', photo, { mira: fitted, [ON_MANNEQUIN]: dummy }), fitted);
+    assert.equal(look('mannequin', photo, { mira: fitted, [ON_MANNEQUIN]: dummy }), dummy);
+    assert.equal(look('mannequin', photo, {}), photo);
+    assert.equal(look('photo', '', { [ON_MANNEQUIN]: dummy }), dummy);
+    assert.equal(look('photo', '', {}), '');
+});
+
+test('Colours come from the clothes, not from the buttons', () => {
+    const colours = (...pieces) => [...outfitColours(outfit('x', pieces))].sort();
+    assert.deepEqual(colours(['outer', 'long black wool coat with gold buttons and white lining']), ['black']);
+    assert.deepEqual(colours(['full', 'dress', 'Тёмно-синее платье с белым воротником']), ['blue']);
+    assert.deepEqual(colours(['top', 'burgundy knit sweater'], ['bottom', 'dark grey trousers'], ['acc', 'gold ring']), ['grey', 'red']);
+    assert.deepEqual(colours(['acc', 'серебряные серёжки']), ['grey']);
+    assert.deepEqual(colours(['acc', 'pearl earrings', 'серёжки']), ['white']);
+    assert.deepEqual(colours(['top', 'striped shirt', 'полосатая рубашка']), []);
+    assert.equal(outfitColours(undefined).size, 0);
+});
+
+test('A random outfit is another one and is always described', () => {
+    const all = [outfit('a', [['top', 'shirt']]), outfit('empty'), outfit('b', [['top', 'coat']])];
+    for (const roll of [0, .3, .6, .999, 1]) {
+        assert.equal(randomOutfit(all, 'a', () => roll).id, 'b');
+        assert.notEqual(randomOutfit(all, '', () => roll).id, 'empty');
+    }
+    assert.equal(randomOutfit([all[0]], 'a').id, 'a');
+    assert.equal(randomOutfit([all[1]]), null); assert.equal(randomOutfit(undefined), null);
+});
+
+test('The mannequin prompt keeps the figure and the clothes whatever the user writes', () => {
+    const coat = outfit('x', [['outer', 'green parka'], ['bottom', 'beige trousers']]), figure = { figure: 'male', age: 'old', colour: 'gold', material: 'glitter' };
+    const text = mannequinPrompt({ mannequin: figure, outfit: coat });
+    assert.match(text, /masculine elderly and slightly stooped display mannequin in gold, covered all over in fine sparkling glitter/);
+    assert.match(text, /\| other, mannequin, green parka, beige trousers$/); assert.equal(text.split('|').length, 2); assert.doesNotMatch(text, /\{\{/);
+    for (const template of ['a dark attic', 'a dark attic | other', '{{clothes}} in an attic', '{{mannequin}}\nin an attic']) {
+        const own = mannequinPrompt({ template, mannequin: figure, outfit: coat });
+        assert.match(own, /attic/); assert.match(own, /display mannequin in gold/); assert.match(own, /green parka, beige trousers/); assert.doesNotMatch(own, /\{\{|\n/);
+    }
+    // "$&" in a description is a word, not a command of replace().
+    assert.match(mannequinPrompt({ mannequin: {}, outfit: outfit('y', [['top', "shirt with $& and $' print"]]) }), /shirt with \$& and \$' print$/);
+    assert.deepEqual(normalizeMannequin({ figure: 'toString', age: 'constructor', colour: 5 }), { figure: 'female', age: 'adult', colour: 'ivory', material: 'matte' });
+    for (const group of Object.values(MANNEQUIN)) for (const [label, words] of Object.values(group)) assert.ok(label && /^[a-z -]+$/.test(words), words);
+    assert.ok(CODE_PROMPT_LABELS.wardrobe_mannequin && CODE_PROMPT_LABELS.wardrobe_cover && CODE_PROMPT_DEFAULTS.wardrobe_cover);
+});
+
+test('Underwear and swimwear never go on a child or a teenage mannequin', () => {
+    const closed = [[['under', 'black lace bralette']], [['full', 'red one-piece swimsuit']], [['full', 'dress', 'прозрачное платье']], [['top', 'satin corset with laces']], [['acc', 'чулки в сетку']], [['under', 'cotton slip']], [['top', 'top', 'лифчик']]];
+    for (const pieces of closed) for (const age of ['child', 'teen']) {
+        const item = outfit('x', pieces);
+        assert.equal(grownOnly(item), true, pieces[0].join());
+        assert.equal(mannequinFor({ age }, item).age, 'adult');
+        for (const prompt of [mannequinPrompt({ mannequin: { age }, outfit: item }), coverPrompt({ mannequin: { age }, outfit: item })]) { assert.match(prompt, /feminine adult display/); assert.doesNotMatch(prompt, /child-size|teenager/); }
+    }
+    assert.equal(grownOnly(outfit('x', [['top', 'shorts']], { type: 'beach' })), true);
+    for (const pieces of [[['outer', 'red coat'], ['under', 'white wool socks']], [['under', 'белые колготки']], [['top', 'striped t-shirt'], ['bottom', 'denim shorts']]]) {
+        assert.equal(grownOnly(outfit('x', pieces)), false, pieces[0].join());
+        assert.equal(mannequinFor({ age: 'child' }, outfit('x', pieces)).age, 'child');
+    }
+    // A figure chosen for one outfit is checked again for every other one.
+    assert.match(read('wardrobe-show.js'), /mannequinFor\(look\(\), outfit\)/);
+});
+
+test('The cover: one scene by the text model, no letters, the clothes stay whole', async () => {
+    const gown = outfit('gown', [['full', 'pale blue satin gown']]), all = [gown, outfit('empty'), outfit('coat', [['outer', 'white coat']])];
+    const textApi = { mode: 'direct', endpoint: 'https://example.com/v1', approvedOrigin: 'https://example.com', apiKey: 'k', model: 'm' };
+    let asked = '';
+    const ask = answer => coverIdea({ name: 'Зимняя | сказка', wish: 'лес\nи снег', outfits: all, outfit: gown, textApi, generate: async (settings, messages) => { asked = messages[0].content; return answer; } });
+    assert.equal(await ask('<think>a | b</think>```\nScene: "Snowy forest | tall pines,\n soft light."\n```'), 'Snowy forest tall pines, soft light');
+    assert.match(asked, /COLLECTION NAME: Зимняя сказка\nWISH OF THE CLIENT: лес и снег\nON THE COVER: gown: pale blue satin gown/); assert.match(asked, /- coat: white coat/); assert.doesNotMatch(asked, /empty/);
+    for (const bad of ['', 'ok', 'Заснеженный лес и дворец']) await assert.rejects(ask(bad), /Картинка не рисовалась/);
+    await assert.rejects(coverIdea({ name: 'x', outfits: all, outfit: gown, textApi, generate: async () => { throw new Error('HTTP 500'); } }), /не придумала сцену: HTTP 500/);
+    // Without a text model the cover is still possible.
+    assert.match(await coverIdea({ name: 'Winter', outfits: all, outfit: gown, textApi: {}, generate: () => assert.fail('no request') }), /theme of Winter, .*blue/);
+    assert.doesNotMatch(plainIdea({ name: 'Зима', outfits: [] }), /[а-я]|theme/i);
+    assert.ok(cleanIdea('a'.repeat(300) + ', ' + 'b'.repeat(300) + ', ' + 'c'.repeat(300)).length <= 700);
+    const prompt = coverPrompt({ entry: { subject: 'Girl', base: 'red hair,\ngreen eyes, ' }, outfit: gown, idea: 'snowy | forest' });
+    assert.equal(prompt.split('|').length, 2); assert.match(prompt, /^solo, 1girl, .*without any lettering, snowy forest \| girl, red hair, green eyes, pale blue satin gown$/);
+    assert.match(coverPrompt({ mannequin: {}, outfit: gown }), /^no humans, .* \| other, one elegant feminine adult display mannequin .*pale blue satin gown$/);
+});
+
+test('One backdrop of a collection goes to every picture of its outfits', () => {
+    const closet = repairOutfits(ensureCloset({ closet: {
+        outfits: [{ id: 'a' }, { id: 'n', backdrop: 'none' }, { id: 'z', backdrop: 'c2' }, { id: 'gone', backdrop: 'deleted' }, { id: 'free' }],
+        collections: [{ id: 'c0', outfits: ['a', 'free'] }, { id: 'c1', backdrop: ' pale\n blue ', outfits: ['a', 'n', 'z', 'gone'] }, { id: 'c2', backdrop: 'gold', outfits: ['a', 'z'] }, { id: 'c3', owner: 'rita', backdrop: 'red', outfits: ['a', 'free'] }],
+    } }));
+    const from = (id, open, who = mira) => backdropFor(closet, who, closet.outfits.find(item => item.id === id), open)?.id || null;
+    assert.equal(closet.collections[1].backdrop, 'pale blue');
+    assert.deepEqual([from('a'), from('a', 'c2'), from('a', 'c0'), from('z'), from('z', 'c1'), from('n', 'c1'), from('gone'), from('free')], ['c1', 'c2', 'c1', 'c2', 'c2', null, 'c1', null]);
+    assert.equal(from('free', '', rita), 'c3', 'the collection of another person is not used');
+    assert.equal(backdropsFor(closet, mira, closet.outfits[0]).length, 2);
+
+    const entry = { subject: 'girl', base: 'red hair' }, coat = outfit('x', [['outer', 'green parka']]);
+    const tried = backdrop => tryOnPrompt({ entry, outfit: coat, pieces: coat.pieces, backdrop });
+    assert.equal(tried(), 'solo, 1girl, full body, standing, looking at viewer, simple background | girl, red hair, green parka');
+    assert.equal(tried(' pale blue | snow,\n'), 'solo, 1girl, full body, standing, looking at viewer, pale blue snow | girl, red hair, green parka');
+    assert.match(mannequinPrompt({ mannequin: {}, outfit: coat }), /, plain seamless backdrop, /);
+    for (const template of ['', '{{mannequin}} in a shop, {{clothes}}', 'a shop | other, {{clothes}}', '{{backdrop}} | {{clothes}}']) {
+        const text = mannequinPrompt({ template, mannequin: {}, outfit: coat, backdrop: 'pale $& blue | snow' });
+        assert.match(text, /pale \$& blue snow/); assert.doesNotMatch(text, /plain seamless|\{\{/); assert.ok(text.split('|').length <= 2, text);
+        if (text.includes('|')) assert.match(text.split('|')[0], /pale \$& blue snow/, 'the backdrop belongs to the scene');
+    }
+    assert.doesNotMatch(mannequinPrompt({ template: 'a shop', mannequin: {}, outfit: coat }), /backdrop/, 'an own template is not changed without need');
+});
+
+test('The backdrop is invented by one request or typed by hand', async () => {
+    const textApi = { mode: 'direct', endpoint: 'https://example.com/v1', approvedOrigin: 'https://example.com', apiKey: 'k', model: 'm' }, outfits = [outfit('gown', [['full', 'pale blue satin gown']])];
+    let asked = '', times = 0;
+    const answer = text => async (settings, messages) => { times++; asked = messages[0].content; return text; };
+    assert.equal(await backdropIdea({ name: 'Зима', wish: 'снег', previous: 'grey wall', idea: 'ice hall', outfits, textApi, generate: answer('Backdrop: "Pale blue | gradient, soft light."') }), 'Pale blue gradient, soft light');
+    assert.match(asked, /COLLECTION NAME: Зима\nWISH OF THE CLIENT: снег\nSCENE OF THE COVER: ice hall\nALREADY OFFERED, INVENT A DIFFERENT ONE: grey wall\nOUTFITS:\n- pale blue satin gown/); assert.equal(times, 1);
+    await backdropIdea({ name: 'Зима', outfits: [], textApi, generate: answer('pale blue') }); assert.doesNotMatch(asked, /WISH OF|SCENE OF|ALREADY|OUTFITS:/);
+    for (const bad of ['', '...', 'Голубой фон']) await assert.rejects(backdropIdea({ name: 'x', outfits, textApi, generate: answer(bad) }), /ответила не то/);
+    await assert.rejects(backdropIdea({ name: 'x', outfits, textApi, generate: async () => { throw new Error('HTTP 500'); } }), /HTTP 500/);
+    assert.ok((await backdropIdea({ name: 'x', outfits, textApi, generate: answer('soft fog, '.repeat(60)) })).length <= 300);
+    assert.equal(await backdropInEnglish({ text: 'красный', textApi, generate: answer('red') }), 'red');
+    // Without a text model: colours of the clothes, but a wish is never silently ignored.
+    const silent = () => assert.fail('no request');
+    assert.equal(await backdropIdea({ name: 'x', outfits, textApi: {}, generate: silent }), 'plain seamless backdrop in soft muted blue, soft studio light');
+    await assert.rejects(backdropIdea({ name: 'x', wish: 'снег', outfits, textApi: {}, generate: silent }), /подключи текстовую модель/);
+    await assert.rejects(backdropInEnglish({ text: 'снег', textApi: {}, generate: silent }), /впиши фон по-английски/);
+});
+
+test('Collections cost nothing without a second click and never delete clothes', () => {
+    const show = read('wardrobe-show.js'), view = read('wardrobe-window.js');
+    assert.equal(show.match(/kit\.drawImage\(/g).length, 2);
+    assert.match(show, /'Нарисовать 1 картинку\?', draw\)/); assert.match(show, /'Нарисовать 1 картинку\?', \(\) => void drawMannequin\(id, who\)\)/);
+    const remove = show.slice(show.indexOf('async function remove('), show.indexOf('async function setCover('));
+    assert.doesNotMatch(remove, /outfits\s*=|removeOutfit/);
+    assert.match(view, /for \(const item of closet\(\)\.collections\) item\.outfits = item\.outfits\.filter/);
+    assert.match(view, /view\?\.move \|\| view\?\.child \|\| !event\.dataTransfer/);
+    for (const name of ['wardrobe-show.js', 'wardrobe-collections.js']) assert.doesNotMatch(read(name), /\(\?<[=!]/, 'older Safari cannot read lookbehind');
+});
+
+test('What arrives late stays with the collection it was meant for', () => {
+    const show = read('wardrobe-show.js'), view = read('wardrobe-window.js');
+    const make = view.slice(view.indexOf('function newOutfit('), view.indexOf('function lookLater(')), photos = view.slice(view.indexOf('async function addPhotos('), view.indexOf('const fromSilly'));
+    assert.doesNotMatch(make, /adopt/, 'moved outfits and clothes from the story go to no collection');
+    assert.ok(photos.indexOf('show.opened()') > 0 && photos.indexOf('show.opened()') < photos.indexOf('for (const'), 'the collection is remembered before the first upload');
+    assert.match(photos, /show\.adopt\(outfit, bag\)/);
+    // The backdrop on the screen is the one that is drawn, whatever is opened meanwhile.
+    assert.match(view, /tryOn = \(person, id, open = show\.opened\(\)\)/); assert.match(show, /drawMannequin = \(id, who, open = inside\)/);
+    // Typed words are kept before the rail is drawn again.
+    assert.ok(show.indexOf('child.leave?.()') > 0 && show.indexOf('child.leave?.()') < show.indexOf('kit.render(); if (!kit.view().editor)'));
+});
+
+test('A cover that was put aside survives the next one', () => {
+    const item = { cover: '', before: 'good' };
+    assert.equal(turnCover(item, 'new'), ''); assert.deepEqual(item, { cover: 'new', before: 'good' });
+    assert.equal(turnCover(item, 'newer'), 'good'); assert.deepEqual(item, { cover: 'newer', before: 'new' });
+    const first = { cover: '', before: '' }; assert.equal(turnCover(first, 'a'), ''); assert.deepEqual(first, { cover: 'a', before: '' });
+});
+
+test('Underwear, nightwear and swimwear in other words are for adult mannequins too', () => {
+    for (const [text, label] of [['black lace bodysuit', 'кружевное боди'], ['satin nightgown', 'ночная сорочка'], ['blue swim trunks', 'плавки'], ['one-piece swimwear', 'купальный костюм'], ['white monokini', 'монокини'], ['lace teddy', 'боди'], ['cotton briefs', 'трусы'], ['x', 'ночная рубашка']])
+        assert.equal(grownOnly(outfit('x', [['full', text, label]])), true, text);
+    for (const [text, label] of [['teddy coat', 'плюшевая шуба'], ['white cotton shirt', 'белая сорочка'], ['warm padded jumpsuit', 'тёплый комбинезон'], ['fitted bodice dress', 'платье'], ['short boxy jacket', 'куртка']])
+        assert.equal(grownOnly(outfit('x', [['full', text, label]])), false, text);
+});
+
+test('Denim is blue only when no other colour is named', () => {
+    const of = (text, label = '') => [...outfitColours(outfit('x', [['full', text, label]]))].sort();
+    assert.deepEqual(of('black skinny jeans', 'чёрные джинсы'), ['black']); assert.deepEqual(of('denim jacket', 'джинсовка'), ['blue']);
+    assert.deepEqual(of('small sweater', 'малая кофта'), []); assert.deepEqual(of('silk dress', 'алая юбка'), ['red']);
+});
