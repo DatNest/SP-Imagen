@@ -1,6 +1,6 @@
 // The prompt editor by areas. It lives above an ordinary text field and that field stays the truth:
 // drafts, checks and sending go on reading it as before.
-import { splitPrompt, scenePieces, personPieces, cutPiece, replacePiece, removePerson, mentions, viewLabel } from './prompt-areas.js';
+import { splitPrompt, scenePieces, personPieces, replacePiece, replacePrinted, removePerson, mentions, viewLabel } from './prompt-areas.js';
 
 const HUES = ['#d9688c', '#4f94d8', '#d08a2e', '#8f74dc', '#3f9f7c', '#b4688f'];
 const SCENE = '#5b9c57', PRINTED = '#8b8b93';
@@ -50,6 +50,7 @@ textarea { min-height:96px; resize:vertical; }
 option { background:var(--ness-input,var(--SmartThemeBlurTintColor,Canvas)); color:var(--ness-contrast-input,inherit); }
 .note { margin:0 0 10px; padding:9px 12px; border-radius:11px; background:var(--soft); }
 .note:empty { display:none; }
+:host([data-busy]) .piece { opacity:.6; cursor:default; }
 @media(max-width:767px),(pointer:coarse) { button { min-height:44px; } textarea,select,input { font-size:16px; } .area { padding:9px 10px 11px; } }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none!important; } }
 `;
@@ -70,9 +71,13 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
     const byParts = button('По частям', tabs, () => show(true)), whole = button('Весь текст', tabs, () => show(false));
     // What was typed in the whole text is one step of its own: going back never loses it silently.
     const keepTyped = () => { if (typed !== null && field.value !== typed) history.push({ text: typed, map: copyMap(), gone: [...gone] }); typed = parts ? null : field.value; };
-    const undo = button('↶ Вернуть', bar, () => { if (request || isLocked()) return; keepTyped(); const last = history.pop(); if (last) { restoreMap(last.map); gone = last.gone; open = ''; write(last.text, false); if (typed !== null) typed = field.value; } }, 'undo');
+    const undo = button('↶ Вернуть', bar, () => { if (request || isLocked()) return; commit(); keepTyped(); const last = history.pop(); if (last) { restoreMap(last.map); gone = last.gone; open = ''; write(last.text, false); if (typed !== null) typed = field.value; } }, 'undo');
     const history = [], library = new Map();
-    let gone = [], open = '', tools = null, request = null, closed = false, parts = true, focusOn = '', typed = null;
+    let wished = () => false, gone = [], open = '', tools = null, request = null, closed = false, parts = true, focusOn = '', typed = null, editing = null;
+    /** What is typed in an open part is taken in: nobody has to remember «Применить». Returns what moved in the text. */
+    const commit = () => { const now = editing; editing = null; return now && !request && !isLocked() ? now.take() : null; };
+    /** While the scene is rewritten nothing else can be changed, and it looks so. */
+    const setBusy = (on, except = null) => { host.toggleAttribute('data-busy', on); for (const node of root.querySelectorAll('button')) if (node !== except) node.disabled = on; };
 
     // SillyTavern swipes and sends by keys: typing here is not for it. Escape still closes the window.
     host.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
@@ -81,20 +86,32 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
     const remember = () => { history.push({ text: field.value, map: copyMap(), gone: [...gone] }); };
     function write(text, keep = true) {
         if (keep && text !== field.value) remember();
+        note.textContent = ''; // it told about the step before
         field.value = text;
         field.dispatchEvent(new Event('input', { bubbles: true }));
         draw();
     }
     const known = (person, people) => {
         const twins = people.filter(item => item.name === person.name), saved = (map.people || []).filter(item => item.name === person.name);
-        return saved[twins.indexOf(person)] || null;
+        return saved[twins.findIndex(item => item.from === person.from)] || null;
     };
+    /** One part gets other words (none: the part goes). The memory of the pieces goes along, so clothes stay clothes. */
+    function change(piece, person, words) {
+        const next = String(words || '').trim(), before = field.value;
+        remember(); open = '';
+        const saved = person && ['view', 'skin', 'wear'].includes(piece.kind) ? known(person, splitPrompt(before).people) : null;
+        if (saved) saved[piece.kind] = next;
+        if (piece.kind === 'opening') map.opening = next.replace(/^(?:\d+\s*(?:girl|boy|cat|dog|other)s?\s*[,;]\s*)+/iu, '');
+        write(['bubble', 'lettering'].includes(piece.kind) ? replacePrinted(before, piece, next) : replacePiece(before, piece.from, piece.to, next), false);
+        return { from: piece.from, shift: field.value.length - before.length };
+    }
+    const about = (piece, person) => piece.kind === 'view' && viewLabel(piece.preset) ? 'Ракурс: ' + viewLabel(piece.preset) + '. Внешность из библиотеки.'
+        : piece.kind === 'looks' && person && library.get(person.name) ? 'Внешность. Ракурсы у этого персонажа в библиотеке не настроены, поэтому её записал режиссёр.' : KIND[piece.kind][1];
 
     function sheet(area, build) { const node = el('div', 'sheet', '', area); build(node); return node; }
     function pieceSheet(area, piece, words, person) {
         sheet(area, node => {
-            const about = piece.kind === 'view' && viewLabel(piece.preset) ? 'Ракурс: ' + viewLabel(piece.preset) + '. Внешность из библиотеки.' : KIND[piece.kind][1];
-            el('p', '', about, node);
+            el('p', '', about(piece, person), node);
             const views = person && library.get(person.name)?.views;
             if (piece.kind === 'view' && views && Object.keys(views).length) {
                 const label = el('label', '', 'Другой ракурс', node), choice = el('select', '', '', label);
@@ -105,11 +122,14 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
             }
             const label = el('label', '', 'Текст этой части', node), area2 = el('textarea', '', '', label);
             area2.value = words; area2.spellcheck = false;
+            const asIs = area2.value, differs = () => area2.value !== asIs;
+            editing = { differs, take: () => differs() && field.value.slice(piece.from, piece.to) === words ? change(piece, person, area2.value) : null };
             const row = el('div', 'row', '', node);
-            button('Применить', row, () => { if (isLocked()) return; open = ''; write(replacePiece(field.value, piece.from, piece.to, area2.value)); }, 'main');
-            // Balloons and lettering are repeated in the printed list, so they are not cut one by one.
-            if (!['bubble', 'lettering', 'borders'].includes(piece.kind)) button(piece.kind === 'view' ? 'Убрать внешность' : 'Убрать эту часть', row, () => { if (isLocked()) return; open = ''; write(cutPiece(field.value, piece.from, piece.to)); });
-            button('Закрыть', row, () => { focusOn = open; open = ''; draw(); });
+            button('Применить', row, () => { if (isLocked()) return; focusOn = open; if (!commit()) { open = ''; draw(); } }, 'main');
+            // A numbered panel is counted at the start and named in the characters: one button cannot take it out.
+            if (piece.kind !== 'borders' && !(piece.kind === 'scene' && piece.panel)) button(piece.kind === 'view' ? 'Убрать внешность' : 'Убрать эту часть', row, () => { if (isLocked()) return; editing = null; change(piece, person, ''); });
+            const leave = button('Закрыть', row, () => { focusOn = open; open = ''; draw(); });
+            area2.addEventListener('input', () => { leave.textContent = differs() ? 'Не менять' : 'Закрыть'; });
         });
     }
     function setView(person, piece, preset, words) {
@@ -132,22 +152,23 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
                 if (isLocked()) return;
                 if (!choice.value && !wish.value.trim()) { note.textContent = 'Выбери композицию или напиши, что поменять.'; return; }
                 const before = field.value, mood = choice.value, own = request = new AbortController();
-                go.textContent = 'Остановить'; back.disabled = choice.disabled = wish.disabled = true; note.textContent = 'Режиссёр переписывает сцену…';
+                go.textContent = 'Остановить'; setBusy(true, go); choice.disabled = wish.disabled = true; note.textContent = 'Режиссёр переписывает сцену…';
                 try {
                     const next = await tools.rewriteScene(kind, before, { mood, wish: wish.value.trim(), map }, own.signal);
                     if (closed || own.signal.aborted) return;
                     if (field.value !== before || isLocked()) throw Error('Пока шёл запрос, промпт изменился. Новая сцена не вставлена.');
-                    remember(); open = ''; map.opening = ''; map.mood = mood;
+                    setBusy(false); remember(); open = ''; map.opening = ''; map.mood = mood;
                     request = null; write(next, false);
                     note.textContent = 'Сцена переписана. Прежнюю вернёт кнопка «Вернуть».';
                 } catch (error) {
                     if (closed) return;
                     note.textContent = own.signal.aborted ? 'Остановлено. Промпт не изменён.' : String(error?.message || error);
-                    go.textContent = 'Переписать сцену'; back.disabled = choice.disabled = wish.disabled = false;
+                    go.textContent = 'Переписать сцену'; setBusy(false); choice.disabled = wish.disabled = false;
                 } finally { if (request === own) request = null; }
             }, 'main');
-            const back = button('Закрыть', row, () => { focusOn = 'scene'; open = ''; draw(); });
+            button('Закрыть', row, () => { focusOn = 'scene'; open = ''; draw(); });
             if (!tools?.rewriteScene) go.disabled = true;
+            wished = () => Boolean(choice.value || wish.value.trim());
         });
     }
     /** Raw text of an area: every character of it is shown, the found pieces are tinted. */
@@ -162,10 +183,19 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
         for (const [i, piece] of pieces.entries()) {
             if (piece.from > at) put(el('span', 'plain', '', body), at, piece.from);
             const key = id + ':' + i, node = el('span', 'piece', '', body), label = piece.kind === 'view' && viewLabel(piece.preset) ? 'ракурс: ' + viewLabel(piece.preset).toLowerCase() : KIND[piece.kind][0];
-            node.setAttribute('role', 'button'); node.tabIndex = 0; node.setAttribute('aria-expanded', String(open === key)); node.dataset.key = key;
-            node.title = (piece.kind === 'view' && viewLabel(piece.preset) ? 'Ракурс: ' + viewLabel(piece.preset) : KIND[piece.kind][1]) + ' Нажми, чтобы изменить.';
+            node.setAttribute('role', 'button'); node.tabIndex = 0; node.setAttribute('aria-expanded', String(open === key)); node.dataset.key = key; node.dataset.from = piece.from;
+            node.title = about(piece, person) + ' Нажми, чтобы изменить.';
             el('b', '', label + (piece.panel ? ', панель ' + piece.panel : ''), node); put(node, piece.from, piece.to);
-            const toggle = () => { if (request) return; open = open === key ? '' : key; focusOn = key; draw(); };
+            const toggle = () => {
+                if (request) return;
+                const was = open === key, moved = commit();
+                let next = key;
+                if (moved) { // the text of the other part was taken in, this one may stand elsewhere now
+                    const at = String(piece.from + (piece.from > moved.from ? moved.shift : 0));
+                    next = [...list.querySelectorAll('.piece')].find(item => item.dataset.from === at)?.dataset.key || '';
+                }
+                open = was ? '' : next; focusOn = next; draw();
+            };
             node.addEventListener('click', () => { if (!String(root.getSelection?.() || doc.getSelection?.() || '')) toggle(); });
             node.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(); } });
             if (open === key) chosen = piece;
@@ -189,16 +219,19 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
         const text = field.value, { base, people, printed } = splitPrompt(text), present = people.map(person => person.name);
         const left = gone.filter(name => !present.includes(name)).map(name => ({ name, found: mentions(text, name, present) })).filter(item => item.found.length);
         const marks = left.flatMap(item => item.found).sort((a, b) => a.from - b.from).filter((mark, i, all) => !i || mark.from >= all[i - 1].to);
+        editing = null; wished = () => false;
         list.replaceChildren();
-        const scene = block(SCENE, 'Сцена', map.mood ? 'композиция: ' + map.mood : 'фон и композиция'), change = button('Другая композиция', scene.head, () => { if (request) return; open = open === 'scene' ? '' : 'scene'; focusOn = 'scene'; draw(); });
+        const scene = block(SCENE, 'Сцена', map.mood ? 'композиция: ' + map.mood : 'фон и композиция'), change = button('Другая композиция', scene.head, () => { if (request) return; commit(); open = open === 'scene' ? '' : 'scene'; focusOn = 'scene'; draw(); });
         change.dataset.key = 'scene'; change.setAttribute('aria-expanded', String(open === 'scene'));
         fill(scene.area, base.from, base.to, scenePieces(text, map), 's', null, marks);
         if (left.length) el('p', 'note', 'В промпте ещё упоминается ' + left.map(item => item.name).join(', ') + '. Эти места подчёркнуты: нажми на часть текста и поправь её или выбери «Другая композиция».', scene.area).style.margin = '10px 0 0';
         if (open === 'scene') sceneSheet(scene.area);
         people.forEach((person, i) => {
             const view = library.get(person.name), { area, head } = block(HUES[i % HUES.length], person.name || 'Без имени', SUBJECT[person.subject] + (view ? ', из библиотеки' : ''));
-            button('Убрать', head, () => { if (isLocked() || request) return; remember(); gone = [...gone, person.name]; open = '';
-                const saved = known(person, people); if (saved) map.people.splice(map.people.indexOf(saved), 1);
+            button('Убрать', head, () => { if (isLocked() || request) return; commit();
+                const now = splitPrompt(field.value).people, who = now[i]; if (who?.name !== person.name) return;
+                remember(); gone = [...gone, person.name]; open = '';
+                const saved = known(who, now); if (saved) map.people.splice(map.people.indexOf(saved), 1);
                 write(removePerson(field.value, i), false); note.textContent = person.name + ': персонаж убран, счёт людей в начале промпта исправлен.'; }).setAttribute('aria-label', 'Убрать из кадра: ' + person.name);
             fill(area, person.from, person.to, personPieces(text, person, known(person, people) || {}, view?.views || {}), 'p' + i, person, marks);
         });
@@ -216,9 +249,17 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
         // Never redraw under an open sheet: somebody may be typing there.
         if (found && !open) draw();
     }
-    function show(value) { if (request || value === parts) return; keepTyped(); parts = value; typed = value ? null : field.value; open = ''; note.textContent = ''; draw(); if (!value) field.focus({ preventScroll: true }); }
+    function show(value) { if (request || value === parts) return; commit(); keepTyped(); parts = value; typed = value ? null : field.value; open = ''; note.textContent = ''; draw(); if (!value) field.focus({ preventScroll: true }); }
     shown.before(host);
     draw();
     void Promise.resolve().then(getTools).then(value => { tools = value; if (!open) draw(); }).catch(error => console.warn('[SP Imagen] prompt areas:', error));
-    return { host, redraw: () => { if (parts && !open) draw(); }, showText: () => show(false), destroy() { closed = true; request?.abort(Error('closed')); host.remove(); } };
+    return { host,
+        /** Before the text is used: the typed words are taken in. Returns why the text is not ready yet, or ''. */
+        settle() {
+            commit();
+            if (request) return 'Режиссёр ещё переписывает сцену. Дождись ответа или нажми «Остановить» в блоке «Сцена».';
+            return parts && open === 'scene' && wished() ? 'Новая композиция выбрана, но сцена ещё не переписана. Нажми «Переписать сцену» или закрой этот выбор.' : '';
+        },
+        get dirty() { return Boolean(editing?.differs() || request); },
+        redraw: () => { if (parts && !open) draw(); }, showText: () => show(false), destroy() { closed = true; request?.abort(Error('closed')); host.remove(); } };
 }

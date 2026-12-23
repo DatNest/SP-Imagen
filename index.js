@@ -1972,7 +1972,7 @@ function setCleanPostFiles(on){
 function quickSummary(){
     const {oneRequest,auto}=settings().quick;
     const own=auto.mode==='off'?'':auto.mode==='draw'?'рисует сам после ответа':'готовит промпт сам после ответа';
-    return own?own[0].toUpperCase()+own.slice(1):oneRequest?'Один запрос на картинку':'Один запрос и картинка сразу после ответа';
+    return own?own[0].toUpperCase()+own.slice(1):oneRequest?'Один запрос по кнопке ✧':'Выключен: картинки только по кнопке ✧';
 }
 /** Saved at once, like every switch in the menu. */
 function openQuickMode(){
@@ -2020,7 +2020,7 @@ function openQuickMode(){
         const {oneRequest,auto}=settings().quick;
         single.checked=oneRequest;track.dataset.one=String(oneRequest);
         count.textContent=oneRequest?'Кнопка ✧: 1 запрос к текстовой модели и 1 картинка':'Кнопка ✧: 2 запроса к текстовой модели и 1 картинка';
-        mode.value=auto.mode;cards.sync();price.textContent=describeAuto(auto);
+        mode.value=auto.mode;cards.sync();price.textContent=describeAuto(auto,{group:Boolean(context().groupId)});
         grid.hidden=auto.mode==='off';when.value=auto.when;
         if(document.activeElement!==every)every.value=String(auto.every);
         if(document.activeElement!==words)words.value=auto.words;
@@ -2036,11 +2036,12 @@ function autoKind(){
     const formats=generationFormats(settings(),{visibleOnly:true}),chosen=settings().quick.auto.kind;
     return formats.some(item=>item.id===chosen)?chosen:formats[0]?.id||'';
 }
+let latePictures=null;
 const autoDraw=createAutoDraw({
     settings:()=>settings().quick.auto,getContext:context,
     isTyping:()=>Boolean(document.body.dataset.generating||document.body.dataset.swiping),
     isBusy:async chat=>(await getRuntime()).isBusy(chat),
-    isStory:async message=>Boolean((await getRuntime()).utilities.getVisibleRpText(message)),
+    textOf:async message=>(await getRuntime()).utilities.getVisibleRpText(message),
     draw:async request=>{
         const kind=autoKind();
         if(!kind)throw Error('Нет ни одного видимого профиля картинки. Включи его в «Профилях».');
@@ -2776,7 +2777,12 @@ if(event_types.GENERATION_AFTER_COMMANDS)eventSource.on(event_types.GENERATION_A
 if(event_types.GENERATION_STARTED)eventSource.on(event_types.GENERATION_STARTED,(type,_options,dryRun)=>autoDraw.started(type,dryRun));
 if(event_types.GENERATION_STOPPED)eventSource.on(event_types.GENERATION_STOPPED,()=>autoDraw.halted());
 if(event_types.CHARACTER_MESSAGE_RENDERED)eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED,(index,type)=>{if(initialized)autoDraw.replied(index,type);});
-if(event_types.CHAT_CHANGED)eventSource.on(event_types.CHAT_CHANGED,()=>autoDraw.forget());
+if(event_types.CHAT_CHANGED)eventSource.on(event_types.CHAT_CHANGED,()=>{
+    autoDraw.forget();
+    // Drawn while another chat was open. The posts are on the screen a moment later.
+    if(!localStorage.getItem('sp_imagen_late_pictures_v1'))return;
+    clearTimeout(latePictures);latePictures=setTimeout(()=>void getRuntime().then(runtime=>runtime.placeLatePictures()).catch(error=>console.warn('[SP Imagen] late pictures:',error)),900);
+});
 if(event_types.PERSONA_CHANGED)eventSource.on(event_types.PERSONA_CHANGED,()=>followClothes());
 if(event_types.MESSAGE_DELETED)eventSource.on(event_types.MESSAGE_DELETED,()=>followClothes({deleted:true}));
 for(const name of ['GENERATION_ENDED','GENERATION_STOPPED'])if(event_types[name])eventSource.on(event_types[name],repaintAfterReply);

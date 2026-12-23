@@ -92,3 +92,10 @@ test('Gallery updates the exact live post when a draft changes, ignores stale ch
  assert.match(menu,/executeCommand\('sp_ness_resume_post',view\)/);
  assert.match(menu,/▤ Сохранённые промпты/);
 });
+
+test('The corrected prompt of the draft is shown, not the first one of the director',()=>{
+ const post={name:'Mira',mes:'x',extra:{}};
+ rememberPostPrompts({chat:[post]},0,{kind:'snapshot',finalPrompt:'girl, red coat'});
+ assert.equal(collectPostPrompts(post,{final:{config:{prompt:'girl, green cloak'}}}).finalPrompt,'girl, green cloak');
+ assert.equal(collectPostPrompts(post).finalPrompt,'girl, red coat');
+});

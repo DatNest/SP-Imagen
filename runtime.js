@@ -22,11 +22,12 @@ import { pageTextEnabled, verifyTextlessImagePrompt } from './page-text-mode.js'
 import { createSpImagenProgress } from './progress-ui.js';
 import { savePostDraft, readPostDraft, discardPostDraft, clearDraftsForOtherPost, postFingerprint } from './post-drafts.js';
 import { rememberPostPrompts } from './post-prompt-state.js';
+import { addressOf, deliverPicture, findPost, handOver } from './late-picture.js';
 import { normalizeAppearanceRules, normalizeAppearanceRanges, normalizeAppearanceSelections, appearanceVisibilityInstruction, insertVisibleAppearance, createFinalAppearanceVisibility, removeDirectorHeightFromCharacterSections, hasConfiguredAppearanceViews, resolveScrapbookAppearance } from './appearance-visibility.js';
 import { hasSkinSelections, skinAppearanceInstruction, insertSkinAppearance } from './appearance-board.js';
 import { prepareBodyAppearance } from './legacy-body-migration.js';
 import { mountPromptAreas } from './prompt-areas-view.js';
-import { homeOf, noteVariant } from './reply-variant.js';
+import { noteVariant } from './reply-variant.js';
 import { applyScene, sceneRequest } from './prompt-areas.js';
 import { markPicture, OPEN_CAST_RULE, catalogueText, oneRequestRule, possibleZones, readDirectorReview, settleCoverage, settleZones } from './quick-mode.js';
 import { withAutoRegionAssignments } from './appearance-mode-state.js';
@@ -1105,12 +1106,13 @@ function createChatCastPicker(D,entries,initialIds,selectedIds,persist,organizer
 
 // The previous release offered this in-place save choice at both interruption points.
 // Keep it inside the current modal so there is no additional focus trap.
-function confirmKeepingDraft(panel, actions, what='черновик') {
+// `own`: for a finished prompt that was corrected in this window, the corrections alone can be dropped.
+function confirmKeepingDraft(panel, actions, what='черновик', {own=false,drop='Не сохранять',lost=''}={}) {
  return new Promise(resolve=>{
   unfoldDialog(panel);actions.hidden=true;
   const box=document.createElement('div');box.className='ness-save-confirm';
   const title=document.createElement('strong');title.textContent='Сохранить '+what+' до возвращения?';
-  const note=document.createElement('p');note.textContent='Черновик привязан к этому посту. Новая генерация на другом посте удалит его.';
+  const note=document.createElement('p');note.textContent='Он останется у этого поста. Открыть его снова: значок ↪ под постом.'+(lost?' '+lost:'');
   const buttons=document.createElement('div');buttons.className='ness-save-confirm-actions';
   let settled=false;
   function choose(label,value) {
@@ -1118,7 +1120,7 @@ function confirmKeepingDraft(panel, actions, what='черновик') {
    b.onclick=()=>{if(settled)return;settled=true;box.remove();actions.hidden=false;resolve(value);};
    buttons.append(b);
   }
-  choose('Сохранить',true);choose('Не сохранять',false);choose('Назад',null);
+  choose('Сохранить',true);if(own)choose('Без этих правок','before');choose(drop,false);choose('Назад',null);
   box.append(title,note,buttons);panel.append(box);
  });
 }
@@ -1128,9 +1130,10 @@ function activePostIndex(ctx) {
 }
 // Right after a stop or a failure: the finished prompt opens in its editor, an unfinished one in the
 // preparation window with everything that was filled in. Nothing is sent until the player presses the button there.
-function reopenAfter(chat,chatId,index,request=null){
+function reopenAfter(chat,chatId,index,request=null,error=null){
  const st=SillyTavern.getContext(),message=chat?.[index];
  if(!message||st.chat!==chat||st.chatId!==chatId)return null;
+ if(error?.needsLibrary)return {label:'Открыть библиотеку',title:'Добавить персонажа и его внешность',note:'',run:async()=>{try{await openLibrary();}catch(problem){globalThis.toastr?.error?.(String(problem?.message||problem),'SP Imagen');}}};
  let draft=null;try{draft=readPostDraft(st,index);}catch{}
  const run=(command,kind,extra={})=>async()=>{
   try{await getExtension().run(command,kind,{chat,chatId,index,message,kind,...extra});}
@@ -1205,15 +1208,17 @@ async function previewFinalPrompt(config, origin) {
    savePostDraft(now,origin.index,{kind:origin.kind,stage:'prompt',final:{config:JSON.parse(JSON.stringify({...config,prompt:edited}))}});
  };
  field.oninput=()=>{updateCount();if(editTimer!==null)clearTimeout(editTimer);editTimer=setTimeout(saveEdit,650);};
- window.addEventListener('pagehide',saveEdit);
+ const onLeave=()=>{areas.settle();saveEdit();};
+ window.addEventListener('pagehide',onLeave);
  updateCount();
+ const opened={prompt:config.prompt,areas:JSON.parse(JSON.stringify(config.spImagenAreas||{}))};
  const areas=mountPromptAreas(field,{map:config.spImagenAreas||={},kind:origin.kind,getTools:async()=>promptTools,shown:field.closest('.ness-field')||field});
  const cleanupViewport=mountDialog(overlay,()=>onChatSwitch());
  return await new Promise(resolve=>{
   const close=result=>{
    if(closed)return;closed=true;areas.destroy();
    document.removeEventListener('keydown',onKey,true);
-   window.removeEventListener('pagehide',saveEdit);
+   window.removeEventListener('pagehide',onLeave);
    if(editTimer!==null)clearTimeout(editTimer);
    cleanupViewport();overlay.remove();previousFocus?.focus?.();resolve(result);
   };
@@ -1221,11 +1226,13 @@ async function previewFinalPrompt(config, origin) {
   const askCancel=async()=>{
    if(closed||asking)return;asking=true;
    try{
-    const keep=await confirmKeepingDraft(panel,actions,'готовый промпт');
+    areas.settle();
+    const keep=await confirmKeepingDraft(panel,actions,'готовый промпт',{own:field.value.trim()!==opened.prompt.trim(),drop:'Удалить промпт',lost:'Если удалить, режиссёра придётся запускать заново.'});
     if(keep===null)return;
     const now=SillyTavern.getContext();
     if(now.chat===origin.chat&&now.chatId===origin.id&&now.chat[origin.index]){
      if(keep){
+      if(keep==='before'){field.value=opened.prompt;config.spImagenAreas=opened.areas;}
       const edited=field.value.trim();
       if(!edited){
        error.textContent='Сохраняемый промпт не может быть пустым.';
@@ -1248,6 +1255,8 @@ async function previewFinalPrompt(config, origin) {
    error.style.display='none';
    const now=SillyTavern.getContext();
    if(now.chat!==origin.chat||now.chatId!==origin.id||now.chat.length!==origin.count||now.chat[origin.index]!==origin.message){error.textContent='Чат или целевой пост изменился. Отмени отправку и запусти профиль заново.';error.style.display='block';return;}
+   const wait=areas.settle();
+   if(wait){error.textContent=wait;error.style.display='block';return;}
    const edited=field.value.trim();
    if(!edited){error.textContent='Промпт не может быть пустым.';error.style.display='block';return;}
    try{validateImagePromptLayout(edited,validateKind(origin.kind));origin.validatePrompt?.(edited);}
@@ -1733,6 +1742,9 @@ const preparationLocks=new WeakSet();
 const reviewLocks=new WeakSet();
 // A picture that started by itself holds its chat from the first step to the last: between the steps no other lock does.
 const autoRuns=new WeakSet();
+// The same for a picture started by hand: one that waits to start by itself must not slip in after the preparation window.
+// Counted: a second start that is refused must not open the way while the first one goes on.
+const manualRuns=(()=>{const runs=new WeakMap(),of=chat=>runs.get(chat)||0;return {has:chat=>of(chat)>0,add:chat=>runs.set(chat,of(chat)+1),delete:chat=>runs.set(chat,Math.max(0,of(chat)-1))};})();
 function requireNoAutoRun(chat){if(autoRuns.has(chat))throw Error('Сейчас сама готовится картинка к ответу. Дождись её или нажми «Остановить» на карточке.');}
 const npcJobs=new WeakMap();
 
@@ -1829,6 +1841,7 @@ function loadMasterLibrary({allVersions=false}={}){
 
 // Module: prepare_rp
 const nessGenerationTargets=new WeakMap();
+const noLibrary=()=>Object.assign(Error('В библиотеке пока нет ни одного персонажа. Добавь хотя бы одного: имя и внешность. Потом запусти картинку ещё раз.'),{needsLibrary:true});
 async function prepareRp(kind,targetIndex=null,includeText=true,signal=null){
 await libraryStore?.refresh();
 validateKind(kind);
@@ -2007,7 +2020,8 @@ async function reviewSceneDialog(providedProgress=null,{atOnce=false,auto=null}=
   const startChat = st.chat, startId = st.chatId;
   const scene = String(v.sp_imagen_parsed_scene || '');
   const resumeReview=v.sp_imagen_resume_review&&typeof v.sp_imagen_resume_review==='object'?v.sp_imagen_resume_review:null;
-  if(!masterLibraryRaw())throw Error('Открой «Библиотека» и сохрани записи персонажей.');
+  // By itself it draws people from the posts too, so an empty library is no obstacle there.
+  if(!masterLibraryRaw()&&!auto?.npcs)throw noLibrary();
   const master=loadMasterLibrary({allVersions:true});let done=false,committing=false;
   let defaultComposition='', compositionExtra='', compositionCatalog={}, compositionMood='', compositionWarning='',sceneAssessment=null;
   if(!manualMode){
@@ -2031,7 +2045,7 @@ async function reviewSceneDialog(providedProgress=null,{atOnce=false,auto=null}=
         compositionWarning=String(result?.warning||'');
       }
       defaultComposition=[compositionMood?'Mood: '+compositionMood+'\n'+compositionCatalog[compositionMood]:'',compositionExtra].filter(Boolean).join('\n\n');
-      providedProgress?.set('Проверка сцены', 'Проверь композицию, сцену, одежду и персонажей.',{stoppable:false});
+      if(!auto)providedProgress?.set('Проверка сцены', 'Проверь композицию, сцену, одежду и персонажей.',{stoppable:false});
   }
   const suggestion=manualMode?'':String(v.sp_imagen_composition_proposal||defaultComposition);
   const normalize = x => String(x || '').normalize('NFKC').toLowerCase().replace(/ё/g,'е').trim();
@@ -2134,8 +2148,9 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
     let at=sourceText.indexOf(token);
     while(at>=0){if(!/[\p{L}\p{N}_]/u.test(sourceText[at-1]||'')&&!/[\p{L}\p{N}_]/u.test(sourceText[at+token.length]||''))return true;at=sourceText.indexOf(token,at+1);}return false;
   })).map(([id])=>id);
+  // A reopened draft remembers who was ticked, not who belongs to the chat: the others stay in the list, unticked.
   // Nobody looks at the list of an automatic picture: everybody named in the posts is in it, and the list of the chat stays as it was.
-  const initialRoster=auto?[...new Set([...(Array.isArray(v.sp_imagen_chat_cast_ids)?v.sp_imagen_chat_cast_ids:[]),...mentioned])]:Array.isArray(resumeReview?.castIds)?resumeReview.castIds:Array.isArray(v.sp_imagen_chat_cast_ids)?v.sp_imagen_chat_cast_ids:[...new Set([...(Array.isArray(v.sp_imagen_present_ids)?v.sp_imagen_present_ids:[]),...mentioned])];
+  const initialRoster=auto?[...new Set([...(Array.isArray(v.sp_imagen_chat_cast_ids)?v.sp_imagen_chat_cast_ids:[]),...mentioned])]:Array.isArray(v.sp_imagen_chat_cast_ids)?[...new Set([...v.sp_imagen_chat_cast_ids,...(Array.isArray(resumeReview?.castIds)?resumeReview.castIds:[])])]:Array.isArray(resumeReview?.castIds)?resumeReview.castIds:[...new Set([...(Array.isArray(v.sp_imagen_present_ids)?v.sp_imagen_present_ids:[]),...mentioned])];
   const persistRoster=async ids=>{
     if(auto)return;
     const now=SillyTavern.getContext();if(now.chat!==startChat||now.chatId!==startId)throw Error('Чат изменился');
@@ -2477,7 +2492,6 @@ await libraryStore?.refresh();
 
 const st=SillyTavern.getContext(),v=st.chatMetadata.variables;
 if(v.sp_imagen_preview_status!=='approved'||!v.sp_imagen_run_ticket)throw Error('Сначала подтвердите данные');
-if(!masterLibraryRaw())throw Error('Открой «Библиотека» и сохрани записи персонажей.');
 const data=loadMasterLibrary();
 const chosen=new Set(v.sp_imagen_present_ids||[]);
 const lines=[],visibility=new Map();
@@ -2650,14 +2664,17 @@ async function selectComposition(catalog,kind,scene,wardrobe='',signal=null){
 }
 
 // Module: render_image
-// While a picture is drawn the player may write on or delete posts above. A paid picture
-// is lost only together with its own post: this finds where that post stands now.
-function placeOfPost(chat,chatId,message){
- const now=SillyTavern.getContext();
- if(now.chat!==chat||now.chatId!==chatId)throw Error('Чат сменился за время генерации, картинку некуда добавить.');
- const at=chat.indexOf(message);
- if(at<0)throw Error('Пост, для которого рисовалась картинка, удалён.');
- return at;
+// While a picture is drawn the player may write on, delete posts above or open another chat.
+// A paid picture is lost only together with its own post.
+const lateStorage=()=>globalThis.localStorage;
+const putPicture=(address,message,kind,item)=>deliverPicture({getContext:()=>SillyTavern.getContext(),storage:lateStorage(),address,message,kind,item,
+ persist:src=>spImagenExtension().persistImageSource(src),publish:(...args)=>getMediaSlots().publish(...args)});
+const tellLate=progress=>progress.ready('Изображение готово','Сейчас открыт другой чат. Картинка встанет под свой пост, когда вернёшься в него.');
+/** Called when a chat was opened. */
+async function placeLatePictures(){
+ await handOver({getContext:()=>SillyTavern.getContext(),storage:lateStorage(),publish:(...args)=>getMediaSlots().publish(...args),
+  placed:(index,home)=>{discardPostDraft(SillyTavern.getContext(),index,home);globalThis.toastr?.success?.('Картинка, которую дорисовали без тебя, стоит под своим постом.','SP Imagen');},
+  lost:error=>globalThis.toastr?.warning?.(error.message,'SP Imagen')});
 }
 async function renderImage(kind,providedProgress=null,{auto=null}={}){
 validateKind(kind);
@@ -2682,7 +2699,7 @@ progress.set('Подготовка режиссёра', 'Собираю пара
 const originEvent=st.event_types?.CHAT_CHANGED;
 let onOriginChanged=null;
 let userAbort=()=>{};
-let finished=false;
+let finished=false,paid=false;
 try{
 const beforeChat=st.chat,beforeId=st.chatId,beforeCount=st.chat.length;
 const imageController=new AbortController();
@@ -2690,13 +2707,18 @@ userAbort=()=>imageController.abort(progress.signal.reason || new Error('Ост�
 if(progress.signal.aborted)userAbort();else progress.signal.addEventListener('abort',userAbort,{once:true});
 onOriginChanged=()=>{
  const now=SillyTavern.getContext();
- if(now.chat!==beforeChat||now.chatId!==beforeId)imageController.abort(new Error('Чат изменился.'));
+ // A picture that is already paid is finished anyway and waits for its chat.
+ if(!paid&&(now.chat!==beforeChat||now.chatId!==beforeId))imageController.abort(new Error('Чат изменился.'));
 };
 if(originEvent)st.eventSource?.on?.(originEvent,onOriginChanged);
 const requireOrigin=()=>{
  if(imageController.signal.aborted)throw Error('Генерация остановлена или чат изменился.');
  const now=SillyTavern.getContext();
- // A picture that started by itself does not hold the player: the chat may go on, its post must stay.
+ // A picture that started by itself does not hold the player: the chat may go on, posts above may be deleted, its post must stay.
+ if(auto&&now.chat===beforeChat&&now.chatId===beforeId){
+  if(auto.index<0)throw Object.assign(Error('Пост, для которого готовилась картинка, удалён.'),{only:true});
+  const goal=nessGenerationTargets.get(beforeChat);if(goal?.message===auto.message)goal.index=auto.index;
+ }
  if(now.chat!==beforeChat||now.chatId!==beforeId||(auto?now.chat[auto.index]!==auto.message:now.chat.length!==beforeCount))
   throw Error('Чат изменился во время подготовки итогового промпта. Запусти генерацию заново.');
  if(auto&&noteVariant(auto.message).swipe!==auto.swipe)throw Object.assign(Error('Этот вариант ответа перелистнули, поэтому картинка к нему не заказана.'),{quiet:true}); // the player did it, there is nothing to report
@@ -2810,7 +2832,7 @@ if(oneRequest&&experimental){
   visibility.set(id,{...record,reviewCoverage:coverage,...(record.zones?{regionTags:settleZones(record.zones,coverage,mode)}:{})});
  }
 }
-let parsedTransport;
+let parsedTransport,readable=false;
 const fitClothes=spImagenExtension().fitsClothesToFrame?.()===true;
 try{
  parsedTransport=experimental&&scrapbook
@@ -2818,6 +2840,7 @@ try{
   :experimental
   ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,transformWardrobe,fitClothes})
   :parseImageHtml(raw);
+ readable=true;
  verifyApprovedDirectorCast(parsedTransport.config.prompt,castGate);
  verifyRejectedNpcNames(parsedTransport.config.prompt,rejectedNpcs,approvedCast);
  delete v.sp_imagen_last_director_error;
@@ -2826,8 +2849,11 @@ try{
  await saveNessGenerationMetadata(st,'ошибка формата режиссёра');
  const reasoningOnly=!experimental&&/(?:final one.line prompt|deliver HTML|JSON escaping|reasoning|write final prompt)/i.test(raw)
     && !/<(?:naicom|image_lite)\b/i.test(raw);
- if(reasoningOnly)throw new Error('Текстовая модель вернула рассуждения/черновик вместо готового HTML/JSON. NovelAI не запускался. Проверь режим reasoning и профиль подключения модели; исходный ответ сохранён в sp_imagen_last_director_raw.',{cause:error});
- throw new Error((experimental?'Режиссёр вернул неверную структуру JSON-слотов.':'Режиссёр вернул неподходящий формат.')+' NovelAI не запускался. Исходный ответ сохранён в sp_imagen_last_director_raw: '+v.sp_imagen_last_director_error,{cause:error});
+ if(reasoningOnly)throw new Error('Текстовая модель прислала свои рассуждения вместо готового промпта, картинка не заказана. Проверь режим reasoning и профиль подключения модели. Её ответ сохранён: значок ▤ под постом.',{cause:error});
+ const reason=v.sp_imagen_last_director_error.replace(/^Режиссёр:\s*/u,'').replace(/\s*NovelAI не запускался[^.]*\./u,'').replace(/\s*Исходный ответ сохранён в sp_imagen_last_director_raw\.?/u,'');
+ // The form was right, the people were not: another model would not help.
+ if(readable)throw new Error(reason.trim()+' Картинка не заказана.',{cause:error});
+ throw new Error('Текстовая модель ответила не по форме, картинка не заказана. Попробуй ещё раз. Если повторяется, поменяй модель в настройках режиссёра. Её ответ сохранён: значок ▤ под постом. Причина: '+reason,{cause:error});
 }
 progress.set('Проверка промпта', 'Проверяю формат, подставляю внешность и применяю настройки.');
 await saveNessGenerationMetadata(st,'получен ответ режиссёра');
@@ -2901,7 +2927,7 @@ savePostDraft(st,targetIndex,{kind,stage:'prompt',final:{config:JSON.parse(JSON.
 // A window must not jump out in the middle of the game: the finished prompt waits under its post.
 if(auto&&(auto.mode!=='draw'||config.appearanceWarnings?.length)){
  finished=true;
- progress.ready('Промпт готов',(config.appearanceWarnings?.length?'Проверь открытые области: '+config.appearanceWarnings.join(' ')+' ':'')+'Картинка ещё не заказана. Открой промпт здесь или кнопкой «Продолжить» под постом.',reopenAfter(beforeChat,beforeId,targetIndex));
+ progress.ready('Промпт готов',(config.appearanceWarnings?.length?'Проверь открытые области: '+config.appearanceWarnings.join(' ')+' ':'')+'Картинка ещё не заказана. Открой промпт здесь или значком ↪ под постом.',reopenAfter(beforeChat,beforeId,targetIndex));
  return 'Промпт готов';
 }
 if(!auto&&(config.appearanceWarnings?.length||(v.sp_imagen_skip_prompt_preview===undefined?runtimeSettings.previewEnabled:v.sp_imagen_skip_prompt_preview!==true))){
@@ -2912,6 +2938,7 @@ if(!auto&&(config.appearanceWarnings?.length||(v.sp_imagen_skip_prompt_preview==
 validateImagePromptLayout(config.prompt,baseKind);
 verifyApprovedDirectorCast(config.prompt,castGate);
 verifyRejectedNpcNames(config.prompt,rejectedNpcs,approvedCast);
+rememberPostPrompts(st,targetIndex,{kind,finalPrompt:config.prompt}); // corrected in the window
 const imagePrompt=config.prompt,cast=Array.isArray(v.sp_imagen_present_ids)?v.sp_imagen_present_ids:[];
 savePostDraft(st,targetIndex,{kind,stage:'prompt',final:{config:JSON.parse(JSON.stringify(config))}});
 const live = SillyTavern.getContext();
@@ -2923,21 +2950,22 @@ const live = SillyTavern.getContext();
   requireOrigin();
   // The last REAL roleplay message may be either authored by the user or the character.
   // Never attach imagery to hidden GlassPhone entries, meta or a prior IIG-only post.
-  if(live.chat[targetIndex]!==target)throw Error('Выбранный RP-пост изменился.');
+  if(auto?!live.chat.includes(target):live.chat[targetIndex]!==target)throw Error('Выбранный RP-пост изменился.');
   // SP Imagen owns the complete image request and publishes to its own gallery.
   const directExtension=spImagenExtension();
   if(!directExtension.directGenerationEnabled?.(config,true)){
     throw new Error('SP Imagen генерирует самостоятельно. Проверь подключение в настройках.');
   }
   requireOrigin();
-  const made=noteVariant(target);
+  const address=addressOf(live,target);
+  paid=true;
   progress.submitted(); // The paid request might have reached the service; stopping never promises the money back.
   const generated=await directExtension.generateImage(config,{reuseSnapshot:true,signal:imageController.signal});
   if(imageController.signal.aborted)throw Error('Генерация остановлена или чат изменился.');
-  const place=()=>placeOfPost(beforeChat,beforeId,target);
   progress.set('Сохранение изображения', 'Добавляю результат в галерею и жду подтверждения сохранения.', {stoppable:false});
-  const stored=await slotManager.publish(place(),kind,generated,made);
-  const savedAt=place(),home=homeOf(target,made),persisted=home.extra?.ness_media_slots_v2?.[kind]?.versions;
+  const done=await putPicture(address,target,kind,generated);
+  if(done.late){finished=true;tellLate(progress);return 'SP Imagen: картинка ждёт, когда откроется её чат.';}
+  const {stored,index:savedAt,home}=done,persisted=home.extra?.ness_media_slots_v2?.[kind]?.versions;
   if(!Array.isArray(persisted)||!persisted.some(item=>item?.src===stored?.src)){
     throw new Error('SP Imagen: сохранение картинки в собственной галерее не подтвердилось.');
   }
@@ -2951,7 +2979,8 @@ const live = SillyTavern.getContext();
     progress.complete('Изображение добавлено', 'Чат ещё сохраняется. Не обновляй страницу до подтверждения.');
     return 'SP Imagen: изображение добавлено; сохранение чата пока не подтверждено.';
   }
-  progress.complete('Изображение готово', 'Сохранено в галерее выбранного RP-поста.');
+  // The chat is not scrolled under the hands of the player: the card shows the way instead.
+  progress.complete('Изображение готово', auto?'Картинка стоит под своим постом.':'Сохранено в галерее выбранного RP-поста.',auto?{label:'Показать',title:'Прокрутить чат к картинке',run:async()=>{const at=findPost(SillyTavern.getContext(),address,target);if(at>=0)await slotManager.focus(at,kind,true);}}:null);
   return 'SP Imagen: '+kind+' сохранён в слоте RP-поста #'+savedAt;
 
 }catch(error){
@@ -2991,6 +3020,7 @@ async function resumePost(request=null) {
  };
  requireNoAutoRun(originalChat);
  const progress=createSpImagenProgress();
+ manualRuns.add(originalChat);
  try{
   const finalConfig=draft.final?.config;
   if(finalConfig?.prompt?.trim()){
@@ -3023,14 +3053,14 @@ async function resumePost(request=null) {
     ensureOrigin();
     validateImagePromptLayout(config.prompt,kind);
     validateSavedCast?.(config.prompt);
-    const made=noteVariant(post);
+    const address=addressOf(st,post);
     progress.submitted();
     const output=await spImagenExtension().generateImage(config,{reuseSnapshot:true,signal:progress.signal});
-    const place=()=>placeOfPost(originalChat,originalId,post);
     progress.set('Сохранение изображения','Добавляю новую версию к исходному RP-посту.',{stoppable:false});
     const manager=getMediaSlots();
-    const stored=await manager.publish(place(),kind,output,made);
-    const savedAt=place(),home=homeOf(post,made);
+    const done=await putPicture(address,post,kind,output);
+    if(done.late){tellLate(progress);return 'SP Imagen: картинка ждёт, когда откроется её чат.';}
+    const {stored,index:savedAt,home}=done;
     const versions=home.extra?.ness_media_slots_v2?.[kind]?.versions;
     if(!Array.isArray(versions)||!versions.some(x=>x.src===stored?.src))
       throw Error('Изображение не подтверждено галереей. Черновик сохранён.');
@@ -3057,12 +3087,13 @@ async function resumePost(request=null) {
   ensureOrigin();
   return await renderImage(kind,progress);
  }catch(error){progress.fail(error,reopenAfter(originalChat,originalId,request.index));throw stopTold(progress,error);}
+ finally{manualRuns.delete(originalChat);}
 }
 
 // Module: generate_at
 // One entry point for post buttons. The request is ephemeral, never stored in chat metadata.
 async function generateAt(request=null){
- const st=SillyTavern.getContext(),auto=request?.auto?{mode:request.auto.mode,npcs:request.auto.npcs!==false,index:request.index,message:request.message,swipe:noteVariant(request.message).swipe}:null;
+ const st=SillyTavern.getContext(),auto=request?.auto?{get mode(){return request.auto.mode;},npcs:request.auto.npcs!==false,get waiting(){return Number(request.auto.waiting)||0;},get index(){return request.chat.indexOf(request.message);},message:request.message,swipe:noteVariant(request.message).swipe}:null;
  if(!request||request.chat!==st.chat||request.chatId!==st.chatId||st.chat[request.index]!==request.message)throw Error('Выбранный пост или чат изменился. Нажми кнопку на посте заново.');
  validateKind(request.kind);
  // Asked before the draft is given up: a refusal later would cost the draft.
@@ -3072,17 +3103,18 @@ async function generateAt(request=null){
  const existing=readPostDraft(st,request.index);
  if(existing){
    if(auto)return 'Черновик сохранён без изменений.';
-   if(!window.confirm('У этого поста есть сохранённый черновик. Начать новую генерацию и заменить его? Чтобы продолжить старую, нажми «Продолжить» под постом.'))return 'Черновик сохранён без изменений.';
+   if(!window.confirm('У этого поста есть сохранённый черновик. Начать новую генерацию и заменить его? Чтобы продолжить старую, нажми значок ↪ под постом.'))return 'Черновик сохранён без изменений.';
    discardPostDraft(st,request.index);
  }
- if(auto)autoRuns.add(st.chat);
- const progress=createSpImagenProgress();
+ if(auto&&manualRuns.has(st.chat))throw Object.assign(Error('Сначала закончится картинка, запущенная вручную.'),{quiet:true});
+ const running=auto?autoRuns:manualRuns;running.add(st.chat);
+ const progress=createSpImagenProgress({waiting:()=>auto?.waiting||0});
  const checkStopped=()=>{if(progress.signal.aborted)throw Error('Генерация остановлена пользователем.');};
  try{
   progress.set('Сбор сцены и одежды', 'Читаю настроенное количество RP-постов и актуальный гардероб.');
   await prepareRp(request.kind,request.index,request.includeText,progress.signal);
   checkStopped();
-  progress.set('Проверка сцены', 'Проверь подготовленную сцену, одежду и состав персонажей.',{stoppable:false});
+  progress.set('Проверка сцены', auto?'Раскладываю сцену, одежду и персонажей.':'Проверь подготовленную сцену, одежду и состав персонажей.',{stoppable:false});
   await reviewScene(progress,{auto});
   const live=SillyTavern.getContext();
   if(live.chat!==request.chat||live.chatId!==request.chatId)throw Error('Чат изменился.');
@@ -3091,15 +3123,18 @@ async function generateAt(request=null){
    progress.close();
    return 'Генерация отменена';
   }
+  // Turned to another variant meanwhile: that one gets a picture of its own.
+  if(auto&&noteVariant(request.message).swipe!==auto.swipe)throw Object.assign(Error('Этот вариант ответа перелистнули.'),{quiet:true});
+  if(auto?.mode==='off')throw Object.assign(Error('Картинки после ответа выключены.'),{quiet:true});
   if(auto)markPicture(request.message); // from here on it costs a request
   progress.set('Подготовка библиотеки', 'Подставляю внешность выбранных персонажей.');
   await prepareLibrary();
   checkStopped();
   return await renderImage(request.kind,progress,{auto});
  }catch(error){
-  if(error?.quiet)progress.close();else progress.fail(error,reopenAfter(request.chat,request.chatId,request.index,request));
+  if(error?.quiet)progress.close();else progress.fail(error,reopenAfter(request.chat,request.chatId,request.index,request,error));
   throw stopTold(progress,error);
- }finally{if(auto)autoRuns.delete(request.chat);}
+ }finally{running.delete(request.chat);}
 }
 
 // Module: runtime_exports
@@ -3125,8 +3160,8 @@ const promptTools={
  },
 };
 /** Something of SP Imagen is being prepared or drawn, or a window is open: a picture that starts by itself waits. */
-const isBusy=chat=>generationLocks.has(chat)||preparationLocks.has(chat)||reviewLocks.has(chat)||autoRuns.has(chat)||getMediaSlots?.()?.busy?.()===true
+const isBusy=chat=>generationLocks.has(chat)||preparationLocks.has(chat)||reviewLocks.has(chat)||autoRuns.has(chat)||manualRuns.has(chat)||getMediaSlots?.()?.busy?.()===true
  ||Boolean(document.querySelector('#sp-imagen-review-overlay,.spi-overlay:not(.spi-collapsed,.spi-parked)'));
-return {isBusy,promptTools,generateAt,resumePost,prepareRp,reviewScene,prepareLibrary,manualPrepare,prepareNpc,selectComposition,renderImage,openLibrary,openSettings,utilities:{inferWardrobeRecordRule,compileNessRule,cleanRpVisualText,normalizeImagePrompt,parseImageHtml,getVisibleRpText,loadGen2Settings,validateGen2Settings,readConfiguredWardrobe,collectConfiguredRp,cleanConfiguredRp,saveGen2Settings,configuredDirectorPrompt,createGen2SettingsPanel,loadMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw}};
+return {isBusy,placeLatePictures,promptTools,generateAt,resumePost,prepareRp,reviewScene,prepareLibrary,manualPrepare,prepareNpc,selectComposition,renderImage,openLibrary,openSettings,utilities:{inferWardrobeRecordRule,compileNessRule,cleanRpVisualText,normalizeImagePrompt,parseImageHtml,getVisibleRpText,loadGen2Settings,validateGen2Settings,readConfiguredWardrobe,collectConfiguredRp,cleanConfiguredRp,saveGen2Settings,configuredDirectorPrompt,createGen2SettingsPanel,loadMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw}};
 
 }

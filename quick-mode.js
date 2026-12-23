@@ -44,8 +44,9 @@ export function repliesSincePicture(chat, index) {
 }
 
 /** `type`: how SillyTavern names this reply (normal, swipe, regenerate, continue…). */
-export function wantsPicture(chat, index, type, auto) {
-    const message = chat?.[index], text = String(message?.mes || '').trim();
+/** `seen`: the reply as the player reads it. Words hidden in the markup do not order anything. */
+export function wantsPicture(chat, index, type, auto, seen = null) {
+    const message = chat?.[index], text = String(seen ?? message?.mes ?? '').replace(/<!--[\s\S]*?-->/g, ' ').replace(/<\/?[a-z][^<>]*>/giu, ' ').trim();
     if (!auto || auto.mode === 'off' || !isReply(message, index) || !text || text === '...') return false;
     if (['first_message', 'extension', 'impersonate', 'quiet', 'command'].includes(type)) return false;
     if (type === 'swipe' && !auto.swipes) return false;
@@ -59,14 +60,15 @@ export function wantsPicture(chat, index, type, auto) {
 }
 
 /** What the current choice costs, in one sentence. */
-export function describeAuto(auto) {
+export function describeAuto(auto, { group = false } = {}) {
     if (auto.mode === 'off') return 'Сейчас выключено: картинка начинается, только когда нажмёшь ✧ под постом.';
     if (auto.when === 'word' && !quickWords(auto.words).length) return 'Пока не вписано ни одного слова, само ничего не начнётся.';
     const n = auto.every, tail = n % 10, teen = n % 100 > 10 && n % 100 < 20;
     const when = auto.when === 'word'
         ? 'Когда в ответе встретится одно из слов'
         : n === 1 ? 'После каждого ответа' : 'Раз в ' + n + ' ' + (teen || tail === 0 || tail > 4 ? 'ответов' : tail === 1 ? 'ответ' : 'ответа');
-    return when + ': 1 запрос к текстовой модели' + (auto.mode === 'draw' ? ' и сразу 1 платная картинка.' : '. Картинка закажется, только когда нажмёшь «Генерировать».');
+    return when + ': 1 запрос к текстовой модели' + (auto.mode === 'draw' ? ' и сразу 1 платная картинка.' : '. Картинка закажется, только когда нажмёшь «Генерировать».')
+        + (group ? ' Сейчас открыта группа: ответ каждого персонажа считается отдельно.' : '');
 }
 
 const FORMAT = 'ANSWER FORMAT ADDITION (required, not an example): put one more top-level field first in the same JSON object, before "schema": "review":{"mood":"MOOD","rating":"sfw or nsfw","coverage":[{"name":"exact character name","upper":"covered, uncovered or unknown","lower":"covered, uncovered or unknown"}]}. Return one JSON object only.';

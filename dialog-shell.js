@@ -6,6 +6,8 @@ import { NESS_UI_CSS } from './shared-ui-css.js';
 export const unfoldDialog = panel => { if (panel.parentElement?.dataset?.minimized === 'true') panel.querySelector('.ness-minimize')?.click(); };
 /** On a narrow screen a folded window lies above the input of the chat, not on it. */
 export const FOLDED_WINDOW = '.spi-overlay.spi-collapsed,#sp-imagen-review-overlay[data-minimized="true"]';
+/** What stands above the input of the chat: a folded window and the card of the running work. */
+const OVER_INPUT = FOLDED_WINDOW + ',.spi-generation-progress';
 let inputWatch = null;
 export function liftOverInput(D = document) {
     const form = D.querySelector?.('#form_sheld,#send_form');
@@ -19,7 +21,7 @@ export function liftOverInput(D = document) {
     inputWatch?.disconnect();
     inputWatch = null;
     if (!form || typeof ResizeObserver !== 'function') return;
-    inputWatch = new ResizeObserver(() => { if (D.querySelector(FOLDED_WINDOW)) measure(); else { inputWatch?.disconnect(); inputWatch = null; } });
+    inputWatch = new ResizeObserver(() => { if (D.querySelector(OVER_INPUT)) measure(); else { inputWatch?.disconnect(); inputWatch = null; } });
     inputWatch.observe(form);
 }
 /** A window was folded, opened again or closed: the studio behind it looks whether to step aside. */

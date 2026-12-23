@@ -7,7 +7,7 @@ import { noteVariant } from './reply-variant.js';
  * `settings()`: the normalized choice of the player. `draw(request)`: one picture, resolves when it is done.
  * `isBusy(chat)`: something of SP Imagen is running or a window is open. `isTyping()`: SillyTavern is still writing.
  */
-export function createAutoDraw({ settings, getContext, draw, isBusy, isTyping, isStory = () => true, pause = 400, onError = () => {} }) {
+export function createAutoDraw({ settings, getContext, draw, isBusy, isTyping, textOf = message => message.mes, pause = 400, onError = () => {} }) {
     // `begun`: what SillyTavern has started writing. Other extensions show old replies anew with the same event: that is not a new reply.
     let queue = [], running = false, stopped = false, timer = null, begun = null, oldStream = null;
     const forget = () => { queue = []; begun = null; if (timer !== null) { clearTimeout(timer); timer = null; } };
@@ -22,18 +22,26 @@ export function createAutoDraw({ settings, getContext, draw, isBusy, isTyping, i
         try {
             // Several replies in a row (a group, a continued reply) are finished first.
             let busy = isTyping();
-            if (!busy) try { busy = await isBusy(queue[0].chat); } catch (error) { queue.shift(); throw error; } // never the same mistake for ever
+            if (!busy) try { busy = await isBusy(queue[0].chat); } catch (error) { queue.shift(); throw Object.assign(error, { only: true }); } // never the same mistake for ever
             if (busy) return;
             const item = queue.shift();
             if (!item) return;
             const auto = settings();
             // Asked again: while it waited, the reply could be deleted or the setting switched off.
-            if (!alive(item) || !wantsPicture(item.chat, item.chat.indexOf(item.message), item.type, auto) || !await isStory(item.message) || !alive(item)) return;
+            if (!alive(item)) return;
+            const seen = String(await textOf(item.message) || '');
+            if (!alive(item) || !wantsPicture(item.chat, item.chat.indexOf(item.message), item.type, auto, seen)) return;
+            // Meanwhile the player may have started a picture by hand: that one goes first.
+            if (await isBusy(item.chat)) { if (alive(item)) queue.unshift(item); return; }
             const index = item.chat.indexOf(item.message);
-            await draw({ chat: item.chat, chatId: item.chatId, index, message: item.message, auto: { mode: auto.mode, npcs: auto.npcs } });
+            // Read again right before the order: switched off in the meantime means that nothing is bought.
+            const mode = () => { const now = settings().mode; return now === 'off' || auto.mode === 'draw' ? now : auto.mode; };
+            await draw({ chat: item.chat, chatId: item.chatId, index, message: item.message, auto: { get mode() { return mode(); }, npcs: auto.npcs, get waiting() { return queue.length; } } });
         } catch (error) {
-            // Stopped by the player: the pictures that wait behind it are not wanted either.
-            if (error?.told) queue = []; else onError(error);
+            // Stopped by the player, or the service does not answer: the pictures behind it are not ordered either.
+            // The card stays and says so, otherwise the next one would hide the reason and pay for the same mistake.
+            if (!error?.quiet && !error?.only) queue = [];
+            if (!error?.told) onError(error);
         } finally { running = false; look(); }
     }
     return {

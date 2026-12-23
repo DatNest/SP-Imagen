@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseExperimentalDirector } from '../experimental-director.js';
 import { validateImagePromptLayout } from '../image-prompt.js';
-import { splitPrompt, scenePieces, personPieces, cutPiece, removePerson, mentions, sceneRequest, applyScene } from '../prompt-areas.js';
+import { splitPrompt, scenePieces, personPieces, cutPiece, replacePrinted, removePerson, mentions, sceneRequest, applyScene } from '../prompt-areas.js';
 
 const slots = {
     schema: 'sp-imagen-slots-v1', aspect_ratio: '2:3', opening: 'single illustration, wide shot', scene: 'snowy bridge at dusk; lanterns glow, Mira leans to Oren', borders: '',
@@ -115,4 +115,21 @@ test('A single quote mark, a short name in a balloon, a title in a name', () => 
     const words = (text, name, others) => mentions(text, name, others).map(item => text.slice(item.from, item.to));
     assert.deepEqual(words('The Stranger near The door, Stranger', 'The Stranger'), ['The Stranger', 'Stranger']);
     assert.deepEqual(words('Tess waves, Grey smiles', 'Tess Grey', ['Anna Grey']), ['Tess']);
+});
+
+test('A balloon changed by hand is printed with the same words', () => {
+    const bubble = (speaker, words) => ({ panel: 1, speaker, design: 'round', words });
+    const text = build({ opening: 'comic page', borders: 'ink', scene: 'Panel 1: bridge', bubbles: [bubble('Mira', 'Да'), bubble('Oren', 'Да'), bubble('Mira', 'Нет')], lettering: [{ panel: 1, design: 'sign', words: 'Hi' }] }, 'comic').config.prompt;
+    const pieces = scenePieces(text).filter(piece => ['bubble', 'lettering'].includes(piece.kind)), list = value => value.split('Text: ')[1]?.split('\n\n') || [];
+    const say = (i, words) => replacePrinted(text, pieces[i], text.slice(pieces[i].from, pieces[i].to).replace(/"[^"]*"/, JSON.stringify(words)));
+    assert.deepEqual(list(text), ['Hi', 'Да', 'Да', 'Нет'], 'signs are printed first');
+    assert.deepEqual(list(say(2, 'Он сказал "стой"')), ['Hi', 'Да', 'Он сказал "стой"', 'Нет'], 'the second of two equal lines');
+    assert.deepEqual(list(say(0, 'Bakery')), ['Bakery', 'Да', 'Да', 'Нет']);
+    for (const i of [0, 1, 2, 3]) validateImagePromptLayout(say(i, 'Смотри; дракон!'), 'comic');
+    assert.deepEqual(list(removePerson(say(1, 'Смотри'), 0)), ['Hi', 'Да'], 'her corrected line goes with her');
+    const without = replacePrinted(text, pieces[2], ''); assert.deepEqual(list(without), ['Hi', 'Да', 'Нет']);
+    assert.match(without, /Lettering 1: .*Speech bubble 1: .*Speech bubble 2: /); assert.doesNotMatch(without, /Speech bubble 3/); validateImagePromptLayout(without, 'comic');
+    assert.equal(without.match(/speaking, speech bubble/g).length, 1, 'only Mira still speaks');
+    let silent = text; for (let i = 0; i < 4; i++) silent = replacePrinted(silent, scenePieces(silent).find(piece => ['bubble', 'lettering'].includes(piece.kind)), '');
+    assert.doesNotMatch(silent, /Text:|speech bubble|lettering/i); validateImagePromptLayout(silent, 'comic');
 });

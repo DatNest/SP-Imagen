@@ -792,7 +792,7 @@ export async function installSpImagenMediaSlots(options) {
     let initialStyleText = styleInput.value;
     let running = false, keptStyle = initialStyle;
     const lock = lockOf(index, kind);
-    const isDirty = () => !running && (promptArea.value !== initialPrompt || styleInput.value !== initialStyleText
+    const isDirty = () => !running && (areas.dirty || promptArea.value !== initialPrompt || styleInput.value !== initialStyleText
       || String(chosenStyle.id || '') !== String(keptStyle.id || '')
       || String(chosenStyle.name || '') !== String(keptStyle.name || ''));
     const setRunning = value => {
@@ -812,6 +812,8 @@ export async function installSpImagenMediaSlots(options) {
         return;
       }
       if (running) { stopDrawing(lock); return; }
+      const wait = areas.settle();
+      if (wait) { note.textContent = wait; return; }
       try {
         const next = clone(config) || {};
         next.prompt = promptArea.value.trim();

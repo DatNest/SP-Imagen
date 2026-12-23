@@ -158,21 +158,66 @@ function callsOf(name, others = []) {
     const short = nameWords(name).filter(word => word.length > 1 && /^\p{Lu}/u.test(word) && !NOT_NAMES.has(word.toLowerCase().replace(/\.$/u, '')) && !taken.has(word.toLowerCase()));
     return [...new Set([String(name || '').trim(), ...short])].filter(Boolean).sort((a, b) => b.length - a.length);
 }
+/** The words of a balloon or a sign, or null when they cannot be read. */
+function spoken(part) {
+    const words = part.match(/(?:saying|containing)\s*("(?:[^"\\]|\\.)*")/u)?.[1];
+    if (words) try { return JSON.parse(words); } catch { /* not a whole quotation */ }
+    return null;
+}
+const printedLines = (text, printed) => text.slice(printed.from + 5).trim().split(/\r?\n[ \t]*\r?\n/u);
+const withLines = (text, printed, lines) => text.slice(0, printed.from).trimEnd() + (lines.length ? '\n\nText: ' + lines.join('\n\n') : '');
+const isPrinted = piece => piece.kind === 'bubble' || piece.kind === 'lettering';
+/** The same words may be printed twice: the balloon and its line stand in the same order. */
+function lineOf(lines, text, piece, words) {
+    const same = scenePieces(text).filter(item => isPrinted(item) && item.from < piece.from && spoken(text.slice(item.from, item.to))?.trim() === words.trim()).length;
+    const found = lines.flatMap((line, i) => line.trim() === words.trim() ? [i] : []);
+    return found[same] ?? found.at(-1) ?? -1;
+}
+/** A balloon or a sign changed by hand: the list of printed words says the same. */
+export function replacePrinted(value, piece, words) {
+    const text = String(value), part = text.slice(piece.from, piece.to);
+    if (!String(words || '').trim()) return dropPrinted(text, [piece]);
+    const next = replacePiece(text, piece.from, piece.to, words), old = spoken(part), fresh = spoken(String(words)), { printed } = splitPrompt(next);
+    if (old === null || fresh === null || old === fresh || !printed) return next;
+    const lines = printedLines(next, printed), at = lineOf(lines, text, piece, old);
+    if (at < 0) lines.push(fresh.trim()); else lines[at] = fresh.trim();
+    return withLines(next, printed, lines.filter(Boolean));
+}
 /** The balloons of somebody who is gone, with the words that would be printed. */
 function dropBubbles(text, name) {
     const calls = callsOf(name, splitPrompt(text).people.map(person => person.name));
     const mine = new RegExp('(?:tail to|beside|tail points to) (?:' + calls.map(escape).join('|') + ")(?=,|'s\\b)", 'iu');
-    const gone = [], pieces = scenePieces(text).filter(piece => piece.kind === 'bubble' && mine.test(text.slice(piece.from, piece.to)));
-    for (const piece of pieces.reverse()) {
-        const words = text.slice(piece.from, piece.to).match(/(?:saying|containing)\s*("(?:[^"\\]|\\.)*")/u)?.[1];
-        if (words) try { gone.push(JSON.parse(words)); } catch { /* the words stay in the list */ }
-        text = cutPiece(text, piece.from, piece.to);
-    }
+    return dropPrinted(text, scenePieces(text).filter(piece => piece.kind === 'bubble' && mine.test(text.slice(piece.from, piece.to))));
+}
+/** The mark "speaking, speech bubble" in the section of somebody whose last balloon of that panel is gone. */
+function hush(text, speaker, panel) {
+    const says = part => part.match(/(?:tail to|tail points to) (.+?)(?=, saying|'s mouth)/iu)?.[1]?.trim().toLowerCase();
+    if (scenePieces(text).some(piece => piece.kind === 'bubble' && piece.panel === panel && says(text.slice(piece.from, piece.to)) === speaker)) return text;
+    const person = splitPrompt(text).people.find(item => item.name.toLowerCase() === speaker);
+    if (!person) return text;
+    const section = text.slice(person.body, person.to), mark = new RegExp('(^|[;,]\\s*)(Panel ' + panel + ':)([^;]*?)(,?\\s*speaking,\\s*speech bubble)', 'iu').exec(section);
+    if (!mark) return text;
+    const rest = mark[3].trim().replace(/^[a-z -]+ panel$/iu, ''), from = person.body + mark.index + mark[1].length, to = person.body + mark.index + mark[0].length;
+    return rest ? text.slice(0, person.body + mark.index + mark[0].length - mark[4].length) + text.slice(to) : cutPiece(text, from, to);
+}
+/** Balloons and signs go together with their lines in the list, the rest is numbered anew. */
+function dropPrinted(text, pieces) {
     if (!pieces.length) return text;
+    const gone = [];
+    for (const piece of [...pieces].reverse()) {
+        const words = spoken(text.slice(piece.from, piece.to)), { printed } = splitPrompt(text);
+        if (words !== null && printed) gone.push(lineOf(printedLines(text, printed), text, piece, words));
+        const speaker = piece.kind === 'bubble' && text.slice(piece.from, piece.to).match(/(?:tail to|tail points to) (.+?)(?=, saying|'s mouth)/iu)?.[1]?.trim().toLowerCase();
+        text = cutPiece(text, piece.from, piece.to);
+        if (speaker) text = hush(text, speaker, piece.panel);
+        if (gone.length) {
+            const at = gone.pop(), list = splitPrompt(text).printed;
+            if (at >= 0 && list) { const lines = printedLines(text, list); lines.splice(at, 1); text = lines.length ? withLines(text, list, lines) : text.slice(0, list.from) + 'Text:'; }
+        }
+    }
     const { printed } = splitPrompt(text);
     if (printed) {
-        const lines = text.slice(printed.from + 5).trim().split(/\r?\n[ \t]*\r?\n/u);
-        for (const words of gone) { const at = lines.findIndex(line => line.trim() === words.trim()); if (at >= 0) lines.splice(at, 1); }
+        const lines = printedLines(text, printed).filter(line => line.trim());
         text = text.slice(0, printed.from).trimEnd() + (lines.length ? '\n\nText: ' + lines.join('\n\n') : '');
         if (!lines.length) for (const piece of scenePieces(text).filter(piece => ['scene', 'tags'].includes(piece.kind)).reverse()) {
             const tags = text.slice(piece.from, piece.to).match(/(^|;\s*)((?:text|speech bubble)(?:\s*,\s*(?:text|speech bubble))*)(?=\s*(?:;|$))/iu);
@@ -181,7 +226,8 @@ function dropBubbles(text, name) {
     }
     let number = 0;
     const end = splitPrompt(text).base.to;
-    return text.slice(0, end).replace(/(^|;\s*)(Speech bubble\s+)\d+(\s*:)/giu, (_, before, label, colon) => before + label + ++number + colon) + text.slice(end);
+    let sign = 0;
+    return text.slice(0, end).replace(/(^|;\s*)(Speech bubble|Lettering)(\s+)\d+(\s*:)/giu, (_, before, label, gap, colon) => before + label + gap + (/^s/iu.test(label) ? ++number : ++sign) + colon) + text.slice(end);
 }
 
 /** Remove a character: the section, the head count, the balloons and the actions done together with them. */

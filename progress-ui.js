@@ -1,5 +1,7 @@
 /** SP Imagen generation progress: real stages, no invented percentages or fake pause. */
-export function createSpImagenProgress() {
+import { liftOverInput } from './dialog-shell.js';
+/** `waiting()`: how many more pictures are waiting for this one. */
+export function createSpImagenProgress({ waiting = () => 0 } = {}) {
     const controller = new AbortController();
     if (typeof document === 'undefined' || !document.body) {
         return { signal: controller.signal, set() {}, submitted() {}, complete() {}, ready() {}, fail() {}, close() {} }; // no page, nothing to press
@@ -56,17 +58,20 @@ export function createSpImagenProgress() {
         const expanded = root.dataset.mobileExpanded !== 'true';
         root.dataset.mobileExpanded = String(expanded);
         compact.setAttribute('aria-expanded', String(expanded));
+        if (leaving !== null) leaveIn(8000); // opened to be read
         updateTime();
     };
     const start = Date.now();
     let ended = false;
     let dispatched = false;
-    let timer = null;
+    let timer = null, leaving = null;
+    const leaveIn = ms => { clearTimeout(leaving); leaving = setTimeout(destroy, ms); };
     const updateTime = () => {
         if (ended) return;
         const seconds = Math.floor((Date.now() - start) / 1000);
         const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-        elapsed.textContent = `Прошло ${time}`;
+        const more = waiting();
+        elapsed.textContent = `Прошло ${time}` + (more ? ` · ещё в очереди: ${more}` : '');
         compactTime.textContent = time;
         compact.setAttribute('aria-label', `${compactStage.textContent}. Прошло ${time}. ${root.dataset.mobileExpanded === 'true' ? 'Скрыть подробности' : 'Показать подробности'}.`);
     };
@@ -105,36 +110,39 @@ export function createSpImagenProgress() {
         cancel.hidden = true;
         close.hidden = false;
         if (timer !== null) { clearInterval(timer); timer = null; }
-        if (!failed && !stay) setTimeout(destroy, 4500);
+        if (!failed && !stay) leaveIn(4500);
     };
     const offer = reopen => {
         if (!reopen) return;
         again.hidden = false; again.textContent = reopen.label; again.title = reopen.title || '';
         again.onclick = () => { destroy(); void reopen.run(); };
     };
+    // After an error the first question is whether it was paid.
+    const withPrice = text => dispatched || /не заказ/iu.test(text) ? text : text.trim().replace(/([^.!?…])$/u, '$1.') + ' Картинка не заказана.';
     const submitted = () => {
         dispatched = true;
         set('Генерация изображения', 'Жду картинку от сервиса. Остановить можно, но этот запрос уже отправлен: сервис может списать за него оплату.');
     };
     // Mount outside theme-transformed body containers, as other SP Imagen dialogs do.
     (document.documentElement || document.body).appendChild(root);
+    liftOverInput(); // the card comes by itself after a reply: the send button stays free
     timer = setInterval(updateTime, 1000);
     set('Подготовка иллюстрации', 'Собираю данные из выбранных постов.');
     return {
         signal: controller.signal,
         set,
         submitted,
-        complete: (stage = 'Изображение готово', description = 'Картинка передана в галерею.') => finish(stage, description, false),
+        complete: (stage = 'Изображение готово', description = 'Картинка передана в галерею.', reopen = null) => { offer(reopen); finish(stage, description, false); },
         /** The prompt waits for the player, the picture is not ordered yet. The card stays until it is closed. */
         ready: (stage, description, reopen) => { offer(reopen); finish(stage, description, false, true); },
         /** `reopen`: { label, title, run }, the prompt or the scene this work can go on from. */
         fail: (error, reopen = null) => {
             if (ended || root.dataset.finished === 'true') return;
-            const stopped = controller.signal.aborted;
+            const stopped = controller.signal.aborted, more = error?.only && !stopped ? 0 : waiting();
             offer(reopen);
-            finish(stopped ? 'Генерация остановлена' : 'Не удалось завершить генерацию', stopped
-                ? [dispatched ? 'Запрос на картинку уже ушёл, сервис может списать за него оплату.' : '', reopen?.note || ''].filter(Boolean).join(' ') || 'Картинка не заказывалась.'
-                : String(error?.message || error).slice(0, 500), true);
+            finish(stopped ? 'Генерация остановлена' : 'Не удалось завершить генерацию', (stopped
+                ? [dispatched ? 'Запрос на картинку уже ушёл, сервис может списать за него оплату.' : 'Картинка не заказывалась.', reopen?.note || ''].filter(Boolean).join(' ')
+                : withPrice(String(error?.message || error))) + (more ? ` Из очереди убрано картинок: ${more}. Любую можно запустить кнопкой ✧ под её постом.` : ''), true);
         },
         close: destroy,
     };

@@ -154,6 +154,7 @@ export async function generateUniversalImage({settings: input,prompt,style='',as
         let detail='';
         try { const data=await response.clone().json(); detail=String(data?.error?.message || data?.error || data?.message || '').slice(0,700); } catch {}
         const hint=images.length&&[400,404,405,413,415,422].includes(response.status)?' Вместе с запросом ушли фото-образцы ('+images.length+'). Если модель их не принимает, выключи их в настройках гардероба.':'';
+        if ([401,403].includes(response.status)) throw new Error('Сервис картинок не принял ключ (HTTP '+response.status+'). Проверь ключ и адрес в настройках: «Художник · кто рисует».'+(detail?' Ответ сервиса: '+detail:''));
         throw new Error('API ответил HTTP '+response.status+(detail?': '+detail:'')+'.'+hint);
     }
     const type=response.headers.get('content-type')||'';

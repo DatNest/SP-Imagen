@@ -139,10 +139,11 @@ test('A paid picture stays with the variant it was drawn for', () => {
     const lost = { mes: 'two', swipe_id: 1, swipes: ['one', 'two'] }; assert.equal(homeOf(lost, made), lost, 'nowhere to put it: a paid picture is never lost');
 });
 
-test('A continued or translated reply is drawn once with its last text, a stop drops the queue, an error does not', async () => {
+test('A continued or translated reply is drawn once with its last text, a stop and a failure drop the queue, the trouble of one post does not', async () => {
     let s = stand(); s.state.typing = true; s.say(3, 'normal'); s.chat[3].mes = 'Two and more'; s.say(3, 'continue'); s.chat[3].mes = 'Два'; s.state.typing = false; await drew(s, [3]);
     s = stand(); s.does(async () => { throw Object.assign(Error('stop'), { told: true }); }); s.say(2, 'normal'); s.say(3, 'normal'); await drew(s, [2]);
-    s = stand(); s.does(async () => { throw Error('down'); }); s.say(2, 'normal'); s.say(3, 'normal'); await drew(s, [2, 3]);
+    s = stand(); const waited = []; s.does(async request => { waited.push(request.auto.waiting); throw Error('down'); }); s.say(2, 'normal'); s.say(3, 'normal'); await drew(s, [2]); assert.deepEqual(waited, [1], 'a dead service is not paid again and again');
+    for (const flag of ['only', 'quiet']) { s = stand(); s.does(async () => { throw Object.assign(Error('deleted'), { [flag]: true }); }); s.say(2, 'normal'); s.say(3, 'normal'); await drew(s, [2, 3]); }
     s = stand(); s.say(2, 'normal'); s.own.forget(); await wait(10); assert.deepEqual(s.drawn, []);
 });
 
@@ -189,4 +190,40 @@ test('The connection to SillyTavern and the windows is in place', () => {
     assert.match(runtime, /const stopViewportTracking=auto\?\(\)=>\{\}:mountDialog/, 'no window opens by itself');
     assert.match(runtime, /if\(auto&&\(auto\.mode!=='draw'\|\|config\.appearanceWarnings\?\.length\)\)/, 'a doubtful prompt is not paid for without the player');
     assert.match(runtime, /if\(oneRequest\)compositionWarning='';\s*else if\(atOnce/);
+});
+
+test('Words that the player cannot see do not order anything', () => {
+    const word = auto({ when: 'word', words: 'дракон' }), ask = text => wantsPicture([reply('x'), reply(text)], 1, 'normal', word);
+    assert.equal(ask('Мира пьёт чай.<!-- память: дракон улетел -->'), false); assert.equal(ask('<span class="дракон">Чай</span>'), false);
+    assert.equal(ask('<b>Дракон</b> пьёт чай'), true); assert.equal(ask('2 < 3, дракон > кота'), true);
+    assert.equal(wantsPicture([reply('x'), reply('дракон')], 1, 'normal', word, 'Мира пьёт чай'), false, 'what the reader sees is what counts');
+});
+
+test('Switched off while the prompt is being made: the picture is not ordered', async () => {
+    const s = stand({ mode: 'draw' }), seen = [];
+    s.does(async request => { seen.push(request.auto.mode); s.state.auto = auto({ mode: 'off' }); seen.push(request.auto.mode); });
+    s.say(2); await drew(s, [2]); assert.deepEqual(seen, ['draw', 'off']);
+    const careful = stand({ mode: 'ask' }), later = [];
+    careful.does(async request => { careful.state.auto = auto({ mode: 'draw' }); later.push(request.auto.mode); });
+    careful.say(2); await drew(careful, [2]); assert.deepEqual(later, ['ask'], 'a prompt that was to be read first is not bought unseen');
+    const runtime = readFileSync(new URL('../runtime.js', import.meta.url), 'utf8');
+    assert.match(runtime, /get mode\(\)\{return request\.auto\.mode;\}/, 'the order is decided by the setting of this very moment');
+});
+
+test('A picture started by hand is not overtaken by one that waits', async () => {
+    const s = stand(); let asked = 0; const chat = s.chat;
+    const own = createAutoDraw({ settings: () => s.state.auto, getContext: () => s.now, isTyping: () => false, pause: 2, textOf: message => message.mes, isBusy: async () => { asked++; return asked === 2 || asked === 3; }, draw: async request => { s.drawn.push(request.index); } });
+    const last = chat.pop(); own.started('normal', false); chat.push(last); own.replied(3, 'normal');
+    for (let i = 0; i < 200 && !s.drawn.length; i++) await wait(3);
+    assert.deepEqual(s.drawn, [3], 'it waits and is not lost'); assert.ok(asked >= 5);
+    const runtime = readFileSync(new URL('../runtime.js', import.meta.url), 'utf8');
+    assert.match(runtime, /const isBusy=chat=>[^\n]*manualRuns\.has\(chat\)/); assert.equal(runtime.match(/manualRuns\.delete\(originalChat\)|running\.delete\(request\.chat\)/g).length, 2, 'both ways by hand hold the chat to the end');
+});
+
+test('A second start by hand that is refused does not open the way for a waiting picture', () => {
+    const runtime = readFileSync(new URL('../runtime.js', import.meta.url), 'utf8');
+    const line = runtime.split('\n').find(row => row.startsWith('const manualRuns='));
+    const runs = Function(line + 'return manualRuns;')(), chat = [], other = [];
+    runs.add(chat); runs.add(chat); runs.delete(chat); assert.equal(runs.has(chat), true, 'the first one still goes');
+    assert.equal(runs.has(other), false); runs.delete(chat); assert.equal(runs.has(chat), false); runs.delete(chat); runs.add(chat); assert.equal(runs.has(chat), true);
 });
