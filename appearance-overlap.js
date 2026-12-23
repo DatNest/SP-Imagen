@@ -24,11 +24,13 @@ export function compatibleAssignments(a,b){
  return ra.some(r=>rb.includes(r));
 }
 const canonical=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[\u200b-\u200f\u2060\ufeff]/g,'').replace(/[,;\s]+$/,'').trim().replace(/\s+/g,' ');
+/** Danbooru writes black_hair, people write black hair: one tag. */
+const oneTag=s=>canonical(s).replace(/[_\s]+/g,' ').trim();
 const ignored=new Set(['a','an','the','of','on','in','with','and','at','to','from','на','в','с','и','из','по']);
 const stem=s=>s.length>4&&s.endsWith('ies')?s.slice(0,-3)+'y':s.length>3&&s.endsWith('s')&&!s.endsWith('ss')?s.slice(0,-1):s;
 function words(text){return new Set((canonical(text).match(/[\p{L}\p{N}]+/gu)||[]).filter(x=>!ignored.has(x)).map(stem));}
 export function tagSimilarity(a,b){
- const x=canonical(a),y=canonical(b);
+ const x=oneTag(a),y=oneTag(b);
  if(!x||!y)return '';
  if(x===y)return 'exact';
  const aa=words(x),bb=words(y);
@@ -43,7 +45,7 @@ export function findTagConflicts(text,target,assignments){
  for(const item of assignments){
   if(!compatibleAssignments(target,item))continue;
   const match=tagSimilarity(text,item.text);
-  if(!match||(match==='exact'&&item.mode===target.mode&&item.preset===target.preset))continue;
+  if(!match||(canonical(text)===canonical(item.text)&&item.mode===target.mode&&item.preset===target.preset))continue;
   hits.push({...item,match});
  }
  return hits;

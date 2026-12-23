@@ -36,6 +36,8 @@ const TRAITS = [
     /\b[1-9]?(?:girl|boy)s?\b|\b(?:fe)?male\b|\b(?:wo)?man\b|девушк|женщин|мужчин|парень/i,
 ];
 const NOT_A_NAME = /\b(?:hair|eyes?|skin|face|body|appearance|characters?|cloth(?:es|ing)|outfits?|panels?|scenes?|style|text|output|rules?|examples?|samples?|format|notes?|important|dialogue|base|sections?|identity|camera|light(?:ing)?|background|pose|anatomy|tags?|prompt|image|step|negative|warning|expression|choose|anchor|n?sfw|good|bad|wrong|right|correct|incorrect|before|after|input|result|goal|task|age|height|weight|gender|sex|race|species|build|figure|features?|details?|quality|masterpiece|absurdres|highres|solo|wom[ae]n|m[ae]n|girls?|boys?|females?|males?|people|person|mood|palette|colou?rs?|composition|setting|location|medium|technique|textures?|focus|art(?:ist|work)?|anime|realistic|photo\w*|cinematic|beautiful|ultra|general)\b|(?:^|[^а-яё])(?:возраст|рост|вес|пол|раса|телосложение|фигура|цвет|общее|люди)(?![а-яё])|качеств|детал|описани|женщин|мужчин|девушк|внешност|персонаж|пример|важно|стил[ьяе]|одежд|волос|глаза|правил|формат|сцен|панел|поза|(?:^|[^а-яё])(?:фон|оос|тело|лицо|текст)(?![а-яё])/iu;
+/** A line below the looks that tells the artist what to do. It is not about one person. */
+const RULE = /\b(?:must|should|always|never|ensure|make sure|do not|don't|every|characters|panels?|speech|bubbles?|captions?|images?|pictures?|scenes?|shots?|frames?)\b|должн|всегда|никогда|кажд(?:ый|ая|ое|ом|ой)|нельзя|обязательно|персонаж|панел|кадр|сцен|картинк/iu;
 const ORDER = /^(?:keep|use|describe|never|do not|don't|always|start|every|each|write|add|avoid|preserve|if|when|make|for|include|select|must|should|пиши|опиши|используй|всегда|никогда|добавляй|если|не)(?![\p{L}])/iu;
 /** «WARNING:», «PALETTE:» — a word in capitals is a heading unless the text says who it is. */
 const shouted = name => /\p{Lu}{3}/u.test(name) && name === name.toUpperCase();
@@ -112,7 +114,7 @@ export function promptPeople(value) {
             if (label && LOOKS_LABEL.test(label[1])) { if (body) pieces.push(/^(?:gender|sex|пол)$/iu.test(label[1]) ? body.replace(/[,;]?$/, ',') : body); return true; }
             if (label && OUTFIT_LABEL.test(label[1])) { if (body) outfit.push(body); return true; }
             if (label && TRAIT_LABEL.test(label[1])) { if (body) pieces.push(line.replace(/\*\*|__/g, '').replace(/[,;]?$/, ',')); return true; }
-            if (label && !first || ORDER.test(line)) return first && !line;
+            if (label && !first || ORDER.test(line) || !first && RULE.test(line)) return first && !line;
             // Without a label only an unfinished list or a line about looks goes on.
             if (!first && pieces.length && !/,$/.test(pieces.at(-1)) && !TRAITS.some(trait => trait.test(line.replace(/_/g, ' ')))) return false;
             if (line) pieces.push(line);
@@ -154,7 +156,7 @@ const YOUNG = new RegExp([
 ].join('|'), 'i');
 /** «twenty-six», «двадцать шесть» end with a small number: the whole number counts. */
 const GROWN = /\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[ -][a-z]+|(?:двадцат|тридцат|сорок|пятьдесят|шестьдесят|семьдесят|восемьдесят)[а-яё]{0,2}[ -][а-яё]+/gi;
-const isYoung = text => YOUNG.test(text.replace(/_/g, ' ').replace(GROWN, ' '));
+export const isYoung = text => YOUNG.test(text.replace(/_/g, ' ').replace(GROWN, ' '));
 
 /**
  * A card for the library. Intimate details go to their own fields, which are used only when the body is bare.
@@ -193,11 +195,14 @@ export function profileWithLibrary(profile, people, all = people) {
 /** Profiles in the JSON form of SP Imagen take people from the library already. */
 export const profilePeople = profile => isStructuredDirectorPrompt(profile?.directorPrompt) ? [] : promptPeople(profile?.directorPrompt);
 
+/** «CHARACTERS:» on a line of its own with nobody left under it. \uE000 — somebody was here, \uE001 — somebody stays here. */
+const EMPTY_TITLE = /(^|\n)[ \t#*_=[\]-]*(?:(?:main|fixed|reference|base)[ \t]+)?(?:characters?|cast|people|characters?[ \t]+(?:list|sheets?|descriptions?|appearances?|references?)|персонажи|герои|внешность(?:[ \t]+(?:персонажей|героев))?)[ \t:*_=[\]-]*\r?\n(?:\s*\uE000)+(?!\s*[\uE000\uE001])/giu;
 /** The same prompt with those people cut out: their looks will come from the library. */
 export function promptWithoutPeople(value, people = promptPeople(value)) {
     let text = string(value);
-    for (const { start, end } of [...people].sort((a, b) => b.start - a.start)) text = text.slice(0, start) + text.slice(end);
-    return text.replace(/(?:[ \t]*\r?\n){3,}/g, '\n\n').trim();
+    const cut = new Set(people.map(person => person.start)), stay = promptPeople(value).filter(person => !cut.has(person.start)).map(({ start }) => ({ start, end: start, mark: '\uE001' }));
+    for (const { start, end, mark = '\uE000' } of [...people, ...stay].sort((a, b) => b.start - a.start)) text = text.slice(0, start) + mark + text.slice(end);
+    return text.replace(EMPTY_TITLE, '$1').replace(/[\uE000\uE001]/g, '').replace(/(?:[ \t]*\r?\n){3,}/g, '\n\n').trim();
 }
 
 /* ---------- ExtBlocks ---------- */

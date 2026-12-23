@@ -11,6 +11,9 @@ import { LEGACY_BODY_FIELDS, prepareBodyAppearance } from './legacy-body-migrati
 import { applyCommittedIcon } from './library-persistence.js';
 import { forgottenPhotos, hasPhotos, libraryPhoto, setLibraryPhoto } from './library-photo.js';
 import { addAppearance } from './appearance-photo.js';
+import { cardPieces, newAliases, supplementCard } from './card-merge.js';
+import { createPiecePicker } from './card-merge-view.js';
+import { otherNames } from './move-people.js';
 import { createPhotoStrip, freeLabel, openAppearanceChoice } from './library-photo-view.js';
 import { auditLostTags, recoverLostTags, restoreStoredAssignments, deleteLostTag, RECOVERY_MODES } from './tag-recovery.js';
 import { readStoredRegionAssignments, writeStoredRegionAssignments, autoRegionAssignments } from './appearance-mode-state.js';
@@ -351,14 +354,14 @@ function createAliasTags(D,values,onChange){
  ui.help(element,'Другие имена и псевдонимы',input);
  let items=[...(values||[])];
  function render(){
-  const viewport=element.closest?.('.ness-tab-viewport'),top=viewport?.scrollTop;
+  const views=['.ness-tab-viewport','.ness-editor-pages'].map(name=>element.closest?.(name)).filter(Boolean).map(node=>[node,node.scrollTop]);
   const existing=new Map([...chips.children].map(node=>[node.dataset.alias,node]));
   items.forEach((name,index)=>{
    let chip=existing.get(name);if(!chip){chip=ui.el('span',undefined,undefined,'ness-alias-chip');chip.dataset.alias=name;ui.el('span',name,chip);
     const remove=ui.button('×',chip,()=>{items=items.filter(value=>value!==name);render();onChange();},'icon quiet');remove.setAttribute('aria-label','Удалить псевдоним '+name);remove.title='Удалить '+name;}
    if(chips.children[index]!==chip)chips.insertBefore(chip,chips.children[index]||null);existing.delete(name);
   });for(const chip of existing.values())chip.remove();
-  if(viewport)viewport.scrollTop=top;
+  for(const [node,top] of views)node.scrollTop=top;
  }
  function add(text){
   const names=text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);let changed=false;
@@ -649,7 +652,7 @@ function loadMasterLibrary(){
 function librarySnapshot(data){
  return 'PERSONAL CHARACTER IDENTITY LIBRARY — fixed appearance data; use only people visible in the scene. Copy retained descriptions verbatim. Optional marks and anatomy apply only when uncovered and visible.\n'+JSON.stringify(libraryEntries(data).map(({id,group,entry:{appearanceRanges,appearanceSelections,appearanceCatalog,libraryIconData,libraryPhoto,libraryPhotoShown,legacyBodyArchive,versions,...entry}})=>({id,type:group==='personas'?'persona':'character',...entry})),null,1);
 }
-async function saveMasterLibrary(input,expectedRaw,{preserveUserFields=false,openDraft=''}={}){
+async function saveMasterLibrary(input,expectedRaw,{preserveUserFields=false,openDraft='',amend=false}={}){
  const st=SillyTavern.getContext();
  if(!st?.extensionSettings||typeof st.saveSettingsDebounced!=='function')throw Error('Недоступно сохранение общих настроек SillyTavern.');
  if(masterLibraryRaw()!==expectedRaw)throw Error('Библиотека уже изменилась в другом окне. Закрой редактор и открой заново, чтобы не затереть изменения.');
@@ -666,10 +669,10 @@ async function saveMasterLibrary(input,expectedRaw,{preserveUserFields=false,ope
  const keys=[MASTER_LIBRARY_KEY,MASTER_SNAPSHOT_KEY,MASTER_BACKUP_KEY],previous=new Map(keys.map(k=>[k,global[k]]));
  const serialized=JSON.stringify(data);
  const saves=()=>[libraryStore?.raw,...(libraryStore?.history||[])],before=saves();
- if(libraryStore)await libraryStore.commit(serialized,expectedRaw);
+ if(libraryStore)await libraryStore.commit(serialized,expectedRaw,{amend});
  const lost=libraryStore?forgottenPhotos(before,[...saves(),openDraft]):[];
  if(lost.length)void getExtension?.()?.libraryPhotos?.drop(lost);
- if(expectedRaw)global[MASTER_BACKUP_KEY]=typeof expectedRaw==='string'?expectedRaw:JSON.stringify(expectedRaw);
+ if(expectedRaw&&!amend)global[MASTER_BACKUP_KEY]=typeof expectedRaw==='string'?expectedRaw:JSON.stringify(expectedRaw);
  global[MASTER_LIBRARY_KEY]=serialized;global[MASTER_SNAPSHOT_KEY]=librarySnapshot(data);
  try{await st.saveSettingsDebounced();}
  catch(e){if(libraryStore){console.warn('[SP Imagen] legacy settings mirror:',e);return {data,raw:serialized};}if(global[MASTER_LIBRARY_KEY]===serialized)for(const [k,v] of previous){if(v===undefined)delete global[k];else global[k]=v;}throw e;}
@@ -730,7 +733,13 @@ async function openLibraryEditor(){
  const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').trim();
  const status=text=>{if(message.textContent!==text)message.textContent=text;message.dataset.compact=String(['Все изменения сохранены','Не сохранено','Библиотека SP Imagen сохранена.','Разметка сохранена.'].includes(text));};
  let revision=0,indexedRevision=-1,searchIndex=[],currentVisibleRecords=[];
- const changed=(indexChanged=false)=>{if(indexChanged===true)revision++;dirty=true;saveFailed=false;discardAsked=false;if(!busy)view.saveState('dirty');status('Не сохранено');};
+ // The library saves itself a moment after every change, see saveQuietly.
+ // held: the whole library was replaced by a copy or by a file, and that is confirmed by hand.
+ let edits=0,quiet=null,quietTimer=null,amend=false,held=false,copied=0,took=(baseline?.length||0)/4000;
+ // Few copies are kept, so automatic saves of one sitting add one in ten minutes and not one each.
+ const samePart=()=>amend&&Date.now()-copied<600000;
+ const savedNow=(raw,joined)=>{baseline=raw;if(!joined)copied=Date.now();};
+ const changed=(indexChanged=false)=>{if(indexChanged===true)revision++;edits++;saveSoon();dirty=true;saveFailed=false;discardAsked=false;if(!busy)view.saveState('dirty');status('Не сохранено');};
  const setBusy=value=>{busy=value;for(const tag of ['input','textarea','select','button'])for(const e of panel.querySelectorAll(tag))e.disabled=value;view.saveState(saving?'busy':dirty||saveFailed?'dirty':'saved');save.disabled=value;editor?.visibility?.syncHistory?.();if(!value&&!done)editor?.photoStrip?.render();};
  function flushEditor(unfinished=false){
   if(!editor)return;
@@ -789,6 +798,7 @@ async function openLibraryEditor(){
  }
  // The open card cannot be saved as it is, but it must not lock the window: an untouched one goes away by itself, about the rest the player decides.
  async function letCardGo(){
+  if(quiet)await quiet;
   if(!editor||busy||done||document.querySelector('[data-spi-tour]'))return false;
   const id=editor.id,reason=message.textContent,saved=loadMasterLibrary(),isNew=!Object.hasOwn(saved.characters,id)&&!Object.hasOwn(saved.personas,id);
   let untouched=false;
@@ -802,7 +812,7 @@ async function openLibraryEditor(){
   editor.visibility?.closeBoard?.();editor=null;closeTagPicker();closeNessTooltip();
   if(!restoreLibraryRecord(draft,saved,id)){selected.delete(id);recordTagScroll.delete(id);}
   dirty=JSON.stringify(draft)!==JSON.stringify(saved);saveFailed=false;discardAsked=false;revision++;
-  if(!dirty)pendingEntryTransfer=recoveryPending=false;
+  if(!dirty)pendingEntryTransfer=recoveryPending=held=false;
   view.resetEditor();view.saveState(dirty?'dirty':'saved');status(dirty?'Не сохранено':'Все изменения сохранены');renderList();
   return true;
  }
@@ -995,7 +1005,7 @@ async function openLibraryEditor(){
    const rules=normalizeAppearanceRules(Object.fromEntries(Object.entries(inputs).map(([id,control])=>[id,control.value])));
    if(JSON.stringify(rules)!==JSON.stringify(draft.appearanceRules||{})){
     if(Object.keys(rules).length)draft.appearanceRules=rules;else delete draft.appearanceRules;
-    changed();status('Правила изменены. Нажми «Сохранить».');
+    changed();status('Правила изменены.');
    }
    dialog.finish();
   },'primary');
@@ -1086,6 +1096,7 @@ async function openLibraryEditor(){
  }
  async function pinVersion(id,version){
   if(busy||done||!tryFlush())return;
+  if(dirty&&!held&&!pendingEntryTransfer&&!recoveryPending&&!document.querySelector('[data-spi-tour]')&&!(await publishDraft(true)))return;
   const live=SillyTavern.getContext();if(live.chat!==originChat||live.chatId!==originId){status('Чат изменился.');return;}
   setBusy(true);
   try{
@@ -1118,10 +1129,11 @@ async function openLibraryEditor(){
  function deleteVersion(id,version){
   if(version==='main'||busy||done||!tryFlush())return;closeTagPicker();
   const root=findDraftRecord(id);if(!root?.versions?.[version])return;
-  if(!window.confirm('Удалить версию «'+root.versions[version].label+'»? В чатах, где она закреплена, будет использоваться основная внешность. Удаление вступит в силу после сохранения.'))return;
+  if(!window.confirm('Удалить версию «'+root.versions[version].label+'»? В чатах, где она закреплена, будет использоваться основная внешность. Вернуть её можно будет из резервных копий, кнопка ◷.'))return;
+  amend=false; // what was before this goes to the copies
   if(editor?.id===id){editor.visibility?.closeBoard?.();editor=null;view.resetEditor();}
   delete root.versions[version];if(!Object.keys(root.versions).length)delete root.versions;
-  changed(true);renderList();status('Версия удалена в черновике. Нажми «Сохранить».');
+  changed(true);renderList();status('Версия удалена.');
  }
  function renameVersion(id,version){
   if(version==='main'||!tryFlush())return;closeTagPicker();
@@ -1225,7 +1237,9 @@ async function openLibraryEditor(){
     }catch{return '';}
    })(),
    onSave:async data=>{
+    if(quiet)await quiet;
     if(pendingEntryTransfer)throw Error('Сначала сохрани импортированную карточку в библиотеке.');
+    if(held)throw Error('Сначала нажми «Сохранить»: открыта копия библиотеки.');
     if(versionId!=='main'){
      if(!tryFlush())throw Error('Сначала исправь описание внешности.');
      const current=findDraftRecord(id),stored=baseline?(typeof baseline==='string'?JSON.parse(baseline):cloneLibrary(baseline)):null,storedRecord=stored?.personas?.[id]||stored?.characters?.[id];
@@ -1245,11 +1259,11 @@ async function openLibraryEditor(){
     const savedRaw=baseline;
     const original=entry.libraryIconData;
     const stored=savedRaw?(typeof savedRaw==='string'?JSON.parse(savedRaw):cloneLibrary(savedRaw)):null;
-    if(stored?.[group]?.[id]){
+    const home=['personas','characters'].find(name=>stored?.[name]&&Object.hasOwn(stored[name],id));
+    if(home){
      // Commit only this icon to the exact stored JSON. No pending tag/text edits
      // are silently saved and no other character's catalogue is normalized.
-     if(data)stored[group][id].libraryIconData=data;
-     else delete stored[group][id].libraryIconData;
+     setLibraryVersionIcon(stored[home][id],'main',data);
      const result=await saveMasterLibrary(stored,savedRaw,{preserveUserFields:true,openDraft:keepDraftPhotos()});
      baseline=result.raw;
      applyCommittedIcon(draft,id,data,result.data);
@@ -1264,8 +1278,11 @@ async function openLibraryEditor(){
      // through the existing Save pathway rather than dropping its icon.
      if(data)entry.libraryIconData=data;
      else delete entry.libraryIconData;
+     // The draft may already hold another object than the one this editor was opened with.
+     setLibraryVersionIcon(findDraftRecord(id),'main',data);changed();
      const saved=await publishDraft(true);
      if(!saved){
+      setLibraryVersionIcon(findDraftRecord(id),'main',original);
       if(original!==undefined)entry.libraryIconData=original;
       else delete entry.libraryIconData;
       throw Error('Не удалось сохранить иконку нового персонажа. Проверь состояние библиотеки.');
@@ -1318,7 +1335,8 @@ async function openLibraryEditor(){
   const historyRedo=button('↷',toolbar,()=>runRedo(),'quiet ness-editor-history-button');
   historyRedo.title='Повторить изменение тегов';historyRedo.setAttribute('aria-label','Повторить изменение тегов');historyRedo.disabled=true;
 
-  const versionBar=el('div',undefined,form,'ness-version-editor-bar');
+  const pages=el('div',undefined,form,'ness-editor-pages'); // the version, the photo and the tags: one scroll on a small screen
+  const versionBar=el('div',undefined,pages,'ness-version-editor-bar');
   el('span','Версия внешности',versionBar,'ness-label');
   const versionSelect=choice(versionEntries(root).map(v=>[v.id,v.label]),versionId);versionSelect.setAttribute('aria-label','Редактируемая версия');versionBar.append(versionSelect);
   versionSelect.onchange=()=>{const next=versionSelect.value;if(!tryFlush()){versionSelect.value=versionId;return;}editCharacter(id,editor.group,next);};
@@ -1335,7 +1353,7 @@ async function openLibraryEditor(){
    for(const target of [entry,editor?.original])if(target)setLibraryPhoto(target,'main',path,shown);
    changed();drawEmblem();
   };
-  const photoStrip=!photos?null:createPhotoStrip({ui:{el,button,clear},parent:form,state:()=>({entry,job:photoState(),saving:photoState()?.stage==='saving'}),act:{
+  const photoStrip=!photos?null:createPhotoStrip({ui:{el,button,clear},parent:pages,state:()=>({entry,job:photoState(),saving:photoState()?.stage==='saving'}),act:{
    artist:photos.artist,portraits:photos.portraits,
    choose:async file=>{
     if(busy||done||photoState()?.stage==='saving')return;
@@ -1395,7 +1413,7 @@ async function openLibraryEditor(){
      draft[holder][id]=after;photoJobs.delete(photoKey);
      // The form still shows the old text: it must not be written back over the new one.
      editor?.visibility?.closeBoard?.();editor=null;changed(true);editCharacter(id,holder,version);renderList();
-     status('Внешность добавлена. ');
+     status('Внешность добавлена. ');saveSoon(300);
      const undo=button('Отменить',undefined,()=>{
       if(busy||done||!draft[holder]?.[id])return;
       editor?.visibility?.closeBoard?.();editor=null;draft[holder][id]=before;photoJobs.set(photoKey,{stage:'ready',seen});changed(true);editCharacter(id,holder,versionId);renderList();status('Вернула как было.');
@@ -1419,7 +1437,7 @@ async function openLibraryEditor(){
    });
   }
   let syncDrawerTab=()=>{};
-  const tabs=createNessTabs({el,button},form,'Карточка персонажа',index=>syncDrawerTab(index));
+  const tabs=createNessTabs({el,button},pages,'Карточка персонажа',index=>syncDrawerTab(index));
   const appearance=tabs.add('Внешность');
   const formatStrip=el('div',undefined,appearance,'ness-format-strip');
   el('span','Формат',formatStrip,'ness-label');
@@ -1535,7 +1553,7 @@ async function openLibraryEditor(){
   const syncDrawers=()=>{
    const mobile=view.isMobile();bookmarks.hidden=!mobile;
    if(mobile){navDrawer.append(tabs.bar,controls);toolsDrawer.prepend(toolBar);}
-   else{form.insertBefore(tabs.bar,tabs.viewport);inlineBoard.element.insertBefore(controls,headingBar);controls.prepend(toolBar);}
+   else{pages.insertBefore(tabs.bar,tabs.viewport);inlineBoard.element.insertBefore(controls,headingBar);controls.prepend(toolBar);}
    syncDrawerTab(appearanceActive?0:1);setDrawer('');
   };
   const outside=e=>{if(!drawer||bookmarks.contains(e.target)||navDrawer.contains(e.target)||toolsDrawer.contains(e.target)||e.target.closest?.('dialog,[data-ness-child-dialog]'))return;setDrawer('');};
@@ -1562,20 +1580,23 @@ async function openLibraryEditor(){
     };},
     flushPending:()=>{commitBase();return inlineBoard.flushPending();},closeBoard:()=>{inlineBoard.closeBoard();drawers.dispose();},refresh:()=>inlineBoard.refresh()
   };
-  let baseTyped=false;
+  let baseTyped=false,emptied=null;
   fields.base.oninput=()=>{baseTyped=true;markAppearanceEdited();};
   fields.base.onchange=()=>commitBase();
   function commitBase(){
     if(!baseTyped)return;
     baseTyped=false;
-    const newBase=fields.base.value,oldBase=appearanceState.base;
-    if(newBase===oldBase)return;
+    const newBase=fields.base.value;
+    if(newBase===appearanceState.base)return;
+    // Cut, then pasted back: the angles come from the text that was there before the field was emptied.
+    const before=emptied&&!appearanceState.base.trim()?emptied:appearanceState,oldBase=before.base;
+    emptied=newBase.trim()?null:before;
     const remap=(list,allow)=>normalizeAppearanceRanges(newBase,moveBaseRanges(oldBase,newBase,list),allow);
     appearanceState={
       base:newBase,
-      ranges:remap(appearanceState.ranges,false),
+      ranges:remap(before.ranges,false),
       selections:normalizeAppearanceSelections(newBase,Object.fromEntries(
-        Object.entries(appearanceState.selections||{}).map(([id,list])=>[id,remap(list,true)])
+        Object.entries(before.selections||{}).map(([id,list])=>[id,remap(list,true)])
       ))
     };
     inlineBoard.refresh();
@@ -1625,7 +1646,7 @@ async function openLibraryEditor(){
   view.tagEditor.hidden=true;changed();renderTags();renderList();
  }
  view.addTag.onclick=()=>showTagEditor();view.editTag.onclick=()=>showTagEditor(draft.organizer.filterTagId);view.applyTag.onclick=applyTag;view.tagName.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();applyTag();}};view.cancelTag.onclick=()=>{view.tagEditor.hidden=true;editingTag=null;renderTags();};
- let deleteTagAsked=false;view.deleteTag.onclick=()=>{if(!deleteTagAsked){deleteTagAsked=true;view.deleteTag.textContent='Удалить у всех?';return;}draft.organizer.tags=draft.organizer.tags.filter(t=>t.id!==editingTag);for(const meta of Object.values(draft.organizer.characters))meta.tagIds=(meta.tagIds||[]).filter(t=>t!==editingTag);editor?.tagIds.delete(editingTag);if(draft.organizer.filterTagId===editingTag)draft.organizer.filterTagId='*';view.tagEditor.hidden=true;editingTag=null;deleteTagAsked=false;view.deleteTag.textContent='Удалить';changed();renderTags();renderList();};
+ let deleteTagAsked=false;view.deleteTag.onclick=()=>{if(!deleteTagAsked){deleteTagAsked=true;view.deleteTag.textContent='Удалить у всех?';return;}draft.organizer.tags=draft.organizer.tags.filter(t=>t.id!==editingTag);for(const meta of Object.values(draft.organizer.characters))meta.tagIds=(meta.tagIds||[]).filter(t=>t!==editingTag);editor?.tagIds.delete(editingTag);if(draft.organizer.filterTagId===editingTag)draft.organizer.filterTagId='*';view.tagEditor.hidden=true;editingTag=null;deleteTagAsked=false;view.deleteTag.textContent='Удалить';amend=false;changed();renderTags();renderList();};
  function assignSelectedTag(id,add){if(busy||!selected.size||!tryFlush())return;if(!setBulkTag(draft,selected,id,add))return;if(editor&&selected.has(editor.id))editor.tagIds=new Set(draft.organizer.characters[editor.id]?.tagIds||[]);changed();renderList();}
  function confirmDeleteRecords(ids){
   if(busy||done||!ids.length||panel.querySelector('[data-ness-child-dialog]'))return;
@@ -1633,18 +1654,19 @@ async function openLibraryEditor(){
   if(!records.length)return;
   const dialog=createNessChildDialog(document,panel,{title:records.length===1?'Удалить персонажа?':'Удалить выбранных персонажей?',onClose:()=>{deleteDialog=null;}});deleteDialog=dialog;
   el('p',records.length===1?'Удалить «'+records[0].entry.name+'» из библиотеки навсегда?':'Удалить выбранных персонажей ('+records.length+') из библиотеки навсегда?',dialog.body,'ness-note');
-  el('p','Удаление сохранится вместе с библиотекой, в том числе когда ты её закроешь. Вернуть можно из резервных копий, кнопка ◷.',dialog.body,'ness-note');
+  el('p','Удаление сохранится само. Вернуть можно из резервных копий, кнопка ◷.',dialog.body,'ness-note');
   button('Отмена',dialog.actions,dialog.finish);
   button('Продолжить',dialog.actions,()=>{
    if(busy||done)return;
    if(editor&&!chosen.has(editor.id)&&!tryFlush())return;
    closeTagPicker();closeNessTooltip();
    if(editor&&chosen.has(editor.id)){editor.visibility?.closeBoard?.();editor=null;}
+   amend=false; // what was before this goes to the copies
    deleteLibraryRecords(draft,chosen);
    for(const {id} of records){selected.delete(id);recordTagScroll.delete(id);}
    dialog.finish();if(!editor)view.resetEditor();changed(true);renderList();
    if(!editor)view.add.focus({preventScroll:true});
-   status('Удалено: '+records.length+'. Сохрани библиотеку.');
+   status('Удалено: '+records.length+'.');
   },'danger');
  }
  view.bulkDelete.onclick=()=>confirmDeleteRecords([...selected]);
@@ -1654,10 +1676,11 @@ async function openLibraryEditor(){
  view.entryMove.onclick=async()=>{
   if((uploads.size?!(await photosArrived()):busy||done)||!tryFlush())return;
   if(pendingEntryTransfer){status('Сначала сохрани импортированную карточку.');return;}
+  if(held){status('Сначала нажми «Сохранить»: открыта копия библиотеки.');return;}
   // The other window writes to the same library, so nothing may wait unsaved here.
   if(dirty&&!(await publishDraft(false)))return;
   overlay.inert=true;
-  try{await getExtension().openMover({part:'people'});}
+  try{await getExtension().openMover({part:'people',overLibrary:true});}
   catch(e){status(e.message);}
   finally{overlay.inert=false;}
   if(done)return;
@@ -1704,12 +1727,13 @@ async function openLibraryEditor(){
   const preview=el('p','',dialog.body,'ness-status');preview.setAttribute('role','status');preview.setAttribute('aria-live','polite');
   const target=field(dialog.body,'Получатель: существующий персонаж',choice([['','Выбери карточку…'],...records.map(r=>[r.id,r.entry.name+' · '+(r.group==='personas'?'Персона':'Персонаж')+' · '+r.id])],initialRecord?.id||''));
   el('p','Получатель всегда выбирается по содержимому JSON, а не по тому, чей редактор открыт. Проверь имя получателя перед заменой или добавлением версии. При отсутствии совпадения выбери карточку вручную.',dialog.body,'ness-note');
-  el('p','Альтернативная версия сохраняет ID, имя, другие версии и теги получателя. Замена полностью перезаписывает выбранную карточку. Изменения вступят в силу после «Сохранить».',dialog.body,'ness-note');
+  el('p','«Дополнить» покажет, чего в выбранной карточке не хватает, и ничего в ней не сотрёт. Альтернативная версия сохраняет ID, имя, другие версии и теги получателя. Замена полностью перезаписывает выбранную карточку и вступит в силу после «Сохранить», остальное сохранится само.',dialog.body,'ness-note');
   const versionName=field(dialog.body,'Название новой альтернативной версии',input(''));versionName.value='Импорт';
   let parsed=null,readToken=0,manualTarget=false;
   button('Отмена',dialog.actions,dialog.finish);
   const add=button('Добавить как новую',dialog.actions,()=>apply('add'),'primary');
-  const version=button('Создать альтернативную версию',dialog.actions,()=>apply('version'),'primary');
+  const version=button('Создать альтернативную версию',dialog.actions,()=>apply('version'));
+  const more=button('Дополнить выбранную',dialog.actions,()=>supplement(),'primary');
   const replace=button('Заменить выбранную',dialog.actions,()=>apply('replace'),'danger');
   const normName=name=>String(name||'').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
   const translit=name=>{
@@ -1728,7 +1752,9 @@ async function openLibraryEditor(){
    const name=versionName.value.trim();
    const conflict=existing&&versionEntries(existing.entry).some(v=>sameName(v.label,name));
    add.disabled=!parsed;
-   replace.disabled=!parsed||!existing;
+   replace.disabled=more.disabled=!parsed||!existing;
+   // One main button: what fits the chosen card.
+   more.classList?.toggle('ness-primary',Boolean(existing));add.classList?.toggle('ness-primary',!existing);
    version.disabled=!parsed||!existing||!name||!!conflict;
    version.title=conflict?'Версия с таким названием уже существует. Введи другое название.':'Добавить внешность как новую альтернативную версию к выбранному персонажу.';
   }
@@ -1757,6 +1783,25 @@ async function openLibraryEditor(){
     if(dialog.closed||token!==readToken)return;source.value=raw;inspect();
    }catch(e){if(!dialog.closed&&token===readToken){preview.textContent=e.message;sync();}}
   };
+  // What the card lacks, piece by piece. Nothing in it is rewritten.
+  function supplement(){
+   const source=parsed,record=records.find(r=>r.id===target.value);
+   if(busy||done||dialog.closed||!source||!record)return;
+   if(!identityMatches(record.entry,source.entry)&&!window.confirm('Внимание: описание «'+source.entry.name+'» добавится в «'+record.entry.name+'». Это разные имена. Продолжить?'))return;
+   dialog.finish();
+   const window2=createNessChildDialog(document,panel,{title:'Дополнить · '+record.entry.name,onClose:()=>{entryTransferDialog=null;}});entryTransferDialog=window2;
+   const picker=createPiecePicker({parent:window2.body,record:record.entry,version:editor?.id===record.id?editor.versionId:'main',items:cardPieces(source.entry),onChange:()=>{go.disabled=!picker.size();},
+    aliases:newAliases([source.entry.name,...(source.entry.aliases||[])],record.entry,otherNames(draft,{id:record.id}))});
+   button('Отмена',window2.actions,window2.finish);
+   const go=button('Добавить',window2.actions,()=>{
+    if(busy||done||!findDraftRecord(record.id))return;
+    try{
+     const chosen=picker.value(),group=findDraftGroup(record.id),next=supplementCard(findDraftRecord(record.id),{...chosen,photo:'',title:'Из файла'});validateEntryData(next);
+     editor?.visibility?.closeBoard?.();closeTagPicker();editor=null;window2.finish();draft[group][record.id]=next;view.resetEditor();
+     amend=false;changed(true);renderList();editCharacter(record.id,group,chosen.version);status('Карточка дополнена.');saveSoon(300);
+    }catch(e){status(e.message);}
+   },'primary');go.disabled=!picker.size();
+  }
   function apply(mode){
    const replacing=mode==='replace',asVersion=mode==='version',record=records.find(r=>r.id===target.value);
    if(busy||done||dialog.closed||!parsed||((replacing||asVersion)&&!record))return;
@@ -1778,14 +1823,16 @@ async function openLibraryEditor(){
     pendingEntryTransfer=true;
     editor?.visibility?.closeBoard?.();closeTagPicker();editor=null;selected.clear();dialog.finish();view.resetEditor();
     changed(true);renderList();editCharacter(result.id,result.group,result.versionId||'main');
-    status('Карточка '+(asVersion?'импортирована как новая версия':replacing?'заменена':'добавлена')+' в черновике. Нажми «Сохранить».');
+    if(replacing)status('Карточка заменена в черновике. Нажми «Сохранить».');
+    else if(held)status((asVersion?'Новая версия добавлена':'Карточка добавлена')+' в черновик. Нажми «Сохранить».');
+    else void publishDraft(true).then(saved=>{if(saved&&!done)status(asVersion?'Новая версия добавлена и сохранена.':'Карточка добавлена и сохранена.');});
    }catch(e){if(!dialog.closed)preview.textContent=e.message;else status(e.message);}
   }
   sync();
  }
  const upload=view.upload;
  view.importButton.onclick=()=>{if(busy||done)return;if(editor)return openEntryImport(editor.id);upload.click();};
- upload.onchange=async()=>{if(editor){upload.value='';status('Открыта карточка. Для импорта всей библиотеки вернись к списку.');return;}if(busy||!upload.files?.[0]||!tryFlush())return;if(pendingEntryTransfer){upload.value='';status('Сначала сохрани импортированную карточку.');return;}setBusy(true);try{const value=validateMasterLibrary(JSON.parse((await upload.files[0].text()).replace(/^\uFEFF/,'')),{preserveCurrent:true}),had=libraryEntries(draft).length,comes=libraryEntries(value).length;if(had&&!window.confirm('Библиотека из файла ЗАМЕНИТ текущую целиком.\n\nСейчас персонажей: '+had+'. В файле: '+comes+'.\n\nПрежняя библиотека останется в резервных копиях (кнопка ◷). Чтобы добавить одного персонажа, открой его карточку или нажми «Импорт карточки».\n\nЗаменить?')){status('Импорт отменён, библиотека прежняя.');return;}editor?.visibility?.closeBoard?.();draft=value;editor=null;selected.clear();view.resetEditor();changed(true);renderTags();renderList();status('Библиотека заменена той, что в файле. Она сохранится при закрытии или кнопкой «Сохранить».');}catch(e){status('Импорт не выполнен: '+(e instanceof SyntaxError?'это не файл библиотеки SP Imagen.':e.message));}finally{upload.value='';setBusy(false);}};
+ upload.onchange=async()=>{if(editor){upload.value='';status('Открыта карточка. Для импорта всей библиотеки вернись к списку.');return;}if(busy||!upload.files?.[0]||!tryFlush())return;if(pendingEntryTransfer){upload.value='';status('Сначала сохрани импортированную карточку.');return;}setBusy(true);try{const value=validateMasterLibrary(JSON.parse((await upload.files[0].text()).replace(/^\uFEFF/,'')),{preserveCurrent:true}),had=libraryEntries(draft).length,comes=libraryEntries(value).length;if(had&&!window.confirm('Библиотека из файла ЗАМЕНИТ текущую целиком.\n\nСейчас персонажей: '+had+'. В файле: '+comes+'.\n\nПрежняя библиотека останется в резервных копиях (кнопка ◷). Чтобы добавить одного персонажа, открой его карточку или нажми «Импорт карточки».\n\nЗаменить?')){status('Импорт отменён, библиотека прежняя.');return;}editor?.visibility?.closeBoard?.();draft=value;held=true;editor=null;selected.clear();view.resetEditor();changed(true);renderTags();renderList();status('Библиотека заменена той, что в файле. Она сохранится при закрытии или кнопкой «Сохранить».');}catch(e){status('Импорт не выполнен: '+(e instanceof SyntaxError?'это не файл библиотеки SP Imagen.':e.message));}finally{upload.value='';setBusy(false);}};
  view.recoveryButton.onclick=async()=>{
   if(busy||!tryFlush())return;if(pendingEntryTransfer){status('Сначала сохрани импортированную карточку.');return;}setBusy(true);
   try{
@@ -1793,7 +1840,7 @@ async function openLibraryEditor(){
    const dialog=createNessChildDialog(document,panel,{title:'Резервные копии библиотеки'}),versions=libraryStore?.history||[];
    if(!versions.length)el('p','Пока нет предыдущих сохранений.',dialog.body,'ness-note');
    for(const raw of versions){const data=validateMasterLibrary(JSON.parse(raw),{preserveCurrent:true});const row=el('div',undefined,dialog.body,'ness-row');el('span',(data.savedAt?new Date(data.savedAt).toLocaleString():'Без даты')+' · персонажей: '+libraryEntries(data).length+' · иконок: '+libraryEntries(data).filter(x=>x.entry.libraryIconData).length,row);
-    button('В черновик',row,()=>{if(dirty&&!window.confirm('Заменить несохранённый черновик этой копией?'))return;editor?.visibility?.closeBoard?.();draft=data;editor=null;selected.clear();view.resetEditor();changed(true);renderTags();renderList();status('Резервная копия в черновике. Нажми «Сохранить» для восстановления.');dialog.finish();});
+    button('В черновик',row,()=>{if(dirty&&!window.confirm('Заменить несохранённый черновик этой копией?'))return;editor?.visibility?.closeBoard?.();draft=data;held=true;editor=null;selected.clear();view.resetEditor();changed(true);renderTags();renderList();status('Резервная копия в черновике. Нажми «Сохранить» для восстановления.');dialog.finish();});
    }
    button('Закрыть',dialog.actions,dialog.finish);
   }catch(e){status(e.message);}finally{setBusy(false);}
@@ -1806,14 +1853,16 @@ async function openLibraryEditor(){
  async function leaveEditor(){
   if(busy||done)return false;
   if(!tryFlush()&&!(await letCardGo()))return false;
-  if(dirty&&!pendingEntryTransfer&&!document.querySelector('[data-spi-tour]'))return await publishDraft(false);
+  if(dirty&&!pendingEntryTransfer&&!held&&!document.querySelector('[data-spi-tour]'))return await publishDraft(false);
   closeTagPicker();closeNessTooltip();editor?.visibility?.closeBoard?.();editor=null;view.resetEditor();renderList();return true;
  }
- async function publishDraft(keepEditor=false){
+ async function publishDraft(keepEditor=false,byHand=false){
+  clearTimeout(quietTimer);if(quiet){setBusy(true);await quiet;setBusy(false);}
   if((uploads.size?!(await photosArrived()):busy||done)||!tryFlush())return false;
   closeTagPicker();saving=true;saveFailed=false;setBusy(true);
+  const joined=!byHand&&samePart()&&!held&&!recoveryPending&&!pendingEntryTransfer;
   try{
-   const result=await saveMasterLibrary(draft,baseline,{preserveUserFields:recoveryPending||pendingEntryTransfer});draft=result.data;baseline=result.raw;recoveryPending=false;pendingEntryTransfer=false;
+   const result=await saveMasterLibrary(draft,baseline,{preserveUserFields:recoveryPending||pendingEntryTransfer,amend:joined});draft=result.data;savedNow(result.raw,joined);held=false;recoveryPending=false;pendingEntryTransfer=false;amend=true;
    if(!keepEditor){editor?.visibility?.closeBoard?.();editor=null;view.resetEditor();}
    dirty=false;discardAsked=false;revision++;renderTags();
    try{await activateNessProfile('images');status(keepEditor?'Разметка сохранена.':'Библиотека SP Imagen сохранена.');}
@@ -1823,27 +1872,52 @@ async function openLibraryEditor(){
   // Closed in the middle of the save: only now it is known which files the library mentions.
   finally{saving=false;if(done)dropUnsavedPhotos();setBusy(false);renderList();}
  }
- const onHide=()=>{if(document.visibilityState==='hidden'&&dirty&&!busy&&!done&&!pendingEntryTransfer&&!recoveryPending&&!document.querySelector('[data-spi-tour]')){try{flushEditor();}catch{return;}void publishDraft(true);}}; // an unfinished card is left alone
+ // A big library on a slow phone takes longer to write: then it is written less often.
+ function saveSoon(delay=1200){if(done)return;clearTimeout(quietTimer);quietTimer=setTimeout(()=>{quietTimer=null;void saveQuietly();},Math.max(delay,Math.min(took*3,10000)));}
+ // A field that still has the cursor: the player has not finished. An emptied text is about to be written anew.
+ const isTyping=()=>{const at=document.activeElement;return Boolean(at&&at!==search&&panel.contains(at)&&(at.tagName==='TEXTAREA'||at.tagName==='INPUT'&&!/^(?:checkbox|radio|range|color|file|button)$/.test(at.type)&&at.value.trim()));};
+ /** Saves without locking the window. A half-written card, an import, a restored copy and the guide are left to the player. */
+ async function saveQuietly(){
+  if(done||!dirty||saveFailed||held||pendingEntryTransfer||recoveryPending||document.querySelector('[data-spi-tour]'))return;
+  if(busy||quiet||uploads.size||overlay.inert||panel.querySelector('[data-ness-child-dialog],.ness-tag-duplicate-dialog[open]')||isTyping()){saveSoon();return;}
+  try{flushEditor();}catch{return;}
+  clearTimeout(quietTimer);quietTimer=null;
+  let settled;quiet=new Promise(resolve=>{settled=resolve;});const at=edits,was=amend,joined=samePart(),since=performance.now();
+  amend=true; // set before the write: something deleted meanwhile turns it off again and gets a copy of its own
+  try{
+   const result=await saveMasterLibrary(draft,baseline,{preserveUserFields:true,openDraft:keepDraftPhotos(),amend:joined});
+   savedNow(result.raw,joined);took=performance.now()-since;draft.savedAt=result.data.savedAt;draft.catalogRevision=result.data.catalogRevision;
+   if(edits!==at)saveSoon();
+   else if(!done){
+    dirty=false;if(!busy)view.saveState('saved');
+    if(message.textContent==='Не сохранено')status('Все изменения сохранены');
+    else if(message.querySelector('.ness-photo-undo'))message.firstChild.textContent='Внешность добавлена и сохранена. ';
+   }
+  }catch(e){if(!was)amend=false;if(!done){saveFailed=true;if(!busy)view.saveState('dirty');status('Не удалось сохранить: '+e.message);view.revealActions();}}
+  finally{quiet=null;settled();if(done)dropUnsavedPhotos();}
+ }
+ const onHide=()=>{if(document.visibilityState==='hidden'&&dirty&&!busy&&!done&&!held&&!pendingEntryTransfer&&!recoveryPending&&!document.querySelector('[data-spi-tour]')){try{flushEditor();}catch{return;}void publishDraft(true);}}; // an unfinished card is left alone
  const onUnload=e=>{if(dirty&&!done){e.preventDefault();e.returnValue='';}};
  document.addEventListener('visibilitychange',onHide);window.addEventListener('beforeunload',onUnload);
  return await new Promise(resolve=>{
-  const finish=()=>{if(done)return;done=true;
+  const finish=()=>{if(done)return;done=true;clearTimeout(quietTimer);
    document.removeEventListener('visibilitychange',onHide);window.removeEventListener('beforeunload',onUnload);
    for(const job of photoJobs.values())job.controller?.abort();
-   if(!saving)dropUnsavedPhotos();
+   if(!saving&&!quiet)dropUnsavedPhotos();
    editor?.visibility?.closeBoard?.();guideOpenFirstRecord=()=>false;rulesDialog?.finish();deleteDialog?.finish();recoveryDialog?.finish();entryTransferDialog?.finish();leaveDialog?.finish();versionDialog?.finish();closeTagPicker();if(searchTimer!==null)clearTimeout(searchTimer);virtualList.dispose();view.disposeView();document.removeEventListener('keydown',onKey,true);stopViewport();overlay.remove();previousFocus?.focus?.();resolve('Библиотека закрыта');};
   onChatSwitch=()=>finish(); // Discard stale modal state when the chat changes.
   async function closeLibrary(){if(uploads.size?!(await photosArrived()):busy||done)return;
    if(document.querySelector('[data-spi-tour]')){if(dirty&&!discardAsked){discardAsked=true;status('Сохрани изменения или нажми «Закрыть» ещё раз, чтобы отменить их.');return;}finish();return;}
    if(!tryFlush()&&!(await letCardGo()))return;
    if(dirty&&pendingEntryTransfer){if(!window.confirm('Закрыть библиотеку и отменить ВСЕ несохранённые изменения, включая импорт карточки? Чтобы сохранить, нажми «Отмена», затем «Сохранить».'))return;finish();return;}
+   if(dirty&&held){if(await askLeave('Библиотека не сохранена',['Открыта резервная копия или библиотека из файла, но она ещё не сохранена. Чтобы вернуть её, останься и нажми «Сохранить».'],'Остаться','Закрыть без неё'))finish();return;}
    if(dirty&&!(await publishDraft(true))&&!(await askUnsaved()))return;
    finish();
   }
   close.onclick=()=>void(editor&&close.textContent.includes('Назад')?leaveEditor():closeLibrary());
   panel.querySelector('.ness-close-dialog').onclick=()=>void closeLibrary();
   const onKey=e=>{if(overlay.inert||document.querySelector('.spi-guide-explain-overlay'))return;if(keyOutsideFolded(panel,e))return;if(e.key==='Escape'&&!rulesDialog&&!panel.querySelector('[data-ness-child-dialog]')){if(e.target===search&&view.searchIsOpen()){e.preventDefault();e.stopPropagation();view.closeSearch();return;}if(e.target?.closest?.('.ness-tagboard-search,.ness-tagboard-inline-add-input,.ness-tagboard-rename-input,.ness-tagboard-section-input,[data-group-name],.ness-tagboard-context-menu[open],.ness-tag-duplicate-dialog[open]'))return;e.preventDefault();e.stopPropagation();if(panel.querySelector('.ness-record-tag-popover'))closeTagPicker();else void closeLibrary();}};document.addEventListener('keydown',onKey,true);
-  save.onclick=()=>publishDraft(view.isMobile()&&Boolean(editor));
+  save.onclick=()=>publishDraft(view.isMobile()&&Boolean(editor),true);
  });
 }
 

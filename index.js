@@ -5,9 +5,14 @@ import { BRIDGE_KEY, createPhoneConnect, exposePhoneSettings, configurePhone } f
 import { startQuickGuide, stopQuickGuide, makeGuideSteps, addFieldHelp } from './onboarding.js';
 import { resolveImageStyle } from './image-style-selection.js';
 import { mountMovablePresetSwitch } from './movable-preset-switch.js';
-import { activeGenerationStyle, normalizeStylePresets, presetFromSettings, resolveGenerationPreset, publicGenerationSettings, selectPresetRatio, fitsClothesToFrame } from './generation-presets.js';
+import { activeGenerationStyle, normalizeStylePresets, presetFromSettings, resolveGenerationPreset, publicGenerationSettings, selectPresetRatio, fitsClothesToFrame, namesFrame } from './generation-presets.js';
 import { PROFILE_KINDS, PROFILE_ASPECT_RATIOS, profileAspectRatio, normalizeProfileAspectRatio, PROFILE_SWITCHES, normalizeProfile, normalizeExtraRule, normalizeProfileStore, profileById, generationFormats, baseKindFor, migrateLegacyProfiles, promoteBuiltInProfiles, primaryProfileId, isStructuredDirectorPrompt, createCustomProfileExport, parseCustomProfileImport } from './profiles.js';
-import { EXTBLOCKS_KEY, fillPromptMacros, readExtBlocks, readTransferText, extBlocksTransfer, profilePeople, personEntry, profileWithLibrary } from './prompt-import.js';
+import { EXTBLOCKS_KEY, fillPromptMacros, readExtBlocks, readTransferText, extBlocksTransfer, profilePeople, personEntry, profileWithLibrary, isYoung } from './prompt-import.js';
+import { nameOfPieces, roughPieces } from './wardrobe-import.js';
+import { NSFW_AREAS } from './appearance-mode-state.js';
+import { cardPieces, newAliases, supplementCard } from './card-merge.js';
+import { createPiecePicker } from './card-merge-view.js';
+import { otherNames } from './move-people.js';
 import { applyEntryImport } from './library-entry-transfer.js';
 import { findCharacter, buildCharacterDirectory, normalizeCharacterName } from './character-identity.js';
 import { versionEntries } from './library-versions.js';
@@ -36,13 +41,14 @@ import { normalizeUniversalApiSettings, generateUniversalImage, universalReferen
 import { closetLooks, picturedNames, planReferences, referenceInstruction } from './image-references.js';
 import { chatDates, settleAnchors, stripWear } from './wardrobe-story.js';
 import { paintChanges } from './wardrobe-post.js';
-import { CLOSET_FOLDER, WORN_KEY, ensureCloset, closetPeople, dressedPeople, englishPieces, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath } from './wardrobe-closet.js';
+import { MAX_OUTFITS, closetId, looksPartial, normalizeOutfit, CLOSET_FOLDER, WORN_KEY, ensureCloset, closetPeople, dressedPeople, englishPieces, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath } from './wardrobe-closet.js';
 import { characterNameKeys } from './character-identity.js';
+import { createToasts } from './spi-toast.js';
 import { createWardrobe, shrinkPhoto } from './wardrobe-window.js';
 import { createMover } from './move-window.js';
 import { PEOPLE_FOLDER, ownedPhotoPath } from './library-photo.js';
 import { describePerson } from './appearance-photo.js';
-import { choiceCards, glyph, formatGlyph, FORMAT_HINTS, paintStudio } from './studio-view.js';
+import { afterPress, choiceCards, glyph, formatGlyph, FORMAT_HINTS, paintStudio } from './studio-view.js';
 import { createPictureGallery } from './picture-gallery.js';
 onCutAnswer(text=>globalThis.toastr?.warning(text,'SP Imagen',{timeOut:20000,extendedTimeOut:10000,preventDuplicates:true}));
 
@@ -621,83 +627,143 @@ function openCustomProfileTransfer(refresh=()=>{}){
             }
             const body=make('div','spi-import-body'),{profile}=item;
             body.append(make('strong','',item.name),make('small','',[PROFILE_KINDS[profile.kind],profile.parser.posts?'читает '+count(profile.parser.posts,'пост','поста','постов'):'постов — по общим настройкам',count(profile.directorPrompt.length,'символ','символа','символов')].join(' · ')));
-            if(item.people.length)body.append(make('p','','Герои прямо в промпте: '+item.people.join(', ')+'. Их можно будет перенести в библиотеку кнопкой на карточке профиля.'));
+            if(item.people.length)body.append(make('p','','Герои прямо в промпте: '+item.people.join(', ')+'.'));
             if(item.lost.length)body.append(make('p','spi-import-lost','Не переносится: '+item.lost.join('; ')+'.'));
             row.append(body);rows.append(row);
         }
         const note=make('p','spi-import-note',(skipped.length?'Пропущено: '+skipped.slice(0,8).map(row=>'«'+row.name+'» — '+row.reason).join('; ')+(skipped.length>8?'; и ещё '+(skipped.length-8):'')+'. ':'')+'Подключение к текстовой модели и запуск после каждого ответа остаются в ExtBlocks. Здесь картинка создаётся по ✧, а модель берётся из настроек SP Imagen.');
+        const move=make('label','spi-import-block spi-import-move'),moveCheck=document.createElement('input');moveCheck.type='checkbox';moveCheck.checked=true;
+        const moveText=make('div','spi-import-body');moveText.append(make('strong','','Перенести героев в библиотеку'),make('p','','Следующим шагом покажу, кто описан в промпте. Перенесённых уберу из текста, чтобы внешность не повторялась. Это можно сделать и потом, кнопкой на карточке профиля.'));move.append(moveCheck,moveText);
         const problem=make('p','spi-status');problem.setAttribute('role','status');
         const buttons=make('div','spi-dialog-actions');
         button('Назад',buttons,()=>{review.hidden=true;source.hidden=false;heading.textContent=title;pick.focus();});
         const confirmButton=button('',buttons,()=>{
             try{
-                const store=settings().customProfiles;
-                add(parseCustomProfileImport(extBlocksTransfer(items.filter(item=>chosen.has(item)),store.map(profile=>profile?.name)),store));
+                const store=settings().customProfiles,added=parseCustomProfileImport(extBlocksTransfer(items.filter(item=>chosen.has(item)),store.map(profile=>profile?.name)),store);
+                const next=!move.hidden&&moveCheck.checked?added.filter(profile=>profilePeople(profile).length):[];
+                add(added);
+                // One profile after another: each has people of its own.
+                if(next.length)void (async()=>{for(const [index,profile] of next.entries())if(await openPromptPeople(profile,refresh,next.length>1?(index+1)+' из '+next.length:'')!=='next')break;})();
             }catch(error){problem.textContent=String(error?.message||error);}
         },true);
-        const sync=()=>{confirmButton.textContent=items.length===1?'Добавить профиль':'Добавить\u00a0·\u00a0'+chosen.size;confirmButton.disabled=!chosen.size;};sync();
-        review.replaceChildren(lead,rows,note,problem,buttons);
+        const sync=()=>{confirmButton.textContent=items.length===1?'Добавить профиль':'Добавить\u00a0·\u00a0'+chosen.size;confirmButton.disabled=!chosen.size;move.hidden=![...chosen].some(item=>item.people.length);};sync();
+        review.replaceChildren(lead,rows,move,note,problem,buttons);
         source.hidden=true;review.hidden=false;heading.textContent='Перенос из ExtBlocks';confirmButton.focus({preventScroll:true});
     }
     dialog.append(source,review);
 }
-/** People written into the prompt of a profile become cards of the library; a copy of the profile takes them from there. */
-async function openPromptPeople(profile,refresh=()=>{}){
+/**
+ * People written into the prompt of a profile become cards of the library and leave the text: they are taken from the library from now on.
+ * Resolves when the window is closed: 'next' by its own buttons, '' by the cross, Escape or another chat.
+ */
+async function openPromptPeople(profile,refresh=()=>{},step=''){
     const people=profilePeople(profile);if(!people.length)return;
-    const {dialog,close,overlay}=shell('SP Imagen · Герои в библиотеку','spi-prompt-json spi-profile-import');
+    let answer='';const onward=()=>{answer='next';close();};
+    const {dialog,close,overlay,closed,heading}=shell('SP Imagen · Герои в библиотеку','spi-prompt-json spi-profile-import');
+    if(step)heading.textContent+=' · '+step;
     const make=(tag,className,text='')=>{const node=document.createElement(tag);node.className=className;if(text)node.textContent=text;return node;};
-    const step=make('div','spi-import-step'),status=make('p','spi-status');status.setAttribute('role','status');
-    const lead=make('p','','Каждый герой станет карточкой библиотеки. Рядом появится копия профиля «'+profile.name+'», где герои берутся из библиотеки, а одежда — из гардероба. Сам профиль останется как был. При подготовке картинки отметь, кто есть в сцене.');
+    const box=make('div','spi-import-step'),status=make('p','spi-status');status.setAttribute('role','status');
+    const lead=make('p','','Герои из профиля «'+profile.name+'». Отмеченные уйдут из текста промпта: внешность будет браться из библиотеки, а одежда — из гардероба. При подготовке картинки отметь, кто есть в сцене.');
     const rows=make('div','spi-import-list'),actions=make('div','spi-dialog-actions');
-    step.append(lead,rows,status,actions);dialog.append(step);
-    button('Отмена',actions,close);
+    const where=make('label','spi-import-where');where.append(make('span','','Что сделать с профилем'));
+    const target=select({here:'Убрать героев прямо из него',copy:'Оставить его, а рядом сделать копию без героев'},'here');where.append(target);
+    box.append(lead,rows,where,status,actions);dialog.append(box);
+    button(step?'Пропустить':'Отмена',actions,onward);
     let api,master;
     try{api=(await getLibraryRuntime()).utilities;await libraryStore?.refresh();master=api.loadMasterLibrary();}
-    catch(error){status.textContent=String(error?.message||error);return;}
-    if(!overlay.isConnected)return;
+    catch(error){status.textContent=String(error?.message||error);await closed;return answer;}
+    if(!overlay.isConnected)return answer;
     const directory=buildCharacterDirectory(master),label='ExtBlocks · '+profile.name,me=normalizeCharacterName(context().name1);
+    const recordOf=(data,id)=>data.characters[id]||data.personas[id],groupOf=(data,id)=>Object.hasOwn(data.characters,id)?'characters':'personas';
     const picks=people.map(person=>{
         const made=personEntry(person),known=findCharacter(directory,{name:person.name});
-        const row=make('div','spi-import-block'),head=make('label','spi-import-person'),check=document.createElement('input');check.type='checkbox';check.checked=Boolean(made.entry.base)&&person.sure;check.disabled=!made.entry.base;
-        const body=make('div','spi-import-body'),text=make('p','spi-import-looks',made.entry.base||'Описания внешности не нашлось.');text.title=made.entry.base;
+        const row=make('div','spi-import-block'),head=make('label','spi-import-person'),check=document.createElement('input');check.type='checkbox';check.checked=Boolean(made.entry.base||known)&&person.sure;check.disabled=!made.entry.base&&!known;
+        const body=make('div','spi-import-body'),text=make('p','spi-import-looks',made.entry.base||'Описания внешности не нашлось.');
         head.append(check,make('strong','',person.name));body.append(head,text);
-        if(made.entry.outfit)body.append(make('small','','Одежда: '+made.entry.outfit));
+        // All of this leaves the prompt, so all of it can be read, on a phone too.
+        if(made.entry.base.length>140){const whole=make('button','spi-import-more','Показать целиком');whole.type='button';whole.setAttribute('aria-expanded','false');whole.onclick=()=>{const open=text.classList.toggle('is-open');whole.textContent=open?'Свернуть':'Показать целиком';whole.setAttribute('aria-expanded',String(open));};body.append(whole);}
+        if(made.entry.outfit)body.append(make('small','','Одежда ляжет в гардероб: '+made.entry.outfit));
         if(!person.sure)body.append(make('small','','Возможно, это не герой, а заголовок. Отметь, если герой.'));
-        if(made.hidden)body.append(make('small','','Интимные детали ('+made.hidden+') лягут в раздел NSFW карточки и в обычные картинки не попадут.'));
-        if(made.dropped)body.append(make('small','','Интимные детали ('+made.dropped+') не переносятся: герой описан как несовершеннолетний.'));
-        let choice=null;
+        const child=Boolean(known)&&isYoung(String(recordOf(master,known.id)?.base||'')),dropped=made.dropped||(child?made.hidden:0);
+        if(made.hidden&&!child)body.append(make('small','','Интимные детали ('+made.hidden+') лягут в раздел NSFW карточки и в обычные картинки не попадут.'));
+        if(dropped)body.append(make('small','','Интимные детали ('+dropped+') не переносятся: герой описан как несовершеннолетний.'));
+        const pick={person,made,known,check,choice:null,picker:null};
         if(known){
-            const taken=versionEntries(master.characters[known.id]||master.personas[known.id]).some(version=>normalizeCharacterName(version.label)===normalizeCharacterName(label));
-            choice=select({keep:'Оставить карточку «'+known.record.name+'» как есть',...(taken?{}:{version:'Добавить в неё как версию внешности'})},'keep');choice.setAttribute('aria-label','Что сделать: '+person.name+' уже есть в библиотеке');
-            body.append(make('small','','Уже есть в библиотеке.'),choice);
+            const record=recordOf(master,known.id),taken=versionEntries(record).some(version=>normalizeCharacterName(version.label)===normalizeCharacterName(label));
+            const others=otherNames(master,{id:known.id},people.filter(other=>other!==person)),names=newAliases(person.aliases,record,others);
+            pick.choice=select({keep:'Оставить карточку «'+known.record.name+'» как есть',more:'Дополнить карточку',...(taken||!made.entry.base?{}:{version:'Добавить в неё как версию внешности'})},'keep');pick.choice.setAttribute('aria-label','Что сделать: '+person.name+' уже есть в библиотеке');
+            pick.choice.onchange=()=>{
+                pick.picker?.root.remove();pick.picker=null;
+                if(pick.choice.value==='more')pick.picker=createPiecePicker({parent:body,record,items:cardPieces(made.entry),aliases:names});
+            };
+            body.append(make('small','','Уже есть в библиотеке.'),pick.choice);
+            // The text leaves the prompt, so what the card lacks is offered at once and not lost silently.
+            pick.choice.value='more';pick.choice.onchange();
+            if(!pick.picker.offered()){pick.choice.value='keep';pick.choice.onchange();body.append(make('small','','Всё из промпта в карточке уже есть.'));}
         }
         check.onchange=()=>sync();row.append(body);rows.append(row);
-        return {person,made,known,check,choice};
+        return pick;
     });
     const save=button('',actions,async()=>{
-        const chosen=picks.filter(pick=>pick.check.checked);save.disabled=true;status.textContent='';
+        const chosen=picks.filter(pick=>pick.check.checked),here=target.value==='here',before={directorPrompt:profile.directorPrompt,parser:profile.parser};save.disabled=true;status.textContent='';
         try{
             // The library may have changed while the window was open: read it again right before writing.
             await libraryStore?.refresh();
             const baseline=api.masterLibraryRaw(),draft=api.loadMasterLibrary(),used=new Set([...api.libraryEntries(draft).map(row=>row.id),...Object.keys(draft.organizer?.characters||{})]);
             const newId=(prefix,ids)=>{let id;do{id=prefix+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);}while(ids.has(id));ids.add(id);return id;};
-            let cards=0,versions=0;const updated=new Set();
-            for(const {person,made,known,choice} of chosen){
+            let cards=0,versions=0,more=0;const updated=new Set(),clothes=[];
+            for(const {person,made,known,choice,picker} of chosen){
+                const id=known?.id||newId('character',used);
+                if(made.entry.outfit)clothes.push([id,person.name,made.entry.outfit]);
                 if(known&&choice.value==='keep')continue;
+                if(known&&choice.value==='more'){
+                    if(!picker?.size())continue;
+                    const group=groupOf(draft,known.id),record=recordOf(draft,known.id);if(!record)throw Error('Карточку «'+known.record.name+'» только что удалили. Закрой окно и открой его снова.');
+                    draft[group][known.id]=supplementCard(record,{...picker.value(),aliases:newAliases(picker.value().aliases,record,otherNames(draft,{id:known.id})),photo:'',title:'Из ExtBlocks'});more++;continue;
+                }
                 const group=me&&[person.name,...person.aliases].some(name=>normalizeCharacterName(name)===me)?'personas':'characters',parsed={group,entry:made.entry};
-                if(known){applyEntryImport(draft,parsed,{targetId:known.id,asVersion:true,versionId:newId('version',new Set()),versionLabel:updated.has(known.id)?person.name+' · '+label:label});updated.add(known.id);versions++;}
-                else{applyEntryImport(draft,parsed,{newId:newId('character',used)});cards++;}
+                if(known){
+                    // A card of a young person gets no intimate details with a new version either.
+                    if(isYoung(String(recordOf(draft,known.id)?.base||'')))parsed.entry=Object.fromEntries(Object.entries(made.entry).filter(([key])=>!Object.hasOwn(NSFW_AREAS,key)));
+                    applyEntryImport(draft,parsed,{targetId:known.id,asVersion:true,versionId:newId('version',new Set()),versionLabel:updated.has(known.id)?person.name+' · '+label:label});updated.add(known.id);versions++;
+                    const record=recordOf(draft,known.id),names=newAliases(person.aliases,record,otherNames(draft,{id:known.id},people.filter(other=>other!==person)));
+                    if(names.length)record.aliases=[...(record.aliases||[]),...names];
+                }else{applyEntryImport(draft,parsed,{newId:id});cards++;}
             }
             const store=settings().customProfiles,copy=profileWithLibrary(profile,chosen.map(pick=>pick.person),people);
             if(!copy.directorPrompt)throw Error('В этом промпте только герои: без них профиль остался бы пустым. Сними отметку хотя бы с одного или допиши в профиль, что рисовать.');
             // Checked before the library is written, so that nothing is left half done.
-            const [added]=parseCustomProfileImport(extBlocksTransfer([{profile:copy}],store.map(item=>item?.name)),store);
-            if(cards||versions)await api.saveMasterLibrary(draft,baseline,{preserveUserFields:true});
-            store.push(added);saveSettings();mediaSlots?.refresh?.();refresh();close();
-            toastr.success([cards&&'Новых карточек: '+cards,versions&&'версий внешности: '+versions,'профиль «'+added.name+'» добавлен'].filter(Boolean).join(', ')+'.','SP Imagen');
+            const [added]=parseCustomProfileImport(extBlocksTransfer([{profile:copy}],store.map(item=>item?.name)),store),own=store.find(item=>item.id===profile.id);
+            if(here&&(!own||own.directorPrompt!==before.directorPrompt))throw Error('Профиль изменился, пока это окно было открыто. Закрой его и открой снова.');
+            if(cards||versions||more)await api.saveMasterLibrary(draft,baseline,{preserveUserFields:true});
+            const refreshAll=()=>{saveSettings();mediaSlots?.refresh?.();refresh();};
+            const {closet}=settings();let hung=0,full=0;
+            for(const [owner,ownerName,text] of clothes){
+                const pieces=roughPieces(text),list=pieces.length?pieces:[{slot:'acc',text,label:text}],words=JSON.stringify(list.map(piece=>piece.text));
+                if(closet.outfits.some(outfit=>outfit.owner===owner&&JSON.stringify(outfit.pieces.map(piece=>piece.text))===words))continue;
+                if(closet.outfits.length>=MAX_OUTFITS){full++;continue;}
+                closet.outfits.push(normalizeOutfit({id:closetId(),owner,ownerName,name:nameOfPieces(list)||'Из промпта',pieces:list,partial:looksPartial('other',list),createdAt:Date.now()}));hung++;
+            }
+            if(here){own.directorPrompt=added.directorPrompt;own.parser=added.parser;}else store.push(added);
+            refreshAll();
+            const words=[cards&&'новых карточек: '+cards,more&&'дополнено: '+more,versions&&'версий внешности: '+versions].filter(Boolean).join(', ');
+            const done=make('div','spi-import-done');done.append(make('strong','',here?'Из промпта убрано героев: '+chosen.length:'Профиль «'+added.name+'» добавлен'));
+            done.append(make('p','',(words?'В библиотеке '+words+'. ':'Карточки в библиотеке не менялись. ')+(here?'Текст профиля стал короче: внешность он теперь берёт из карточек. В самом ExtBlocks всё осталось как было.':'Прежний профиль остался с героями в тексте.')));
+            if(hung)done.append(make('p','','В гардеробе новых нарядов: '+hung+'. Надеть их можно там же.'));
+            if(full)done.append(make('p','','Не поместилось в гардероб нарядов: '+full+'. Там уже '+MAX_OUTFITS+', удали лишние.'));
+            const buttons=make('div','spi-dialog-actions');
+            if(here)button('Вернуть героев в промпт',buttons,()=>{
+                // The editor of profiles replaces the object while this window is folded.
+                const now=settings().customProfiles.find(item=>item.id===profile.id);
+                if(!now||now.directorPrompt!==added.directorPrompt){toastr.warning('Профиль с тех пор изменился или удалён, поэтому прежний текст не вернулся.','SP Imagen');return;}
+                now.directorPrompt=before.directorPrompt;now.parser=before.parser;refreshAll();onward();toastr.info('Промпт профиля «'+now.name+'» снова как был. То, что уже перенесено, осталось.','SP Imagen');
+            });
+            button(step?'Дальше':'Готово',buttons,onward,true);
+            box.replaceChildren(done,buttons);buttons.lastElementChild.focus({preventScroll:true});
         }catch(error){status.textContent=String(error?.message||error);sync();}
     },true);
     const sync=()=>{const count=picks.filter(pick=>pick.check.checked).length;save.textContent='Перенести\u00a0·\u00a0'+count;save.disabled=!count;};sync();
+    await closed;return answer;
 }
 function downloadCustomProfiles(profiles,filename='SP_IMAGEN_custom_profiles.json'){
     try{downloadPromptJson(filename,createCustomProfileExport(profiles));}
@@ -1167,6 +1233,29 @@ function select(options, value) {
     return node;
 }
 
+/** «Кадр» of the director window. It is not a part of the connection, so it works at once, without «Сохранить». */
+function directorFraming() {
+    const box = document.createElement('section'), title = document.createElement('h4'), now = document.createElement('small');
+    box.className = 'spi-framing'; title.textContent = 'Кадр'; now.textContent = 'меняется сразу'; title.append(now); box.append(title);
+    const row = (label, note, key) => {
+        const toggle = input('', 'checkbox'); toggle.checked = settings()[key] !== false;
+        formField(box, label, toggle, note); toggle.closest('.spi-field').dataset.spiFraming = key;
+        toggle.addEventListener('change', () => { settings()[key] = toggle.checked; saveSettings(); show(); });
+        return toggle;
+    };
+    const main = row('Режиссёр называет кадр', 'Портрет, по пояс, по бедро или в рост. Тогда в промпт NovelAI и NAISTERA не попадает обувь, которой не видно. А в «Подготовке» кадр можно выбрать самостоятельно.', 'frameByDirector');
+    const pages = row('В комиксах и историях тоже', 'Планы панелей остаются разными. Обувь уходит, только если её не видно ни в одной панели.', 'frameOnPages');
+    const idle = document.createElement('p'); idle.className = 'spi-status'; idle.textContent = settings().imageProvider === 'universal'
+        ? 'Сейчас картинки рисует свой сервис. Режиссёра о кадре не спросят, работает только выбор в «Подготовке».'
+        : 'Сейчас выключена «Одежда по кадру» в «Художнике». Режиссёра о кадре не спросят, работает только выбор в «Подготовке».';
+    box.append(idle);
+    const show = () => {
+        const fits = fitsClothesToFrame(settings());
+        pages.closest('.spi-field').hidden = !main.checked || !fits; idle.hidden = !main.checked || fits;
+    };
+    show(); return box;
+}
+
 function openTextApiSettings({ back = false } = {}) {
     const draft = clone(settings().textApi || defaultTextApiSettings());
     const { dialog, close, closed, setGuard } = shell('SP Imagen · Режиссёр', 'spi-connection-window', { back });
@@ -1187,7 +1276,7 @@ function openTextApiSettings({ back = false } = {}) {
     const fineNote = document.createElement('small'); fineNote.textContent = 'Температура, потоковый ответ, рассуждения. Можно не трогать';
     fineTitle.append(fineNote);
     const tune = document.createElement('div'); tune.className = 'spi-form-grid';
-    fine.append(fineTitle, tune); grid.after(fine);
+    fine.append(fineTitle, tune); grid.after(directorFraming(), fine);
     const profile = document.createElement('select');
     const profileControl = formField(grid, 'Профиль SillyTavern', profile, 'Основной RP-чат не переключается.');
     const refreshProfilesButton = button('↻ Обновить профили', grid, () => void refreshProfiles());
@@ -1942,6 +2031,7 @@ async function dropClosetImage(source){
     const response=await fetch('/api/images/delete',{method:'POST',credentials:'same-origin',redirect:'error',headers:getRequestHeaders(),body:JSON.stringify({path})});
     if(!response.ok&&response.status!==404)throw Error('HTTP '+response.status);
 }
+const toasts=createToasts({theme:node=>applyNessTheme(node,loadNessTheme()||activeNessThemeForEditor())});
 const wardrobe=createWardrobe({
     shell,theme:dialog=>applyNessTheme(dialog,loadNessTheme()||activeNessThemeForEditor()),
     getState:settings,saveState:saveSettings,getContext:context,presentPeople,faceOf:tavernFace,openLibrary,
@@ -1962,7 +2052,7 @@ const wardrobe=createWardrobe({
     listProfiles:()=>listSillyTavernProfiles(context()),
     onWornChange:refreshCloset,
     openMover:options=>mover.open(options),
-    notify:message=>toastr.error(message,'SP Imagen · Гардероб'),
+    toast:message=>toasts.show(message),
 });
 // "Переезд в SP": what other picture extensions of this SillyTavern have saved.
 const importStyle=style=>{
@@ -2274,7 +2364,7 @@ function openHub(page = 'home') {
     body.setAttribute('aria-label', 'Разделы SP Imagen');
     dialog.append(body);
     // Settings change in the windows above this one: refresh when they close or the focus comes back.
-    activeHub.refresh = () => decorateHub(body, currentPage, openRuntimeChild);
+    activeHub.refresh = afterPress(dialog, () => decorateHub(body, currentPage, openRuntimeChild));
     dialog.addEventListener?.('focusin', activeHub.refresh);
     const openRuntimeChild = async opener => {
         if (overlay.inert) return;
@@ -2747,6 +2837,7 @@ const extensionApi = {
     generateImage,
     snapshotGenerationConfig,
     fitsClothesToFrame: () => fitsClothesToFrame(settings()),
+    namesFrame: page => namesFrame(settings(), page),
     chooseDirectorRatio: (legacy,kind)=>chooseGenerationRatio(settings(),kind,legacy,{advance:true}),
     listImageStyles,
     saveImageStyle,

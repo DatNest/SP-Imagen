@@ -1,11 +1,15 @@
 // "Переезд в SP": outfits, people and styles of other picture extensions in one window.
 // Everything is copied. The other extensions are only read, nothing there changes.
 import { control, el, icon, plural } from './wardrobe-window.js';
-import { freshStyles, importedPeople, importedStyles } from './people-import.js';
-import { cardsOf, newcomers, putPeople, whoMark } from './move-people.js';
+import { freshStyles, importedPeople, importedStyles, textFormat } from './people-import.js';
+import { cardsOf, newcomers, otherNames, putPeople, whoMark } from './move-people.js';
+import { cardPieces, newAliases } from './card-merge.js';
+import { createPiecePicker } from './card-merge-view.js';
+import { personEntry } from './prompt-import.js';
 import { normalizeCharacterName } from './character-identity.js';
-import { addAppearance } from './appearance-photo.js';
+import { addAppearance, sameTag } from './appearance-photo.js';
 import { libraryPhoto } from './library-photo.js';
+import { untilStopped } from './operation-timeout.js';
 
 const MAX_MARKS = 4000;
 const PARTS = [['outfits', 'Наряды'], ['people', 'Персонажи'], ['styles', 'Стили']];
@@ -58,6 +62,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
     async function open(options = {}) {
         if (opened) return;
         opened = true;
+        let toWardrobe = false;
         try {
             const { dialog, close, closed } = shell('Переезд в SP', 'spi-wardrobe spi-wardrobe-move', { back: true });
             theme(dialog);
@@ -68,7 +73,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
             const foot = el('div', 'spw-actions spw-foot', '', dialog);
             const say = (text, error = false) => { status.textContent = text; status.classList.toggle('is-error', error); };
             let people = [], current = null, running = null, alive = true;
-            const host = { body, foot, dialog, close, say, get people() { return people; }, run: job => { running = job; paintTabs(); void job.finally(() => { running = null; if (alive) paintTabs(); }); }, repaint: () => paintTabs() };
+            const host = { body, foot, dialog, close, say, toWardrobe: () => { toWardrobe = true; close(); }, get people() { return people; }, run: job => { running = job; paintTabs(); void job.finally(() => { running = null; if (alive) paintTabs(); }); }, repaint: () => paintTabs() };
             const drawn = { outfits: () => wardrobe.part({ ...host, people }), people: () => peoplePart(host), styles: () => stylesPart(host) };
             const paintTabs = () => { for (const node of tabs.children) { node.setAttribute('aria-pressed', String(node.dataset.part === part)); node.disabled = Boolean(running); } };
             const show = next => { part = next; current?.leave(); body.replaceChildren(); foot.replaceChildren(); say(''); body.scrollTop = 0;
@@ -86,6 +91,8 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
             // The library is written once, at the very end: whoever opened this window must see the finished one.
             await running?.catch(() => {});
         } finally { opened = false; offered = null; onMoved(); }
+        // Requests have started: the place where they can be stopped opens by itself.
+        if (toWardrobe) await wardrobe.queue({ above: options.overLibrary === true });
     }
 
     function nothing(body, key) {
@@ -102,12 +109,15 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
 
     function peoplePart(host) {
         const { body, foot, close } = host, found = foundPeople(), data = library.peek(), moved = new Set(memory().people);
-        const fresh = [], known = [], chosen = new Set(), ways = new Map(), cards = new Map();
+        const fresh = [], known = [], chosen = new Set(), ways = new Map(), cards = new Map(), pickers = new Map();
         let left = false, format = photos.format();
         const isMoved = look => moved.has(look.id), wasHere = person => moved.has(whoMark(person)), homes = cardsOf(data, found);
         for (const person of found) {
             const card = homes.get(person.key);
-            if (card) { if (person.looks.some(look => !isMoved(look))) known.push({ person, card }); }
+            if (card) {
+                const names = newAliases(person.aliases, card.entry, otherNames(data, card, found.filter(other => other !== person)));
+                if (names.length || person.looks.some(look => !isMoved(look))) known.push({ person, card, names });
+            }
             // Renamed or deleted here after the move: offered, but never chosen for the user a second time.
             else { fresh.push(person); if (!person.maybe && !wasHere(person)) for (const look of person.looks) if (look.text && !isMoved(look)) chosen.add(look.id); }
         }
@@ -134,8 +144,15 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
             if (hint) el('p', 'spw-hint', hint, box);
             grid(box, list);
         };
-        const waysOf = ({ person, card }) => {
+        /** Every description of this person in pieces, intimate details apart. */
+        const piecesOf = person => {
+            const seen = new Set();
+            return person.looks.filter(look => look.text && !isMoved(look)).flatMap((look, index) => cardPieces({ ...personEntry({ name: person.name, description: look.text }).entry, appearanceFormat: textFormat(look.text) }, 'l' + index))
+                .filter(item => { const key = sameTag(item.tag); return !seen.has(key) && seen.add(key); });
+        };
+        const waysOf = ({ person, card, names }) => {
             const free = person.looks.filter(look => !isMoved(look)), image = free.find(look => look.image), text = free.find(look => look.text), options = [['', 'Не трогать', null]];
+            if (text || names.length) options.push(['more', 'Дополнить карточку', text || image || person.looks[0]]);
             if (image && !libraryPhoto(card.entry)) options.push(['photo', 'Только фото', image]);
             if (text) options.push(['version', 'Новой версией', text]);
             else if (image) options.push(['version', 'Новой версией · 1 запрос', image]);
@@ -143,10 +160,18 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
         };
         const picked = () => [
             ...fresh.flatMap(person => person.looks.filter(look => chosen.has(look.id)).map(look => ({ person, look, way: 'card' }))),
-            ...known.flatMap(item => { const way = ways.get(item.person.key), look = waysOf(item).find(([id]) => id === way)?.[2]; return way && look ? [{ person: item.person, look, way: way === 'photo' ? 'photo' : 'card' }] : []; }),
+            ...known.flatMap(item => {
+                const way = ways.get(item.person.key), look = waysOf(item).find(([id]) => id === way)?.[2], picker = pickers.get(item.person.key);
+                if (!way || !look) return [];
+                if (way !== 'more') return [{ person: item.person, look, way: way === 'photo' ? 'photo' : 'card' }];
+                if (!picker?.size()) return [];
+                const free = item.person.looks.filter(look => !isMoved(look)), add = picker.value(), face = add.photo ? free.find(look => look.image) : null;
+                // A look without words has given nothing yet unless its photo is taken.
+                return [{ person: item.person, look: face || { id: look.id, label: '', image: '', text: look.text || ' ' }, way: 'more', add: { ...add, looks: free.filter(look => look.text || look === face).map(look => look.id) } }];
+            }),
         ];
-        const asks = list => list.filter(({ look, way }) => way !== 'photo' && needs(look)).length;
-        let go = null, note = null, formatRow = null;
+        const asks = list => list.filter(({ look, way }) => way === 'card' && needs(look)).length;
+        let go = null, note = null, formatRow = null, pauseRow = null;
         function paint() {
             if (!go) return;
             for (const [id, node] of cards) node.setAttribute('aria-pressed', String(chosen.has(id)));
@@ -154,23 +179,29 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
             go.querySelector('span').textContent = list.length ? 'Перенести: ' + list.length + (requests ? ' · ' + plural(requests, 'запрос', 'запроса', 'запросов') : '') : 'Ничего не выбрано';
             go.disabled = !list.length;
             note.textContent = requests ? 'Запросы пойдут модели, которая смотрит на фото в гардеробе.' : '';
-            formatRow.hidden = !requests;
+            formatRow.hidden = !requests; pauseRow.holder.hidden = requests < 2; pauseRow.tell();
         }
         function choice() {
             if (!fresh.length && !known.length) { nothing(body, 'people'); return; }
-            el('p', 'spw-hint', 'Скопирую имена, фото и описания в библиотеку. Готовые карточки не изменю, в других расширениях всё останется как было.', body);
+            el('p', 'spw-hint', 'Скопирую имена, фото и описания в библиотеку. В готовых карточках ничего не сотру, в других расширениях всё останется как было.', body);
             group('Новые карточки', fresh.filter(person => !person.maybe));
             if (known.length) {
                 const box = el('section', 'spw-move-group', '', body);
                 el('h3', '', 'Уже есть в библиотеке', el('div', 'spw-move-head', '', box));
+                el('p', 'spw-hint', '«Дополнить карточку» покажет, чего в ней не хватает: повторы уйдут сами, лишнее можно снять.', box);
                 for (const item of known) {
-                    const row = el('label', 'spw-move-row', '', box), face = el('span', 'spw-face', '', row), image = item.person.looks.find(look => look.image)?.image;
+                    const holder = el('div', 'spw-move-known', '', box), row = el('label', 'spw-move-row', '', holder), face = el('span', 'spw-face', '', row), image = item.person.looks.find(look => look.image)?.image;
                     if (image) thumb(face, image); else face.textContent = item.person.name.slice(0, 1).toUpperCase();
                     const copy = el('span', 'spw-move-copy', '', row);
                     el('strong', '', item.person.name, copy); el('small', '', (normalizeCharacterName(item.card.entry.name) === normalizeCharacterName(item.person.name) ? '' : 'Карточка «' + item.card.entry.name + '» · ') + item.person.sources.join(', ') + (item.person.looks.length > 1 ? ' · ' + plural(item.person.looks.length, 'образ', 'образа', 'образов') : ''), copy);
                     const select = el('select', '', '', row); select.setAttribute('aria-label', 'Что сделать: ' + item.person.name);
                     for (const [id, label] of waysOf(item)) { const option = el('option', '', label, select); option.value = id; }
-                    select.addEventListener('change', () => { ways.set(item.person.key, select.value); paint(); });
+                    select.addEventListener('change', () => {
+                        ways.set(item.person.key, select.value);
+                        pickers.get(item.person.key)?.root.remove(); pickers.delete(item.person.key);
+                        if (select.value === 'more') pickers.set(item.person.key, createPiecePicker({ parent: holder, record: item.card.entry, items: piecesOf(item.person), aliases: item.names, photo: item.person.looks.find(look => look.image && !isMoved(look))?.image || '', onChange: paint }));
+                        paint();
+                    });
                 }
             }
             group('Записи из лорбуков и списков', fresh.filter(person => person.maybe), 'Среди них могут быть места и вещи, поэтому заранее они не выбраны.');
@@ -178,6 +209,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
             const kind = el('select', '', '', formatRow);
             for (const [id, label] of [['tags', 'Тегами, для NovelAI'], ['prose', 'Текстом, для nano banana и ChatGPT']]) { const option = el('option', '', label, kind); option.value = id; }
             kind.value = format; kind.addEventListener('change', () => { format = kind.value; });
+            pauseRow = wardrobe.pauseField(body, () => asks(picked()));
             note = el('span', 'spw-hint spw-move-room', '', foot);
             go = control(foot, 'Перенести', () => { const list = picked(); if (list.length) host.run(work(list)); }, { glyph: 'bag', className: 'is-main', key: 'people-go' });
             paint();
@@ -186,13 +218,14 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
             const controller = new AbortController(), run = { failed: [], lost: 0, stopped: '', done: null }, uploaded = [], ready = [];
             stop = () => controller.abort();
             const box = clean(), label = el('strong', 'spw-move-count', '', box), bar = el('progress', '', '', box); bar.max = list.length; bar.value = 0; bar.setAttribute('aria-label', 'Перенос');
+            const rest = el('p', 'spw-hint spw-queue-rest', '', box);
             el('p', 'spw-hint', 'Карточки появятся в библиотеке все сразу, в конце. Если закрыть окно, сохранится то, что уже готово.', box);
             control(foot, 'Остановить', () => controller.abort(), { className: 'is-quiet', key: 'people-stop' });
             let silent = 0, broken = 0;
-            for (const [index, { person, look, way }] of list.entries()) {
+            for (const [index, { person, look, way, add }] of list.entries()) {
                 if (controller.signal.aborted) { run.stopped = 'Остановлено.'; break; }
                 label.textContent = 'Переношу персонажей: ' + (index + 1) + ' из ' + list.length;
-                const asking = way !== 'photo' && needs(look);
+                const asking = way === 'card' && needs(look);
                 if (asking && silent >= 2) { run.failed.push(person.name + ': не описан, модель перестала отвечать'); bar.value = index + 1; continue; }
                 try {
                     let photo = '', image = '';
@@ -203,7 +236,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
                             image = await photos.prepare(await answer.blob());
                         } catch (error) {
                             if (controller.signal.aborted) throw error;
-                            if (!look.text || way === 'photo') throw Error('фото не открылось');
+                            if (way === 'photo' || way === 'card' && !look.text || way === 'more' && !add.items.length && !add.aliases.length) throw Error('фото не открылось');
                             run.lost++;
                         }
                     }
@@ -211,7 +244,11 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
                     if (asking) {
                         // The model first: a photo of somebody who was not described must not stay on the disk.
                         try {
-                            const seen = await photos.describe(image, { signal: controller.signal });
+                            if (wardrobe.looking()) rest.textContent = 'Сначала закончится разбор фото в гардеробе.';
+                            const look = () => { rest.textContent = ''; return controller.signal.aborted ? false : photos.describe(image, { signal: controller.signal }); };
+                            const seen = await untilStopped(wardrobe.turns.take(look, {
+                                alive: () => !controller.signal.aborted, tick: seconds => { rest.textContent = seconds ? 'Следующий запрос через ' + seconds + ' с' : ''; },
+                            }), controller.signal);
                             entry = addAppearance({ base: '' }, seen.items.filter(item => item.on), { format }); subject = seen.subject || '';
                             if (!entry.base) throw Error('на фото не видно внешность');
                             silent = 0;
@@ -221,7 +258,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
                         try { photo = await photos.store(image); uploaded.push(photo); broken = 0; }
                         catch (error) { if (++broken >= 2) { run.stopped = 'Таверна не сохраняет файлы, остальное не переношу.'; } throw error; }
                     }
-                    ready.push({ person, look, way, entry, photo, subject });
+                    ready.push({ person, look, way, entry, photo, subject, add });
                 } catch (error) {
                     if (controller.signal.aborted) { run.stopped = 'Остановлено.'; break; }
                     run.failed.push(person.name + (look.label ? ' (' + look.label + ')' : '') + ': ' + String(error?.message || error));
@@ -259,7 +296,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
         }
         function result(run) {
             const box = clean(), done = run.done;
-            const parts = done ? [done.cards && plural(done.cards, 'новая карточка', 'новые карточки', 'новых карточек'), done.versions && plural(done.versions, 'новая версия', 'новые версии', 'новых версий'), done.photos && plural(done.photos, 'фото', 'фото', 'фото')].filter(Boolean) : [];
+            const parts = done ? [done.cards && plural(done.cards, 'новая карточка', 'новые карточки', 'новых карточек'), done.versions && plural(done.versions, 'новая версия', 'новые версии', 'новых версий'), done.more && plural(done.more, 'дополненная карточка', 'дополненные карточки', 'дополненных карточек'), done.photos && plural(done.photos, 'фото', 'фото', 'фото'), done.names && plural(done.names, 'другое имя', 'других имени', 'других имён')].filter(Boolean) : [];
             box.append(icon(parts.length ? 'check' : 'cross'));
             el('strong', '', parts.length ? 'В библиотеке: ' + parts.join(', ') : 'Ничего не перенеслось', box);
             if (run.stopped) el('p', 'spw-hint', run.stopped, box);

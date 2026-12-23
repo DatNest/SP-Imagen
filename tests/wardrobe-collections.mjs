@@ -183,7 +183,7 @@ test('The player chooses how a collection without a cover looks', () => {
     for (const face of Object.keys(FACES)) assert.equal(ensureCloset({ closet: { options: { face } } }).options.face, face, 'the choice is saved');
     for (const face of ['', 'toString', null, 7]) assert.equal(ensureCloset({ closet: { options: { face } } }).options.face, 'strips');
     const view = read('wardrobe-window.js'), show = read('wardrobe-show.js'), css = read('style.css');
-    assert.match(view, /closet\(\)\.options = \{[^}]*track: track\.value, face \}/, 'saving the settings keeps the look');
+    assert.match(view, /closet\(\)\.options = \{[^}]*track: track\.value, face, photoPause: seconds \}/, 'saving the settings keeps the look');
     for (const face of Object.keys(FACES)) assert.ok(css.includes('[data-face=' + face + '] > i'), face);
 
     const outfits = ['new', 'mid', 'bare', 'old'].map(id => ({ id })), src = outfit => outfit.id === 'bare' ? '' : outfit.id === 'old' ? 'mid.png' : outfit.id + '.png';

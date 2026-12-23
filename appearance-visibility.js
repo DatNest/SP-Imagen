@@ -60,7 +60,7 @@ export function visibleAppearanceRanges(ranges,id,selections={},includeAlways=fa
    if(r.end>previous.end){previous.text+=r.text.slice(previous.end-r.start);previous.end=r.end;}
    continue;
   }
-  const key=r.text.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+  const key=r.text.normalize('NFKC').trim().replace(/[_\s]+/g,' ').toLowerCase(); // black_hair is black hair
   if(seen.has(key))continue;
   seen.add(key);result.push({...r});
  }

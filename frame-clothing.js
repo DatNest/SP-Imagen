@@ -220,21 +220,178 @@ const THIGHS = /\b(?:cowboy shot|american shot|medium[- ]full shot|(?:thighs?|kn
 const FRAMED = /\b(?:close[- ]?ups?|portraits?|bust|selfie|head out of frame)\b/i;
 const PAGE = /\bPanel\s+\d+\s*:|\b(?:\d+|two|three|four|several|multiple)\s+(?:\w+\s+)?(?:panels?|views?|frames)\b|\b(?:diptych|triptych|collage|comic page|split screen|inset)\b/i;
 
-/** Which part of the person the picture shows: the choice of the director first, then plain words about the camera. */
-function views({ text, opening = '', people, strict }) {
-    text = text.replace(/\bmedium[- ]full shot\b/gi, 'cowboy shot');
-    const marked = people.map(person => person.appearance.match(VIEW)?.[1].toLowerCase() || '');
+// The framing by name -----------------------------------------------------------------
+
+/** The names are the words NovelAI itself uses for the camera. `said`: the same inside a sentence. */
+export const FRAMES = Object.freeze({
+    portrait: { view: 'head', said: 'head-and-shoulders shot', shows: 'head and shoulders' },
+    'upper body': { view: 'upper_front', said: 'waist-up shot', shows: 'from the waist up' },
+    'cowboy shot': { view: 'thighs', said: 'thighs-up shot', shows: 'from the middle of the thighs up' },
+    'full body': { view: '', said: 'full-body shot', shows: 'the whole figure with the feet' },
+});
+const viewOf = name => FRAMES[name]?.view || '';
+const medium = text => text.replace(/\bmedium[- ]full shot\b/gi, 'cowboy shot');
+
+/** The framing a model has named in its own words, or '' when nothing can be recognised. */
+export function frameName(value) {
+    const text = medium(typeof value === 'string' ? value : '').trim();
+    if (/^detail\b/i.test(text)) return 'detail';
+    if (WIDE.test(text)) return 'full body';
+    if (THIGHS.test(text) || /\b(?:thighs?|knees?) up\b/i.test(text)) return 'cowboy shot';
+    // "Close-up of her legs", "waist-down": narrow, but not a portrait.
+    if (/\b(?:legs?|feet|foot|boots?|shoes?|steps|thighs?|knees?|hips?|lap|lower[- ]body|waist[- ]down)\b/i.test(text)) return 'detail';
+    return /\bhead[- ]and[- ]shoulders\b|\bclose[- ]?up portrait\b|\bportrait shot\b/i.test(text) ? 'portrait' : NARROW.test(text) || /\bbust\b/i.test(text) ? 'upper body' : /\b(?:close[- ]?up|portrait|face)\b/i.test(text) ? 'portrait' : '';
+}
+
+/** What the director is told about the framing. `chosen`: the player has decided. `slots`: the answer has fields. */
+export function frameInstruction({ chosen = '', slots = true, markers = false, page = false } = {}) {
+    const values = Object.entries(FRAMES).map(([name, { shows }]) => '"' + name + '": ' + shows).join('\n') + '\n"detail": a close view of hands, an object or another part.\n';
+    if (page) return !slots ? '' : '\n\nFRAMING FIELD: decide the framing of every panel before you describe the people. In every character entry add the object field "frame" right after "name", although the schema and the SAMPLE do not show it. It has one key for each panel where this character is visible, the number of the panel. Example: "frame":{"1":"cowboy shot","2":"portrait"}. Every value is exactly one of:\n'
+        + values + 'Vary the framing between the panels, and choose "full body" only when the legs, the feet or the whole pose matter. Name the same framing in the description of the panel. The wardrobe holds the clothing that is visible in at least one panel.'
+        + (markers ? ' The preset of a NESS_VIS marker agrees with the widest panel of this character.' : '');
+    const picked = Object.hasOwn(FRAMES, chosen) ? chosen : '';
+    const field = 'Add the string field "frame" to the JSON object right after "aspect_ratio", although the schema and the SAMPLE do not show it.';
+    const agree = ' Keep the poses, the visible clothing and the words about the camera in agreement with it.'
+        + (markers ? ' The preset of every NESS_VIS marker agrees too: full_front and full_back belong only to "full body".' : '');
+    if (picked) return '\n\nFRAMING CHOSEN BY THE USER: "' + picked + '", ' + FRAMES[picked].shows + '. It overrides every other direction about shot size, including composition wishes and examples. '
+        + (slots ? field + ' Its value is exactly "' + picked + '". ' : '') + 'Name this framing in the general description of the picture and no other shot size.' + agree;
+    if (!slots) return '';
+    return '\n\nFRAMING FIELD: decide how much of the people the picture shows before you describe them. ' + field + ' Its value is exactly one of:\n'
+        + values + 'Composition wishes about the shot size come first. Otherwise choose what the moment needs, and "full body" only when the legs, the feet or the whole pose matter.'
+        + ' If one person is seen differently from the others, add "frame" to this character right after "name".' + agree;
+}
+
+const QUOTED = '"[^"\\n]*"|“[^”\\n]*”|«[^»\\n]*»|\\s\'[^\'\\n]*\'(?=[\\s,.;)]|$)';
+const NOUN = '(?:[- ]+(?:shot|portrait|framing|view|frame|crop)\\b)?';
+const CLOSE = '\\b(?:(?:extreme|tight|very|intimate) )?close[- ]?up\\b';
+const CAMERA = Object.fromEntries([['opening', CLOSE + '|' + OPENING_NARROW.source], ['scene', CLOSE + '(?:\\s+(?:of|on)\\s+(?:her|his|their|the)\\s+faces?\\b)?'], ['tags', CLOSE + '(?:\\s+(?:of|on)\\s+(?:her|his|their|the)\\s+faces?\\b)?|\\bportrait\\b']]
+    .map(([place, close]) => [place, new RegExp(QUOTED + '|(?:\\ban\\s+)?(?:\\bmedium[- ](?:full|long|wide) shot\\b|' + [WIDE.source, THIGHS.source, NARROW.source, close].join('|') + ')' + NOUN, 'gi')]));
+const ENDS = /^\s*(?:$|[,;.:|)\]}\n]|::)/;
+/** What may stand after a word for the framing. Anything else is a thing: "full-body mirror", "upper body strength". */
+const GOES_ON = /^\s+(?:in|at|on|with|by|from|against|while|as|and|or|showing|illustration|image|picture|photo\w*|art\w*|drawing|composition)\b/i;
+
+/**
+ * The player has decided: other words for the shot size give way. Printed words, things and bodies keep theirs:
+ * a sign "Full Body Gym", a full-body mirror, mud on her upper body, soaked from head to toe.
+ */
+function obey(text, frame, place = 'scene') {
+    const said = FRAMES[frame].said;
+    let changed = false;
+    const now = text.replace(CAMERA[place], (found, offset) => {
+        if (/^\s?["“«']/.test(found)) return found;
+        const words = found.replace(/^an\s+/i, ''), after = text.slice(offset + found.length, offset + found.length + 24), before = text.slice(Math.max(0, offset - 40), offset);
+        const shot = /(?:shot|portrait|framing|view|frame|crop)$/i.test(words), alone = ENDS.test(after), first = /(?:^|[,;.:|([{\n])\s*$/.test(before);
+        if (/^\s+(?:glass|put|clock|painting|orientation|format|mode|ratio)\b/i.test(after)) return found;
+        if (!shot && (/^head/i.test(words) && /toe$/i.test(words) ? !(first && alone) : /^knee/i.test(words) ? !alone
+            : !(alone || GOES_ON.test(after) || /^\s+of\b/i.test(after) && (place === 'opening' || !/^(?:\w+ )?close/i.test(words))))) return found;
+        if (!shot && /body$/i.test(words) && /\b(?:his|her|their|its|the|my|your|[a-z]+'s|on|across|over|around|along)\s+$/i.test(before)) return found;
+        if (place === 'tags' && /^portrait$/i.test(words) && !(first && alone)) return found;
+        if (frameName(words) === frame) return found;
+        changed = true;
+        const group = words.match(/\b(two|three|group)[- ]?shot\b/i)?.[1].toLowerCase();
+        const next = (/^from\b/i.test(words) ? 'as a ' : words === found ? '' : 'a ') + (group ? said.replace(/shot$/, group + '-shot') : said);
+        return /^[A-Z][a-z]/.test(found) ? next[0].toUpperCase() + next.slice(1) : next;
+    });
+    if (!changed) return now;
+    // Two different words for the framing have become the same one.
+    let had = false;
+    return edit(now, token => {
+        if (fold(token) === said && had) return '';
+        had ||= token.toLowerCase().includes(said);
+        return token;
+    });
+}
+function narrower(appearance, frame) {
+    if (frame === 'full body') return appearance;
+    return appearance.replace(/(\[\[NESS_VIS:[^\]:|\r\n]*:)(?:(?:full|upper)_(front|back)|legs)(?=\]\])/gi, (all, start, side = 'front') => {
+        if (/front/i.test(side) && frame === 'portrait') return start + 'head';
+        return start + 'upper_' + side.toLowerCase();
+    });
+}
+
+/**
+ * Which part of the person the picture shows: the choice of the player, then the marker of the library,
+ * then the framing the director has named, then plain words about the camera.
+ */
+function views({ text, opening = '', people, strict, frame = '', chosen = false }) {
+    text = medium(text);
+    const marked = people.map(person => person.appearance.match(VIEW)?.[1].toLowerCase() || '').map(view => frame && view === 'none' ? '' : view);
     const whole = marked.some(view => view.startsWith('full_'));
+    if (chosen && !strict) return people.map(() => viewOf(frame));
+    const wide = WIDE.test(text);
+    // Words about a wide picture and a narrow framing: only "full body" for the picture explains that somebody is seen closer.
+    const own = people.map(person => strict || wide && frame !== 'full body' ? '' : frameName(person.frame));
     // "Full body" next to an upper-body marker: the director contradicts itself, so nothing is certain.
-    if (WIDE.test(text) && !whole) return people.map(() => '');
+    if ((wide || !strict && frame === 'full body') && !whole) return own.map(viewOf);
     if (strict) return marked.map(view => view || 'head');
-    if (whole || PAGE.test(text)) return marked;
-    if (THIGHS.test(text)) return marked.map(view => !view || view.startsWith('upper_') ? 'thighs' : view);
-    return marked.map(view => view || (NARROW.test(text) || OPENING_NARROW.test(opening) ? 'upper_front' : ''));
+    if (whole || frame === 'detail' || PAGE.test(text)) return marked.map((view, i) => view || viewOf(own[i]));
+    if (THIGHS.test(text) || frame === 'cowboy shot') return marked.map((view, i) => !view || view.startsWith('upper_') ? own[i] ? viewOf(own[i]) : 'thighs' : view);
+    return marked.map((view, i) => view || (own[i] ? viewOf(own[i]) : viewOf(frame) || (NARROW.test(text) || OPENING_NARROW.test(opening) ? 'upper_front' : '')));
+}
+
+const tagged = (text, frame) => new RegExp('\\b' + frame.replace(' ', '[- ]') + '\\b', 'i').test(text.replace(new RegExp(QUOTED, 'g'), ' '));
+
+const WIDTH = ['head', 'upper', 'thighs', ''];
+const widthOf = view => WIDTH.indexOf(Object.hasOwn(REACH, view) ? REACH[view] : '');
+
+const NUMBERS = ['', '', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const WHOLE = /\b(?:whole|entire|complete)[- ](?:figure|body)\b|\bwide[- ](?:angle|framing|view)\b/i;
+const isWide = text => WIDE.test(text) || WHOLE.test(text);
+
+/** The panels a text names: "Panel 2:", "Panels 1 and 3", "Panels 1-3". */
+function panelsIn(text) {
+    const found = new Set();
+    for (const [, list] of text.matchAll(/\bPanels?\s+(\d{1,3}(?:\s*(?:,|&|and|to|through|[-–—])\s*(?:and\s+)?\d{1,3}\b)*)/gi)) {
+        let last = 0;
+        for (const [, dash, number] of list.matchAll(/(to|through|[-–—])?\s*(\d+)/gi)) {
+            for (let n = dash && last ? last + 1 : Number(number); n <= Number(number); n++) found.add(n);
+            last = Number(number);
+        }
+    }
+    return found;
+}
+
+/**
+ * The widest framing of one person on a page, or '' when anything is missing or unclear: then nothing is decided here.
+ * A panel of details is unclear too: hands may rest on a lap.
+ */
+function widest({ name = '', frame, action = '' }, scene, opening) {
+    const parts = [...scene.matchAll(/\bPanel\s+(\d+)\s*:([\s\S]*?)(?=\bPanel\s+\d+\s*:|$)/gi)].map(match => [Number(match[1]), medium(match[2])]);
+    const around = medium(opening + '. ' + (parts.length ? scene.slice(0, scene.search(/\bPanel\s+\d+\s*:/i)) : scene));
+    if (isWide(around)) return '';
+    const everywhere = typeof frame === 'string';
+    const rows = everywhere ? [[0, frame]] : Array.isArray(frame) ? frame.map((value, i) => [value?.panel ?? i + 1, value?.frame ?? value]) : frame && typeof frame === 'object' ? Object.entries(frame) : [];
+    const named = new Map(rows.map(([panel, value]) => [Number(String(panel).match(/^\D*(\d+)\D*$/)?.[1]), frameName(value)]));
+    if (!rows.length || named.has(NaN) || [...named.values()].some(value => !Object.hasOwn(FRAMES, value))) return '';
+    if (everywhere) return parts.some(([, text]) => isWide(text)) ? '' : named.get(0);
+    // Every panel with this person must have a framing. Without labels in the action it may be any panel.
+    const labelled = /\b(?:all|each|every|both)\s+(?:of the )?panels?\b/i.test(action) ? new Set() : panelsIn(action);
+    const total = Number(opening.match(/\b(\d+)(?:[- ]\w+)?[- ]panels?\b/i)?.[1]) || NUMBERS.indexOf(opening.match(/\b([a-z]+)(?:[- ]\w+)?[- ]panels?\b/i)?.[1].toLowerCase() || '-');
+    const needed = labelled.size ? [...labelled] : parts.length ? parts.map(([panel]) => panel) : Array.from({ length: Math.max(0, total) }, (_, i) => i + 1);
+    if (needed.some(panel => !named.has(panel))) return '';
+    if (name && parts.some(([panel, text]) => !named.has(panel) && text.toLowerCase().includes(name.toLowerCase()))) return '';
+    if (parts.some(([panel, text]) => named.has(panel) && isWide(text))) return '';
+    if (parts.some(([panel, text]) => named.has(panel) && THIGHS.test(text))) named.set(0, 'cowboy shot');
+    return [...named.values()].reduce((best, value) => widthOf(viewOf(value)) > widthOf(viewOf(best)) ? value : best);
+}
+
+/** A page has one record of clothes for all its panels, so a garment leaves only when no panel can show it. */
+function pageViews(people, scene, opening, before) {
+    return people.map((person, i) => {
+        const name = widest(person, scene, opening), marker = person.appearance.match(VIEW)?.[1].toLowerCase() || '', view = viewOf(name);
+        if (!name || /^(?:full_|legs$)/.test(marker)) return before[i];
+        return Object.hasOwn(REACH, marker) && widthOf(marker) > widthOf(view) ? marker : view;
+    });
 }
 
 /** The word for the camera, when everybody is cropped and the director has not named the framing. */
-function missingTag(text, shown) {
+function missingTag(text, shown, frame = '', people = []) {
+    if (Object.hasOwn(FRAMES, frame)) {
+        const against = frame !== 'full body' && people.some(person => /:full_(?:front|back)\]\]/i.test(person.appearance));
+        const wider = people.some(person => { const name = frameName(person.frame); return Object.hasOwn(FRAMES, name) && widthOf(viewOf(name)) > widthOf(viewOf(frame)); });
+        return against || wider || [FRAMED, THIGHS, NARROW, WIDE, PAGE].some(words => words.test(text)) ? '' : frame;
+    }
+    if (frame === 'detail') return '';
     if (!shown.length || shown.some(view => !Object.hasOwn(TAG, view)) || FRAMED.test(text) || THIGHS.test(text) || NARROW.test(text) || WIDE.test(text) || PAGE.test(text)) return '';
     const order = ['face', 'head', 'upper_back', 'upper_front'];
     return TAG[[...shown].sort((a, b) => order.indexOf(b) - order.indexOf(a))[0]];
@@ -243,14 +400,25 @@ function missingTag(text, shown) {
 /**
  * Slots of the structured director. `single`: one illustration, not a page.
  * `strict`: the scrapbook, which never shows anybody below the waist.
+ * `frame`: the framing the director has named. `chosen`: the framing of the player, it wins over everything.
+ * `fit`: whether clothes are fitted at all, a chosen framing works without it too.
  */
-export function frameSlots({ opening = '', scene = '', characters = [], single = true, strict = false }) {
+export function frameSlots({ opening = '', scene = '', characters = [], single = true, strict = false, frame = '', chosen = '', fit = true }) {
+    const mine = single && !strict && Object.hasOwn(FRAMES, chosen) ? chosen : '';
+    const named = mine || (single && !strict ? frameName(frame) : '');
+    if (mine) {
+        opening = obey(opening, mine, 'opening'); scene = obey(scene, mine);
+        characters = characters.map(person => ({ ...person, appearance: narrower(person.appearance, mine) }));
+    }
     const text = opening + '. ' + scene, doing = [scene, ...characters.map(person => person.action)].join('. ');
-    const shown = views({ text, opening, people: characters, strict });
-    const tag = single && !strict ? missingTag(text, shown) : '';
+    const seen = views({ text, opening, people: single ? characters : characters.map(person => ({ ...person, frame: '' })), strict, frame: named, chosen: Boolean(mine) });
+    const shown = single || strict ? seen : pageViews(characters, scene, opening, seen);
+    const tag = mine ? tagged(opening, mine) ? '' : mine : single && !strict ? missingTag(text, shown, named, characters) : '';
     return {
         opening: tag ? trimEnd(opening) + ', ' + tag : opening,
+        scene,
         characters: characters.map((person, index) => {
+            if (!fit) return person;
             const wardrobe = frameWardrobe(person.wardrobe, shown[index], doing);
             return wardrobe === person.wardrobe ? person : { ...person, wardrobe };
         }),
@@ -261,19 +429,24 @@ export function frameSlots({ opening = '', scene = '', characters = [], single =
  * The finished prompt of a director without slots. Clothes and actions stand there side by side,
  * so only phrases copied from the wardrobe records are touched.
  */
-export function framePrompt(prompt, { wardrobe = [], single = true } = {}) {
+export function framePrompt(prompt, { wardrobe = [], single = true, chosen = '', fit = true } = {}) {
     const source = String(prompt || ''), end = source.search(/\r?\n[ \t]*\r?\nText:/), visual = end < 0 ? source : source.slice(0, end);
     const starts = [...visual.matchAll(/\|[ \t]*(?:boy|girl|cat|dog|other)[ \t]*,/gi)].map(match => match.index);
-    if (!starts.length) return source;
-    const base = visual.slice(0, starts[0]), sections = starts.map((from, i) => visual.slice(from, starts[i + 1]));
+    const mine = single && Object.hasOwn(FRAMES, chosen) ? chosen : '';
+    if (!starts.length && !mine) return source;
+    let base = visual.slice(0, starts[0] ?? visual.length), sections = starts.map((from, i) => visual.slice(from, starts[i + 1]));
+    if (mine) { base = obey(base, mine, 'tags'); sections = sections.map(section => narrower(section, mine)); }
     const known = new Set([...wardrobe].flatMap(text => split(text).filter((_, i) => i % 2 === 0)).map(fold).filter(Boolean));
     const doing = [base, ...sections.map(section => edit(section, token => known.has(fold(token)) ? '' : token))].join('. ');
-    const shown = views({ text: base, people: sections.map(appearance => ({ appearance })), strict: false });
-    const tag = single ? missingTag(base, shown) : '';
+    const shown = views({ text: base, people: sections.map(appearance => ({ appearance })), strict: false, frame: mine, chosen: Boolean(mine) });
+    const tag = mine ? tagged(base, mine) ? '' : mine : single ? missingTag(base, shown) : '';
     const words = trimEnd(base);
-    const framed = tag && words ? words + (/[.!?]$/.test(words) ? ' ' : ', ') + tag + (base.slice(words.length).match(/\s+$/)?.[0] || ' ') : base;
-    return framed + sections.map((section, i) => {
+    const framed = tag && words ? words + (/[.!?]$/.test(words) ? ' ' : ', ') + tag + (base.slice(words.length).match(/\s+$/)?.[0] || (sections.length ? ' ' : '')) : base;
+    // Without sections the clothes stand in the common text.
+    const common = sections.length || !fit ? framed : frameWardrobe(framed, viewOf(mine), edit(base, token => known.has(fold(token)) ? '' : token), known);
+    return common + sections.map((section, i) => {
         const body = section.trimEnd();
+        if (!fit) return section;
         return frameWardrobe(body, shown[i], doing, known) + section.slice(body.length);
     }).join('') + (end < 0 ? '' : source.slice(end));
 }

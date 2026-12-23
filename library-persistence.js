@@ -36,7 +36,8 @@ export function createLibraryFileTransport({fetcher=globalThis.fetch,headers=()=
 export function createLibraryStore({transport,legacy=()=>({}),locks=globalThis.navigator?.locks}){
  let state=null,queue=Promise.resolve();
  const exclusive=task=>{const job=queue.then(()=>locks?.request?locks.request('sp-imagen-library-store-v1',task):task());queue=job.catch(()=>{});return job;};
- const load=async()=>{const text=await transport.read(LIBRARY_FILE);return text===null?null:decode(text);};
+ // The file is what this page has read or written last: taking it apart again would only freeze a big library.
+ const load=async()=>{const text=await transport.read(LIBRARY_FILE);return text===null?null:state&&text===JSON.stringify(state)?state:decode(text);};
  async function writeVerified(name,text){
   await transport.write(name,text);
   if(await transport.read(name)!==text)throw Error('Запись библиотеки не подтверждена сервером. Открой редактор заново.');
@@ -60,15 +61,19 @@ export function createLibraryStore({transport,legacy=()=>({}),locks=globalThis.n
    try{const raw=await transport.read(BACKUP_FILE);if(raw!==null){const backup=decode(raw);items.push(backup.current,...backup.history);}}catch{skipped++;}
    return {history:[...new Set(items.filter(raw=>raw&&raw!==state?.current))],skipped};
   }),
-  commit:(raw,expected)=>exclusive(async()=>{
+  // amend: one more automatic save of the same sitting. The state before the sitting must not be pushed out of the history.
+  commit:(raw,expected,{amend=false}={})=>exclusive(async()=>{
    validateRaw(raw);const current=await refreshUnlocked();
    if(current!==asRaw(expected))throw Error('Библиотека уже изменилась в другом окне. Открой редактор заново.');
    if(raw===current)return current;
    const previous=state;
-   if(previous)await writeVerified(BACKUP_FILE,JSON.stringify(previous));
-   const latest=await load();
-   if((latest?.current||'')!==current)throw Error('Библиотека изменилась во время сохранения. Открой редактор заново.');
-   const next={format:'sp-imagen-library-store-v1',current:raw,history:historyOf(raw,[current,...(previous?.history||[])])};
+   // The backup file keeps the state before the sitting too, so an automatic save has no second big file to write.
+   if(!amend){
+    if(previous)await writeVerified(BACKUP_FILE,JSON.stringify(previous));
+    const latest=await load();
+    if((latest?.current||'')!==current)throw Error('Библиотека изменилась во время сохранения. Открой редактор заново.');
+   }
+   const next={format:'sp-imagen-library-store-v1',current:raw,history:historyOf(raw,[...(amend?[]:[current]),...(previous?.history||[])])};
    await writeVerified(LIBRARY_FILE,JSON.stringify(next));state=next;return raw;
   })
  };

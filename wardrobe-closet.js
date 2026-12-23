@@ -1,6 +1,7 @@
 // The photo wardrobe ("Гардероб"). Pure data rules: no DOM, no network, no SillyTavern globals.
 // An outfit is a list of separate garments, so one piece can be taken off without
 // rewriting a description. Worn outfits are stored per chat, the outfits themselves globally.
+import { PHOTO_PAUSE, cleanPause } from './photo-turns.js';
 import { libraryPhoto, photoShown } from './library-photo.js';
 import { characterNameKeys, normalizeCharacterName } from './character-identity.js';
 import { filterWardrobeForCoverage, wardrobeCoverage } from './wardrobe-state.js';
@@ -128,7 +129,7 @@ export function defaultCloset() {
         collections: [],
         favourites: {},
         // Pictures for the image service are opt-in: they cost input tokens and leave the computer.
-        options: { autoDescribe: true, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, tryNew: false, track: 'marker', face: 'strips' },
+        options: { autoDescribe: true, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, tryNew: false, track: 'marker', face: 'strips', photoPause: PHOTO_PAUSE },
         vision: { mode: 'director', profileId: '', endpoint: '', approvedOrigin: '', apiKey: '', model: '', maxTokens: null },
         // Russian words of the story ("порван рукав") with their one English translation.
         words: {},
@@ -151,6 +152,7 @@ export function ensureCloset(state) {
     if (!['marker', 'chat', 'off'].includes(closet.options.track)) closet.options.track = 'marker';
     // How a collection without a cover looks.
     if (!['strips', 'fan', 'ribbons'].includes(closet.options.face)) closet.options.face = 'strips';
+    closet.options.photoPause = cleanPause(closet.options.photoPause);
     for (const key of ['autoDescribe', 'tellModel']) closet.options[key] = closet.options[key] !== false;
     for (const key of ['sendPhotos', 'sendPortraits', 'tryNew']) closet.options[key] = closet.options[key] === true;
     closet.vision = { ...base.vision, ...(plain(closet.vision) ? closet.vision : {}) };

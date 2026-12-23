@@ -42,6 +42,8 @@ export function resolveGenerationPreset(state,config,{reuseSnapshot=false,useAct
  const settings=provider==='naistera'?normalizeNaisteraSettings(merged):provider==='universal'?normalizeUniversalApiSettings({...state?.universalApi,...override}):normalizeNovelAISettings(merged);
  return {provider,settings,snapshot};
 }
+/** The framing by name, a switch of the director window. `page`: comics and stories have one more switch. */
+export const namesFrame=(state,page=false)=>state?.frameByDirector!==false&&(!page||state?.frameOnPages!==false);
 // Every NAISTERA model is NovelAI too. Other services keep the clothes as the director wrote them.
 export const fitsClothesToFrame=state=>providerOf(state?.imageProvider)!=='universal'&&state?.novelai?.fitClothes!==false;
 export function publicGenerationSettings(provider,settings){
