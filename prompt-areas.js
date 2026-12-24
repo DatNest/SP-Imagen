@@ -2,6 +2,7 @@
 // one raw text; everything here only finds a piece in it or returns the text without that piece.
 import { NESS_APPEARANCE_PRESETS } from './shared-data.js';
 import { parseDirectorJson } from './experimental-director.js';
+import { FRAMES } from './frame-clothing.js';
 
 const SUBJECTS = 'girl|boy|cat|dog|other';
 const TAGS = /^(?:text|speech bubbles?)(?:\s*,\s*(?:text|speech bubbles?))*$/iu;
@@ -309,6 +310,7 @@ export function sceneRequest(value, { mood = '', techniques = '', wish = '', map
         + 'Never use the characters | and #, quoted words, speech bubbles or the label Text:. '
         + 'Return only JSON: ' + (panels.length ? '{"scene":"what stands before the first panel","panels":{' + panels.map(n => '"' + n + '":"description of panel ' + n + ' without its number"').join(',') + '}}.' : '{"scene":"the whole new scene description"}.');
     const user = 'REQUESTED COMPOSITION\n' + [mood && mood + (techniques ? ': ' + techniques : ''), wish].filter(Boolean).join('\n')
+        + (Object.hasOwn(FRAMES, map.chosen || '') ? '\n\nFRAMING CHOSEN BY THE PLAYER\n' + map.chosen + ': ' + FRAMES[map.chosen].shows + '. Keep it and name it in the description, unless the request above asks for another one.' : '')
         + '\n\nCURRENT SCENE DESCRIPTION\n' + pieces.map(piece => text.slice(piece.from, piece.to)).join('; ')
         + (people.length ? '\n\nCHARACTER SECTIONS (do not repeat or change)\n' + people.map(person => text.slice(person.from, person.to).trim()).join('\n') : '');
     return [{ role: 'system', content: system }, { role: 'user', content: user }];

@@ -202,6 +202,23 @@ const thumb = source => {
     return node;
 };
 
+/**
+ * The menu learns about changes when the focus comes back, and the focus comes with the very first tap.
+ * A button replaced between the press and the release loses the click, so the drawing waits for the release.
+ */
+export function afterPress(node, draw, later = setTimeout) {
+    const ups = ['pointerup', 'pointercancel', 'mouseup'], root = node.ownerDocument || node;
+    let pressed = false, waiting = false;
+    const up = () => {
+        pressed = false;
+        for (const type of ups) root.removeEventListener(type, up, true);
+        if (waiting) later(() => { if (waiting && !pressed) { waiting = false; if (node.isConnected) draw(); } }, 60);
+    };
+    // On a touch screen the focus comes with the mouse events that follow the finger.
+    for (const type of ['pointerdown', 'mousedown']) node.addEventListener?.(type, () => { pressed = true; for (const end of ups) root.addEventListener(end, up, true); }, true);
+    return () => { if (pressed) waiting = true; else { waiting = false; draw(); } };
+}
+
 /** Fill the main menu with what is really there. Can be called again: focus stays where it was. */
 export function paintStudio(body, page, state, { go, view, all, move, forget }) {
     const action = id => body.querySelector(`[data-spi-action="${id}"]`);
@@ -226,7 +243,8 @@ export function paintStudio(body, page, state, { go, view, all, move, forget }) 
         live(action('styles'), state.styleText);
         live(action('library'), state.libraryText, state.people.slice(0, 4).map(face));
         live(action('wardrobe'), state.wearText, state.wearPhotos.slice(0, 3).map(thumb));
-        body.querySelector('.sph-move')?.remove();
+        const before = body.querySelector('.sph-move'), held = before?.contains(document.activeElement) ? document.activeElement.className : '';
+        before?.remove();
         if (state.move) {
             const strip = make('div', 'sph-move'), open = make('button', 'sph-move-open'), no = make('button', 'sph-move-no');
             open.type = no.type = 'button';
@@ -236,6 +254,7 @@ export function paintStudio(body, page, state, { go, view, all, move, forget }) 
             no.addEventListener('click', () => { forget(); action('wardrobe')?.focus(); });
             strip.append(open, no);
             action('wardrobe')?.after(strip);
+            if (held) strip.querySelector('.' + held)?.focus();
         }
     } else if (page === 'settings') {
         for (const [id, stage] of [['text-api', 'director'], ['novelai', 'artist']]) {

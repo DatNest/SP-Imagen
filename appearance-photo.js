@@ -11,7 +11,7 @@ import { NESS_APPEARANCE_ALWAYS, NESS_APPEARANCE_PRESETS } from './shared-data.j
 const HEAD = ['head', 'upper_front', 'upper_back', 'full_front', 'full_back'];
 const BODY = ['upper_front', 'upper_back', 'full_front', 'full_back'];
 /** What the model may name. views: camera angles that show it. */
-const PARTS = {
+export const PARTS = {
     person: { title: 'Общее', views: [NESS_APPEARANCE_ALWAYS] },
     skin: { title: 'Кожа', views: [NESS_APPEARANCE_ALWAYS] },
     face: { title: 'Лицо', views: ['face', 'head', 'upper_front', 'full_front'] },
@@ -22,7 +22,7 @@ const PARTS = {
     mark: { title: 'Приметы', views: [] },
 };
 /** Where a tattoo, a scar or an unusual feature is. `skin`: clothes usually hide it. */
-const PLACES = {
+export const PLACES = {
     head: { views: HEAD }, face: { views: PARTS.face.views }, neck: { views: ['upper_front', 'full_front'] }, hands: { views: ['arms', ...BODY] },
     chest: { skin: ['upper_front'] }, belly: { skin: ['upper_front'] }, back: { skin: ['upper_back'] },
     arms: { skin: ['arms', 'upper_front', 'upper_back'] }, hips: { skin: ['lower_front', 'lower_back'] }, legs: { skin: ['legs', 'lower_front', 'lower_back'] },
@@ -53,7 +53,10 @@ export function appearanceMessages(imageDataUrl, hint = '', prompt = '') {
 
 /** One line of a card: commas divide tags there, and | ; [[ ]] {{ }} divide the prompt of a picture. */
 export const cardLine = value => String(value ?? '').replace(/[,;|\r\n]+/g, ' ').replace(/\[\[|\]\]|\{\{|\}\}/g, ' ').replace(/\s+/g, ' ').replace(/^[\s.:-]+|[\s.:-]+$/g, '').trim();
-const same = value => cardLine(value).normalize('NFKC').toLowerCase();
+/** The same tag in any spelling: black_hair, black hair, {black hair}, (black hair:1.2). Only for comparing, never written anywhere. */
+export const sameTag = value => cardLine(value).normalize('NFKC').toLowerCase().replace(/[+-]?\d+(?:\.\d+)?::|::/g, ' ').replace(/:\s*\d+(?:\.\d+)?\s*(?=\))/g, ' ')
+    .replace(/[{}[\]()\\]/g, ' ').replace(/(\p{L})-(?=\p{L})/gu, '$1 ').replace(/[_\s]+/g, ' ').trim();
+const same = sameTag;
 /** What is worn has its own place, the wardrobe. A model that names it anyway gets no tick. */
 const WORN = /\b(?:wearing|wears|dressed|shirt|blouse|dress|skirt|jacket|coat|sweater|hoodie|trousers|jeans|pants|shorts|shoes|boots|hat|cap|glasses|sunglasses|earrings?|necklace|choker|bracelet|ring|watch|scarf|gloves|tie|lipstick|eyeliner|mascara|make-?up|nail polish)\b/i;
 /** A piercing belongs to the face, an earring is an accessory. */
@@ -124,9 +127,11 @@ export function addAppearance(entry, picked, { format = 'tags', title = 'С фо
     }
 
     let base = old;
+    const prose = next.appearanceFormat === 'prose';
     for (const item of visible) {
-        const text = lineOf(item, format), start = base ? base.length + 2 : 0;
-        base = base ? base + ', ' + text : text;
+        // A sentence follows a sentence without a comma.
+        const text = lineOf(item, format), glue = !base ? '' : prose && /[.!?…]$/.test(base) ? ' ' : ', ', start = base.length + glue.length;
+        base += glue + text;
         lines.push({ item, range: { start, end: start + text.length, text } });
     }
     // The text of a card may not be empty: a photo with nothing but tattoos on it still gives a card.
@@ -139,7 +144,8 @@ export function addAppearance(entry, picked, { format = 'tags', title = 'С фо
     for (const { item, range } of lines) {
         const wanted = empty ? item.section : title;
         if (wanted !== heading) { board.sections.push({ id: freeId('photo', headings), title: wanted, before: board.tags.length }); heading = wanted; }
-        board.tags.push({ id: freeId('b', tagIds), text: range.text });
+        // The board shows what stands between commas.
+        for (const { text } of parseBaseTags(range.text)) board.tags.push({ id: freeId('b', tagIds), text });
     }
     const skinBoard = catalog.modes.skin, onBoard = new Set(skinBoard.tags.map(tag => tag.id));
     for (const tag of skin.tags) if (!onBoard.has(tag.id)) skinBoard.tags.push({ id: tag.id, text: tag.text });

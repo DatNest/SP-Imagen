@@ -72,7 +72,7 @@ test('Card transfer is separate from master import and pending transfer requires
  assert.match(source,/const result=applyEntryImport\(draft,parsed,options\);/);
  assert.match(source,/button\('Создать альтернативную версию'/);
  assert.match(source,/preserveUserFields:recoveryPending\|\|pendingEntryTransfer/);
- assert.match(source,/if\(dirty&&!pendingEntryTransfer&&!document\.querySelector/);
+ assert.match(source,/if\(dirty&&!pendingEntryTransfer&&!held&&!document\.querySelector/);
  assert.match(source,/if\(dirty&&pendingEntryTransfer\)\{if\(!window\.confirm/);
 });
 
@@ -103,7 +103,7 @@ test('Import from an open editor selects matching JSON character instead of over
   const make=(label='')=>{const node={label,value:'',disabled:false,dataset:{},appendChild(){},setAttribute(){},click(){this.onclick?.();}};nodes.push(node);return node;};
   dialog.body=make('body');dialog.actions=make('actions');
   const create=new Function('draft','dialog','make','events','parseEntryImport','applyEntryImport','versionEntries',
-   'let busy=false,done=false,editor=null,entryTransferDialog=null,pendingEntryTransfer=false;const panel={querySelector:()=>null},document={},window={confirm:msg=>{events.push("confirm:"+msg);return true;}},tryFlush=()=>true,status=text=>events.push(text),libraryEntries=d=>["personas","characters"].flatMap(group=>Object.entries(d[group]).map(([id,entry])=>({id,group,entry}))),createNessChildDialog=(doc,p,opts)=>{events.push(opts.title);return dialog;},el=(tag,text)=>{const n=make(tag);n.textContent=text;return n;},input=()=>make("file"),area=()=>make("textarea"),field=(p,label,n)=>{n.label=label;return n;},choice=(opts,value)=>{const n=make("select");n.value=value;return n;},button=(label,p,onclick)=>{const n=make(label);n.onclick=onclick;return n;},newLibraryId=type=>type==="version"?"version_new":"character_new",closeTagPicker=()=>{},selected={clear(){}},view={resetEditor(){}},changed=()=>{},renderList=()=>{},editCharacter=(id,group,version)=>events.push("opened:"+id+":"+group+":"+version);'+fn+'return openEntryImport;');
+   'let busy=false,done=false,editor=null,entryTransferDialog=null,pendingEntryTransfer=false,held=false,amend=false;const panel={querySelector:()=>null},document={},window={confirm:msg=>{events.push("confirm:"+msg);return true;}},tryFlush=()=>true,status=text=>events.push(text),libraryEntries=d=>["personas","characters"].flatMap(group=>Object.entries(d[group]).map(([id,entry])=>({id,group,entry}))),createNessChildDialog=(doc,p,opts)=>{events.push(opts.title);return dialog;},el=(tag,text)=>{const n=make(tag);n.textContent=text;return n;},input=()=>make("file"),area=()=>make("textarea"),field=(p,label,n)=>{n.label=label;return n;},choice=(opts,value)=>{const n=make("select");n.value=value;return n;},button=(label,p,onclick)=>{const n=make(label);n.onclick=onclick;return n;},newLibraryId=type=>type==="version"?"version_new":"character_new",closeTagPicker=()=>{},selected={clear(){}},view={resetEditor(){}},changed=()=>{},renderList=()=>{},publishDraft=async keep=>{events.push("published:"+keep);return true;},editCharacter=(id,group,version)=>events.push("opened:"+id+":"+group+":"+version);'+fn+'return openEntryImport;');
   return {events,nodes,open:create(draft,dialog,make,events,parseEntryImport,applyEntryImport,versionEntries)};
  }
  const draft=original(),before=structuredClone(draft),h=harness(draft);
@@ -126,6 +126,7 @@ test('Import from an open editor selects matching JSON character instead of over
  assert.equal(draft.characters.other.base,before.characters.other.base);
  assert.equal(draft.characters.other.versions.version_new.appearance.base,'green eyes, dark hair');
  assert.ok(h.events.includes('opened:other:characters:version_new'));
+ assert.ok(h.events.includes('published:true'),'A new version is saved at once');
  assert.ok(!h.events.some(v=>v.startsWith('confirm:')),'Same-name match needs no warning');
 });
 test('Import with no matching name requires explicit recipient and confirms destructive replacement',()=>{

@@ -340,10 +340,10 @@ test('Mobile drawers reuse controls and the guide reveals their targets',()=>{
  assert.match(lib,/searchField\.hidden=Boolean\(mobile\?\.matches&&!searchOpen\)/);
  assert.match(lib,/navDrawer\.append\(tabs\.bar,controls\);toolsDrawer\.prepend\(toolBar\)/);
  assert.match(lib,/navDrawer\.hidden=drawer!=='nav';toolsDrawer\.hidden=drawer!=='tools'/);
- assert.match(lib,/else\{form\.insertBefore\(tabs\.bar,tabs\.viewport\)/);
+ assert.match(lib,/else\{pages\.insertBefore\(tabs\.bar,tabs\.viewport\)/);
  assert.match(board,/search\.dataset\.open=String\(tagSearchOpen\)/);
  assert.match(guide,/new CustomEvent\('spi-guide-reveal'/);
- assert.match(lib,/if\(dirty&&!pendingEntryTransfer&&!document\.querySelector\('\[data-spi-tour\]'\)\)return await publishDraft\(false\)/);
+ assert.match(lib,/if\(dirty&&!pendingEntryTransfer&&!held&&!document\.querySelector\('\[data-spi-tour\]'\)\)return await publishDraft\(false\)/);
  assert.match(lib,/if\(dirty&&!\(await publishDraft\(true\)\)&&!\(await askUnsaved\(\)\)\)return;\s*finish\(\)/);
  assert.match(lib,/if\(editor\.visibility\.flushPending\?\.\(\)===false\)throw Error/);
 });
@@ -356,7 +356,7 @@ test('Exit handlers preserve the draft on a failed or invalid save, and skip wri
   const events=[];
   const create=new Function('events','valid','success','dirty','guide','pendingEntryTransfer','confirmDiscard','photo','letGo','unsaved',
    'const uploads=new Set(photo===undefined?[]:[1]);async function photosArrived(){events.push("photo");return photo;}'+
-   'let busy=false,done=false,discardAsked=false,editor={visibility:{closeBoard(){}}};'+
+   'let busy=false,done=false,held=false,discardAsked=false,editor={visibility:{closeBoard(){}}};'+
    'const window={confirm:()=>{events.push("confirm-discard");return confirmDiscard;}},document={querySelector:()=>guide?{}:null},view={revealActions(){events.push("error")},resetEditor(){events.push("list")}},status=()=>{};'+
    backSource+'\n'+closeSource+
    '\nfunction tryFlush(){events.push("flush");return valid;}'+
@@ -482,7 +482,7 @@ test('Hub redesign retains real navigation actions, guide anchors and all settin
  const document={createElement:tag=>new Node(tag),createElementNS:(ns,tag)=>new Node(tag),createTextNode:text=>({textContent:text})};
  const events=[],dialog=new Node('dialog'),overlay=new Node('overlay'),heading=new Node('h2'),backButton=new Node('button');
  const run= new Function('document','events','dialog','overlay','heading','backButton',
- 'const decorateHub=()=>{},addPictureFilesSwitch=()=>{},quickSummary=()=>"",openQuickMode=()=>events.push("quick");let activeHub=null,hubChildOpen=false;const migratePreviousChatData=()=>{},shell=()=>({overlay,dialog,heading,backButton,close(){},setCollapsed(){}}),button=(label,parent,action)=>{const n=document.createElement("button");n.click=action;parent.append(n);return n;},hasNew=()=>true,applyNessTheme=()=>events.push("theme"),loadNessTheme=()=>null,activeNessThemeForEditor=()=>({}),openPromptCenter=()=>events.push("profiles"),openAllCodePrompts=()=>events.push("all"),openLastPrompt=()=>events.push("last"),openLibrary=()=>events.push("library"),getRuntime=()=>Promise.resolve({openSettings:()=>events.push("generation")}),openTextApiSettings=()=>events.push("text"),openNovelAISettings=()=>events.push("novelai"),launchQuickGuide=()=>events.push("guide");'+body+';openHub();');
+ 'const decorateHub=()=>{},afterPress=(node,draw)=>draw,addPictureFilesSwitch=()=>{},quickSummary=()=>"",openQuickMode=()=>events.push("quick");let activeHub=null,hubChildOpen=false;const migratePreviousChatData=()=>{},shell=()=>({overlay,dialog,heading,backButton,close(){},setCollapsed(){}}),button=(label,parent,action)=>{const n=document.createElement("button");n.click=action;parent.append(n);return n;},hasNew=()=>true,applyNessTheme=()=>events.push("theme"),loadNessTheme=()=>null,activeNessThemeForEditor=()=>({}),openPromptCenter=()=>events.push("profiles"),openAllCodePrompts=()=>events.push("all"),openLastPrompt=()=>events.push("last"),openLibrary=()=>events.push("library"),getRuntime=()=>Promise.resolve({openSettings:()=>events.push("generation")}),openTextApiSettings=()=>events.push("text"),openNovelAISettings=()=>events.push("novelai"),launchQuickGuide=()=>events.push("guide");'+body+';openHub();');
  run(document,events,dialog,overlay,heading,backButton);
  const walk=n=>[n,...(n.children||[]).flatMap(walk)],find=id=>walk(dialog).find(n=>n.dataset?.spiAction===id);
  assert.deepEqual(['prompts','styles','library','settings','all-prompts','last-prompt'].map(id=>!!find(id)),[true,true,true,true,true,true]);

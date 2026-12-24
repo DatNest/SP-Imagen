@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {defaultNovelAISettings,normalizeNovelAISettings,novelAIModelControls,novelAIModelFromControls,generateNovelAI,applyNovelAIMode,MEDIUM_MODEL,V5_FULL_MODEL} from '../novelai.js';
 import {normalizeNaisteraSettings} from '../naistera.js';
-import {normalizeStylePresets,presetFromSettings,resolveGenerationPreset,publicGenerationSettings,selectPresetRatio} from '../generation-presets.js';
+import {normalizeStylePresets,presetFromSettings,resolveGenerationPreset,publicGenerationSettings,selectPresetRatio,setModelForAllStyles} from '../generation-presets.js';
 import {readFileSync} from 'node:fs';
 
 const make=()=>normalizeStylePresets({imageProvider:'novelai',novelai:normalizeNovelAISettings({...defaultNovelAISettings(),apiKey:'TEST',negativePrompt:'old negative',model:MEDIUM_MODEL,styles:[{id:'one',name:'One',value:'watercolor'},{id:'two',name:'Two',value:'ink'}],activeStyleId:'one'}),naistera:normalizeNaisteraSettings({apiKey:'PROXY'})});
@@ -104,4 +104,24 @@ test('Quality and UC settings affect real payload but leave character descriptio
   await generateNovelAI({settings:request,prompt:'reading'});
   assert.equal(calls[1].parameters.negative_prompt,'');
  }finally{globalThis.fetch=original;}
+});
+test('One model for all styles changes only the model, and the drawing without a style follows',()=>{
+ const s=make();
+ s.novelai.styles[0].preset=presetFromSettings(s,'novelai',{model:V5_FULL_MODEL,negativePrompt:'no blur',cfgScale:5,steps:18});
+ s.novelai.styles.push({id:'three',name:'Three',value:'oil',preset:presetFromSettings(s,'naistera',{model:'novelai-v4.5',cfgScale:8})});
+ const before=structuredClone(s);
+ assert.equal(setModelForAllStyles(s,MEDIUM_MODEL),1);
+ const same=structuredClone(before);same.novelai.styles[0].preset.settings.model=MEDIUM_MODEL;
+ assert.deepEqual(s,same);
+ for(const id of ['one','two','three','']){s.novelai.activeStyleId=id;assert.equal(resolveGenerationPreset(s).settings.model,MEDIUM_MODEL,id);}
+ s.imageProvider='naistera';assert.equal(setModelForAllStyles(s,'novelai-v5-medium'),1);
+ for(const id of ['one','two','three','']){s.novelai.activeStyleId=id;assert.equal(resolveGenerationPreset(s).settings.model,'novelai-v5-medium',id);}
+ assert.equal(s.novelai.styles[0].preset.settings.model,MEDIUM_MODEL);assert.equal(s.novelai.styles[2].preset.settings.cfgScale,before.novelai.styles[2].preset.settings.cfgScale);
+ const kept=structuredClone(s);s.imageProvider='universal';assert.equal(setModelForAllStyles(s,'x'),0);assert.deepEqual({...s,imageProvider:'naistera'},kept);
+});
+test('Another artist chosen with the styles open starts the editor again, otherwise an edit saves a model nobody chose',()=>{
+ const source=readFileSync(new URL('../index.js',import.meta.url),'utf8'),body=source.slice(source.indexOf('function openNovelAISettings('),source.indexOf('function renderUniversalApiConnection('));
+ const change=body.slice(body.indexOf("provider.addEventListener('change'"),body.indexOf('const tabs='));
+ assert.ok(change.indexOf('state.imageProvider=provider.value')<change.indexOf("if(active==='styles'){active='';show('styles',true);}"));
+ assert.ok(change.includes("if(active==='styles'){active='';show('styles',true);}"));
 });

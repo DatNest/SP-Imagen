@@ -2,7 +2,7 @@
 // SillyTavern globals. What somebody wears in the chat is not touched, only the text of this picture.
 import { CLOSET_TYPES, englishPieces, outfitPicture, ownsOutfit, untranslated, wornText } from './wardrobe-closet.js';
 import { closetLooks, samePerson } from './image-references.js';
-import { frameSlots } from './frame-clothing.js';
+import { FRAMES, frameSlots, tagged } from './frame-clothing.js';
 import { normalizeCharacterName } from './character-identity.js';
 import { knownPerson, personPieces, scenePieces, splitPrompt } from './prompt-areas.js';
 
@@ -64,12 +64,14 @@ export function clothesFor({ closet, people = [], outfitId, prompt, map = {}, in
     let text = full;
     if (fit) {
         const text0 = drawn.text, characters = drawn.people.map((person, i) => {
-            const parts = personPieces(text0, person, knownPerson(map, person, drawn.people) || {}), view = parts.find(part => part.kind === 'view')?.preset;
-            return { appearance: view ? '[[NESS_VIS:person:' + view + ']]' : '', wardrobe: '', action: parts.filter(part => ['action', 'extra', 'whole'].includes(part.kind)).map(part => text0.slice(part.from, part.to)).join(', ') };
+            const saved = knownPerson(map, person, drawn.people) || {}, parts = personPieces(text0, person, saved), view = parts.find(part => part.kind === 'view')?.preset;
+            return { name: person.name, frame: saved.frame, appearance: view ? '[[NESS_VIS:person:' + view + ']]' : '', wardrobe: '', action: parts.filter(part => ['action', 'extra', 'whole'].includes(part.kind)).map(part => text0.slice(part.from, part.to)).join(', ') };
         });
         // What a balloon or a sign says is not about the camera: "a full body workout".
         const scene = scenePieces(text0, map).filter(piece => ['opening', 'scene'].includes(piece.kind)).map(piece => text0.slice(piece.from, piece.to)).join('; ');
-        const framed = words => frameSlots({ opening: map.opening || '', scene, characters: characters.map((item, i) => i === index ? { ...item, wardrobe: words } : item), single }).characters[index].wardrobe.trim();
+        // The choice of the player counts while the prompt still says it: the scene may have been rewritten by hand.
+        const chosen = single && Object.hasOwn(FRAMES, map.chosen || '') && tagged(scene, map.chosen) ? map.chosen : '';
+        const framed = words => frameSlots({ opening: map.opening || '', scene, chosen, frame: single ? map.frame : '', characters: characters.map((item, i) => i === index ? { ...item, wardrobe: words } : item), single }).characters[index].wardrobe.trim();
         text = framed(full);
         // Only shoes, and the picture ends at the waist: there is nothing to change.
         if (!text || !framed(pieces.map(piece => piece.text).join(', '))) throw Error('В этом кадре из наряда ничего не видно, поэтому одежда не изменена.');

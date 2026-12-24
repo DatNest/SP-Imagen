@@ -5,6 +5,17 @@ import { cleanPieceText, guessSlot } from './wardrobe-story.js';
 
 export const SILLY_KEY = 'silly_wardrobe';
 
+/** A number or the name of a file instead of a name: "20846", "IMG_2041.jpg", "image (3)". */
+export function nameless(name) {
+    const text = String(name ?? '').trim().replace(/\.(?:png|jpe?g|webp|gif|avif|heic)$/i, '');
+    return /^(?:img|dsc|dcim|image|photo|pic|picture|screenshot|фото|снимок|изображение)?[\s\d_.()#-]*$/i.test(text) || /^(?=.*\d)[\da-f-]{12,}$/i.test(text);
+}
+/** A name made of the clothes themselves, when nobody has given one. */
+export function nameOfPieces(pieces) {
+    const main = pieces.filter(piece => piece.slot !== 'acc'), words = (main.length ? main : pieces).slice(0, 2).map(piece => String(piece.label || piece.text || '').trim()).filter(Boolean).join(', ');
+    return words && words[0].toLocaleUpperCase() + words.slice(1);
+}
+
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const list = value => Array.isArray(value) ? value : [];
 const line = (value, max = Infinity) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);

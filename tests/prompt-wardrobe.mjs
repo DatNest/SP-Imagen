@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { clothesFor, matches, outfitChoices } from '../prompt-wardrobe.js';
 import { planReferences, swapLooks } from '../image-references.js';
-import { knownPerson, personPieces, replacePiece, splitPrompt } from '../prompt-areas.js';
+import { knownPerson, personPieces, replacePiece, sceneRequest, splitPrompt } from '../prompt-areas.js';
 
 const piece = (id, slot, text, label = text) => ({ id, slot, text, label });
 const outfit = (id, name, owner, pieces, extra = {}) => ({ id, name, owner, ownerName: '', type: 'other', photo: '/user/images/' + id + '.jpg', tryOns: {}, cover: 'photo', partial: false, pieces, ...extra });
@@ -119,10 +119,33 @@ test('Clothes typed by hand: the photo tells only about what is still named', ()
     assert.deepEqual(now('white shirt', { look: swapped, was: 'white shirt, navy trousers' }).map(look => [look.outfit, look.off]), [['o3', ['e']]]);
 });
 
+test('On a page the outfit is fitted to the panels the director has named', () => {
+    const page = '1girl, comic, 2 panels; Panel 1: Mira at the window; Panel 2: Mira laughs | girl, Mira, red hair; red coat; Panel 1: standing; Panel 2: laughing', people = frame => ({ opening: 'comic, 2 panels', people: [{ name: 'Mira', view: 'red hair', wear: 'red coat', ...(frame ? { frame } : {}) }] });
+    const on = (frame, single = false) => dress({ prompt: page, map: people(frame), outfitId: 'o1', fit: true, single }).text;
+    assert.doesNotMatch(on({ 1: 'portrait', 2: 'upper body' }), /boots/); assert.match(on({ 1: 'portrait', 2: 'full body' }), /boots/);
+    assert.match(on({ 1: 'portrait' }), /boots/, 'one panel is not named: nothing is decided'); assert.match(on(), /boots/);
+});
+
+test('A new composition keeps the framing the player has chosen and forgets the framings of the former scene', () => {
+    const ask = map => sceneRequest('1girl, room, upper body | girl, Mira, red coat', { mood: 'Calm', map })[1].content;
+    assert.match(ask({ chosen: 'upper body' }), /FRAMING CHOSEN BY THE PLAYER\nupper body: from the waist up/); assert.doesNotMatch(ask({ chosen: '' }), /FRAMING CHOSEN/); assert.doesNotMatch(ask({}), /FRAMING CHOSEN/);
+    const view = readFileSync(new URL('../prompt-areas-view.js', import.meta.url), 'utf8'), runtime = readFileSync(new URL('../runtime.js', import.meta.url), 'utf8');
+    assert.match(view, /map\.mood = mood; delete map\.frame; for \(const person of map\.people \|\| \[\]\) delete person\.frame;/);
+    assert.match(runtime, /chosen:chosenFrame,frame:parsedTransport\.slots\?\.frame\|\|'',/); assert.match(runtime, /frame:actor\.frame\|\|''/);
+});
+
 test('The words of a balloon say nothing about the framing of a replaced outfit', () => {
-    const on = words => dress({ prompt: '1girl, comic, 2 panels; Panel 1: Mira at the window; Speech bubble 1: In panel 1, round balloon, tail to Mira, saying ' + JSON.stringify(words) + '; Panel 2: Mira laughs | girl, Mira, red hair; red coat; Panel 1: standing; Panel 2: laughing\n\nText: ' + words,
-        map: { opening: 'comic, 2 panels', people: [{ name: 'Mira', preset: 'upper_front', view: 'red hair', wear: 'red coat' }] }, outfitId: 'o1', fit: true, single: false }).text;
+    const page = words => '1girl, comic, 2 panels; Panel 1: Mira at the window; Speech bubble 1: In panel 1, round balloon, tail to Mira, saying ' + JSON.stringify(words) + '; Panel 2: Mira laughs | girl, Mira, red hair; red coat; Panel 1: standing; Panel 2: laughing\n\nText: ' + words;
+    const on = words => dress({ prompt: page(words), map: { opening: 'comic, 2 panels', people: [{ name: 'Mira', view: 'red hair', wear: 'red coat', frame: { 1: 'portrait', 2: 'upper body' } }] }, outfitId: 'o1', fit: true, single: false }).text;
     assert.doesNotMatch(on('It snows!'), /boots/); assert.equal(on('A full body workout; wide shot.'), on('It snows!'));
+});
+
+test('A replaced outfit follows the framing of the player and of the director, like the composed picture', () => {
+    const base = scene => '1girl, single illustration' + scene + ' | girl, Mira, brown hair, long legs; red coat; smiling', on = (scene, extra) => dress({ prompt: base(scene), map: { opening: 'single illustration' + scene, people: [{ name: 'Mira', preset: 'full_front', view: 'brown hair, long legs', wear: 'red coat', ...extra.person }], ...extra.map }, outfitId: 'o1', fit: true }).text;
+    assert.match(on(', portrait', { map: {} }), /boots/, 'the marker of the whole figure is wider'); assert.doesNotMatch(on(', portrait', { map: { chosen: 'portrait' } }), /boots/);
+    assert.match(on(', whole figure in the snow', { map: { chosen: 'portrait' } }), /boots/, 'the scene was rewritten by hand: the former choice is not in it');
+    const plain = extra => dress({ prompt: base(', calm room'), map: { opening: 'single illustration, calm room', people: [{ name: 'Mira', view: 'brown hair, long legs', wear: 'red coat' }], ...extra }, outfitId: 'o1', fit: true }).text;
+    assert.match(plain({}), /boots/); assert.doesNotMatch(plain({ frame: 'upper body' }), /boots/);
 });
 
 test('Clothes cut by the framing and then written anew by hand do not send the photo of the former outfit', () => {

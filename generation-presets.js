@@ -23,6 +23,22 @@ export function normalizeStylePresets(state){
  });
  return state;
 }
+/**
+ * One model for every style of the current connection, and for drawing without a style. Everything else in the styles stays.
+ * Returns how many styles changed.
+ */
+export function setModelForAllStyles(state,model){
+ const provider=providerOf(state.imageProvider);
+ if(provider==='universal'||!model)return 0;
+ let changed=0;
+ state[provider]={...state[provider],model};
+ state.novelai.styles=state.novelai.styles.map(style=>{
+  if(!style.preset||providerOf(style.preset.provider)!==provider||style.preset.settings?.model===model)return style;
+  changed++;
+  return {...style,preset:{...style.preset,settings:{...style.preset.settings,model}}};
+ });
+ return changed;
+}
 export function resolveGenerationPreset(state,config,{reuseSnapshot=false,useActiveStyle=false}={}){
  const snapshot=reuseSnapshot&&!useActiveStyle?config?.spImagenDirect:null;
  const style=activeGenerationStyle(state);
@@ -42,6 +58,8 @@ export function resolveGenerationPreset(state,config,{reuseSnapshot=false,useAct
  const settings=provider==='naistera'?normalizeNaisteraSettings(merged):provider==='universal'?normalizeUniversalApiSettings({...state?.universalApi,...override}):normalizeNovelAISettings(merged);
  return {provider,settings,snapshot};
 }
+/** The framing by name, a switch of the director window. `page`: comics and stories have one more switch. */
+export const namesFrame=(state,page=false)=>state?.frameByDirector!==false&&(!page||state?.frameOnPages!==false);
 // Every NAISTERA model is NovelAI too. Other services keep the clothes as the director wrote them.
 export const fitsClothesToFrame=state=>providerOf(state?.imageProvider)!=='universal'&&state?.novelai?.fitClothes!==false;
 export function publicGenerationSettings(provider,settings){

@@ -86,8 +86,11 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
     const bar = el('div', 'bar', '', root), tabs = el('div', 'tabs', '', bar), note = el('p', 'note', '', root), list = el('div', '', '', root);
     tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Как показывать промпт'); note.setAttribute('role', 'status');
     const byParts = button('По частям', tabs, () => show(true)), whole = button('Весь текст', tabs, () => show(false));
+    /** The framings were named for the scene as the director wrote it. One picture with another scene is judged by its words; the panels of a page are read anyway. */
+    const forgetFrames = () => { if (scenePieces(field.value, map).some(piece => piece.panel)) return; delete map.frame; for (const person of map.people || []) delete person.frame; };
+    const sceneWords = text => scenePieces(text, map).filter(piece => ['opening', 'scene'].includes(piece.kind)).map(piece => text.slice(piece.from, piece.to)).join('; ');
     // What was typed in the whole text is one step of its own: going back never loses it silently.
-    const keepTyped = () => { if (typed !== null && field.value !== typed) history.push({ text: typed, map: copyMap(), gone: [...gone] }); typed = parts ? null : field.value; };
+    const keepTyped = () => { if (typed !== null && field.value !== typed) { history.push({ text: typed, map: copyMap(), gone: [...gone] }); if (sceneWords(typed) !== sceneWords(field.value)) forgetFrames(); } typed = parts ? null : field.value; };
     const undo = button('↶ Вернуть', bar, () => { if (request || isLocked()) return; commit(); keepTyped(); const last = history.pop(); if (last) { restoreMap(last.map); gone = last.gone; open = ''; write(last.text, false); if (typed !== null) typed = field.value; } }, 'undo');
     const history = [], library = new Map();
     let wished = () => false, gone = [], open = '', tools = null, request = null, closed = false, parts = true, focusOn = '', typed = null, editing = null, picked = '', requestName = '';
@@ -124,6 +127,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
         if (saved && piece.kind === 'wear' && !next) saved.look = null; // no clothes in the text, no photo of them either
         if (saved) Object.assign(saved, extra);
         if (piece.kind === 'opening') map.opening = next.replace(/^(?:\d+\s*(?:girl|boy|cat|dog|other)s?\s*[,;]\s*)+/iu, '');
+        if (['opening', 'scene'].includes(piece.kind)) forgetFrames();
         if (piece.kind === 'borders') map.borders = next.replace(/^panel borders:\s*/iu, '');
         write(['bubble', 'lettering'].includes(piece.kind) ? replacePrinted(before, piece, next) : replacePiece(before, piece.from, piece.to, next), false);
         return { from: piece.from, shift: field.value.length - before.length };
@@ -274,7 +278,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
                     const next = await tools.rewriteScene(kind, before, { mood, wish: wish.value.trim(), map }, own.signal);
                     if (closed || own.signal.aborted) return;
                     if (field.value !== before || isLocked()) throw Error('Пока шёл запрос, промпт изменился. Новая сцена не вставлена.');
-                    setBusy(false); remember(); open = ''; map.opening = ''; map.mood = mood;
+                    setBusy(false); remember(); open = ''; map.opening = ''; map.mood = mood; delete map.frame; for (const person of map.people || []) delete person.frame; // named for the former scene
                     request = null; focusOn = 'scene'; write(next, false);
                     note.textContent = 'Сцена переписана. Прежнюю вернёт кнопка «Вернуть».';
                 } catch (error) {
@@ -376,7 +380,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
         /** Before the text is used: the typed words are taken in. Returns why the text is not ready yet, or ''. */
         settle() {
             const chosen = parts && picked;
-            commit();
+            commit(); if (!parts) keepTyped();
             if (request) return requestName;
             if (parts && picked) return 'Наряд «' + picked + '» выбран, но одежда в промпте прежняя. Нажми «Заменить» или «Отмена» под нарядами.';
             if (chosen) return 'Наряд «' + chosen + '» не поставлен: в промпт попал текст, набранный вручную. Проверь одежду и отправь ещё раз.';

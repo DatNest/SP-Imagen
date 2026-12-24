@@ -90,7 +90,7 @@ test('Photos of the open draft outlive an icon save', () => {
     assert.deepEqual(forgottenPhotos([raw], ['{}']), [one]);
     assert.deepEqual(forgottenPhotos([raw], ['{}', raw]), []);
     const source = readFileSync(new URL('../library-runtime.js', import.meta.url), 'utf8');
-    assert.equal(source.split('openDraft:keepDraftPhotos()').length, 3);
+    assert.equal(source.split('openDraft:keepDraftPhotos()').length, 4);
     assert.match(source, /finally\{saving=false;if\(done\)dropUnsavedPhotos\(\);/);
 });
 test('Sentences of the head view are divided for Scrapbook as well', () => {

@@ -23,7 +23,7 @@ export const NSFW_PRESETS=NSFW_AREAS;
 const copy=x=>JSON.parse(JSON.stringify(x));
 const norm=s=>String(s||'').normalize('NFKC').replace(/[\u200B\u200C\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g,'').trim().replace(/\s+/g,' ').toLowerCase();
 // Prompt identity ignores invisible formatting and trailing tag separators, but keeps the original text untouched.
-const promptTagKey=s=>String(s||'').normalize('NFKC').replace(/[\u200B\u200C\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g,'').replace(/[,;\s]+$/u,'').replace(/\s+/gu,' ').trim().toLowerCase();
+const promptTagKey=s=>String(s||'').normalize('NFKC').replace(/[\u200B\u200C\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g,'').replace(/[,;\s]+$/u,'').replace(/[_\s]+/gu,' ').trim().toLowerCase();
 const promptPhraseKey=s=>String(s||'').normalize('NFKC').replace(/[\u200B\u200C\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const promptPhrasePresent=(source,phrase)=>{
  const whole=promptPhraseKey(source),part=promptPhraseKey(phrase);
@@ -300,7 +300,7 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
  const figure=createAppearanceFigure(ui,helpLayout,()=>setHintPinned(false));
  function activeRibbon(){return controls.querySelector('.ness-tagboard-ribbon');}
  function scrollPositions(){
-  const nodes=[frame.closest?.('#sp-imagen-review-panel'),frame.closest?.('.ness-library-editorpane'),frame.closest?.('.ness-tab-viewport'),frame.closest?.('.ness-tab-content'),activeRibbon(),content.querySelector('.ness-unified-tagflow'),content.querySelector('.ness-tagboard-chosen-list')].filter(Boolean);
+  const nodes=[frame.closest?.('#sp-imagen-review-panel'),frame.closest?.('.ness-library-editorpane'),frame.closest?.('.ness-tab-viewport'),frame.closest?.('.ness-editor-pages'),frame.closest?.('.ness-tab-content'),activeRibbon(),content.querySelector('.ness-unified-tagflow'),content.querySelector('.ness-tagboard-chosen-list')].filter(Boolean);
   const positions=nodes.map(node=>[node,node.scrollTop||0,node.scrollLeft||0]);
   return ()=>{for(const [node,top,left] of positions){node.scrollTop=top;node.scrollLeft=left;}};
  }
@@ -1140,7 +1140,7 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
   if(transferTagId)closeTransfer();
   // Structural changes rebuild the board; preserve every parent viewport
   // and the scroll of all replaced ribbons, even when switching modes.
-  const ancestors=[frame.closest?.('.ness-library-editorpane'),frame.closest?.('.ness-tab-viewport'),frame.closest?.('.ness-tab-content'),frame.closest?.('#sp-imagen-review-panel')].filter(Boolean);
+  const ancestors=[frame.closest?.('.ness-library-editorpane'),frame.closest?.('.ness-tab-viewport'),frame.closest?.('.ness-editor-pages'),frame.closest?.('.ness-tab-content'),frame.closest?.('#sp-imagen-review-panel')].filter(Boolean);
   const positions=ancestors.map(node=>[node,node.scrollTop,node.scrollLeft]);
   const restore=()=>{for(const [node,top,left] of positions){node.scrollTop=top;node.scrollLeft=left;}};
   rememberViewport();
