@@ -1195,7 +1195,7 @@ function createReviewView({kind,manualMode,postCount}){
  const context=card(main,'Сцена','context','01');
  el('p',manualMode?'Своё описание':String(postCount)+' RP-пост(а) · '+(base==='story_page'?'история':'один момент'),context,'ness-scene-meta');
  const sceneEl=area('');sceneEl.setAttribute('data-scene','');sceneEl.setAttribute('aria-label','Описание сцены');context.append(sceneEl);
- const momentEl=ui.input('');momentEl.setAttribute('data-moment-wishes','');momentEl.setAttribute('aria-label','Пожелание к моменту');momentEl.placeholder='Например: момент, когда они взялись за руки';ui.field(context,'Пожелание к моменту',momentEl);
+ const momentEl=area('');momentEl.rows=2;if(!globalThis.CSS?.supports?.('field-sizing','content')){momentEl.oninput=()=>{momentEl.style.height='auto';if(momentEl.scrollHeight)momentEl.style.height=momentEl.scrollHeight+4+'px';};requestAnimationFrame(()=>momentEl.oninput());}momentEl.setAttribute('data-moment-wishes','');momentEl.setAttribute('aria-label','Пожелание к моменту');momentEl.placeholder='Например: момент, когда они взялись за руки';ui.field(context,'Пожелание к моменту',momentEl);
  const wardrobe=card(main,'Одежда и тело','wardrobe','02');
  const wardrobeInfo=note(wardrobe,'');wardrobeInfo.setAttribute('data-wardrobe-info','');
  const wardrobeSlot=el('div',undefined,wardrobe,'ness-wardrobe-review');
@@ -2148,7 +2148,7 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
   // The original catalogue stays available even if automatic selection fails.
   if(!manualMode&&Object.keys(compositionCatalog).length){
     const compositionSelect=document.createElement('select');compositionSelect.className='ness-input';
-    const empty=document.createElement('option');empty.value='';empty.textContent=oneRequest?'✦ Режиссёр подберёт сам, тем же запросом':'Композиция: выбери категорию из исходной библиотеки';compositionSelect.appendChild(empty);
+    const empty=document.createElement('option');empty.value='';empty.textContent=oneRequest?'✦ Режиссёр подберёт сам':'Выбери категорию';compositionSelect.appendChild(empty);
     for(const mood of Object.keys(compositionCatalog)){const option=document.createElement('option');option.value=mood;option.textContent=mood;compositionSelect.appendChild(option);}
     compositionSelect.value=compositionMood;
     ui.field(view.compControls,'Категория композиции',compositionSelect);

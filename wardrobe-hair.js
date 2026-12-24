@@ -10,7 +10,7 @@ const lone = (text, hit) => {
     if (!/^(?:bob|pixie)$/i.test(hit[0])) return true;
     const before = text.slice(0, hit.index), after = text.slice(hit.index + hit[0].length);
     if (hit[0] !== hit[0].toLowerCase() || !/^\s*(?:$|[,.;)}\]:]|(?:with|and|in|that|which)\b)/i.test(after)) return false;
-    return word(LENGTH, 'i').test(before) || word(TEXTURE, 'i').test(before) || COLOUR.test(before) || /\b(?:an?|in|blunt|angled|inverted|french|jaw-length)\s+$/i.test(before) || hit[0] === 'bob' && !before.trim() && !after.trim();
+    return word(LENGTH, 'i').test(before) || word(TEXTURE, 'i').test(before) || COLOUR.test(before) || /\b(?:an?|in|blunt|angled|inverted|french|jaw-length)\s+$/i.test(before) || /\b(?:cut|styled|worn|trimmed|chopped)\s+(?:short\s+)?(?:in|into|to)\s+an?\s+(?:[\w-]+\s+){0,2}$/i.test(before) || hit[0] === 'bob' && !before.trim() && !after.trim();
 };
 /** A hairstyle in the text: works like a usual regular expression, but knows the lone words. */
 const STYLED = {
@@ -31,6 +31,26 @@ const NO_LENGTH = /\b(?:buns?|top[ -]?knots?|chignons?|up-?dos?|french twist|cro
 const LONGWAY = /\b(?:down to|reach\w*|to (?:her|his|their|the) (?:\w+ )?(?:waist|shoulders?|hips?|back|knees?|chest|neck|chin|elbows?|ankles?)|past|below)\b/i;
 /** What is told about the styling after the word "hair". */
 const WORN = /^\s*(?:(?:is|are|was|were|always|usually|often|that|which|it|loosely|neatly|messily|half)\s+)*(?:down|up|tied|untied|pulled|gathered|worn|styled|swept|slicked|braided|plaited|done|put|pinned|combed|brushed|let|left|loose|over|parted|falling|flowing|cascading|fall|falls|flows|cascades|curled)\b/i;
+/** "…, which she usually wears up in": the words that lead to a hairstyle and say nothing without it. */
+const LINK = '(?:(?:that|which|who|it|she|he|they|is|are|was|were|being|been|always|usually|often|sometimes|occasionally|typically|mostly|normally|generally|frequently|commonly|rarely|currently|now|also|almost|simply|just|casually|carefully|loosely|neatly|messily|tightly|softly|elegantly|half|then|(?:likes?|prefers?|loves?)\\s+to(?:\\s+have(?:\\s+(?:it|them))?)?)\\s+)*';
+const WEARS = 'wears?|wearing|sports?|sporting', KEEPS = 'keeps?|keeping|lets|ties?|tying|puts|pulls|gathers|styles|braids|pins';
+const DOES = WEARS + '|' + KEEPS + '|worn|kept|tied|pulled|gathered|styled|swept|slicked|braided|plaited|done|put|pinned|combed|brushed|twisted|coiled|wound|woven|arranged|fixed|held|bound|drawn|rolled|set|cut';
+const ASIDE = '(?:(?:it|them|up|down|back|away|off|out|together|high|low|loosely|neatly|messily|tightly|at|on|of|from|to|with|the|an?|her|his|their|(?:' + COLOUR.source + '|silk|satin|velvet|leather)(?=\\s+(?:[\\w-]+\\s+)?(?:ribbons?|clips?|pins?|hairpins?|bands?|scarf|bow|elastic|scrunchie)\\b)|top|back|side|nape|neck|head|face|ribbons?|clips?|pins?|hairpins?|bands?|scarf|bow|elastic|scrunchie)\\s+)*';
+const LEADS = new RegExp('(^|[^\\w-])(' + LINK + ')(' + DOES + ')\\s+' + ASIDE + '((?:in|into|as)\\s+(?:(?!(?:and|or|with|in|into)\\s)[\\w-]+\\s+){0,5}|(?:(?:an?|the|her|his|their|two|twin|some)\\s+)?(?:(?:' + LENGTH + '|' + TEXTURE + '|' + OF_STYLE + '|' + 'dark|light|' + COLOUR.source + ')\\s+)*)$', 'i');
+const FIRST = new RegExp('^\\s*' + LINK, 'i'), WAVY = /\b(?:wavy|curly|straight|frizzy|tousled|unkempt|dishevel+ed|windswept)\b/i;
+/** "Sometimes in twin braids", "a girl in braids": no verb at all. */
+const BARELY = new RegExp('(^|\\s)(' + LINK + ')(?:in|into)\\s+((?:(?!(?:and|or|with|in|into)\\s)[\\w-]+\\s+){0,4})$', 'i');
+/** "That is always kept", "which she usually": a part that has lost the hairstyle it was about. */
+const DANGLING = new RegExp('^\\s*(?:(?:and|with)\\s+)?' + LINK + '(?:(?:' + DOES + ')\\s+)?(?:(?:it|them|her|his|their|up|down|back|loose|at|in|the)\\s+)*$', 'i');
+/** "… that she keeps", "she wears it up": the end of a phrase whose hairstyle has just gone. */
+const ONLY_WEARS = new RegExp('(^|\\s)' + LINK + '(?:' + WEARS + '|' + KEEPS + ')(?:\\s+(?:it|them|her|his|their|up|down|back|loose))*\\s*$', 'i');
+/** "Tied back in a small knot": a knot is a hairstyle only after such words. */
+const KNOT = /^\s*(?:in|into)\s+(?:(?!(?:and|or|with)\s)[\w-]+\s+){0,5}?(?:knots?|puffs?|coils?|loops?|crown|queue|rolls?|twists?|spikes?|tails?)\b/i;
+/** What the hair is tied with, besides ribbons. */
+const CORD = /^\s*(?:(?:with|by|in)\s+)?(?:(?:an?|the|her|his)\s+)?(?:[\w-]+\s+){0,2}(?:cords?|strings?|threads?|strips?|laces?|leather ties?|hair ties?)\s*$/i;
+/** The braid "resting on her shoulder", "for work", "that frames her face" goes with everything that is told about it. */
+const LIES = /^\s*(?:for|at|during|on|when|while|that|which|resting|draped|hanging|lying|thrown|tossed|slung|running|trailing|laid|tumbling|spilling|swinging)\b/i;
+
 /** Whole words. The mark before the word is caught as $1: older iPhones cannot look behind. */
 const word = (list, flags = 'gi') => new RegExp('(^|[^\\w-])(?:' + list + ')(?![\\w-])', flags);
 
@@ -53,47 +73,108 @@ const tidy = text => text.replace(/\s+/g, ' ').trim();
 const parts = text => text.split(/(?=\s(?:and|with|in|that|which|,)\s)/i);
 const EMPTY = /^(?:(?:she|he|they|it|the|a|an|her|his|their|its|has|have|having|with|and|is|are|character|woman|man|girl|boy|person)\s*)*$/i;
 
-/** One phrase of the card. The same text: nothing to change, '': the phrase goes. */
-function restylePhrase(text, needs) {
+/** { lead, tail, said }: who, the words beside the hairstyle, and the phrase up to its verb when the verb can hold other things. */
+function leading(before) {
+    const hit = LEADS.exec(before);
+    const cut = hit ? { lead: before.slice(0, hit.index) + hit[1], tail: hit[4], said: new RegExp('^(?:' + WEARS + ')$', 'i').test(hit[3]) ? before.slice(0, hit.index) + hit[1] + hit[2] + hit[3] : '' }
+        : (match => match && { lead: before.slice(0, match.index) + match[1], tail: match[3], said: '' })(BARELY.exec(before));
+    if (!cut) return null;
+    // "Pulled up and tied in a bun", "a woman whose": what led to the same hairstyle before.
+    const more = /\s+and\s+$/i.test(cut.lead) ? leading(cut.lead.replace(/\s+and\s+$/i, ' ')) : null;
+    // A ribbon has a colour of its own, the hair is named after the last article.
+    const tail = cut.tail.replace(/^(?:in|into|as)\s+/i, '').replace(/^(?:an?|the|her|his|their|two|twin|some)\s+/i, '');
+    return { ...cut, tail, lead: more ? more.lead : cut.lead };
+}
+
+/** Nothing but the way the hair is worn. "Pulled back shoulders" and "down to her waist" are something else. */
+function onlyWorn(part, needs) {
+    const text = part.replace(/^\s*(?:and|with|,)\s+/i, '').replace(FIRST, '').replace(/^(?:lets?|keeps?|wears?)\s+(?:it\s+)?/i, '');
+    if (/[\p{L}\p{N}]/u.test(talkless(text).replace(/\b(?:low|high|loose|over|on|one|both|left|right|off|away|from|together|at|for|most|times?|days?|nights?|home|work|school|lets?|face|head|nape|sides?|top)\b/gi, ' '))) return false;
+    if (LONGWAY.test(text)) return needs.length;
+    return WORN.test(text) && (!/\b(?:shoulders?|hips?|knees?|chest|chin|neck|elbows?|ankles?|waist|face|head|nape|sides?|top)\b/i.test(text) || /\b(?:over|on|at|from|of|to)\b/i.test(text));
+}
+/** "Long hair, worn loose": the second phrase is about the same hair. What else is told in it stays. */
+function restyleMore(text, needs) {
+    const all = parts(text);
+    if (onlyWorn(all[0], needs)) {
+        let from = 1; // the ribbon goes with the way it was tied
+        while (from < all.length && (onlyWorn(all[from], needs) || KNOT.test(all[from]) || CORD.test(all[from]) || !hairOnly(all[from].replace(/^\s*(?:and|with|in|that|which|,)\s+/i, '')))) from++;
+        if (from < all.length && /^\s*(?:in|into)\s/i.test(all[from])) return text; // "swept up in thought"
+        return tidy(all.slice(from).join('').replace(/^\s*(?:and|with|,)\s+/i, ''));
+    }
+    // "Brown hair, long and wavy": no other thing is wavy here.
+    if (!WAVY.test(text) || /[\p{L}\p{N}]/u.test(talkless(text.replace(FIRST, '')))) return text;
+    const left = text.replace(FIRST, '').replace(word(TEXTURE), '$1 ').replace(needs.length ? word(LENGTH) : /$^/, '$1 ');
+    return tidy(left.replace(word('and|but|also|with|very|slightly|rather|quite|naturally'), '$1 '));
+}
+
+/** One phrase of the card. The same text: nothing to change, '': the phrase goes. `follows`: the phrase before it, in the same sentence, is about the hair. */
+function restylePhrase(text, needs, follows = false) {
     if (ELSEWHERE.test(text)) return text;
     // The word "hair" only points at something else here: the colour of the eyes, a lock between them.
     if (/\b(?:colou?r|shade|tone) of (?:his|her|their|its|the)\s+(?:\w+\s+)?hair\b|\bhair\s+(?:between|colou?r)\b/i.test(text)) return text;
     const hair = HAIR.exec(text), styled = STYLED.exec(text), noun = hair && (!styled || hair.index <= styled.index) ? hair : styled;
     const beard = BEARD.exec(text);
     if (beard && (!noun || beard.index < noun.index)) return text;
-    if (!noun) return needs.bangs && BANGS.test(text) ? '' : text;
+    if (!noun) {
+        if (needs.bangs && BANGS.test(text)) return '';
+        return follows && !needs.onlyBangs ? restyleMore(text, needs) : text;
+    }
     if (needs.onlyBangs) return BANGS.test(text) ? tidy(parts(text).filter((part, index) => !index || !BANGS.test(part)).join('')) : text;
     const before = text.slice(0, noun.index), after = text.slice(noun.index + noun[0].length).replace(/^\s+hair\b/i, '');
-    const joint = [...before.matchAll(/\b(?:with|has|have|having|and|her|his|their|of)\s+/gi)].at(-1), from = joint ? joint.index + joint[0].length : 0;
-    const lead = before.slice(0, from).replace(/\b(?:waves|curls|strands|a mane)\s+of\s+$/i, '');
-    let own = before.slice(from).replace(word(TEXTURE), '$1 ').replace(word('an?|hair'), '$1 ');
+    const worn = noun === styled ? leading(before) : null;
+    // "Which she lets fall loose at home and puts up in a bun": the words before "and" are about the hair, too.
+    if (worn && /\sand\s+$/i.test(worn.lead) && follows && onlyWorn(worn.lead.replace(/\s+and\s+$/i, ''), needs)) worn.lead = '';
+    const joint = worn ? null : [...before.matchAll(/\b(?:with|has|have|having|and|her|his|their|of)\s+/gi)].at(-1), from = joint ? joint.index + joint[0].length : 0;
+    const lead = worn ? worn.lead : before.slice(0, from).replace(/\b(?:waves|curls|strands|a mane)\s+of\s+$/i, '');
+    let own = (worn ? worn.tail : before.slice(from)).replace(word(TEXTURE), '$1 ').replace(word('an?|hair'), '$1 ');
     if (needs.length) own = own.replace(word(LENGTH), '$1 ');
     if (noun === styled) own = own.replace(word(OF_STYLE), '$1 ');
+    // "Cut in a sharp brown bob": the bob was sharp, the hair is brown.
+    if (worn) own = own.split(/\s+/).filter(one => COLOUR.test(one) || /^(?:dark|light|deep|pale|bright|warm|cool|dirty)$/i.test(one) || !needs.length && word(LENGTH, 'i').test(one)).join(' ');
     own = tidy(own.replace(/\s+(?:and|,)\s*$/i, ' ').replace(/^\s*(?:and|,)\s+/i, ''));
     // The rest is read by parts: "with bangs and tied in a ponytail and green eyes".
-    let styling = false; // the ribbon of the old ponytail goes together with it
-    const kept = parts(after).filter(part => {
+    let styling = noun === styled; // the ribbon of the old ponytail goes together with it
+    const all = parts(after), stays = all.map((part, index) => {
+        if (!index && noun === styled && LIES.test(part)) return false;
+        if ((!index || styling) && KNOT.test(part)) return styling = true, false;
+        if (styling && CORD.test(part)) return false;
         if (!part.trim()) return false;
-        const things = !hairOnly(part.replace(/^\s*(?:and|with|in|that|which|,)\s+/i, '')), gone = STYLED.test(part) || WORN.test(part);
+        const things = !hairOnly(part.replace(/^\s*(?:and|with|in|that|which|,)\s+/i, ''));
+        // "And tied back" is about the hair, "and worn leather jacket" is not.
+        const other = /^\s*and\s/i.test(part) && !STYLED.test(part) && !LONGWAY.test(part) && !onlyWorn(part, needs), gone = STYLED.test(part) || !other && WORN.test(part.replace(/^\s*and\s+/i, ' '));
         if (styling && things) return false;
         styling = gone;
         const bare = part.replace(/^\s*(?:and|with|in|that|which|,)\s+/i, '');
         if (BANGS.test(part)) return !needs.bangs;
         if (LONGWAY.test(part) && !STYLED.test(part)) return !needs.length && !needs.colour && Boolean(own);
-        return !STYLED.test(part) && !WORN.test(bare) && !WORN.test(part);
-    }).join('');
+        return other || !STYLED.test(part) && !WORN.test(bare) && !WORN.test(part);
+    });
+    // Words that led to a part which has gone have no sense any more. "And bound in rope" still has it.
+    for (let i = all.length - 1; i >= 0; i--) if (stays[i] && !stays[i + 1] && DANGLING.test(all[i] + ' ')) stays[i] = false;
+    for (let i = 0; i + 1 < all.length; i++) if (!stays[i] && stays[i + 1] && /^\s*and\s/i.test(all[i]) && /^\s*in(?:to)?\s/i.test(all[i + 1]) && !STYLED.test(all[i])) stays[i] = true;
+    const kept = all.filter((part, index) => stays[index]).join('');
     const body = needs.colour ? '' : own ? own + ' hair' : '';
     // "Hair with bangs": nothing is known about the hair itself, its details still are.
     const rest = body ? body + kept : kept.replace(/^\s*(?:and|with|in|that|which|,)\s+/i, '');
+    if (worn && worn.lead.trim()) {
+        const more = kept.replace(/^\s*(?:and|with|,)\s+/i, '').trim();
+        if (!body && more && worn.said) return tidy(worn.said + ' ' + more);
+        const out = tidy([worn.lead, body || more].filter(part => part.trim()).join(' with ') + (body ? kept : ''));
+        return EMPTY.test(out) ? '' : body || more ? out : out.replace(/\s+and$/i, '');
+    }
+    if (worn && worn.said && !body && rest.trim()) return tidy(worn.said + ' ' + rest);
     // "His" stood before the hair. The next words may be about somebody or something else.
     const start = !body && /^(?:his|her|their|its|he|she|they|a|an|the)\b/i.test(rest) ? lead.replace(/\b(?:his|her|their|its)\s+$/i, '') : lead;
-    const out = tidy(rest ? start + rest : lead.replace(/\s*\b(?:with|has|have|having|and|her|his|their|of)\s+$/i, ''));
+    const out = tidy(rest ? start + rest : lead.replace(/\s*\b(?:with|has|have|having|and|her|his|their|of)\s+$/i, '').replace(ONLY_WEARS, ''));
     return EMPTY.test(out) ? '' : out;
 }
 
 const SAID = new RegExp('(?:^|[^\\w-])(?:hair|locks|tresses)\\b(?:\\s*:|\\s+(?:is|are|was|were)\\b|(?=\\s+' + COLOUR.source + '))', 'gi');
 /** What may be said about hair and about nothing else in the same sentence. */
 const TALK = [word(LENGTH), word(TEXTURE), word('and|but|also|very|slightly|rather|quite|naturally|always|usually|often|with|a|an|in|it|to|dark|light|deep|pale|bright|warm|cool|dirty|jet|colou?red|colou?r|tone|streaks?|highlights?|hint|of|down|up|back|tied|worn|kept|cut|styled|pulled|gathered|braided|plaited|loosely|neatly|messily|half|her|his|their|the|reach\\w*|fall\\w*|flow\\w*|cascad\\w*|past|below|waist|shoulders?|hips?|knees?|chest|chin|neck|elbows?|ankles?')];
+/** What is left of a phrase without the words about hair. Empty: it is about nothing else. */
+const talkless = text => TALK.reduce((words, rule) => words.replace(rule, '$1 ').replace(rule, '$1 '), text.replace(STYLES, ' ').replace(new RegExp(COLOUR.source, 'gi'), ' '));
 /**
  * "Her hair is long, black and slightly wavy": the words after the noun. [{ start, end, text }] and the places that are read.
  * Only the words about length and styling go, each by itself. All of them went: the whole saying goes.
@@ -115,8 +196,7 @@ function sayings(plain, needs) {
         for (const bit of plain.slice(from, limit).matchAll(/(?:(?!,|\s+and\s)[\s\S])+/gi)) {
             const text = bit[0].replace(/^\s*and\s+/i, ''), start = from + bit.index + bit[0].length - text.length;
             if (!text.trim()) continue;
-            const left = TALK.reduce((words, rule) => words.replace(rule, '$1 ').replace(rule, '$1 '), text.replace(STYLES, ' ').replace(new RegExp(COLOUR.source, 'gi'), ' '));
-            if (/[\p{L}\p{N}]/u.test(left)) break; // about the eyes already
+            if (/[\p{L}\p{N}]/u.test(talkless(text))) break; // about the eyes already
             const colour = COLOUR.test(text), length = word(LENGTH, 'i').test(text) || LONGWAY.test(text), styled = STYLED.test(text) || word(TEXTURE, 'i').test(text) || WORN.test(text);
             // Words of both kinds in one bit: "long black" keeps "black".
             const clean = colour && !needs.colour ? tidy(text.replace(word(TEXTURE), '$1 ').replace(needs.length ? word(LENGTH) : /$^/, '$1 ')) : styled || length && needs.length || colour ? '' : tidy(text);
@@ -164,25 +244,37 @@ function changesOf(base, needs, prose) {
         const joint = new RegExp('((?:^|[^\\w-])(?:' + LENGTH + '|' + TEXTURE + ')),(?=\\s+(?:[\\w-]+,?\\s+){0,4}?(?:hair|locks|curls|waves)\\b)', 'gi');
         plain = plain.replace(joint, '$1 ');
     }
+    // "Her hair, usually worn in a braid, is brown": without the words between the commas it is a usual saying.
+    const between = [];
+    if (!needs.onlyBangs) plain = plain.replace(/(\b(?:hair|locks|tresses))(\s*,([^,;|\r\n.]*),)(?=\s+(?:is|are|was|were)\b)/gi, (whole, noun, insert, inner, at) => {
+        if (restylePhrase(inner.trim(), needs, true)) return whole;
+        between.push({ start: at + noun.length, end: at + whole.length, text: '' });
+        return noun + ' '.repeat(insert.length);
+    });
     const phrases = [...plain.matchAll(/(?:[^,;|\r\n.]|\.(?!\s|$))+/g)].map(match => {
         // Emphasis such as {{…}} or 1.2::…:: stays around what is left.
         const [, open, core, close] = match[0].match(/^(\s*(?:(?:[{[(]|-?\d+(?:\.\d+)?::)\s*)*)([\s\S]*?)(\s*(?:(?:[}\])]|::)\s*)*)$/);
-        return { start: match.index, end: match.index + match[0].length, from: match.index + open.length, to: match.index + open.length + core.length, core, closed: Boolean(open.trim()) === Boolean(close.trim()) };
+        return { start: match.index, end: match.index + match[0].length, from: match.index + open.length, to: match.index + open.length + core.length, core, closed: Boolean(open.trim()) === Boolean(close.trim()), ends: !open.trim() && Boolean(close.trim()) };
     });
     const told = sayings(plain, needs), out = [];
     phrases.forEach((phrase, index) => {
         if (!phrase.core.trim() || told.spans.some(span => phrase.start < span.end && phrase.end > span.start)) return;
-        const next = restylePhrase(phrase.core, needs);
+        const before = phrases[index - 1], same = Boolean(before) && /^\s*,\s*$/.test(plain.slice(before.end, phrase.start)) && before.about;
+        const next = restylePhrase(phrase.core, needs, same);
+        phrase.about = !ELSEWHERE.test(phrase.core) && !BEARD.test(phrase.core) && (HAIR.test(phrase.core) || STYLED.test(phrase.core)) || same && next !== phrase.core;
         if (next === phrase.core) return;
         if (next) { out.push({ start: phrase.from, end: phrase.to, text: /_/.test(base.slice(phrase.from, phrase.to)) && !/\s/.test(base.slice(phrase.from, phrase.to).trim()) ? next.replace(/ /g, '_') : next }); return; }
-        if (!phrase.closed) { out.push({ start: phrase.from, end: phrase.to, text: '' }); return; }
-        // The phrase goes together with one mark beside it.
         const following = phrases[index + 1], previous = phrases[index - 1];
+        // The comma before the last phrase goes with it: the full stop or the closing brackets belong to what stays.
+        const last = previous && /^\s*,\s*$/.test(plain.slice(previous.end, phrase.start)) && !(out.at(-1)?.end > previous.end);
+        if (!phrase.closed) { out.push({ start: last && phrase.ends ? previous.end : phrase.from, end: phrase.to, text: '' }); return; }
+        if (last && following && /^\s*\./.test(plain.slice(phrase.end, following.start))) { out.push({ start: previous.end, end: phrase.end, text: '' }); return; }
+        // The phrase goes together with one mark beside it.
         if (following) out.push({ start: phrase.start, end: following.start, text: '' });
         else out.push({ start: out.at(-1)?.end === phrase.start ? phrase.start : previous ? previous.end : phrase.start, end: phrase.end, text: '' });
     });
     // Two neighbours that both go may want the same mark between them.
-    const sorted = [...out, ...told.out].sort((a, b) => a.start - b.start || a.end - b.end), clean = [];
+    const sorted = [...out, ...told.out, ...between].sort((a, b) => a.start - b.start || a.end - b.end), clean = [];
     for (const change of sorted) {
         const start = Math.max(change.start, clean.at(-1)?.end ?? 0);
         if (start < change.end || start === change.start && change.text) clean.push({ ...change, start });
