@@ -1036,6 +1036,8 @@ function reopenAfter(chat,chatId,index,request=null){
  return request?.kind?{label:'Начать заново',title:'Собрать сцену ещё раз',note:'',run:run('sp_ness_generate_at',request.kind,{includeText:request.includeText})}:null;
 }
 // The progress card has already said that the player stopped it: no red error on top of that.
+// The work is seen at its post as well, where the picture will stand.
+const showAtPost=(progress,message,kind)=>{const slots=getMediaSlots?.();if(message&&slots?.showWork)progress.follow?.((step,stop)=>slots.showWork(message,kind,step,stop));};
 const stopTold=(progress,error)=>progress.signal.aborted?Object.assign(error instanceof Error?error:Error(String(error)),{told:true}):error;
 function parserDraftFromVariables(v) {
  return {
@@ -2572,6 +2574,7 @@ const lockedChat=st.chat;
 if(!spImagenExtension().directGenerationEnabled?.())throw Error('Художник не подключён. Открой SP Imagen → Художник.');
 if(generationLocks.has(lockedChat))throw Error('Генерация уже выполняется');
 const progress=providedProgress||createSpImagenProgress();
+if(!providedProgress)showAtPost(progress,nessGenerationTargets.get(lockedChat)?.message,kind);
 generationLocks.add(lockedChat);
 progress.set('Подготовка режиссёра', 'Собираю параметры и внешность для текстовой модели.');
 const originEvent=st.event_types?.CHAT_CHANGED;
@@ -2807,10 +2810,10 @@ const live = SillyTavern.getContext();
   requireOrigin();
   paid=true;
   progress.submitted(); // The paid request might have reached the service; stopping never promises the money back.
-  const generated=await directExtension.generateImage(config,{reuseSnapshot:true,signal:imageController.signal});
+  const generated=await directExtension.generateImage(config,{reuseSnapshot:true,signal:imageController.signal,onStep:progress.step});
   if(imageController.signal.aborted)throw Error('Генерация остановлена или чат изменился.');
   const place=()=>placeOfPost(beforeChat,beforeId,target);
-  progress.set('Сохранение изображения', 'Добавляю результат в галерею и жду подтверждения сохранения.', {stoppable:false});
+  progress.set('Сохранение изображения', 'Добавляю результат в галерею и жду подтверждения сохранения.', {stoppable:false,step:'save'});
   const stored=await slotManager.publish(place(),kind,generated,swipeMark);
   const savedAt=place(),persisted=target.extra?.ness_media_slots_v2?.[kind]?.versions;
   const swiped=stored?.swipe!==undefined;
@@ -2871,6 +2874,7 @@ async function resumePost(request=null) {
     throw Error('Чат или исходный пост изменился; черновик сохранён, отправка отменена.');
  };
  const progress=createSpImagenProgress();
+ showAtPost(progress,post,kind);
  try{
   const finalConfig=draft.final?.config;
   if(finalConfig?.prompt?.trim()){
@@ -2904,9 +2908,9 @@ async function resumePost(request=null) {
     validateImagePromptLayout(config.prompt,kind);
     validateSavedCast?.(config.prompt);
     progress.submitted();
-    const output=await spImagenExtension().generateImage(config,{reuseSnapshot:true,signal:progress.signal});
+    const output=await spImagenExtension().generateImage(config,{reuseSnapshot:true,signal:progress.signal,onStep:progress.step});
     const place=()=>placeOfPost(originalChat,originalId,post);
-    progress.set('Сохранение изображения','Добавляю новую версию к исходному RP-посту.',{stoppable:false});
+    progress.set('Сохранение изображения','Добавляю новую версию к исходному RP-посту.',{stoppable:false,step:'save'});
     const manager=getMediaSlots();
     const stored=await manager.publish(place(),kind,output,swipeMark);
     const savedAt=place();
@@ -2957,6 +2961,7 @@ async function generateAt(request=null){
  }
  const progress=createSpImagenProgress();
  const checkStopped=()=>{if(progress.signal.aborted)throw Error('Генерация остановлена пользователем.');};
+ showAtPost(progress,request.message,request.kind);
  try{
   progress.set('Сбор сцены и одежды', 'Читаю настроенное количество RP-постов и актуальный гардероб.');
   await prepareRp(request.kind,request.index,request.includeText,progress.signal);

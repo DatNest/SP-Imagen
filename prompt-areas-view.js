@@ -2,6 +2,7 @@
 // drafts, checks and sending go on reading it as before.
 import { splitPrompt, scenePieces, personPieces, replacePiece, replacePrinted, removePerson, mentions, viewLabel, headCount, knownPerson } from './prompt-areas.js';
 import { matches } from './prompt-wardrobe.js';
+import { ROW_CSS, waitingRow } from './waiting-view.js';
 
 const HUES = ['#d9688c', '#4f94d8', '#d08a2e', '#8f74dc', '#3f9f7c', '#b4688f'];
 const SCENE = '#5b9c57', PRINTED = '#8b8b93';
@@ -65,10 +66,13 @@ button.outfit[aria-pressed=true] { border-color:currentColor; background:color-m
 .outfit small { overflow:hidden; color:var(--ink); font-size:12px; font-weight:400; text-overflow:ellipsis; white-space:nowrap; }
 .sure { display:grid; gap:7px; padding:11px; border-radius:11px; background:color-mix(in srgb,var(--hue) 18%,transparent); animation:rise .18s ease-out; }
 .sure strong,.sure p { overflow-wrap:anywhere; }
+/* While the model answers, the block is only the moving picture and the stop button; the note says the same to a screen reader. */
+.is-wait > :not(.wait,.row),.is-wait > .row > :not(.main) { display:none; }
+.note.is-told { position:absolute; width:1px; height:1px; margin:0; padding:0; overflow:hidden; clip-path:inset(50%); }
 @keyframes rise { from { opacity:0; translate:0 6px; } }
 @media(hover:hover) { .outfit:hover img { scale:1.05; } .outfit:hover svg { rotate:-7deg; } }
 @media(max-width:767px),(pointer:coarse) { button { min-height:44px; } textarea,select,input { font-size:16px; } .rail { grid-template-columns:repeat(auto-fill,minmax(66px,1fr)); gap:6px; padding:2px; } .area { padding:9px 10px 11px; } }
-@media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none!important; animation:none!important; } }
+${ROW_CSS}@media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none!important; animation:none!important; } }
 `;
 const HANGER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.8 6.200a2.200 2.200 0 1 1 3.300 1.900c-.7.4-1.100.9-1.100 1.600v.8l8.300 5.700c1.200.8.6 2.800-.9 2.800H4.600c-1.500 0-2.100-2-.9-2.800l8.300-5.700"/></svg>';
 
@@ -101,6 +105,13 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
     /** While the scene is rewritten nothing else can be changed, and it looks so. */
     const setBusy = (on, except = null) => { host.toggleAttribute('data-busy', on); for (const node of root.querySelectorAll('button')) if (node !== except) node.disabled = on; };
 
+    /** The moving picture instead of the block that has asked for it. Returns what puts the block back. */
+    const waiting = (block, kind, text, count) => {
+        const node = waitingRow(doc, { kind, text, count }); node.setAttribute('aria-hidden', 'true');
+        block.prepend(node); block.classList.add('is-wait'); note.classList.add('is-told'); note.textContent = text + '…';
+        block.scrollIntoView?.({ block: 'nearest' });
+        return () => { node.remove(); block.classList.remove('is-wait'); note.classList.remove('is-told'); };
+    };
     // SillyTavern swipes and sends by keys: typing here is not for it. Escape still closes the window.
     host.addEventListener('keydown', event => { if (event.key !== 'Escape') event.stopPropagation(); });
     const copyMap = () => JSON.parse(JSON.stringify(map));
@@ -223,12 +234,13 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
                 begun = Date.now();
                 const before = field.value, own = request = new AbortController(), people = splitPrompt(before).people, typedHere = editing?.differs() ? typedIn.value.trim() : '';
                 requestName = 'Наряд ещё переводится на английский. Дождись ответа или нажми «Остановить».';
-                if (outfit.translate) go.textContent = 'Остановить'; setBusy(true, go); typedIn.readOnly = search.disabled = true; if (outfit.translate) note.textContent = 'Перевожу вещи…';
+                if (outfit.translate) go.textContent = 'Остановить'; setBusy(true, go); typedIn.readOnly = search.disabled = true;
+                const back = outfit.translate ? waiting(sure, 'words', 'Перевожу вещи', '«' + outfit.name + '»') : () => {};
                 try {
                     const next = await tools.wardrobe.dress({ outfitId: outfit.id, kind, prompt: before, map, index: people.findIndex(item => item.from === person.from), now: typedHere || words }, own.signal);
                     if (closed || own.signal.aborted) return;
                     if (field.value !== before || isLocked()) throw Error('Пока шёл запрос, промпт изменился. Одежда не заменена.');
-                    request = null; setBusy(false); focusOn = open;
+                    back(); request = null; setBusy(false); focusOn = open;
                     // What was typed here becomes a step of its own, «Вернуть» brings it back.
                     let here = piece; const key = open;
                     if (typedHere) { change(piece, person, typedHere); here = { ...piece, to: piece.from + typedHere.length }; focusOn = key; }
@@ -238,7 +250,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
                     root.activeElement?.scrollIntoView?.({ block: 'nearest' });
                 } catch (error) {
                     if (closed) return;
-                    note.textContent = own.signal.aborted ? 'Остановлено. Одежда не изменена.' : String(error?.message || error);
+                    back(); note.textContent = own.signal.aborted ? 'Остановлено. Одежда не изменена.' : String(error?.message || error);
                     go.textContent = 'Заменить'; setBusy(false); typedIn.readOnly = Boolean(isLocked()); search.disabled = false;
                 } finally { if (request === own) request = null; }
             };
@@ -274,17 +286,18 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
                 if (!choice.value && !wish.value.trim()) { note.textContent = 'Выбери композицию или напиши, что поменять.'; return; }
                 const before = field.value, mood = choice.value, own = request = new AbortController();
                 requestName = 'Режиссёр ещё переписывает сцену. Дождись ответа или нажми «Остановить» в блоке «Сцена».';
-                go.textContent = 'Остановить'; setBusy(true, go); choice.disabled = wish.disabled = true; note.textContent = 'Режиссёр переписывает сцену…';
+                go.textContent = 'Остановить'; setBusy(true, go); choice.disabled = wish.disabled = true;
+                const back = waiting(node, 'pen', 'Переписываю сцену', mood || wish.value.trim());
                 try {
                     const next = await tools.rewriteScene(kind, before, { mood, wish: wish.value.trim(), map }, own.signal);
                     if (closed || own.signal.aborted) return;
                     if (field.value !== before || isLocked()) throw Error('Пока шёл запрос, промпт изменился. Новая сцена не вставлена.');
-                    setBusy(false); remember(); open = ''; map.opening = ''; map.mood = mood; delete map.frame; for (const person of map.people || []) delete person.frame; // named for the former scene
+                    back(); setBusy(false); remember(); open = ''; map.opening = ''; map.mood = mood; delete map.frame; for (const person of map.people || []) delete person.frame; // named for the former scene
                     request = null; focusOn = 'scene'; write(next, false);
                     note.textContent = 'Сцена переписана. Прежнюю вернёт кнопка «Вернуть».';
                 } catch (error) {
                     if (closed) return;
-                    note.textContent = own.signal.aborted ? 'Остановлено. Промпт не изменён.' : String(error?.message || error);
+                    back(); note.textContent = own.signal.aborted ? 'Остановлено. Промпт не изменён.' : String(error?.message || error);
                     go.textContent = 'Переписать сцену'; setBusy(false); choice.disabled = wish.disabled = false;
                 } finally { if (request === own) request = null; }
             }, 'main');

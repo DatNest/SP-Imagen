@@ -110,7 +110,7 @@ function delay(ms,signal) {
         signal.addEventListener('abort',stop,{once:true});
     });
 }
-export async function generateNaistera({settings:input,prompt,style='',aspectRatio='2:3',signal}) {
+export async function generateNaistera({settings:input,prompt,style='',aspectRatio='2:3',signal,onStep}) {
     const s=normalizeNaisteraSettings(input);
     validateNaisteraSettings(s);
     return bounded(signal,600000,async sig=>{
@@ -118,6 +118,7 @@ export async function generateNaistera({settings:input,prompt,style='',aspectRat
         const model=models.find(m=>m.id===s.model);
         if (!model) throw Error('NAISTERA: выбранная модель недоступна.');
         const body=buildNaisteraPayload(s,model,prompt,style,aspectRatio);
+        onStep?.('draw');
         let result=await request('/api/generate',s,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},sig);
         const job=result?.job_id;
         if (job && !result?.data_url) {
@@ -129,6 +130,7 @@ export async function generateNaistera({settings:input,prompt,style='',aspectRat
                 result=await request('/api/generate/jobs/'+encodeURIComponent(job),s,{method:'GET'},sig);
             }
         }
+        onStep?.('process');
         if (result?.media_kind==='video' || !/^data:image\/(?:png|jpe?g|webp);base64,/i.test(result?.data_url||'') || !isLocalGalleryImage(result.data_url))
             throw Error('NAISTERA: ответ не содержит поддерживаемое изображение.');
         return {src:result.data_url,seed:null,settings:{...publicNaisteraSettings(s),steps:body.steps,sampler:body.sampler,cfgRescale:body.cfg_rescale??0,negativePrompt:body.negative_prompt||''}};

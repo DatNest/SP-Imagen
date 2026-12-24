@@ -11,6 +11,7 @@ import { mountPromptAreas } from './prompt-areas-view.js';
 import { savePicture } from './picture-save.js';
 import { mountPictureZoom, sayScale } from './picture-zoom.js';
 import { followShape, formatGlyph, FORMAT_HINTS } from './studio-view.js';
+import { NEW_PICTURE, REPEATED, STEPS_CSS, stepsView } from './drawing-steps.js';
 export async function installSpImagenMediaSlots(options) {
   'use strict';
   const { getExtension } = options || {};
@@ -439,6 +440,7 @@ export async function installSpImagenMediaSlots(options) {
       .generate, .tool { min-inline-size: 44px; min-block-size: 44px; }
       .option { min-block-size: 44px; }
     }
+    ${STEPS_CSS}
   `;
   const sheet = typeof host.CSSStyleSheet?.prototype.replaceSync === 'function' && host.ShadowRoot
     && 'adoptedStyleSheets' in host.ShadowRoot.prototype ? new host.CSSStyleSheet() : null;
@@ -650,6 +652,54 @@ export async function installSpImagenMediaSlots(options) {
     const { chat, chatId } = context(), message = chat?.[index];
     if (message && !postIds.has(message)) postIds.set(message, ++lastPost);
     return `${chatId}|${message ? postIds.get(message) : 'none'}|${kind}`;
+  }
+
+  // What is being drawn, by the post and the format. It is kept with the post itself, whose number may change.
+  const works = new Map();
+  let clockTimer = null;
+  /** step null: the work is over. `repeats`: the version whose place is taken by the new one.
+   *  `again`: a picture drawn again. A new one may be on its way for the same format, each has a square of its own. */
+  function showWork(message, kind, step, stop = null, again = false) {
+    if (!message) return;
+    const key = again ? kind + ' again' : kind, all = works.get(message) || new Map(), work = all.get(key);
+    if (!step) { if (!all.delete(key)) return; if (!all.size) works.delete(message); }
+    else {
+      const slot = slotsOf(message)?.[kind];
+      if (work) Object.assign(work, { step, stop });
+      else all.set(key, { kind, route: again ? REPEATED : NEW_PICTURE, step, stop, since: Date.now(), swipe: Number(message.swipe_id) || 0, repeats: slot?.versions?.[slot.selected] || null });
+      works.set(message, all);
+    }
+    clearInterval(clockTimer); clockTimer = null;
+    if (works.size) clockTimer = setInterval(() => { for (const view of mounted.values()) for (const { sight } of view.works.values()) sight.tick(); }, 1000);
+    const index = context()?.chat?.indexOf(message) ?? -1;
+    if (index >= 0) paintPost(index);
+  }
+  function paintWorks(view) {
+    const now = works.get(view.message), here = Number(view.message.swipe_id) || 0;
+    for (const [key, shown] of view.works) {
+      const work = now?.get(key);
+      if (work === shown.work && work.swipe === here) continue;
+      (shown.shell || shown.sight.node).remove(); view.works.delete(key);
+    }
+    const last = new Map(); // the lowest square under a card
+    if (now) for (const [key, work] of now) {
+      if (work.swipe !== here) continue; // drawn for another swipe of this post
+      const kind = work.kind;
+      let shown = view.works.get(key);
+      if (!shown) view.works.set(key, shown = { work, sight: stepsView(doc, work), shell: null });
+      shown.sight.update();
+      const card = view.cards.get(kind), taken = card && [...view.works.values()].some(other => other !== shown && other.sight.node.parentNode === card.shelf);
+      const over = card && !card.collapsed && card.item === work.repeats && !taken;
+      // Over the old picture, or a row of its own: next to a folded card, or when there is no picture yet.
+      if (over) { shown.shell?.remove(); shown.shell = null; if (shown.sight.node.parentNode !== card.shelf) card.shelf.append(shown.sight.node); }
+      else {
+        if (!shown.shell) { shown.shell = element('section', 'card is-work'); shown.shell.append(shown.sight.node); }
+        else if (shown.sight.node.parentNode !== shown.shell) shown.shell.append(shown.sight.node);
+        const above = last.get(kind) || card?.node;
+        if (above ? above.nextSibling !== shown.shell : !shown.shell.parentNode) above ? above.after(shown.shell) : view.gallery.append(shown.shell);
+        last.set(kind, shown.shell);
+      }
+    }
   }
 
   function closePromptPopup() {
@@ -1020,7 +1070,7 @@ export async function installSpImagenMediaSlots(options) {
     toggle.setAttribute('aria-label', toggle.title);
     toggle.setAttribute('aria-expanded', 'false');
     const gallery = element('div', 'gallery');
-    const view = { node, root, anchor, index, message, tools, toggle, gallery, promptButton: null, draftButton:null, discardDraftButton:null, cards: new Map() };
+    const view = { node, root, anchor, index, message, tools, toggle, gallery, promptButton: null, draftButton:null, discardDraftButton:null, cards: new Map(), works: new Map() };
     toggle.addEventListener('click', () => toggleToolsMenu(view));
     tools.append(toggle);
     root.append(tools, gallery);
@@ -1038,7 +1088,7 @@ export async function installSpImagenMediaSlots(options) {
   }
 
   function card(index, kind, slot, locked) {
-    const section = element('section', 'card'),heading=element('button','heading'),frame=element('button','frame'),bar=element('div','bar');
+    const section = element('section', 'card'),heading=element('button','heading'),frame=element('button','frame'),shelf=element('div','shelf'),bar=element('div','bar');
     const name=element('span','heading-title'),meta=element('span','heading-meta'),headingCount=element('span','heading-count'),chevron=element('span','heading-chevron');
     meta.append(headingCount,chevron);heading.append(name,meta);
     heading.addEventListener('click',()=>void runAction(()=>toggleCollapse(index,kind)));
@@ -1059,7 +1109,7 @@ export async function installSpImagenMediaSlots(options) {
     const regen=galleryButton('↻','Повторить с текущим активным стилем',()=>drawing.has(lockOf(index,kind))?pressStop(lockOf(index,kind)):regenerate(index,kind)),
       download=galleryButton('↓','Скачать',()=>saveSelected(index,kind)),
       remove=galleryButton('🗑','Удалить из галереи',()=>deleteSelected(index,kind));
-    actions.append(editorButton,regen,download,remove);bar.append(navigation,actions);section.append(heading,frame,bar);
+    actions.append(editorButton,regen,download,remove);bar.append(navigation,actions);shelf.append(frame);section.append(heading,shelf,bar);
     function update(slot,locked){
       const selected=slot.selected,item=slot.versions[selected];if(!item)return;
       const displayName=KINDS.includes(kind)?LABEL[kind]:generationProfiles().find(p=>p.id===kind)?.name||slot.label||item?.config?.profileName||LABEL[kind];
@@ -1068,7 +1118,7 @@ export async function installSpImagenMediaSlots(options) {
       heading.setAttribute('aria-label',label+' '+displayName);heading.setAttribute('aria-expanded',String(!collapsed));
       if(name.textContent!==displayName)name.textContent=displayName;
       if(headingCount.textContent!==position)headingCount.textContent=position;
-      chevron.textContent=collapsed?'▸':'▾';frame.hidden=collapsed;bar.hidden=collapsed;frame.dataset.aspect=item.config?.aspect_ratio||'2:3';
+      chevron.textContent=collapsed?'▸':'▾';frame.hidden=collapsed;shelf.hidden=collapsed;bar.hidden=collapsed;frame.dataset.aspect=item.config?.aspect_ratio||'2:3';
       if(source!==item.src)followShape(frame,null,frame.dataset.aspect);
       if(source!==item.src||!media){
         source=item.src;const safe=safeUrl(source);
@@ -1087,7 +1137,7 @@ export async function installSpImagenMediaSlots(options) {
       regen.disabled=!running&&(locked||!item.config);regen.textContent=running?'■':locked?'⏳':'↻';regen.dataset.drawing=String(running);
       if(regen.title!==tip){regen.title=tip;regen.setAttribute('aria-label',tip);}
     }
-    update(slot,locked);return {node:section,update};
+    update(slot,locked);return {node:section,shelf,update};
   }
 
   function newestSavedPrompt(slots) {
@@ -1193,7 +1243,8 @@ export async function installSpImagenMediaSlots(options) {
       }
       Object.assign(mountedCard,{item,selected:slot.selected,count,locked,running,collapsed:slot.collapsed!==false});view.cards.set(kind,mountedCard);
     }
-    view.gallery.hidden = !view.cards.size;
+    paintWorks(view);
+    view.gallery.hidden = !view.cards.size && !view.works.size;
     view.node.hidden = view.tools.hidden && view.gallery.hidden;
     if (view.tools.hidden && openMenu?.toggle === view.toggle) closeToolsMenu();
   }
@@ -1425,7 +1476,7 @@ export async function installSpImagenMediaSlots(options) {
     const home = message.swipe_info[at] ||= { send_date: message.send_date, extra: {} };
     return { home, swipe: at };
   }
-  async function publish(index, kind, item, mark = null) {
+  async function publish(index, kind, item, mark = null, again = false) {
     if (!(validKind(kind)||validCustomId(kind)) || !safeUrl(item?.src)) throw new Error('Неверный слот или адрес изображения.');
     const current = context();
     const originalChat = current.chat, originalId = current.chatId;
@@ -1460,6 +1511,7 @@ export async function installSpImagenMediaSlots(options) {
         slots[kind]={versions:[],selected:0,collapsed:true};
       slots[kind].label=String(item?.config?.profileName||slots[kind].label||LABEL[kind]);
       addVersion(slots[kind], storedItem);
+      showWork(message, kind, null, null, again); // the picture itself is here now, the chat goes on being saved
       if (swipe !== undefined) delete home.extra.sp_imagen_post_draft_v1; // the work that this draft was kept for is done
       paintPost(place());
       // A chat-save timeout is NOT proof of failure: the host's save promise
@@ -1693,6 +1745,8 @@ export async function installSpImagenMediaSlots(options) {
     const controller = new AbortController();
     const mark = markSwipe(message), entry = { controller, message, since: performance.now(), left: false };
     busy.add(lock); drawing.set(lock, entry);
+    const step = (id, stop = () => pressStop(lock)) => showWork(message, kind, id, stop, true);
+    step('send');
     paintPost(index);
     try {
       // Repeat applies the active preset; explicit editor submission uses its saved or chosen preset.
@@ -1702,13 +1756,15 @@ export async function installSpImagenMediaSlots(options) {
         reuseSnapshot: true,
         useActiveStyle: overrideConfig === null,
         signal: controller.signal,
+        onStep: step,
       });
       drawing.delete(lock); // the picture is here: from now on it is only being saved
+      step('save', null);
       // The post may stand elsewhere by now: a paid picture still belongs to it.
       const at = here();
       if (at < 0) throw new Error('Чат изменился во время повторной генерации.');
       paintPost(at);
-      const stored = await publish(at, kind, generated, mark);
+      const stored = await publish(at, kind, generated, mark, true);
       if (stored.swipe !== undefined) host.toastr?.info?.('Картинка готова. Она в свайпе №' + (stored.swipe + 1) + ' этого поста: для него её и заказали.', 'SP Imagen', { timeOut: 9000 });
       attempts.delete(attempt);
       // The image is safely published before updating last-prompt history.
@@ -1725,6 +1781,7 @@ export async function installSpImagenMediaSlots(options) {
       throw Object.assign(new Error((entry.left ? 'Открыт другой чат, поэтому рисование остановлено. Запрос уже ушёл, сервис может списать за него оплату.' : 'Генерация остановлена.') + (overrideConfig ? ' Промпт с правками откроется кнопкой 📝 под картинкой.' : '')), { stopped: true });
     } finally {
       busy.delete(lock); drawing.delete(lock);
+      showWork(message, kind, null, null, true);
       paintPost(here());
     }
   }
@@ -1855,6 +1912,7 @@ export async function installSpImagenMediaSlots(options) {
       try { bus.removeListener?.(event, handler); } catch (_) {}
     }
     subscriptions.length = 0;
+    clearInterval(clockTimer); works.clear();
     for (const view of mounted.values()) unmountPost(view);
     mounted.clear();
     wand?.node.remove();
@@ -1870,6 +1928,7 @@ export async function installSpImagenMediaSlots(options) {
     endGuideDemo,
     viewImage: showImageViewer,
     markSwipe,
+    showWork,
     closeImage: closeImageViewer,
     listPictures,
     deletePictures,

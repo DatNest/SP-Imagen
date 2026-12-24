@@ -3,7 +3,7 @@
 // the jobs and the hangers come from wardrobe-window.js through `kit`.
 import { untilStopped } from './operation-timeout.js';
 import { MAX_COLLECTIONS, NEW_COLLECTION, ON_MANNEQUIN, backdropFor, backdropsFor, closetId, collectionOutfits, collectionsFor, needsEnglish, normalizeCollection, outfitPicture, outfitsFor, ownsOutfit } from './wardrobe-closet.js';
-import { COLOURS, FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, personAt, promptStamp, randomOutfit, ribbons, slitSlide, turnCover } from './wardrobe-collections.js';
+import { COLOURS, FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, keepPast, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, pastScenes, personAt, promptStamp, randomOutfit, ribbons, slitSlide, turnCover } from './wardrobe-collections.js';
 
 // wall, hair, dress, skin
 const SAMPLE = [['#7fa3bd', '#efe9e2', '#dcecf5', '#f0cdb8'], ['#4a3a63', '#6d2740', '#a32a45', '#e2b190'], ['#8ea67d', '#53382a', '#3f6a45', '#c98f68'], ['#d9a9b6', '#2c2023', '#e06f92', '#f1cfb9'], ['#b98a5a', '#1f1a1c', '#e8c35c', '#8a5a40']];
@@ -119,12 +119,14 @@ export function createShow(kit) {
         pick.value = now?.id || 'none'; pick.title = now ? now.backdrop : 'Простой ровный фон';
         pick.addEventListener('change', () => { const live = find(outfit.id); if (!live) return; live.backdrop = pick.value; kit.save(); });
     }
+    /** What is leafed through while something is made for a collection: the pictures of its own outfits. */
+    const coversOf = (id, who) => [...new Set(outfitsOf(get(id), who).map(outfit => outfitPicture(outfit, who)).filter(Boolean))].slice(0, 4);
     /** Returns the words that were written down, or nothing. */
     async function inventBackdrop(id, who, wish, previous) {
         let written = '';
         await kit.job(id, 'Придумываю фон…', async signal => {
             const { name, idea, backdrop } = get(id);
-            const text = await backdropIdea({ prompt: kit.prompt('wardrobe_backdrop'), name, wish, previous, idea, outfits: outfitsOf(get(id), who), textApi: kit.textApi(), context: kit.context(), signal });
+            const text = await backdropIdea({ prompt: kit.prompt('wardrobe_backdrop'), name, wish, previous, idea, outfits: outfitsOf(get(id), who), heat: closet().options.coverHeat, textApi: kit.textApi(), context: kit.context(), signal });
             if (signal.aborted) throw new Error('Остановлено');
             const item = get(id);
             // Words typed meanwhile are more important than the answer.
@@ -132,13 +134,12 @@ export function createShow(kit) {
             if (item.backdrop !== backdrop) { say('Фон остался тот, что вписан вручную.'); return; }
             item.backdrop = written = text; item.backdropEnglish = ''; kit.saveState();
             say('Фон придуман. Он встанет за нарядами этой коллекции.');
-        });
+        }, { kind: 'covers', pictures: coversOf(id, who) });
         return written;
     }
 
     // Drawing ----------------------------------------------------------------
 
-    const label = (id, text) => { const now = jobs.get(id); if (now) { now.label = text; kit.refresh(); } };
     async function person(who) {
         const library = await kit.readLibrary(), entry = library.personas?.[who.key] || library.characters?.[who.key];
         if (!entry) throw new Error('Нужна внешность: добавь ' + who.name + ' в библиотеку или выбери манекен.');
@@ -146,33 +147,47 @@ export function createShow(kit) {
     }
     /** The saved scene, unless the prompt of the cover has changed since then. */
     const sceneFor = item => item?.idea && item.ideaFrom === promptStamp(kit.prompt('wardrobe_cover')) ? item.idea : '';
-    const drawCover = (id, { who, onMannequin, outfitId }) => kit.job(id, 'Придумываю сцену…', async signal => {
+    /** The scene is over: it is remembered only to make the next one different. */
+    const retire = item => { item.past = keepPast(item.past, item.idea); item.idea = item.ideaFrom = ''; item.ideaDrawn = false; };
+    /** A cover drawn again is a new cover. `same`: once more by the scene that is on the screen. */
+    const drawCover = (id, { who, onMannequin, outfitId, same = false }) => kit.job(id, same ? 'Готовлю промпт' : 'Придумываю сцену', async signal => {
         const entry = onMannequin ? null : await person(who);
         const pool = outfitsOf(get(id), who), chosen = pool.find(outfit => outfit.id === outfitId && outfit.pieces.length) || randomOutfit(pool);
         if (!chosen) throw new Error('Положи в коллекцию хотя бы один образ с описанием вещей.');
         const outfit = await kit.inEnglish(chosen.id, signal);
         if (!outfit || !get(id)) return;
-        let idea = sceneFor(get(id));
+        let idea = same ? get(id).idea : get(id).ideaDrawn ? '' : sceneFor(get(id));
         if (!idea) {
-            const { name, wish } = get(id), prompt = kit.prompt('wardrobe_cover');
-            idea = await coverIdea({ prompt, name, wish, outfits: pool, outfit, textApi: kit.textApi(), context: kit.context(), signal });
+            const { name, wish } = get(id), prompt = kit.prompt('wardrobe_cover'), past = pastScenes(closet().collections, id);
+            idea = await coverIdea({ prompt, name, wish, outfits: pool, outfit, past, heat: closet().options.coverHeat, textApi: kit.textApi(), context: kit.context(), signal });
             if (signal.aborted) throw new Error('Остановлено');
+            const item = get(id);
+            if (!item) return;
+            retire(item);
             // A name or a wish changed meanwhile asks for another scene next time.
-            if (get(id)?.wish === wish && get(id).name === name) { Object.assign(get(id), { idea, ideaFrom: promptStamp(prompt) }); kit.saveState(); }
+            if (item.wish === wish && item.name === name) Object.assign(item, { idea, ideaFrom: promptStamp(prompt) });
+            else item.past = keepPast(item.past, idea);
+            kit.saveState();
         }
-        label(id, 'Рисую обложку…');
+        const onStep = kit.drawingSteps(id, 'Рисую обложку');
+        onStep('draw'); kit.refresh(); // the new scene is shown in the window
         const model = onMannequin ? 'mannequin' : who.name;
         const source = await kit.drawImage(coverPrompt({ entry, mannequin: onMannequin ? look() : null, outfit, idea }), signal,
-            { name: model, names: onMannequin ? [model] : [who.name, ...who.aliases], outfit: outfit.id, off: [] });
-        await setCover(id, await kit.keepDrawn(source));
+            { name: model, names: onMannequin ? [model] : [who.name, ...who.aliases], outfit: outfit.id, off: [] }, onStep);
+        onStep('save');
+        const file = await kit.keepDrawn(source);
+        if (get(id)?.idea === idea) get(id).ideaDrawn = true;
+        await setCover(id, file);
         say('Обложка готова. На ней «' + outfit.name + '».');
-    });
-    const drawMannequin = (id, who, open = inside) => kit.job(id, 'Рисую на манекене…', async signal => {
+    }, { kind: 'covers', count: 'шаг 1 из 4', pictures: coversOf(id, who) });
+    const drawMannequin = (id, who, open = inside) => kit.job(id, 'Готовлю промпт', async signal => {
         if (!find(id)?.pieces.length) throw new Error('Сначала опиши вещи: рисовать пока нечего.');
         let outfit = await kit.inEnglish(id, signal);
         if (!outfit) return;
         const backdrop = await backdropWords(outfit, who, signal, open);
-        const source = await kit.drawImage(mannequinPrompt({ template: kit.prompt('wardrobe_mannequin'), mannequin: look(), outfit, backdrop }), signal, { name: 'mannequin', names: ['mannequin'], outfit: id, off: [] });
+        const onStep = kit.drawingSteps(id, 'Рисую на манекене');
+        const source = await kit.drawImage(mannequinPrompt({ template: kit.prompt('wardrobe_mannequin'), mannequin: look(), outfit, backdrop }), signal, { name: 'mannequin', names: ['mannequin'], outfit: id, off: [] }, onStep);
+        onStep('save');
         const path = await kit.keepDrawn(source);
         outfit = find(id);
         if (!outfit) { await kit.dropImage(path).catch(() => {}); return; }
@@ -180,7 +195,7 @@ export function createShow(kit) {
         outfit.tryOns[ON_MANNEQUIN] = path; kit.save();
         if (old) await kit.dropImage(old).catch(() => {});
         say('Готово: «' + outfit.name + '» на манекене.');
-    });
+    }, { count: 'шаг 1 из 4' });
 
     // Covers on the rail --------------------------------------------------------
 
@@ -319,6 +334,23 @@ export function createShow(kit) {
     function enter(id) { inside = id; picking = false; colour = ''; needle = ''; kit.render(); kit.focus('shelf-back'); document.querySelector('.spi-wardrobe .spw-shelf')?.scrollIntoView({ block: 'nearest' }); }
     function leave() { const id = inside; inside = ''; picking = false; kit.render(); kit.focus('bag-' + id); }
 
+    // Which collections an outfit is in: with many outfits nobody remembers what has been added already.
+    const homes = (outfit, who, except = '') => collectionsFor(closet(), who).filter(item => item.id !== except && item.outfits.includes(outfit.id));
+    /** The dot of a collection has the same colour everywhere. */
+    const hueOf = id => String([...id].reduce((sum, char) => (sum * 31 + char.codePointAt(0)) >>> 0, 7) * 137 % 360);
+    /** On a hanger a pill leads to its collection. Inside a collection only the others are named. */
+    function pills(parent, outfit, who) {
+        const all = homes(outfit, who, kit.onShelf() ? inside : '');
+        if (!all.length) return;
+        const row = el('div', 'spw-homes', '', parent);
+        for (const item of all) {
+            const pill = el('button', 'spw-home', '', row);
+            pill.type = 'button'; pill.dataset.key = 'home-' + outfit.id + '-' + item.id; pill.title = 'Открыть коллекцию «' + item.name + '»'; pill.setAttribute('aria-label', 'Коллекция «' + item.name + '», открыть');
+            pill.style.setProperty('--spw-hue', hueOf(item.id)); el('span', '', item.name, pill);
+            pill.addEventListener('click', () => { bag = item.id; kit.toShelf(); enter(item.id); });
+        }
+    }
+
     // The page of a collection --------------------------------------------------
 
     function drawInside(side, who, item) {
@@ -400,6 +432,8 @@ export function createShow(kit) {
                 if (src) { picture(photo, src); zoomable(cell, outfit.name, () => picturesOf(outfit), src, { corner: true, key: 'pick-zoom-' + outfit.id }); } else tag(photo, outfit);
                 el('span', 'spw-mark', '', card).append(icon('check'));
                 el('strong', '', outfit.name, card);
+                const others = homes(outfit, who, item.id);
+                if (others.length) { const row = el('span', 'spw-homes', '', card); for (const other of others) { const pill = el('span', 'spw-home', '', row); pill.style.setProperty('--spw-hue', hueOf(other.id)); el('span', '', other.name, pill); } }
                 card.addEventListener('click', () => {
                     const live = get(item.id);
                     if (!live) return;
@@ -482,12 +516,12 @@ export function createShow(kit) {
             scene.style.minHeight = scene.offsetHeight + 'px';
             scene.replaceChildren(); el('p', 'spw-hint', 'Сцена придумается заново под новые слова.', scene);
         };
-        const price = () => { cost.textContent = (sceneFor(get(id)) ? 'Сцена уже придумана: уйдёт одна генерация картинки.' : 'Текстовая модель посмотрит на все образы и придумает сцену, потом рисуется одна картинка.') + ' Название пишет сам гардероб, поэтому буквы не поедут.'; };
+        const price = () => { const item = get(id); cost.textContent = (sceneFor(item) && !item.ideaDrawn ? 'Сцена уже придумана: уйдёт одна генерация картинки.' : item.ideaDrawn && item.idea ? 'Текстовая модель придумает новую сцену, непохожую на прежние, потом рисуется одна картинка.' : 'Текстовая модель посмотрит на все образы и придумает сцену, потом рисуется одна картинка.') + ' Название пишет сам гардероб, поэтому буквы не поедут.'; };
         const commit = () => {
             const item = get(id);
             if (!item) return;
             const next = name.value.replace(/\s+/g, ' ').trim();
-            if (next && next !== item.name) { item.name = next; item.idea = ''; settled = true; kit.saveState(); noScene(); }
+            if (next && next !== item.name) { item.name = next; retire(item); settled = true; kit.saveState(); noScene(); }
         };
         name.addEventListener('input', () => { const title = left.querySelector('.spw-headline h3'); if (title) entitle(title, name.value.trim() || NEW_COLLECTION); });
         name.addEventListener('change', commit);
@@ -502,7 +536,7 @@ export function createShow(kit) {
         el('h3', '', 'Что на обложке', paper);
         const setup = el('div', 'spw-draw-set', '', paper);
         const wish = field(paper, 'Пожелание (необязательно)', el('input'), 'col-wish'); wish.type = 'text'; wish.placeholder = 'Например: заснеженный лес и золотой свет'; wish.value = get(id).wish;
-        const keepWish = () => { const item = get(id), next = wish.value.replace(/\s+/g, ' ').trim(); if (item && next !== item.wish) { item.wish = next; item.idea = ''; kit.saveState(); noScene(); } };
+        const keepWish = () => { const item = get(id), next = wish.value.replace(/\s+/g, ' ').trim(); if (item && next !== item.wish) { item.wish = next; retire(item); kit.saveState(); noScene(); } };
         wish.addEventListener('change', keepWish);
         const scene = el('div', 'spw-scene', '', paper);
 
@@ -543,7 +577,7 @@ export function createShow(kit) {
             try { say('Ставлю обложку…'); await setCover(id, await kit.storeImage(await kit.shrinkPhoto(file, 1280))); say('Обложка на месте.'); }
             catch (error) { settled = before; say(String(error?.message || error), true); }
         };
-        const draw = () => { commit(); keepWish(); settled = true; void drawCover(id, { who, onMannequin, outfitId }); };
+        const draw = (same = false) => { commit(); keepWish(); settled = true; void drawCover(id, { who, onMannequin, outfitId, same }); };
         function paint() {
             const item = get(id);
             if (!item) { close(); return; }
@@ -609,9 +643,10 @@ export function createShow(kit) {
             if (item.idea && !sceneFor(item)) el('p', 'spw-hint', 'Промпт обложки изменился, поэтому сцена придумается заново.', scene);
             else if (item.idea) {
                 const said = el('div', 'spw-said is-raw', '', scene); el('small', '', 'Придуманная сцена', said); el('p', '', item.idea, said).lang = 'en';
-                control(scene, 'Придумать другую сцену', () => { get(id).idea = ''; kit.saveState(); repaint(); }, { glyph: 'dice', className: 'is-quiet', key: 'col-idea' }).disabled = busy;
+                if (item.ideaDrawn) askTwice(control(scene, 'Нарисовать эту же сцену', () => {}, { glyph: 'brush', className: 'is-quiet', key: 'col-same', title: 'Ещё одна картинка по этой сцене, без текстовой модели' }), 'Нарисовать 1 картинку?', () => draw(true)).disabled = busy;
+                else control(scene, 'Придумать другую сцену', () => { retire(get(id)); kit.saveState(); repaint(); }, { glyph: 'dice', className: 'is-quiet', key: 'col-idea' }).disabled = busy;
             }
-            const button = askTwice(control(go, item.cover ? 'Нарисовать заново' : 'Нарисовать обложку', () => {}, { glyph: 'brush', className: 'is-main', key: 'col-draw' }), 'Нарисовать 1 картинку?', draw);
+            const button = askTwice(control(go, item.cover ? 'Нарисовать заново' : 'Нарисовать обложку', () => {}, { glyph: 'brush', className: 'is-main', key: 'col-draw' }), 'Нарисовать 1 картинку?', () => draw());
             button.disabled = busy;
             price(); go.append(cost);
         }
@@ -675,7 +710,7 @@ export function createShow(kit) {
     }
 
     return {
-        openMannequin, openCollection, backdropWords, drawBackdrop, sampleFace,
+        openMannequin, openCollection, homes, pills, backdropWords, drawBackdrop, sampleFace,
         opened: () => inside,
         /** New photos hung while a collection is open belong to it. */
         adopt: (outfit, id) => { const item = id && get(id); if (item && !item.outfits.includes(outfit.id)) item.outfits.push(outfit.id); },

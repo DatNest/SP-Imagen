@@ -1382,7 +1382,7 @@ async function openLibraryEditor(){
   async function describePhoto(hint){
    const path=libraryPhoto(findDraftRecord(id)&&resolveLibraryEntry(findDraftRecord(id),versionId));
    if(busy||done||!path||photoState()?.stage==='looking')return;
-   const controller=new AbortController(),job={stage:'looking',controller};photoJobs.set(photoKey,job);
+   const controller=new AbortController(),job={stage:'looking',controller,since:Date.now()};photoJobs.set(photoKey,job);
    const repaint=()=>{if(!done&&editor?.photoKey===photoKey)editor.photoStrip?.render();};
    repaint();
    try{

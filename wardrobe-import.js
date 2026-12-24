@@ -170,6 +170,21 @@ export function slayOutfits(settings, { persona = '' } = {}) {
     return [...rails.values()].filter(rail => rail.items.length || rail.hair).map(rail => ({ ...rail, items: rail.items.sort((a, b) => b.addedAt - a.addedAt) }));
 }
 
+/** Things that are worn together become one outfit. A thing without a description gives at least its name, otherwise it would be lost without a word. */
+export function joinItems(items, name = '') {
+    const told = items.some(item => item.text), seen = new Set(), pieces = [];
+    for (const item of items) for (const piece of roughPieces(item.text || (told && !nameless(item.name) ? item.name : ''))) {
+        const key = piece.text.toLowerCase();
+        if (!seen.has(key)) { seen.add(key); pieces.push(piece); }
+    }
+    return {
+        name: String(name).replace(/\s+/g, ' ').trim() || items.map(item => item.name).filter(Boolean).join(' + '),
+        type: items.map(item => item.type).find(type => type && type !== 'other') || 'other',
+        images: items.map(item => item.image).filter(Boolean),
+        pieces, from: items[0].from, also: items.slice(1).map(item => item.from), addedAt: Math.max(0, ...items.map(item => item.addedAt || 0)),
+    };
+}
+
 /** Every rail of every known extension. `from` is the mark that stays with a moved outfit. */
 export function importedOutfits(all, who = {}) {
     const mark = (prefix, source, rails) => rails.map(rail => ({ ...rail, source, items: rail.items.map(item => ({ ...item, from: (prefix + item.id).slice(0, 100) })) }));

@@ -286,7 +286,7 @@ async function verifyFreeAccess(settings, signal) {
     if (settings.model.startsWith('nai-diffusion-5-') && !regular) throw new Error('Защита Anlas: бесплатный лимит V5 исчерпан или его состояние неизвестно.');
 }
 
-export async function generateNovelAI({ settings: input, prompt, style = '', aspectRatio = '2:3', profileId, baseLettering, signal }) {
+export async function generateNovelAI({ settings: input, prompt, style = '', aspectRatio = '2:3', profileId, baseLettering, signal, onStep }) {
     const settings = resolveRequestSettings(input);
     const combined = [String(style || '').trim(), String(prompt || '').trim()].filter(Boolean).join(', ');
     if (!combined) throw new Error('Промпт изображения пуст.');
@@ -294,6 +294,7 @@ export async function generateNovelAI({ settings: input, prompt, style = '', asp
     officialNovelAIEndpoint(settings.endpoint);
     const { parameters, basePrompt } = buildParameters(settings, fullPrompt, settings.negativePrompt, aspectRatio, profileId, baseLettering);
     if (settings.neverSpendAnlas) await verifyFreeAccess(settings, signal);
+    onStep?.('draw');
     const response = await fetchWithTimeout(requestUrl(settings), {
         method: 'POST',
         headers: { Authorization: `Bearer ${settings.apiKey}`, 'Content-Type': 'application/json', Accept: 'application/zip, application/octet-stream, application/json' },
@@ -303,6 +304,7 @@ export async function generateNovelAI({ settings: input, prompt, style = '', asp
         // Untrusted error pages must not echo credentials or chat content into UI/logs.
         throw new Error(`NovelAI: сервер ответил HTTP ${response.status}. Проверь подписку и настройки в кабинете NovelAI.`);
     }
+    onStep?.('process');
     const contentType = response.headers.get('content-type') || '';
     let src;
     if (/json/i.test(contentType)) {

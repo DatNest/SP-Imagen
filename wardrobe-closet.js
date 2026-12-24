@@ -75,6 +75,9 @@ export function normalizeOutfit(raw) {
         wornAt: Number(raw.wornAt) || 0,
         // Where it was moved from, so that the same outfit is not offered again.
         ...(typeof raw.from === 'string' && raw.from ? { from: raw.from.slice(0, 100) } : {}),
+        // Several things of the other extension gathered into this outfit: the marks of the others, and how many photos are on its sheet.
+        ...(list(raw.also).some(id => typeof id === 'string' && id) ? { also: list(raw.also).filter(id => typeof id === 'string' && id).map(id => id.slice(0, 100)) } : {}),
+        ...(Number.isInteger(raw.sheet) && raw.sheet > 1 ? { sheet: raw.sheet } : {}),
         // Garments cut out of a ready description. The mark goes when a model looks at the photo or the user edits the list.
         ...(raw.rough === true ? { rough: true } : {}),
         // Which collection gives the backdrop: its id, or 'none'. Without it the choice is made by the place of the outfit.
@@ -100,6 +103,9 @@ export function normalizeCollection(raw, known = null) {
         wish: line(raw.wish), idea: line(raw.idea),
         // Which text of the prompt has invented the scene, see promptStamp.
         ideaFrom: typeof raw.ideaFrom === 'string' ? raw.ideaFrom : '',
+        // Whether the scene is already on a cover, and the scenes before it: a new one must not be like them.
+        ideaDrawn: typeof raw.ideaDrawn === 'boolean' ? raw.ideaDrawn : Boolean(raw.idea && raw.cover),
+        past: list(raw.past).filter(text => typeof text === 'string').map(line).filter(Boolean),
         // One simple backdrop for all pictures of these outfits, as typed and in English for the artist.
         backdrop: line(raw.backdrop), backdropEnglish: line(raw.backdropEnglish),
         createdAt: Number(raw.createdAt) || 0,
@@ -122,6 +128,7 @@ export function outfitPicture(outfit, person) {
     return (outfit.cover === 'tryon' && fitted) || (outfit.cover === 'mannequin' && dummy) || outfit.photo || fitted || dummy || '';
 }
 
+export const goodHeat = value => typeof value === 'number' && value >= 0 && value <= 2;
 export function defaultCloset() {
     return {
         version: 1,
@@ -129,7 +136,7 @@ export function defaultCloset() {
         collections: [],
         favourites: {},
         // Pictures for the image service are opt-in: they cost input tokens and leave the computer.
-        options: { autoDescribe: true, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, tryNew: false, track: 'marker', face: 'strips', photoPause: PHOTO_PAUSE },
+        options: { autoDescribe: true, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, tryNew: false, track: 'marker', face: 'strips', photoPause: PHOTO_PAUSE, coverHeat: 1 },
         vision: { mode: 'director', profileId: '', endpoint: '', approvedOrigin: '', apiKey: '', model: '', maxTokens: null },
         // Russian words of the story ("порван рукав") with their one English translation.
         words: {},
@@ -153,6 +160,8 @@ export function ensureCloset(state) {
     // How a collection without a cover looks.
     if (!['strips', 'fan', 'ribbons'].includes(closet.options.face)) closet.options.face = 'strips';
     closet.options.photoPause = cleanPause(closet.options.photoPause);
+    // The temperature for scenes of the covers. null: the same as the director has.
+    if (closet.options.coverHeat !== null && !goodHeat(closet.options.coverHeat)) closet.options.coverHeat = 1;
     for (const key of ['autoDescribe', 'tellModel']) closet.options[key] = closet.options[key] !== false;
     for (const key of ['sendPhotos', 'sendPortraits', 'tryNew']) closet.options[key] = closet.options[key] === true;
     closet.vision = { ...base.vision, ...(plain(closet.vision) ? closet.vision : {}) };

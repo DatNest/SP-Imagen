@@ -2095,7 +2095,7 @@ const wardrobe=createWardrobe({
     shell,theme:dialog=>applyNessTheme(dialog,loadNessTheme()||activeNessThemeForEditor()),
     getState:settings,saveState:saveSettings,getContext:context,presentPeople,faceOf:tavernFace,openLibrary,
     readLibrary:async()=>{const raw=await libraryStore.refresh();return raw?activeLibraryForChat(JSON.parse(raw),context(),message=>toastr.warning(message,'SP Imagen')):{};},
-    drawImage:async(prompt,signal,look)=>(await generateImage({prompt,aspect_ratio:'2:3',kind:'snapshot',spImagenLooks:[look]},{signal,pictured:[look.name]})).src,
+    drawImage:async(prompt,signal,look,onStep)=>(await generateImage({prompt,aspect_ratio:'2:3',kind:'snapshot',spImagenLooks:[look]},{signal,pictured:[look.name],onStep})).src,
     referenceTarget,openConnection:()=>openNovelAISettings({back:true,tab:'universal'}),
     storeImage:async source=>{
         const match=String(source).match(/^data:image\/jpeg;base64,([a-z\d+/=]+)$/i);
@@ -2684,7 +2684,7 @@ function chooseGenerationRatio(state,kind,legacy,{advance=false}={}){
     return ratio;
 }
 
-async function generateImage(config, { reuseSnapshot = false, useActiveStyle = false, signal, pictured = null } = {}) {
+async function generateImage(config, { reuseSnapshot = false, useActiveStyle = false, signal, pictured = null, onStep } = {}) {
     const state=settings();
     const {provider,settings:requestSettings,snapshot}=resolveGenerationPreset(state,config,{reuseSnapshot,useActiveStyle});
     const saved=state.novelai;
@@ -2693,7 +2693,7 @@ async function generateImage(config, { reuseSnapshot = false, useActiveStyle = f
         const profile=profileById(state,profileId);
         const style=resolveImageStyle({activeStyle:activeStyle(saved),snapshotStyle:snapshot?.style,useActiveStyle,allowArtStyle:profile?.parser?.options?.useArtStyle!==false});
         const references=await loadReferences(config,pictured,signal);
-        const result=await generateUniversalImage({settings:state.universalApi,prompt:config.prompt,style:style.value,aspectRatio:config.aspect_ratio||'2:3',references,signal});
+        const result=await generateUniversalImage({settings:state.universalApi,prompt:config.prompt,style:style.value,aspectRatio:config.aspect_ratio||'2:3',references,signal,onStep});
         return {src:result.src,config:{...config,spImagenDirect:{version:1,provider,style:clone(style),settings:{aspectPolicy:requestSettings.aspectPolicy||'legacy'}}}};
     }
     if (!requestSettings.apiKey) throw new Error('Проверь подключение '+(provider==='naistera'?'NAISTERA':'NovelAI')+' в SP Imagen.');
@@ -2720,7 +2720,7 @@ async function generateImage(config, { reuseSnapshot = false, useActiveStyle = f
     });
     if(provider==='naistera'){
         if(!snapshot&&profile?.parser?.options?.useNegativePrompt===false)requestSettings.negativePrompt='';
-        const result=await generateNaistera({settings:requestSettings,prompt:config.prompt,style:style.value,aspectRatio:config.aspect_ratio||'2:3',signal});
+        const result=await generateNaistera({settings:requestSettings,prompt:config.prompt,style:style.value,aspectRatio:config.aspect_ratio||'2:3',signal,onStep});
         return {src:result.src,config:{...config,spImagenDirect:{version:1,provider,style:clone(style),settings:publicNaisteraSettings(result.settings),generatedSeed:result.seed}}};
     }
     if (!snapshot && profile?.parser?.options?.useNegativePrompt === false){requestSettings.negativePrompt='';requestSettings.ucPreset='none';}
@@ -2732,6 +2732,7 @@ async function generateImage(config, { reuseSnapshot = false, useActiveStyle = f
         style: style.value,
         aspectRatio: config.aspect_ratio || requestSettings.novelaiAspectRatio || '2:3',
         signal,
+        onStep,
     });
     const publicSettings = {
         model: result.settings.model, mode: result.settings.mode, neverSpendAnlas: result.settings.neverSpendAnlas,

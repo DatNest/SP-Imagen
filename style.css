@@ -2503,6 +2503,18 @@ body:has(.spi-overlay:not(.spi-collapsed),#sp-imagen-review-overlay:not([data-mi
 .spw-title { display:grid; flex:1; min-width:0; }
 .spw-title strong { font:600 13px/1.3 system-ui,sans-serif; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
 .spw-title small { font-size:12px; color:var(--spw-muted); }
+/* The collections an outfit is in. */
+.spw-homes { display:flex; flex-wrap:wrap; gap:4px; min-width:0; }
+.spw-card > .spw-homes { margin-block-start:2px; }
+.spw-home { display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:100%; box-sizing:border-box; margin:0; padding:3px 9px 3px 7px; border:1px solid var(--spw-line); border-radius:99px; background:var(--spw-soft); color:var(--spw-text); font:500 12px/1.35 system-ui,sans-serif; text-align:start; }
+.spw-home::before { content:""; flex:none; width:8px; height:8px; border-radius:50%; background:hsl(var(--spw-hue,270) 55% 62%); }
+.spw-home > span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+button.spw-home { position:relative; cursor:pointer; transition:scale .15s var(--spw-ease),border-color .15s var(--spw-ease); }
+button.spw-home::after { content:""; position:absolute; inset:-2px 0; }
+@media (pointer:coarse) { button.spw-home { min-height:30px; } }
+button.spw-home:active { scale:.96; }
+button.spw-home:focus-visible { outline:2px solid var(--spw-accent); outline-offset:2px; }
+@media (hover:hover) { button.spw-home:hover { border-color:var(--spw-accent); } }
 .spi-wardrobe .spw-label .spw-btn[aria-label] { flex:none; width:32px; min-height:40px; }
 .spi-wardrobe .spw-label .spw-btn svg { width:17px; height:17px; }
 .spi-wardrobe .spw-star[aria-pressed=true] svg { fill:var(--spw-accent); stroke:var(--spw-accent); }
@@ -2516,8 +2528,6 @@ body:has(.spi-overlay:not(.spi-collapsed),#sp-imagen-review-overlay:not([data-mi
 .spi-wardrobe .spw-add-more .spw-btn svg { width:17px; height:17px; }
 .spw-nothing { grid-column:1/-1; }
 @media (hover:none) { .spw-mouse { display:none; } }
-.spw-busy { position:absolute; inset:auto 8px 8px; z-index:2; display:grid; justify-items:center; gap:4px; padding:10px 8px 4px; border-radius:12px; background:var(--spw-bg); color:var(--spw-text); font-size:12px; text-align:center; box-shadow:0 0 0 1px var(--spw-line); }
-.spw-card > .spw-busy { inset:auto 8px auto; inset-block-start:96px; }
 .spw-thread { width:70%; height:3px; border-radius:2px; background:repeating-linear-gradient(90deg,var(--spw-accent) 0 9px,transparent 9px 15px); }
 
 /* Editor and options */
@@ -2661,8 +2671,6 @@ body:has(.spi-overlay:not(.spi-collapsed),#sp-imagen-review-overlay:not([data-mi
 .spi-wardrobe .spw-bag-more .spw-btn { position:absolute; inset:12px auto auto 12px; width:44px; height:44px; min-height:44px; padding:0; border:1px solid rgb(255 255 255 / .3); border-radius:50%; background:rgb(0 0 0 / .58); color:#fff; }
 .spi-wardrobe .spw-bag-more .spw-btn:last-child { inset:12px 12px auto auto; }
 .spi-wardrobe .spw-bag-more .spw-btn.is-zoom { inset:64px 12px auto auto; }
-.spw-bag-cloth > .spw-busy { inset:66px 12px auto; }
-.spw-bag:not(.is-open) .spw-busy { display:none; }
 .spw-bag.is-new .spw-bag-cloth { display:grid; align-content:center; justify-items:center; gap:10px; margin:0; padding:8px 2px; border:1.5px dashed var(--spw-edge); background:none; color:var(--spw-text); font:550 13px/1.3 system-ui,sans-serif; text-align:center; box-shadow:none; cursor:pointer; }
 .spw-bag.is-new .spw-bag-cloth::after { content:none; }
 .spw-bag.is-new .spw-bag-cloth > span { overflow-wrap:break-word; }
@@ -2748,7 +2756,7 @@ body:has(.spi-overlay:not(.spi-collapsed),#sp-imagen-review-overlay:not([data-mi
 .spw-strip.is-queue { position:sticky; inset-block-start:0; z-index:3; background:linear-gradient(var(--spw-soft),var(--spw-soft)),var(--spw-bg); }
 .spw-strip > svg { flex:none; width:22px; height:22px; color:var(--spw-accent); }
 .spw-strip > .spw-thread { flex:none; width:36px; }
-.spw-strip > span:not(.spw-thread) { flex:1 1 170px; min-width:0; }
+.spw-strip > span:not(.spw-thread,.spi-wait-scene) { flex:1 1 170px; min-width:0; }
 .spw-queue-text,.spw-queue-rest { font-variant-numeric:tabular-nums; }
 .spw-queue-rest:empty { display:none; }
 /* The pause between the photos: a short number and what it means. */
@@ -2765,6 +2773,15 @@ body:has(.spi-overlay:not(.spi-collapsed),#sp-imagen-review-overlay:not([data-mi
 .spw-move-top { display:flex; flex-wrap:wrap; align-items:end; gap:10px; }
 .spw-move-top > .spw-field { flex:1 1 200px; min-width:0; }
 .spw-move-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:14px 12px; }
+/* Several things that will hang as one outfit. */
+.spw-gather { display:grid; gap:10px; padding:12px; border:1px solid var(--spw-accent); border-radius:14px; background:var(--spw-soft); }
+.spw-gather[hidden] { display:none; }
+.spw-gather > p { margin:0; font-size:13px; line-height:1.45; }
+.spw-move-set { grid-column:span 2; }
+.spw-move-set .spw-photo { display:grid; grid-template-columns:1fr 1fr; gap:3px; overflow:hidden; aspect-ratio:16/9; }
+.spw-move-set .spw-photo[data-count="1"],.spw-move-set .spw-photo[data-count="0"] { grid-template-columns:1fr; }
+.spw-move-set .spw-photo > img { min-width:0; min-height:0; }
+.spw-move-set .spw-photo[data-count="3"] > img:first-child { grid-row:span 2; }
 .spw-move-cell { position:relative; display:grid; align-content:start; min-width:0; }
 .spw-move-card { position:relative; display:grid; align-content:start; gap:5px; min-width:0; margin:0; padding:0; border:0; border-radius:14px; background:none; color:var(--spw-text); font:inherit; text-align:start; cursor:pointer; transition:scale .15s var(--spw-ease); }
 .spw-move-card:active:not(:disabled) { scale:.96; }
@@ -2843,7 +2860,6 @@ button.spw-send { cursor:pointer; }
   .spw-swap { position:static; flex-wrap:wrap; gap:0; box-sizing:border-box; width:100%; padding:2px; background:var(--spw-soft); }
   .spi-wardrobe .spw-swap .spw-btn { flex:1 1 auto; min-height:40px; padding:4px 3px; border-radius:11px; font-size:12px; }
   .spw-pane:has(> .spw-swap) .spw-zoom { padding-block-end:8px; }
-  .spw-mirror .spw-busy { display:none; }
   .spw-work:not(:empty) { display:flex; flex:none; align-items:center; justify-content:space-between; gap:12px; padding:6px 6px 6px 14px; border-radius:12px; background:var(--spw-tint); font-size:14px; }
   .spw-send,.spw-send.is-off { grid-template-columns:minmax(0,1fr) auto; }
   .spw-send-print { display:none; }
@@ -2891,6 +2907,8 @@ button.spw-send { cursor:pointer; }
   .spi-dialog.spi-wardrobe-options { height:auto; align-self:end; border-radius:20px 20px 0 0; }
   /* Scrolled to the end, the last buttons stand above the floating preset button. */
   .has-style-switch :is(.spw-edit,.spw-room) { padding-block-end:70px; }
+  /* And so does the line of a job: its stop button must not lie under the preset button. */
+  .has-style-switch .spw-work:not(:empty) { margin-block-end:64px; }
 }
 .spi-overlay.spi-collapsed > .spi-dialog.spi-wardrobe { height:auto; padding:10px 12px; }
 
@@ -3726,3 +3744,147 @@ label.spi-import-move[hidden] { display:none; }
 .spi-import-done strong { font-size:17px; text-wrap:balance; }
 .spi-import-done p { margin:0; line-height:1.5; text-wrap:pretty; }
 @media(prefers-reduced-motion:reduce) { .spi-merge,.spi-import-done { animation:none; } :is(.spi-dialog,#sp-imagen-review-overlay #sp-imagen-review-panel) .spi-merge :is(button,i,summary::before) { transition:none; } }
+
+/* ==== While a model works outside the chat ====
+   Hangers, covers, a magnifier, a tag: waiting-view.js. The frame, the plate and the time are the same as at a picture in the chat. */
+.spi-wait {
+  --hue:var(--ness-accent,var(--SmartThemeQuoteColor,#bba7d9)); --panel:var(--ness-bg,var(--SmartThemeBlurTintColor,#22222a));
+  position:relative; display:grid; grid-template:minmax(0,1fr) / minmax(0,1fr); box-sizing:border-box; overflow:hidden; isolation:isolate; container-type:size;
+  padding:6px; border-radius:16px; color:var(--ness-text,var(--SmartThemeBodyColor,#eee)); font:400 13px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif; text-align:center;
+}
+.spi-wait::before {
+  content:""; position:absolute; z-index:-1; top:0; bottom:0; left:0; width:500%; pointer-events:none;
+  background:linear-gradient(90deg,var(--hue),color-mix(in srgb,var(--hue) 45%,#fff),color-mix(in srgb,var(--hue) 45%,#000),color-mix(in srgb,var(--hue) 78%,#fff),color-mix(in srgb,var(--hue) 62%,#000),var(--hue));
+}
+.spi-wait-in { position:relative; isolation:isolate; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; min-width:0; min-height:0; padding:10px; overflow:hidden; box-sizing:border-box; border-radius:inherit; background:var(--panel); }
+@supports (color:rgb(from red r g b / 1)) { .spi-wait-in { background:rgb(from var(--panel) r g b / .88); } }
+.spi-wait-time { flex:none; font-size:14px; font-weight:600; line-height:1.2; font-variant-numeric:tabular-nums; }
+.spi-wait-plate {
+  flex:none; display:grid; gap:1px; width:100%; max-width:230px; padding:7px 16px; box-sizing:border-box; border:1px solid color-mix(in srgb,var(--hue) 55%,transparent); border-radius:6px;
+  background:
+    radial-gradient(circle,var(--hue) 1.6px,transparent 2.2px) left 4px center / 8px 8px no-repeat,
+    radial-gradient(circle,var(--hue) 1.6px,transparent 2.2px) right 4px center / 8px 8px no-repeat,
+    color-mix(in srgb,var(--hue) 14%,var(--panel));
+}
+.spi-wait-now { font-size:15px; font-weight:650; line-height:1.3; overflow-wrap:break-word; }
+.spi-wait-now > span { display:block; }
+.spi-wait-count { font-size:12px; opacity:.85; font-variant-numeric:tabular-nums; }
+.spi-wait-count[hidden] { display:none; }
+.spi-wardrobe .spi-wait .spw-btn { flex:none; min-height:32px; border:1px solid color-mix(in srgb,currentColor 45%,transparent); background:none; }
+
+/* The scenes are measured in --u, so the same picture is good for a cover and for one line of text. */
+.spi-wait-scene { --u:1px; --beat:1.6s; position:relative; flex:none; display:block; width:calc(var(--u) * 132); height:calc(var(--u) * 70); color:var(--hue,var(--ness-accent,var(--SmartThemeQuoteColor,#bba7d9))); }
+.spi-wait-scene.is-mini { --u:.62px; width:calc(var(--u) * 74); }
+.spi-wait-scene svg { display:block; width:100%; height:100%; overflow:visible; }
+.spi-wait-scene .is-cloth { fill:color-mix(in srgb,currentColor 24%,transparent); }
+/* Hangers are pushed along the rail one after another. */
+.spi-wait-scene[data-kind=hangers] { overflow:hidden; -webkit-mask:linear-gradient(90deg,transparent,#000 18%,#000 82%,transparent); mask:linear-gradient(90deg,transparent,#000 18%,#000 82%,transparent); }
+.spi-wait-scene[data-kind=hangers]::before { content:""; position:absolute; inset:calc(var(--u) * 7) 0 auto; height:calc(var(--u) * 2.5); border-radius:2px; background:currentColor; opacity:.5; }
+.spi-wait-hanger { position:absolute; top:calc(var(--u) * 5); left:calc(50% - var(--u) * 22); width:calc(var(--u) * 44); height:calc(var(--u) * 56); transform-origin:50% 10%; }
+.spi-wait-hanger:nth-child(2) { transform:translateX(calc(var(--u) * 46)); opacity:.4; }
+.spi-wait-hanger:nth-child(3) { opacity:0; }
+.spi-wait-hanger:nth-child(4) { transform:translateX(calc(var(--u) * -46)); opacity:.4; }
+/* Covers lie in a pile, the upper one is turned over like a page. */
+.spi-wait-cover { position:absolute; top:calc(var(--u) * 6); left:calc(50% - var(--u) * 27); width:calc(var(--u) * 38); height:calc(var(--u) * 57); overflow:hidden; box-sizing:border-box; border:1px solid var(--hue,currentColor); border-radius:calc(var(--u) * 4); background:color-mix(in srgb,currentColor 20%,var(--panel,#22222a)); transform-origin:0 50%; }
+.spi-wait-cover:nth-child(1) { z-index:4; }
+.spi-wait-cover:nth-child(2) { z-index:3; transform:translateX(calc(var(--u) * 7)) scale(.93); }
+.spi-wait-cover:nth-child(3) { z-index:2; transform:translateX(calc(var(--u) * 14)) scale(.86); }
+.spi-wait-cover:nth-child(4) { z-index:1; transform:translateX(calc(var(--u) * 21)) scale(.79); }
+.spi-wait-cover > img { display:block; width:100%; height:100%; object-fit:cover; object-position:50% 20%; }
+.spi-wait-title { position:absolute; inset:auto 0 0; height:36%; background:linear-gradient(transparent,rgb(0 0 0 / .6)); }
+.spi-wait-title::before,.spi-wait-title::after { content:""; position:absolute; left:12%; bottom:26%; width:56%; height:calc(var(--u) * 3); border-radius:2px; background:#fff; }
+.spi-wait-title::after { bottom:12%; width:32%; height:calc(var(--u) * 2); opacity:.7; }
+/* A magnifier over a thing; over a real photo it does magnify. */
+.spi-wait-seen { position:absolute; top:calc(var(--u) * 6); left:calc(50% - var(--u) * 22); width:calc(var(--u) * 44); height:calc(var(--u) * 56); opacity:.75; }
+.spi-wait-lens { --lens:calc(var(--u) * 30); --rim:max(1.5px,calc(var(--u) * 3)); position:absolute; left:50%; top:45%; width:var(--lens); height:var(--lens); margin:calc(var(--lens) / -2) 0 0 calc(var(--lens) / -2); box-sizing:border-box; border:var(--rim) solid var(--hue,currentColor); border-radius:50%; background:rgb(255 255 255 / .1); }
+.spi-wait-lens::after { content:""; position:absolute; left:88%; top:84%; width:42%; height:calc(var(--rim) * 1.7); border-radius:4px; background:var(--hue,currentColor); transform:rotate(45deg); transform-origin:0 50%; }
+.spi-wait.is-photo .spi-wait-in { justify-content:flex-end; gap:6px; background:var(--panel); }
+.spi-wait-photo { --lens:min(36cqw,104px); position:absolute; inset:0; z-index:-1; overflow:hidden; border-radius:inherit; }
+.spi-wait-photo img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 20%; }
+.spw-edit-photo .spi-wait-photo img { object-fit:contain; }
+.spi-wait-photo .is-near { transform:scale(1.7); transform-origin:50% 34%; clip-path:circle(calc(var(--lens) / 3.4) at 50% 34%); }
+.spi-wait-photo .spi-wait-lens { --lens:min(36cqw,104px); --rim:4px; top:34%; background:none; box-shadow:0 0 0 1px rgb(0 0 0 / .35),inset 0 0 0 1px rgb(0 0 0 / .35),0 6px 18px rgb(0 0 0 / .35); }
+.is-photo .spi-wait-time { padding:3px 10px; border-radius:9px; background:var(--panel); }
+.spi-wardrobe .spi-wait.is-photo .spw-btn { background:var(--panel); }
+/* The tag of a garment turns over: one language, then the other. */
+.spi-wait-tag { position:absolute; top:calc(var(--u) * 14); left:calc(50% - var(--u) * 20); width:calc(var(--u) * 40); height:calc(var(--u) * 48); transform-style:preserve-3d; }
+.spi-wait-tag > span { position:absolute; inset:0; display:grid; place-items:center; padding-top:18%; box-sizing:border-box; border:max(1px,calc(var(--u) * 2)) solid currentColor; border-radius:calc(var(--u) * 14) calc(var(--u) * 14) calc(var(--u) * 5) calc(var(--u) * 5); background:radial-gradient(circle at 50% 16%,currentColor calc(var(--u) * 2.4),transparent calc(var(--u) * 3)),color-mix(in srgb,currentColor 18%,var(--panel,#22222a)); font-size:calc(var(--u) * 25); font-weight:700; line-height:1; -webkit-backface-visibility:hidden; backface-visibility:hidden; }
+.spi-wait-tag > .is-back { transform:rotateY(180deg); }
+.spi-wait-scene[data-kind=words]::before { content:""; position:absolute; top:0; left:calc(50% - .75px); width:1.5px; height:calc(var(--u) * 22); background:currentColor; opacity:.6; }
+
+@container (min-width:210px) and (min-height:300px) { .spi-wait-scene { --u:1.4px; } }
+@container (min-width:290px) and (min-height:400px) { .spi-wait-scene { --u:2px; } .spi-wait-in { gap:14px; } }
+@container (max-width:225px) {
+  .spi-wait-scene { --u:.84px; }
+  .spi-wait-in { gap:5px; padding:6px; }
+  .spi-wait-plate { padding:4px 5px; background:color-mix(in srgb,var(--hue) 14%,var(--panel)); }
+  .spi-wait-now { font-size:13px; }
+  .spi-wait-count { font-size:11px; }
+  .spi-wardrobe .spi-wait .spw-btn { padding-block:4px; font-size:13px; }
+}
+@container (max-width:225px) and (max-height:240px) { .spi-wait-count { display:none; } }
+@container (max-width:225px) and (max-height:182px) { .spi-wait-scene { --u:.66px; } .spi-wait-in { gap:4px; padding:4px; } }
+/* A small mirror or a thumbnail: only the picture and the time; the words and the stop button stand beside it. */
+@container (max-width:112px) or (max-height:132px) {
+  .spi-wait-plate,.spi-wardrobe .spi-wait .spw-btn { display:none; }
+  .spi-wait-scene { --u:.66px; }
+  .spi-wait-time { font-size:12px; }
+  .spi-wait-photo,.spi-wait-photo .spi-wait-lens { --lens:46cqw; --rim:2.5px; }
+  .is-photo .spi-wait-time { padding:2px 7px; }
+}
+@container (max-width:90px) { .spi-wait-scene { --u:.46px; } }
+
+@media (prefers-reduced-motion:no-preference) {
+  .spi-wait::before { animation:spi-wait-flow 10s ease var(--since,0ms) infinite; }
+  .spi-wait-now > span { animation:spi-wait-step .3s cubic-bezier(.2,0,0,1); }
+  .spi-wait-hanger { animation:spi-wait-hang calc(var(--beat) * 4) cubic-bezier(.3,0,.2,1) calc(var(--since,0ms) - (4 - var(--turn)) * var(--beat)) infinite; }
+  .spi-wait-cover { animation:spi-wait-turn calc(var(--beat) * 4) cubic-bezier(.4,0,.3,1) calc(var(--since,0ms) - (4 - var(--turn)) * var(--beat)) infinite; }
+  .spi-wait-tag { animation:spi-wait-flip 3.6s ease-in-out var(--since,0ms) infinite; }
+  .spi-wait-scene > .spi-wait-lens { animation:spi-wait-walk 5s ease-in-out var(--since,0ms) infinite; }
+  .spi-wait-photo .spi-wait-lens { animation:spi-wait-look 9s ease-in-out var(--since,0ms) infinite; }
+  .spi-wait-photo .is-near { animation:spi-wait-near 9s ease-in-out var(--since,0ms) infinite; }
+}
+@keyframes spi-wait-flow { 50% { transform:translateX(-80%); } }
+@keyframes spi-wait-step { from { opacity:0; transform:translateY(8px); } }
+/* One garment: in the middle, to the left, away, from the right, in the middle again. */
+@keyframes spi-wait-hang {
+  0% { transform:translateX(0) rotate(7deg); opacity:1; } 3% { transform:translateX(0) rotate(-5deg); } 6% { transform:translateX(0) rotate(2deg); } 9%,18% { transform:translateX(0); opacity:1; }
+  25% { transform:translateX(calc(var(--u) * -46)) rotate(6deg); opacity:.4; } 29% { transform:translateX(calc(var(--u) * -46)) rotate(-3deg); } 33%,43% { transform:translateX(calc(var(--u) * -46)); opacity:.4; }
+  50% { transform:translateX(calc(var(--u) * -92)); opacity:0; } 50.1%,68% { transform:translateX(calc(var(--u) * 92)); opacity:0; }
+  75% { transform:translateX(calc(var(--u) * 46)) rotate(6deg); opacity:.4; } 79% { transform:translateX(calc(var(--u) * 46)) rotate(-3deg); } 83%,93% { transform:translateX(calc(var(--u) * 46)); opacity:.4; }
+  100% { transform:translateX(0) rotate(7deg); opacity:1; }
+}
+@keyframes spi-wait-turn {
+  0%,15% { z-index:4; transform:perspective(calc(var(--u) * 220)); opacity:1; }
+  23% { z-index:4; transform:perspective(calc(var(--u) * 220)) rotateY(-88deg); opacity:1; }
+  25% { z-index:4; transform:perspective(calc(var(--u) * 220)) rotateY(-110deg); opacity:0; }
+  25.1% { z-index:1; transform:translateX(calc(var(--u) * 21)) scale(.72); opacity:0; }
+  32%,40% { z-index:1; transform:translateX(calc(var(--u) * 21)) scale(.79); opacity:1; }
+  50%,65% { z-index:2; transform:translateX(calc(var(--u) * 14)) scale(.86); }
+  75%,90% { z-index:3; transform:translateX(calc(var(--u) * 7)) scale(.93); opacity:1; }
+  100% { z-index:4; transform:perspective(calc(var(--u) * 220)); opacity:1; }
+}
+@keyframes spi-wait-flip { 0%,30% { transform:rotateY(0); } 50%,80% { transform:rotateY(180deg); } 100% { transform:rotateY(360deg); } }
+@keyframes spi-wait-walk { 0%,100% { left:42%; top:30%; } 25% { left:58%; top:38%; } 50% { left:54%; top:64%; } 75% { left:43%; top:56%; } }
+@keyframes spi-wait-look { 0%,100% { left:34%; top:22%; } 22% { left:66%; top:26%; } 44% { left:60%; top:48%; } 66% { left:34%; top:46%; } 84% { left:50%; top:34%; } }
+@keyframes spi-wait-near {
+  0%,100% { transform-origin:34% 22%; clip-path:circle(calc(var(--lens) / 3.4) at 34% 22%); } 22% { transform-origin:66% 26%; clip-path:circle(calc(var(--lens) / 3.4) at 66% 26%); }
+  44% { transform-origin:60% 48%; clip-path:circle(calc(var(--lens) / 3.4) at 60% 48%); } 66% { transform-origin:34% 46%; clip-path:circle(calc(var(--lens) / 3.4) at 34% 46%); }
+  84% { transform-origin:50% 34%; clip-path:circle(calc(var(--lens) / 3.4) at 50% 34%); }
+}
+
+/* Where it lies: over the picture it is about. */
+.spw-busy { position:absolute; inset:0; z-index:4; border-radius:inherit; }
+.spw-card > .spw-busy { inset:46px 0 auto; aspect-ratio:4/5; border-radius:14px; }
+.spw-card.is-worn > .spw-busy { translate:0 8px; }
+/* A closed collection keeps its name: only the frame flows around it. */
+.spw-bag:not(.is-open) .spw-busy { pointer-events:none; -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0); }
+.spw-bag:not(.is-open) .spw-busy > * { visibility:hidden; }
+.spw-work .spi-wait-scene,.spw-strip > .spi-wait-scene { flex:none; }
+.spw-work > .spw-work-words { flex:1; min-width:0; }
+.spw-work .spi-wait-time { font-size:13px; font-weight:400; }
+.spw-move-look { position:relative; display:block; width:190px; height:250px; }
+.spw-move-look > .spi-wait { position:absolute; inset:0; }
+.spw-move-look:empty { display:none; }
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-photo-frame.ness-button { position:relative; }
+.ness-photo-frame > .spi-wait { position:absolute; inset:0; padding:4px; border-radius:inherit; }

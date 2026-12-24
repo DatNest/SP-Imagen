@@ -3,17 +3,18 @@
 import { cleanPause, createTurns, pauseTime, photoReport } from './photo-turns.js';
 import {
     CLOSET_SLOTS, CLOSET_TYPES, MAX_OUTFITS, ON_MANNEQUIN, WORN_KEY,
-    closetId, closetPeople, collectionsFor, followedBy, looksPartial, looseOwnerKey, normalizeOutfit, normalizePiece, outfitFiles, outfitsFor,
+    closetId, closetPeople, collectionsFor, followedBy, goodHeat, looksPartial, looseOwnerKey, normalizeOutfit, normalizePiece, outfitFiles, outfitsFor,
     englishPieces, markWorn, needsEnglish, outfitPicture, ownsOutfit, rememberEnglish, repairOutfits, setWorn, tryOnPrompt, visiblePieces, wornOutfit,
 } from './wardrobe-closet.js';
 import { anchorNow, cleanNote } from './wardrobe-story.js';
 import { describeClothes, needsTranslation, translateWords, visionTokens } from './wardrobe-vision.js';
-import { importedOutfits, nameOfPieces, nameless, roughPieces } from './wardrobe-import.js';
+import { importedOutfits, joinItems, nameOfPieces, nameless, roughPieces } from './wardrobe-import.js';
 import { normalizeCharacterName } from './character-identity.js';
 import { CODE_PROMPT_DEFAULTS, resolveCodePrompt } from './code-prompts.js';
 import { isTokenLimit } from './text-api.js';
 import { FACES, randomOutfit } from './wardrobe-collections.js';
 import { createShow } from './wardrobe-show.js';
+import { waitingScene, waitingTime, waitingView } from './waiting-view.js';
 import { savePicture } from './picture-save.js';
 
 const ICONS = {
@@ -125,6 +126,30 @@ export async function shrinkPhoto(blob, limit = 1024) {
     source.close?.();
     return canvas.toDataURL('image/jpeg', 0.88);
 }
+
+/** Several photos on one sheet: an outfit has one photo, and all its things must be on it. */
+export async function photoSheet(blobs, limit = 1536) {
+    const pictures = [];
+    try {
+        for (const blob of blobs) pictures.push(await loadBitmap(blob));
+        const columns = Math.ceil(Math.sqrt(pictures.length)), rows = Math.ceil(pictures.length / columns), gap = 16;
+        // The hanger is 2:3, so the whole sheet has nearly the same shape.
+        const height = limit, width = Math.round(limit * 2 / 3), canvas = document.createElement('canvas');
+        canvas.width = width; canvas.height = height;
+        const paint = canvas.getContext('2d');
+        paint.fillStyle = '#fff'; paint.fillRect(0, 0, width, height);
+        const tall = (height - gap * (rows + 1)) / rows;
+        pictures.forEach((picture, at) => {
+            const row = Math.floor(at / columns), inRow = Math.min(columns, pictures.length - row * columns), wide = (width - gap * (inRow + 1)) / inRow;
+            const w = picture.naturalWidth || picture.width, h = picture.naturalHeight || picture.height, scale = Math.min(wide / w, tall / h);
+            const x = gap + (at - row * columns) * (wide + gap), y = gap + row * (tall + gap);
+            paint.drawImage(picture, x + (wide - w * scale) / 2, y + (tall - h * scale) / 2, w * scale, h * scale);
+        });
+        return canvas.toDataURL('image/jpeg', 0.9);
+    } finally { for (const picture of pictures) picture.close?.(); }
+}
+/** What the model must know about such a sheet. */
+export const sheetHint = outfit => outfit?.sheet > 1 ? 'The image is a sheet of ' + outfit.sheet + ' separate photos. Together they are ONE outfit of one person: list the garments and accessories from every photo.' : '';
 
 export function createWardrobe({ shell, theme, getState, saveState, getContext, readLibrary, presentPeople, faceOf = () => '', openLibrary, drawImage, storeImage, dropImage, approveOrigin, listProfiles, referenceTarget, openConnection, onWornChange, openMover, toast, viewImage = () => {} }) {
     // Requests outlive the window: a photo keeps being described after the window is closed.
@@ -252,17 +277,19 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
     // Long jobs ------------------------------------------------------------
 
     let lastError = '', errorOf = '';
-    async function job(id, label, run) {
+    /** `look`: what is shown meanwhile, { kind, count, photo, pictures } of waiting-view.js. */
+    async function job(id, label, run, look = {}) {
         if (jobs.has(id)) return false;
         const controller = new AbortController();
-        jobs.set(id, { label, controller });
+        jobs.set(id, { kind: 'hangers', count: '', ...look, label, controller, since: Date.now(), views: new Set() });
         // The old error of this very thing does not stay over a new attempt. Somebody else's is left alone.
         if (errorOf === id) { errorOf = ''; view?.say(''); }
         refresh();
         try { await run(controller.signal); return true; }
         catch (error) {
             lastError = controller.signal.aborted ? '' : String(error?.message || error);
-            if (controller.signal.aborted) say('Остановлено.');
+            // Deleted together with its work: «удалён» has been said already.
+            if (controller.signal.aborted) { if (find(id) || closet().collections.some(item => item.id === id)) say('Остановлено.'); }
             else {
                 say(lastError, true); errorOf = id;
                 // On a phone the line at the bottom of the window is easy to miss.
@@ -271,10 +298,22 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             return false;
         } finally { jobs.delete(id); refresh(); }
     }
-    async function photoData(path) {
+    /** The next step of a job. Only its words change: the window is not drawn again, a hundred outfits would feel that. */
+    function step(id, label, count = '') {
+        const now = jobs.get(id);
+        if (!now) return;
+        Object.assign(now, { label, count });
+        for (const show of now.views) if (show.node.isConnected) show.set(label, count); else now.views.delete(show);
+    }
+    /** The way of one picture: the words are ready, it is drawn, taken, saved. */
+    const drawingSteps = (id, drawing) => name => {
+        const at = ['draw', 'process', 'save'].indexOf(name);
+        if (at >= 0) step(id, [drawing, 'Обрабатываю', 'Сохраняю'][at], 'шаг ' + (at + 2) + ' из 4');
+    };
+    async function photoData(path, limit = 896) {
         const response = await fetch(path, { credentials: 'same-origin' });
         if (!response.ok) throw new Error('Файл фото не найден на диске Таверны.');
-        return shrinkPhoto(await response.blob(), 896);
+        return shrinkPhoto(await response.blob(), limit);
     }
     const ask = (imageDataUrl, hint, signal) => describeClothes({
         imageDataUrl, hint, signal, prompt: resolveCodePrompt(getState().codePrompts, 'wardrobe_photo'), vision: closet().vision, textApi: getState().textApi, context: getContext(),
@@ -303,7 +342,8 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
     const describe = (id, hint = '', image = '') => job(id, 'Смотрю на фото…', async signal => {
         const photo = find(id)?.photo, before = JSON.stringify(find(id)?.pieces);
         replaced.delete(id);
-        const seen = await ask(image || await photoData(photo), hint, signal);
+        const sheet = image ? '' : sheetHint(find(id));
+        const seen = await ask(image || await photoData(photo, sheet ? 1536 : 896), [sheet, hint].filter(Boolean).join(' '), signal);
         if (signal.aborted) throw new Error('Остановлено');
         const outfit = find(id);
         if (!outfit) return; // deleted while the model was looking
@@ -325,7 +365,8 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const told = '«' + outfit.name + '»: ' + plural(outfit.pieces.length, 'вещь', 'вещи', 'вещей') + '.';
         say(told);
         if (!view && looking !== id) toast({ title: 'Всё готово!', lines: [told], key: 'wardrobe' });
-    });
+    }, { kind: 'look', photo: find(id)?.photo || '', count: looking === id ? photoCount() : '' });
+    const photoCount = () => run.total > 1 ? 'фото ' + Math.min(run.done + 1, run.total) + ' из ' + run.total : '';
     /** Only what is still in Russian goes to the model, and only once. */
     async function translate(texts, signal) {
         const english = await translateWords({ texts, signal, prompt: resolveCodePrompt(getState().codePrompts, 'wardrobe_translate'), textApi: getState().textApi, context: getContext() });
@@ -337,7 +378,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const texts = [...new Set((find(id)?.pieces || []).map(piece => piece.text).filter(needsEnglish))];
         if (texts.length) await translate(texts, signal);
         say('Переведено. Дальше это описание не меняется само.');
-    });
+    }, { kind: 'words' });
     const addPiecesFrom = (id, file) => job(id, 'Смотрю на вещь…', async signal => {
         const seen = await ask(await shrinkPhoto(file, 896), 'Only add the garments from this photo.', signal);
         const outfit = find(id);
@@ -351,7 +392,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         if (unnamed(outfit, first)) outfit.name = seen.name || outfit.name;
         save();
         say(fresh.length ? 'Добавлено: ' + fresh.map(piece => piece.label).join(', ') + '.' : 'Новых вещей на этом фото нет.');
-    });
+    }, { kind: 'look' });
 
     /** An outfit without a photo. `bag`: the collection it belongs to from the start. */
     function addWords(person, bag = '') {
@@ -363,7 +404,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         checkRoom();
         const outfit = normalizeOutfit({
             id: closetId(), owner: person?.key || '', ownerName: person?.name || '', name: 'Новый образ', createdAt: Date.now(),
-            type: tab === 'outfits' && filter !== 'all' && filter !== 'shared' ? filter : 'other', ...extra,
+            type: tab === 'outfits' && Object.hasOwn(CLOSET_TYPES, filter) ? filter : 'other', ...extra,
         });
         closet().outfits.push(outfit);
         return outfit;
@@ -373,10 +414,12 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
     function lookLater(id, ready = () => '', batch = null, fit = null, hanging = null) {
         const before = JSON.stringify(find(id)?.pieces), same = () => Boolean(find(id)) && JSON.stringify(find(id).pieces) === before;
         // One hanging is one run, even when the first photo is ready before the second one is on the disk.
-        if (run.stopped || !waiting.size && !looking && (run.told || !hanging?.run || hanging.run !== run)) run = { total: 0, done: 0, batch: false, pause: 0, good: 0, failed: [], left: 0, notes: [] };
+        if (run.stopped || !waiting.size && !looking && (run.told || !hanging?.run || hanging.run !== run)) run = { since: Date.now(), total: 0, done: 0, batch: false, pause: 0, good: 0, failed: [], left: 0, notes: [] };
         const mine = run; mine.total++; oldReport?.(); oldReport = null; // what was said about the photos before is out of date
          if (batch) mine.batch = true;
         if (hanging) hanging.run = mine;
+        const seen = jobs.get(looking);
+        if (seen?.kind === 'look') step(looking, seen.label, photoCount()); // one more photo has joined the queue
         waiting.add(id); hanging?.ids.push(id); refresh();
         const look = async () => {
             if (!waiting.delete(id)) return false;
@@ -424,7 +467,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
     const queueText = () => run.pause ? 'Просмотрено ' + run.done + ' из ' + run.total + ', следующее фото через ' + run.pause + ' с' : 'Разбираю фото на вещи: ' + Math.min(run.done + 1, run.total) + ' из ' + run.total;
     function queueStrip(parent) {
         const strip = el('div', 'spw-strip is-queue', '', parent);
-        el('span', 'spw-thread', '', strip).setAttribute('aria-hidden', 'true');
+        strip.append(waitingScene(document, 'look', { since: run.since })); strip.firstChild.classList.add('is-mini');
         el('span', 'spw-queue-text', queueText(), strip);
         control(strip, 'Остановить', stopLooking, { key: 'queue-stop' });
     }
@@ -490,7 +533,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const st = getContext();
         return importedOutfits(st?.extensionSettings, { personas: st?.powerUserSettings?.personas || {}, persona: st?.name1 || '' });
     }
-    const movedAlready = () => new Set(closet().outfits.map(outfit => outfit.from).filter(Boolean));
+    const movedAlready = () => new Set(closet().outfits.flatMap(outfit => [outfit.from, ...(outfit.also || [])]).filter(Boolean));
     const sourcesOf = rails => { const full = rails.filter(rail => rail.items.length); return [...new Set((full.length ? full : rails).map(rail => rail.source))].join(' и '); };
     /** How many outfits are still there and not here. A shared copy of a personal outfit is not a new one. */
     function foreignLeft(rails = foreignRails()) {
@@ -514,17 +557,42 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         for (const id of batch.ids) lookLater(id, undefined, batch);
     }
 
-    /** picked: [{ item, person }], person is null for the shared rail. The originals stay where they are. */
+    /** The photos of things that become one outfit. A lost file must not lose the rest. */
+    async function gatherPhotos(images, signal) {
+        const blobs = [];
+        for (const image of images) try {
+            const answer = await fetch(image, { credentials: 'same-origin', signal });
+            if (!answer.ok) continue;
+            const blob = await answer.blob();
+            (await loadBitmap(blob)).close?.();
+            blobs.push(blob);
+        } catch (error) { if (signal.aborted) throw error; }
+        return blobs;
+    }
+    async function moveSet({ items, name, person }, signal) {
+        const set = joinItems(items, name), blobs = await gatherPhotos(set.images, signal);
+        if (!blobs.length && !set.pieces.length) throw Object.assign(new Error('фото не загрузились'), { picture: true });
+        const photo = blobs.length ? await storeImage(blobs.length > 1 ? await photoSheet(blobs) : await shrinkPhoto(blobs[0])) : '';
+        const outfit = newOutfit(person, { name: set.name || 'Новый образ', type: set.type, photo, pieces: set.pieces, partial: set.pieces.length > 0 && looksPartial(set.type, set.pieces), rough: set.pieces.length > 0,
+            from: set.from, also: set.also, sheet: blobs.length, ...(set.addedAt ? { createdAt: set.addedAt } : {}) });
+        if (photo && !outfit.photo) { closet().outfits = closet().outfits.filter(other => other !== outfit); throw new Error('Таверна вернула неизвестный путь к файлу.'); }
+        return blobs.length === set.images.length ? '' : blobs.length ? 'some' : 'lost';
+    }
+    /** picked: [{ item, person }] or, for things worn together, [{ items, name, person }]; person is null for the shared rail. The originals stay where they are. */
     async function moveIn(picked) {
         if (moving || !picked.length) return;
-        const controller = new AbortController(), run = moving = { done: 0, total: picked.length, moved: 0, lost: 0, failed: [], stopped: '', controller };
+        const controller = new AbortController(), run = moving = { done: 0, total: picked.length, moved: 0, lost: 0, some: 0, failed: [], stopped: '', controller };
         let broken = 0;
         refresh();
-        for (const { item, person } of picked) {
+        for (const { items, name, person, item = { name: name || items[0].name, from: items[0].from } } of picked) {
             if (controller.signal.aborted) { run.stopped = 'Остановлено.'; break; }
             try { checkRoom(); } catch (error) { run.stopped = String(error.message); break; }
             try {
-                if (!movedAlready().has(item.from)) {
+                const here = movedAlready();
+                if (items) {
+                    const left = items.filter(one => !here.has(one.from));
+                    if (left.length) { const gone = await moveSet({ items: left, name, person }, controller.signal); if (gone) run[gone]++; run.moved++; saveState(); }
+                } else if (!here.has(item.from)) {
                     let photo = '', reason = '';
                     if (item.image) {
                         let image = '';
@@ -547,6 +615,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                 }
                 broken = 0;
             } catch (error) {
+                if (controller.signal.aborted) continue;
                 run.failed.push((item.name || 'Без названия') + ': ' + String(error?.message || error));
                 // A spoiled picture is only its own trouble. A disk that takes no files is everybody's.
                 if (!error?.picture && ++broken >= 3) { run.stopped = 'Таверна не сохраняет файлы, остальное не переношу.'; run.done++; break; }
@@ -554,6 +623,8 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             run.done++;
             view?.moved(); mover?.step();
         }
+        // Stopped on the very last thing: it was not left there on purpose and will be offered again.
+        if (!run.stopped && controller.signal.aborted && run.done < run.total) run.stopped = 'Остановлено.';
         moving = null;
         // The rest was left there on purpose, and a moved outfit deleted here must not be offered again and again.
         if (run.moved && !run.stopped) closet().moveSeen = [...new Set([...(closet().moveSeen || []), ...foreignRails().flatMap(rail => rail.items).map(item => item.from)])];
@@ -561,7 +632,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         if (shown) mover.result = run;
         save();
         if (!shown) void view?.reload(); // new owners among the people
-        const text = 'Перенесено: ' + plural(run.moved, 'образ', 'образа', 'образов') + '.' + (run.lost ? ' Без фото, только описание: ' + run.lost + '.' : '')
+        const text = 'Перенесено: ' + plural(run.moved, 'образ', 'образа', 'образов') + '.' + (run.lost ? ' Без фото, только описание: ' + run.lost + '.' : '') + (run.some ? ' Не все фото собранных образов нашлись: ' + run.some + '.' : '')
             + (run.failed.length ? ' Не получилось: ' + run.failed.length + '.' : '') + (run.stopped ? ' ' + run.stopped : '')
             + (!shown && unsorted().length ? ' Разобрать фото на вещи можно в настройках гардероба, «Перенести из других расширений».' : '');
         say(text, Boolean(run.failed.length));
@@ -571,7 +642,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const image = await shrinkPhoto(file), photo = await storeImage(image), outfit = find(id);
         if (!outfit) { await dropImage(photo); return; }
         const old = outfit.photo;
-        outfit.photo = photo; save();
+        outfit.photo = photo; delete outfit.sheet; save();
         if (old) await dropImage(old).catch(() => {});
         say('Фото заменено. Список вещей прежний: нажми «Посмотреть на фото», чтобы описать заново.');
     }
@@ -595,7 +666,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const outfit = find(id);
         return outfit ? { ...outfit, pieces: englishPieces(outfit.pieces, closet().words) } : null;
     }
-    const tryOn = (person, id, open = show.opened()) => job(id, 'Рисую примерку…', async signal => {
+    const tryOn = (person, id, open = show.opened()) => job(id, 'Готовлю промпт', async signal => {
         const library = await readLibrary(), entry = library.personas?.[person.key] || library.characters?.[person.key];
         if (!entry) throw new Error('Для примерки нужна внешность: добавь ' + person.name + ' в библиотеку.');
         let outfit = find(id);
@@ -611,7 +682,9 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         outfit = find(id);
         if (!outfit) return;
         const worn = pick(), look = { name: person.name, names: [person.name, ...person.aliases], outfit: id, off: outfit.pieces.filter(piece => !worn.includes(piece)).map(piece => piece.id) };
-        const source = await drawImage(tryOnPrompt({ entry, outfit, pieces: worn, backdrop }), signal, look);
+        const onStep = drawingSteps(id, 'Рисую примерку');
+        const source = await drawImage(tryOnPrompt({ entry, outfit, pieces: worn, backdrop }), signal, look, onStep);
+        onStep('save');
         const path = await keepDrawn(source);
         outfit = find(id);
         if (!outfit) { await dropImage(path); return; }
@@ -620,7 +693,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         save();
         if (old) await dropImage(old).catch(() => {});
         say('Примерка готова.');
-    });
+    }, { count: 'шаг 1 из 4' });
 
     // Shared pieces of the view ----------------------------------------------
 
@@ -666,16 +739,18 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         line.replaceChildren();
         const current = jobs.get(id);
         if (!current) return;
-        el('span', '', current.label, line);
+        line.append(waitingScene(document, current.kind, current)); line.firstChild.classList.add('is-mini');
+        const words = el('span', 'spw-work-words', '', line), plain = value => String(value).replace(/…$/, ''), text = el('span', '', plain(current.label), words);
+        words.append(' ', waitingTime(document, current.since));
+        current.views.add({ node: text, set: label => { text.textContent = plain(label); } });
         control(line, 'Остановить', () => current.controller.abort(), { className: 'is-quiet', key: 'work-' + id });
     }
     function busyNote(parent, id) {
         const current = jobs.get(id);
         if (!current) return null;
-        const note = el('div', 'spw-busy', '', parent);
-        el('span', 'spw-thread', '', note).setAttribute('aria-hidden', 'true');
-        el('span', '', current.label, note);
-        control(note, 'Остановить', event => { event.stopPropagation(); current.controller.abort(); }, { className: 'is-quiet', key: 'stop-' + id });
+        const shown = waitingView(document, { ...current, text: current.label }), note = shown.node;
+        note.classList.add('spw-busy'); parent.append(note); current.views.add(shown);
+        control(shown.inside, 'Остановить', event => { event.stopPropagation(); current.controller.abort(); }, { className: 'is-quiet', key: 'stop-' + id });
         return note;
     }
 
@@ -688,11 +763,11 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         return field;
     }
     const show = createShow({
-        el, control, icon, askTwice, plural, picture, picturesOf, zoomable, enlarge, tag, busyNote, workLine, shell, theme, closet, find, say, save, saveState, refresh, job, jobs, pickFiles, addPhotos, wearRandom, wordsOf, searchField,
+        el, control, icon, askTwice, plural, picture, picturesOf, zoomable, enlarge, tag, busyNote, workLine, shell, theme, closet, find, say, save, saveState, refresh, job, jobs, step, drawingSteps, pickFiles, addPhotos, wearRandom, wordsOf, searchField,
         readLibrary, drawImage, storeImage, dropImage, shrinkPhoto, keepDrawn, inEnglish: outfitInEnglish, addWords,
         prompt: key => resolveCodePrompt(getState().codePrompts, key), textApi: () => getState().textApi, context: getContext,
         person: () => view?.roster?.find(item => item.key === showing) || view?.roster?.[0],
-        showPerson: key => { showing = key; mirrorPhoto = false; noting = ''; view?.render(); }, view: () => view, render: () => view?.render(), focus: key => view?.focus(key), drawCards: (...row) => view?.cards(...row),
+        showPerson: key => { showing = key; mirrorPhoto = false; noting = ''; view?.render(); }, view: () => view, render: () => view?.render(), focus: key => view?.focus(key), onShelf: () => tab === 'collections', toShelf: () => { tab = 'collections'; }, drawCards: (...row) => view?.cards(...row),
     });
 
     // Main window --------------------------------------------------------------
@@ -949,7 +1024,8 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             const counts = new Map();
             for (const outfit of all) counts.set(outfit.type, (counts.get(outfit.type) || 0) + 1);
             const shared = all.filter(outfit => !outfit.owner).length;
-            if (filter !== 'all' && !(filter === 'shared' ? shared : counts.get(filter))) filter = 'all';
+            const loose = closet().collections.length ? all.filter(outfit => !show.homes(outfit, who).length).length : 0;
+            if (filter !== 'all' && !(filter === 'shared' ? shared : filter === 'loose' ? loose : counts.get(filter))) filter = 'all';
 
             const bar = el('div', 'spw-bar', '', side), rail = el('div', 'spw-rail');
             const chips = el('div', 'spw-chips', '', bar);
@@ -962,6 +1038,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             if (all.length) chip('all', 'Все', all.length);
             for (const [id, label] of Object.entries(CLOSET_TYPES)) if (counts.get(id)) chip(id, label, counts.get(id));
             if (shared && shared < all.length) chip('shared', 'Общие', shared);
+            if (loose && loose < all.length) chip('loose', 'Без коллекции', loose);
             if (all.length > 11 || search) searchField(bar, search, value => { search = value; fillRail(rail, who, all); });
             if (who && all.filter(outfit => outfit.pieces.length).length > 1) control(bar, 'Надеть случайный образ', () => wearRandom(who, shownOf(who, all)), { glyph: 'dice', iconOnly: true, className: 'spw-dice', key: 'dice', title: 'Надеть случайный из тех, что видны ниже' });
             if (!bar.querySelector('.spw-btn,input')) bar.remove();
@@ -985,7 +1062,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
 
         const shownOf = (who, all) => {
             const needle = search.trim().toLocaleLowerCase(), favourite = who && closet().favourites[who.key];
-            return all.filter(outfit => (filter === 'all' || (filter === 'shared' ? !outfit.owner : outfit.type === filter)) && (!needle || wordsOf(outfit).includes(needle)))
+            return all.filter(outfit => (filter === 'all' || (filter === 'shared' ? !outfit.owner : filter === 'loose' ? !show.homes(outfit, who).length : outfit.type === filter)) && (!needle || wordsOf(outfit).includes(needle)))
                 .sort((a, b) => Number(b.id === favourite) - Number(a.id === favourite) || b.createdAt - a.createdAt);
         };
         function fillRail(rail, who, all) {
@@ -1047,6 +1124,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                     star.setAttribute('aria-pressed', String(outfit.id === favourite));
                 }
                 control(label, 'Изменить: ' + outfit.name, () => openEditor(outfit.id), { glyph: 'pencil', iconOnly: true, className: 'is-quiet', key: 'edit-' + outfit.id });
+                show.pills(card, outfit, who);
             }
         }
         function render() { remember(() => { drawPeople(); drawMirror(); drawCloset(); const worn = person() && wearing(person())?.outfit?.id; workLine(work, jobs.has(worn) ? worn : undefined); }); }
@@ -1413,6 +1491,11 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const reveal = () => { const chosen = lookRow.querySelector('input:checked')?.parentElement; if (chosen) lookRow.scrollLeft = chosen.offsetLeft - lookRow.offsetLeft - (lookRow.clientWidth - chosen.offsetWidth) / 2; };
         requestAnimationFrame(reveal);
 
+        const covers = el('fieldset', '', '', body); el('legend', '', 'Обложки коллекций', covers);
+        const heatRow = el('label', 'spw-field', '', covers); el('span', '', 'Фантазия (температура)', heatRow);
+        const heat = el('input', '', '', heatRow); heat.type = 'number'; heat.min = '0'; heat.max = '2'; heat.step = '0.1'; heat.inputMode = 'decimal'; heat.dataset.key = 'cover-heat'; heat.value = closet().options.coverHeat ?? ''; heat.placeholder = 'как у режиссёра';
+        el('small', '', 'Для сцен обложек и придуманных фонов. Чем больше число, тем смелее и разнообразнее. Обычно хватает 1, больше принимают не все модели. Пусто: как у режиссёра.', heatRow);
+
         const other = el('fieldset', '', '', body); el('legend', '', 'Другие расширения', other);
         const rails = foreignRails(), left = foreignLeft(rails);
         el('p', 'spw-hint', !rails.length ? 'Наряды из SillyWardrobe (Nya-Imagen) и SLAY Images можно забрать сюда. Сейчас в этой Таверне их нет.'
@@ -1428,6 +1511,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                 const own = limit.value.trim();
                 if (limit.validity.badInput || own && !isTokenLimit(own)) throw new Error('Токенов на ответ: укажи целое число больше нуля или оставь поле пустым.');
                 next.maxTokens = own ? Number(own) : null;
+                if (heat.validity.badInput || heat.value.trim() && !goodHeat(Number(heat.value))) throw new Error('Фантазия обложек: укажи число от 0 до 2 или оставь поле пустым.');
                 if (next.mode === 'direct') {
                     if (!next.endpoint || !next.model || !next.apiKey) throw new Error('Заполни адрес, ID модели и ключ.');
                     next.approvedOrigin = approveOrigin(next.endpoint, next.approvedOrigin);
@@ -1437,7 +1521,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             const prompts = getState().codePrompts ??= {}, before = prompts.wardrobe_photo || '';
             if (ownPrompt()) prompts.wardrobe_photo = ownPrompt(); else delete prompts.wardrobe_photo;
             if ((prompts.wardrobe_photo || '') !== before) say('Промпт сохранён. Он действует на новые фото. Старый образ можно описать заново: карандаш, потом «Посмотреть на фото заново».');
-            closet().options = { autoDescribe: auto.checked, tellModel: tell.checked, priority: closet().options.priority, sendPhotos: photos.checked, sendPortraits: portraits.checked, tryNew: closet().options.tryNew, track: track.value, face, photoPause: seconds };
+            closet().options = { autoDescribe: auto.checked, tellModel: tell.checked, priority: closet().options.priority, sendPhotos: photos.checked, sendPortraits: portraits.checked, tryNew: closet().options.tryNew, track: track.value, face, photoPause: seconds, coverHeat: heat.value.trim() ? Number(heat.value) : null };
             saveState(); onWornChange(); close();
         }, { className: 'is-main' });
     }
@@ -1482,19 +1566,32 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         let stage = '', count = null, go = null, bar = null;
 
         const free = rail => rail.items.filter(item => !here.has(item.from));
+        const marking = new Set(); // rails where an outfit is being gathered right now
+        const sets = new Map(rails.map(rail => [rail.key, []])), setOf = (rail, item) => sets.get(rail.key).find(set => set.items.includes(item));
+        /** What will hang on the rail: a gathered outfit is one. */
+        const bundles = rail => [...sets.get(rail.key).filter(set => set.on), ...free(rail).filter(item => chosen.has(item.from) && !setOf(rail, item)).map(item => ({ item }))];
         function drawRail(rail, parent) {
             const fold = el('details', 'spw-prompt spw-move-rail', '', parent), head = el('summary', '', '', fold);
             el('span', '', rail.title + ' · ' + rail.source, head); const note = el('small', '', '', head);
             const inside = el('div', 'spw-move-inside', '', fold);
             if (rail.hair) el('p', 'spw-hint', 'Причёски не переношу, это не одежда: ' + rail.hair + '. Их место в карточке персонажа.', inside);
             const cards = new Map();
+            let gathering = null; // things marked for one outfit: a Set while the choice goes on
             const paint = () => {
-                const open = free(rail), on = open.filter(item => chosen.has(item.from)).length;
+                const loose = free(rail).filter(item => !setOf(rail, item)), open = [...loose, ...sets.get(rail.key)], on = bundles(rail).length;
                 note.textContent = open.length ? on + ' из ' + open.length : rail.items.length ? 'уже здесь' : 'только причёски';
-                for (const [item, card] of cards) card.setAttribute('aria-pressed', String(chosen.has(item.from)));
-                if (all) { all.querySelector('span').textContent = on === open.length ? 'Снять выбор' : 'Выбрать все'; all.disabled = !open.length; }
+                for (const [item, card] of cards) card.setAttribute('aria-pressed', String(gathering ? gathering.has(item) : item.items ? item.on : chosen.has(item.from)));
+                if (all) { all.querySelector('span').textContent = on === open.length ? 'Снять выбор' : 'Выбрать все'; all.disabled = !open.length; all.hidden = Boolean(gathering); }
+                if (gather) { gather.hidden = Boolean(gathering) || loose.length < 2; bar.hidden = !gathering; }
+                if (gathering) {
+                    ready.disabled = gathering.size < 2;
+                    ready.querySelector('span').textContent = gathering.size < 2 ? 'Отметь хотя бы две' : 'Собрать: ' + plural(gathering.size, 'вещь', 'вещи', 'вещей');
+                    title.placeholder = [...gathering].map(item => item.name).filter(Boolean).join(' + ') || 'Например: на службе';
+                }
                 paintFoot();
             };
+            let gather = null, bar = null, ready = null, title = null, grid = null;
+            const stopGathering = () => { gathering = null; marking.delete(rail.key); draw(); paint(); gather.focus({ preventScroll: true }); };
             let all = null;
             // Hundreds of photos: a rail is filled when it is opened for the first time.
             const fill = () => {
@@ -1507,12 +1604,45 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                 select.value = goal.get(rail.key); select.dataset.key = 'goal-' + rail.key;
                 select.addEventListener('change', () => { goal.set(rail.key, select.value); });
                 all = control(top, 'Выбрать все', () => {
-                    const open = free(rail), full = open.every(item => chosen.has(item.from));
+                    const open = free(rail), full = open.every(item => setOf(rail, item)?.on ?? chosen.has(item.from));
                     for (const item of open) if (full) chosen.delete(item.from); else chosen.add(item.from);
+                    for (const set of sets.get(rail.key)) set.on = !full;
                     paint();
                 }, { className: 'is-quiet' });
-                const grid = el('div', 'spw-move-grid', '', inside);
+                gather = control(top, 'Собрать образ из вещей', () => { gathering = new Set(); marking.add(rail.key); title.value = ''; draw(); paint(); title.focus({ preventScroll: true }); bar.scrollIntoView({ block: 'nearest' }); },
+                    { glyph: 'hanger', key: 'gather-' + rail.key, title: 'Несколько вещей станут одним образом' });
+                bar = el('div', 'spw-gather', '', inside); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Собрать образ');
+                el('p', '', 'Отметь вещи, которые носятся вместе. Они повиснут одним образом.', bar);
+                const named = el('label', 'spw-field', '', bar); el('span', '', 'Название образа', named); title = el('input', '', '', named); title.type = 'text'; title.dataset.key = 'gather-name-' + rail.key;
+                const acts = el('div', 'spw-actions', '', bar);
+                ready = control(acts, 'Собрать', () => {
+                    const items = rail.items.filter(item => gathering.has(item)); // in the order of the rail
+                    sets.get(rail.key).unshift({ items, name: title.value.replace(/\s+/g, ' ').trim(), on: true });
+                    stopGathering();
+                }, { glyph: 'check', className: 'is-main', key: 'gather-done-' + rail.key });
+                control(acts, 'Отмена', stopGathering, { className: 'is-quiet', key: 'gather-stop-' + rail.key });
+                grid = el('div', 'spw-move-grid', '', inside);
+                draw();
+            };
+            function drawSet(set) {
+                const name = set.name || set.items.map(item => item.name).filter(Boolean).join(' + ') || 'Новый образ';
+                const cell = el('div', 'spw-move-cell spw-move-set', '', grid), card = el('button', 'spw-move-card', '', cell);
+                card.type = 'button'; card.title = name;
+                const photo = el('span', 'spw-photo', '', card), shown = set.items.filter(item => item.image).slice(0, 4);
+                photo.dataset.count = String(shown.length);
+                for (const item of shown) picture(photo, item.image);
+                if (!shown.length) el('i', '', set.items.map(item => item.text).join(' ').slice(0, 90), el('span', 'spw-tag', '', photo));
+                el('span', 'spw-mark', '', card).append(icon('check'));
+                el('strong', '', name, card); el('small', '', plural(set.items.length, 'вещь', 'вещи', 'вещей') + ' вместе', card);
+                cards.set(set, card);
+                card.addEventListener('click', () => { set.on = !set.on; paint(); });
+                control(cell, 'Разобрать', () => { const all = sets.get(rail.key); all.splice(all.indexOf(set), 1); for (const item of set.items) chosen.add(item.from); draw(); paint(); gather.focus({ preventScroll: true }); }, { className: 'is-quiet', title: 'Снова отдельные вещи' });
+            }
+            function draw() {
+                grid.replaceChildren(); cards.clear();
+                if (!gathering) for (const set of sets.get(rail.key)) drawSet(set);
                 for (const item of rail.items) {
+                    if (setOf(rail, item) || gathering && here.has(item.from)) continue;
                     const done = here.has(item.from), name = item.name || 'Без названия';
                     const cell = el('div', 'spw-move-cell', '', grid), card = el('button', 'spw-move-card', '', cell);
                     card.type = 'button'; card.disabled = done; card.title = name;
@@ -1524,19 +1654,19 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                     if (done || item.twin) el('small', '', done ? 'уже здесь' : 'есть и в личных', card);
                     if (done) continue;
                     cards.set(item, card);
-                    card.addEventListener('click', () => { if (!chosen.delete(item.from)) chosen.add(item.from); paint(); });
+                    card.addEventListener('click', () => { if (gathering) { if (!gathering.delete(item)) gathering.add(item); } else if (!chosen.delete(item.from)) chosen.add(item.from); paint(); });
                 }
-            };
+            }
             fold.addEventListener('toggle', () => { if (fold.open) { fill(); paint(); } });
             paint();
             if (rail === first) { fill(); fold.open = true; paint(); }
         }
         function paintFoot() {
             if (!go) return;
-            const room = MAX_OUTFITS - closet().outfits.length;
-            go.querySelector('span').textContent = chosen.size ? 'Перенести ' + plural(chosen.size, 'образ', 'образа', 'образов') : 'Ничего не выбрано';
-            go.disabled = !chosen.size || room < 1;
-            count.textContent = chosen.size > room ? 'Места в гардеробе хватит на ' + Math.max(0, room) + '.' : '';
+            const room = MAX_OUTFITS - closet().outfits.length, total = rails.reduce((sum, rail) => sum + bundles(rail).length, 0);
+            go.querySelector('span').textContent = total ? 'Перенести ' + plural(total, 'образ', 'образа', 'образов') : 'Ничего не выбрано';
+            go.disabled = !total || room < 1 || marking.size > 0; // half a choice must not be lost
+            count.textContent = marking.size ? 'Сначала собери образ или нажми «Отмена».' : total > room ? 'Места в гардеробе хватит на ' + Math.max(0, room) + '.' : '';
         }
         function drawRest() {
             const rest = unsorted();
@@ -1558,7 +1688,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             go = control(foot, 'Перенести', () => {
                 const picked = rails.flatMap(rail => {
                     const key = goal.get(rail.key), person = key ? people.find(item => item.key === key) || { key, name: rail.owner } : null;
-                    return free(rail).filter(item => chosen.has(item.from)).map(item => ({ item, person }));
+                    return bundles(rail).map(({ item, items, name }) => item ? { item, person } : { items, name, person });
                 });
                 void moveIn(picked);
             }, { glyph: 'bag', className: 'is-main', key: 'move-go' });
@@ -1579,6 +1709,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             el('strong', '', run.moved ? 'Теперь здесь ' + plural(run.moved, 'новый образ', 'новых образа', 'новых образов') : 'Ничего не перенеслось', box);
             if (run.stopped) el('p', 'spw-hint', run.stopped, box);
             if (run.lost) el('p', 'spw-hint', 'Без фото, только с описанием: ' + run.lost + '. Файл пропал или повреждён.', box);
+            if (run.some) el('p', 'spw-hint', 'Собраны не со всеми фото: ' + run.some + '. Часть файлов пропала или повреждена, описания вещей на месте.', box);
             if (run.failed.length) { const list = el('ul', 'spw-move-lost', '', box); for (const text of run.failed.slice(0, 6)) el('li', '', text, list); if (run.failed.length > 6) el('li', '', 'и ещё ' + (run.failed.length - 6), list); }
             if (left.length) {
                 el('p', '', 'Посмотреть на фото моделью? Список вещей будет точнее и подробнее. ' + (plain ? 'Без этого ' + plural(plain, 'образ', 'образа', 'образов') + ' без описания не ' + (plain === 1 ? 'попадёт' : 'попадут') + ' на картинки.' : 'Можно и без этого: образы уже работают со своим описанием.'), box);

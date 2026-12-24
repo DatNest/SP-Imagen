@@ -1,5 +1,6 @@
 // "Переезд в SP": outfits, people and styles of other picture extensions in one window.
 // Everything is copied. The other extensions are only read, nothing there changes.
+import { waitingView } from './waiting-view.js';
 import { control, el, icon, pictureSet, plural, zoomButton } from './wardrobe-window.js';
 import { freshStyles, importedPeople, importedStyles, sameStyle, textFormat } from './people-import.js';
 import { cardsOf, newcomers, otherNames, putPeople, whoMark } from './move-people.js';
@@ -225,7 +226,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
             const controller = new AbortController(), run = { failed: [], lost: 0, stopped: '', done: null }, uploaded = [], ready = [];
             stop = () => controller.abort();
             const box = clean(), label = el('strong', 'spw-move-count', '', box), bar = el('progress', '', '', box); bar.max = list.length; bar.value = 0; bar.setAttribute('aria-label', 'Перенос');
-            const rest = el('p', 'spw-hint spw-queue-rest', '', box);
+            const seeing = el('div', 'spw-move-look', '', box), rest = el('p', 'spw-hint spw-queue-rest', '', box);
             el('p', 'spw-hint', 'Карточки появятся в библиотеке все сразу, в конце. Если закрыть окно, сохранится то, что уже готово.', box);
             control(foot, 'Остановить', () => controller.abort(), { className: 'is-quiet', key: 'people-stop' });
             let silent = 0, broken = 0;
@@ -252,7 +253,12 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
                         // The model first: a photo of somebody who was not described must not stay on the disk.
                         try {
                             if (wardrobe.looking()) rest.textContent = 'Сначала закончится разбор фото в гардеробе.';
-                            const look = () => { rest.textContent = ''; return controller.signal.aborted ? false : photos.describe(image, { signal: controller.signal }); };
+                            const look = () => {
+                                rest.textContent = '';
+                                if (controller.signal.aborted) return false;
+                                seeing.replaceChildren(waitingView(document, { kind: 'look', text: 'Смотрю на фото', count: person.name, photo: image }).node);
+                                return photos.describe(image, { signal: controller.signal });
+                            };
                             const seen = await untilStopped(wardrobe.turns.take(look, {
                                 alive: () => !controller.signal.aborted, tick: seconds => { rest.textContent = seconds ? 'Следующий запрос через ' + seconds + ' с' : ''; },
                             }), controller.signal);
@@ -260,6 +266,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
                             if (!entry.base) throw Error('на фото не видно внешность');
                             silent = 0;
                         } catch (error) { if (!controller.signal.aborted) silent++; throw error; }
+                        finally { seeing.replaceChildren(); }
                     }
                     if (image) {
                         try { photo = await photos.store(image); uploaded.push(photo); broken = 0; }

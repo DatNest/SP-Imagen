@@ -108,14 +108,30 @@ export function mannequinPrompt({ template = '', mannequin, outfit, backdrop = '
 
 const IDEA_FORM = 'Answer with the description only, in English, in one line of comma-separated phrases. Do not use the | character.';
 // The technical half of the cover request. It is added to any text of the prompt, also to an edited one.
-const COVER_FORM = [
+// A model asked for "the best cover" gives the same first thought every time: a low camera, an arch above and a raised arm.
+// So it sketches several unlike covers, and which of them is drawn is decided here, by chance.
+const SKETCHES = 6;
+const coverForm = number => [
+    'HOW TO WORK',
+    'First sketch ' + SKETCHES + ' covers for this collection that share nothing with each other. Each has its own place, its own camera angle, its own pose with its own position of BOTH arms and legs, and its own main object or none at all. Sitting, lying, walking, turning away, leaning, crouching, jumping are as good as standing.',
+    'What the brief only allows (a frame, animals, things to touch or hold) is an option and not a checklist. Each of these may appear in one or two of the sketches. A raised arm that holds on to something overhead may appear in one of them at most.',
+    'Then finish sketch number ' + number + ' and only it. Take nothing from the others.',
+    '',
     'HOW TO ANSWER',
-    'Return one JSON object and nothing else: {"idea":"the uniting idea in one sentence","scene":"the finished prompt for the artist"}',
+    'Return one JSON object and nothing else: {"sketches":["place, camera, pose and arms, main object in a few words", "... ' + SKETCHES + ' of them"],"idea":"the uniting idea in one sentence","scene":"the finished prompt for the artist"}',
     '"scene" goes straight into an image model such as NovelAI. Write it in English, in one line, as comma-separated danbooru tags and short precise phrases: a tag where a fitting one exists, a phrase for everything else.',
-    'Order of "scene": camera angle and framing (full body, cowboy shot, upper body, from below); the pose, the gesture and what the model interacts with; the place, the backdrop and the frame; objects and animals; light; colour palette; mood; artistic movement and compositional technique.',
+    'Order of "scene": camera angle and framing; the pose with the position of both arms; the place and the backdrop; light; colour palette; mood; artistic movement and compositional technique. A frame, objects and animals are named only if this very cover has them.',
     'The model is the only person in the picture, and the pose is never sexual. Leave the names of magazines out of "scene": they turn into lettering. Do not use the | character or double quotes inside it.',
     'Make it as long as the image needs.',
 ].join('\n');
+/** Scenes that have been drawn, the newest last. Without them every collection gets the favourite cover of the model again. */
+export const MAX_PAST = 6;
+export const keepPast = (past, scene) => { const text = oneLine(scene); return text ? [...list(past).filter(item => item !== text), text].slice(-MAX_PAST) : list(past); };
+export function pastScenes(collections, id) {
+    const all = list(collections), own = all.find(item => item.id === id);
+    const others = all.filter(item => item.id !== id).sort((a, b) => a.createdAt - b.createdAt).map(item => item.idea || list(item.past).at(-1));
+    return [...new Set([...others.filter(Boolean).slice(-MAX_PAST), ...list(own?.past), own?.idea].filter(Boolean))];
+}
 
 function paletteOf(outfits) {
     const count = new Map();
@@ -131,13 +147,16 @@ export function plainIdea({ name, wish = '', outfits }) {
     return [theme && 'theme of ' + theme, palette.length ? palette.join(' and ') + ' colour palette' : '', 'sculptural set with draped fabric', 'dramatic studio light', 'confident calm pose'].filter(Boolean).join(', ');
 }
 
-export function ideaMessages({ prompt = '', name, wish = '', outfits, outfit }) {
+export function ideaMessages({ prompt = '', name, wish = '', outfits, outfit, past = [], number = 1 + Math.floor(Math.random() * SKETCHES) }) {
     const say = item => oneLine(item.name) + ': ' + item.pieces.map(piece => oneLine(piece.text)).join('; ');
-    const described = list(outfits).filter(item => item.pieces.length);
+    const described = list(outfits).filter(item => item.pieces.length), drawn = list(past).map(oneLine).filter(Boolean);
     return [{ role: 'user', content: [
-        String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_cover, '', COVER_FORM, '',
+        String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_cover, '', coverForm(number), '',
         'COLLECTION NAME: ' + oneLine(name), ...(oneLine(wish) ? ['WISH OF THE CLIENT: ' + oneLine(wish)] : []),
         'ON THE COVER: ' + say(outfit), 'ALL OUTFITS OF THE COLLECTION:', ...described.map(item => '- ' + say(item)),
+        ...(drawn.length ? ['', 'COVERS THAT ALREADY EXIST, of this collection and of others:', ...drawn.map(item => '- ' + item),
+            'None of the sketches may look like any of them. Take another place, another camera angle, another pose and position of the arms, another main object. Whatever hangs, arches or flies in them does not come back.'
+            + (oneLine(wish) ? ' Only what the client names in the wish stays, however often it has been drawn.' : '')] : []),
     ].join('\n') }];
 }
 export function cleanIdea(answer) {
@@ -155,6 +174,8 @@ export function sceneOf(answer) {
     }
     const text = String(answer ?? '').replace(/<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?\s*>/gi, ' ');
     const cut = text.match(/"scene"\s*:\s*"((?:[^"\\]|\\.)*)/);
+    // Cut off before the scene: the sketches alone are not a prompt.
+    if (!cut && /"(?:sketches|idea)"\s*:/.test(text)) return '';
     return cut ? cut[1].replace(/\\[nrt]/g, ' ').replace(/\\(.)/g, '$1') : answer;
 }
 /** "Sorry, I cannot..." instead of a scene. Only for plain words: a scene in the asked form is not guessed about. */
@@ -165,11 +186,13 @@ export function promptStamp(text) {
     for (const char of String(text || '')) hash = (hash * 33 ^ char.codePointAt(0)) >>> 0;
     return hash.toString(36);
 }
-export async function coverIdea({ prompt, name, wish, outfits, outfit, textApi, context, signal, generate = generateTextCompletion }) {
-    const settings = visionSettings(null, textApi);
+/** The director works at a low temperature to be exact. An invention needs its own one; null: as the director has it. */
+export const inventive = (settings, heat) => heat === null || heat === undefined ? settings : { ...settings, temperature: heat, stTemperature: heat };
+export async function coverIdea({ prompt, name, wish, outfits, outfit, past, heat, textApi, context, signal, generate = generateTextCompletion }) {
+    const settings = inventive(visionSettings(null, textApi), heat);
     if (!visionReady(settings)) return plainIdea({ name, wish, outfits });
     let answer;
-    try { answer = await generate(settings, ideaMessages({ prompt, name, wish, outfits, outfit }), signal, context); }
+    try { answer = await generate(settings, ideaMessages({ prompt, name, wish, outfits, outfit, past }), signal, context); }
     catch (error) {
         if (signal?.aborted) throw error;
         throw new Error('Текстовая модель не придумала сцену: ' + String(error?.cause?.message || error?.message || error) + ' Картинка не рисовалась.', { cause: error });
@@ -181,9 +204,9 @@ export async function coverIdea({ prompt, name, wish, outfits, outfit, textApi, 
 
 // Backdrop: one simple background for every outfit of a collection --------------
 
-async function askBackdrop(content, { textApi, context, signal, generate }) {
+async function askBackdrop(content, { textApi, context, signal, generate, heat = null }) {
     let answer;
-    try { answer = await generate(visionSettings(null, textApi), [{ role: 'user', content }], signal, context); }
+    try { answer = await generate(inventive(visionSettings(null, textApi), heat), [{ role: 'user', content }], signal, context); }
     catch (error) {
         if (signal?.aborted) throw error;
         throw new Error('Текстовая модель не ответила про фон: ' + String(error?.cause?.message || error?.message || error).slice(0, 220), { cause: error });
@@ -199,7 +222,7 @@ const WISH_RULES = [
     'Light that falls on the characters stays, described as light only. You may add what helps to draw the same picture: depth, colours, weather, texture. Leave out clothes, faces and poses.',
 ].join('\n');
 /** One text request. `previous`: the last invented backdrop when the user asks for another one. */
-export async function backdropIdea({ prompt = '', name, wish = '', previous = '', idea = '', outfits, textApi, context, signal, generate = generateTextCompletion }) {
+export async function backdropIdea({ prompt = '', name, wish = '', previous = '', idea = '', outfits, heat = null, textApi, context, signal, generate = generateTextCompletion }) {
     if (!visionReady(visionSettings(null, textApi))) {
         if (oneLine(wish)) throw new Error('Чтобы придумать фон по пожеланию, подключи текстовую модель в настройках SP Imagen. Или впиши готовый фон по-английски.');
         const palette = paletteOf(outfits).slice(0, 2);
@@ -213,7 +236,7 @@ export async function backdropIdea({ prompt = '', name, wish = '', previous = ''
         ...(oneLine(previous) ? [(wanted ? 'ALREADY OFFERED, DRAW THE SAME WISH IN ANOTHER WAY: ' : 'ALREADY OFFERED, INVENT A DIFFERENT ONE: ') + oneLine(previous)] : []),
         ...(described.length ? ['OUTFITS:', ...described.map(item => '- ' + item.pieces.map(piece => oneLine(piece.text)).join('; '))] : []),
         ...(wanted ? ['', WISH_RULES] : []),
-    ].join('\n'), { textApi, context, signal, generate });
+    ].join('\n'), { textApi, context, signal, generate, heat });
 }
 export async function backdropInEnglish({ text, textApi, context, signal, generate = generateTextCompletion }) {
     if (!visionReady(visionSettings(null, textApi))) throw new Error('Фон коллекции записан по-русски, а художник понимает английский. Подключи текстовую модель в настройках SP Imagen или впиши фон по-английски.');
