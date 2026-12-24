@@ -1,12 +1,11 @@
 // Every request can be stopped, and the prompt of a stopped one opens again.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { findPost, markChat, markPost, sameChat } from '../picture-delivery.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createSpImagenProgress } from '../progress-ui.js';
 import { checkNovelAISubscription } from '../novelai.js';
 import { ensureCloset } from '../wardrobe-closet.js';
-import { addressOf, deliverPicture, findPost, isOpen, handOver } from '../late-picture.js';
-import { homeOf } from '../reply-variant.js';
 
 const folder = new URL('../', import.meta.url), read = name => readFileSync(new URL(name, folder), 'utf8');
 
@@ -106,39 +105,20 @@ test('The phone app that gives no signal gets our own card with the stop button'
     assert.deepEqual(await run(new AbortController().signal, false), [], 'an app with its own stop button gets no second card');
 });
 
-const post = (name, mes, date, more = {}) => ({ name, mes, send_date: date, is_user: false, ...more });
-/** A small SillyTavern: opening a chat fills the same array with new objects. */
-function tavern() {
-    const kept = new Map(), saved = [], files = { a: [post('Mira', 'one', 't1'), post('Oren', 'two', 't2'), post('Mira', 'three', 't3')], b: [post('Tess', 'x', 't1')] };
-    const now = { chat: [], chatId: '', characters: [{ avatar: 'm.png' }, { avatar: 't.png' }], characterId: 0 };
-    const open = id => { now.chatId = id; now.characterId = id === 'a' ? 0 : 1; now.chat.splice(0, now.chat.length, ...JSON.parse(JSON.stringify(files[id]))); };
-    const storage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: key => kept.delete(key) };
-    const publish = async (index, kind, item, made) => { const { home } = homeOf(now.chat[index], made); ((((home.extra ||= {}).ness_media_slots_v2 ||= {})[kind] ||= { versions: [] }).versions).push(item); saved.push([now.chatId, index, item.src]); if (now.chatId === 'a') files.a = JSON.parse(JSON.stringify(now.chat)); return item; };
-    const tools = { getContext: () => now, persist: async src => '/user/' + src, publish, storage }; open('a');
-    return { now, open, saved, kept, tools, send: (message, address, over = {}) => deliverPicture({ ...tools, ...over, address, message, kind: 'snapshot', item: { src: 'p.png' } }) };
-}
-test('A paid picture follows its post when the chat grows, posts above are deleted or the chat is opened again', async () => {
-    const t = tavern(), goal = t.now.chat[1], address = addressOf(t.now, goal);
-    t.now.chat.push(post('User', 'written meanwhile', 't4')); t.now.chat.shift();
-    assert.equal((await t.send(goal, address)).index, 0);
-    t.open('b'); t.open('a'); assert.notEqual(t.now.chat[address.index], goal); assert.equal(findPost(t.now, address, goal), t.now.chat.findIndex(item => item.name === 'Oren'));
-    t.now.chat.splice(findPost(t.now, address), 1); await assert.rejects(t.send(goal, address), /удалён.*оплату/);
-});
-
-test('A picture that is ready in another chat waits for its own one', async () => {
-    const t = tavern(), goal = t.now.chat[2], address = addressOf(t.now, goal), placed = [], lost = [];
-    const back = () => handOver({ ...t.tools, placed: index => placed.push(index), lost: error => lost.push(error.message) });
-    t.open('b'); assert.deepEqual(await t.send(goal, address), { late: true }); assert.deepEqual(t.saved, []);
-    await back(); assert.equal(t.kept.size, 1, 'not in a foreign chat');
-    t.open('a'); await back(); assert.deepEqual(t.saved, [['a', 2, '/user/p.png']]); assert.deepEqual(placed, [2]); assert.equal(t.kept.size, 0);
-    // the chat is left while the file is being saved
-    await t.send(t.now.chat[1], addressOf(t.now, t.now.chat[1]), { persist: async src => { t.open('b'); return src; } }); assert.equal(t.kept.size, 1);
-    t.open('a'); await Promise.all([back()]); await back(); assert.equal(t.saved.length, 2, 'once');
-    // the same picture is never added twice, a deleted post is told about
-    t.open('b'); await t.send(goal, address); t.open('a'); await back(); assert.equal(t.saved.length, 2);
-    t.open('b'); await t.send(goal, address, { persist: async () => '/user/q.png' }); t.open('a'); t.now.chat.splice(2, 1); await back(); assert.equal(lost.length, 1); assert.equal(t.kept.size, 0);
-    // another variant is on the screen: the picture goes to its own one
-    const twin = post('Mira', 'new', 't3', { swipe_id: 1, swipes: ['three', 'new'], swipe_info: [{}, {}] }); assert.equal(findPost({ chat: [twin] }, address), 0);
+test('A paid picture follows its post when the chat grows, posts above are deleted or the chat is read again', () => {
+    const source = read('media-slots.js'), body = source.slice(source.indexOf('  const watched = new Map()'), source.indexOf('  // What is being drawn, by the post'));
+    const post = { mes: 'here', send_date: '3' }, chat = [{ send_date: '1' }, { send_date: '2' }, post], now = { chat, chatId: 'a' };
+    const postIds = new WeakMap([[post, 7]]), works = new Map([[post, new Map()]]);
+    const api = new Function('context', 'markChat', 'markPost', 'sameChat', 'findPost', 'postIds', 'works', 'slotsOf', body + '; return { watched, whereIs, watchPost, forgetPost, followPosts };')(
+        () => now, markChat, markPost, sameChat, findPost, postIds, works, () => null);
+    api.watchPost(post); api.watchPost(post);
+    chat.push({ mes: 'written meanwhile' }); assert.equal(api.whereIs(post), 2);
+    chat.shift(); assert.equal(api.whereIs(post), 1);
+    now.chatId = 'b'; chat.splice(0, 9, { mes: 'here', send_date: '9' }); api.followPosts(); assert.equal(api.whereIs(post), -1);
+    now.chatId = 'a'; const back = { mes: 'here', send_date: '3' }; chat.splice(0, 9, { send_date: '2' }, back); api.followPosts();
+    assert.equal(api.whereIs(post), 1); assert.equal(postIds.get(back), 7); assert.ok(works.has(back) && !works.has(post));
+    api.forgetPost(post); assert.equal(api.watched.size, 1, 'the other picture of this post is still being drawn');
+    api.forgetPost(post); assert.equal(api.watched.size, 0);
 });
 
 test('A repeated picture is locked by its post, not by the number of the post', () => {
@@ -161,38 +141,5 @@ test('An error after the order does not promise that nothing was paid', () => wi
 
 test('A picture that came by itself shows the way to it', () => withCard(async ({ progress, shown, press }) => {
     let went = 0; progress.complete('Изображение готово', 'Картинка стоит под своим постом.', { label: 'Показать', run() { went++; } });
-    assert.deepEqual(shown(), ['Закрыть', 'Показать']); press('Показать'); assert.equal(went, 1);
+    assert.deepEqual(shown(), ['Закрыть', 'Показать']); press('Показать'); assert.equal(went, 1); progress.close();
 }));
-
-test('A waiting picture finds its post after a swipe, a continuation, an edit and a new name of the chat', async () => {
-    const t = tavern(), goal = t.now.chat[2]; Object.assign(goal, { swipe_id: 0, swipes: ['three', 'four'], swipe_info: [{ send_date: 't3', extra: {} }, { send_date: 't8', extra: {} }] });
-    const address = addressOf(t.now, goal), at = change => { const chat = JSON.parse(JSON.stringify(t.now.chat)); change(chat[2], chat); return findPost({ chat }, address); };
-    assert.equal(at(post => { post.swipe_id = 1; post.mes = 'four'; post.send_date = 't8'; }), 2, 'turned to another variant');
-    assert.equal(at(post => { post.mes = post.swipes[0] = 'three and more'; post.send_date = post.swipe_info[0].send_date = 't9'; }), 2, 'continued');
-    assert.equal(at(post => { post.mes = post.swipes[0] = 'rewritten'; }), 2, 'edited');
-    assert.equal(at((post, chat) => { chat.splice(2, 1); }), -1, 'deleted');
-    const named = { chat: t.now.chat, chatId: 'a', chatMetadata: { integrity: 'm1' }, characters: t.now.characters, characterId: 0 }, own = addressOf(named, goal);
-    assert.equal(isOpen({ ...named, chatId: 'renamed' }, own), true);
-    assert.equal(isOpen({ ...named, chatId: 'branch', chatMetadata: { integrity: 'm1', main_chat: 'a' } }, own), false, 'a branch is another chat');
-    assert.equal(isOpen({ ...named, chatId: 'other', chatMetadata: { integrity: 'm2' } }, own), false); assert.equal(isOpen({ ...named, chatId: 'other', chatMetadata: {} }, address), false, 'no mark is not a match');
-});
-
-test('A picture that comes while its chat is loading or opened again is not lost', async () => {
-    const t = tavern(), goal = t.now.chat[2], address = addressOf(t.now, goal);
-    const wasting = { publish: async (...args) => { if (!t.again) { t.again = true; t.open('a'); throw Error('Чат изменился'); } return t.tools.publish(...args); } };
-    assert.equal((await t.send(goal, address, wasting)).index, 2, 'opened again while the picture was being added');
-    t.now.chat.length = 0; assert.deepEqual(await t.send(goal, address, { persist: async () => '/user/r.png' }), { late: true }); assert.equal(t.kept.size, 1);
-    const back = (more = {}) => handOver({ ...t.tools, ...more }); await back(); assert.equal(t.kept.size, 1, 'still loading');
-    t.open('a'); const before = t.saved.length; await back(); assert.equal(t.saved.length, before + 1); assert.equal(t.kept.size, 0);
-    // a real failure is not repeated for ever and does not stop the other pictures
-    await assert.rejects(t.send(t.now.chat[2], address, { persist: async () => '/user/z.png', publish: async () => { throw Error('диск полон'); } }), /диск полон/);
-    t.open('b'); for (const name of ['x', 'y']) await t.send(goal, address, { persist: async () => '/user/' + name + '.png' }); t.open('a');
-    const warn = console.warn; console.warn = () => {}; try { await back({ publish: async (index, kind, item, made) => { if (item.src === '/user/x.png') throw Error('no'); return t.tools.publish(index, kind, item, made); } }); } finally { console.warn = warn; }
-    assert.equal(t.saved.at(-1)[2], '/user/y.png'); assert.match(t.kept.get('sp_imagen_late_pictures_v1'), /x\.png/); assert.doesNotMatch(t.kept.get('sp_imagen_late_pictures_v1'), /y\.png/);
-});
-
-test('A repeated picture waits for its chat like a new one', () => {
-    const slots = read('media-slots.js'), body = slots.split('async function regenerate(index, kind, overrideConfig = null)')[1].split('function tellFailure')[0];
-    assert.match(body, /await deliverPicture\(\{/); assert.doesNotMatch(slots, /subscribe\('CHAT_CHANGED', \(\) => \{ for \(const \[lock/);
-    assert.match(read('late-picture.js'), /withOperationDeadline\(\(\) => persist\(item\.src\), 60000/);
-});

@@ -4,7 +4,7 @@
 import { untilStopped } from './operation-timeout.js';
 import { MAX_COLLECTIONS, NEW_COLLECTION, ON_MANNEQUIN, backdropFor, backdropsFor, closetId, collectionOutfits, collectionsFor, needsEnglish, normalizeCollection, outfitPicture, outfitsFor, ownsOutfit } from './wardrobe-closet.js';
 import { hasClothes } from './wardrobe-paint.js';
-import { COLOURS, FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, keepPast, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, pastScenes, personAt, promptStamp, randomOutfit, ribbons, slitSlide, turnCover } from './wardrobe-collections.js';
+import { repeatCover, COLOURS, FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, keepPast, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, pastScenes, personAt, promptStamp, randomOutfit, ribbons, slitSlide, turnCover } from './wardrobe-collections.js';
 
 // wall, hair, dress, skin
 const SAMPLE = [['#7fa3bd', '#efe9e2', '#dcecf5', '#f0cdb8'], ['#4a3a63', '#6d2740', '#a32a45', '#e2b190'], ['#8ea67d', '#53382a', '#3f6a45', '#c98f68'], ['#d9a9b6', '#2c2023', '#e06f92', '#f1cfb9'], ['#b98a5a', '#1f1a1c', '#e8c35c', '#8a5a40']];
@@ -87,10 +87,10 @@ export function createShow(kit) {
         say('Коллекция «' + item.name + '» удалена. Наряды остались на вешалках.');
     }
     /** The last cover but one is kept: a drawing costs money and may come out worse. */
-    async function setCover(id, path) {
+    async function setCover(id, path, shot = null) {
         const item = get(id);
         if (!item) { await kit.dropImage(path).catch(() => {}); return; }
-        const old = turnCover(item, path); kit.save();
+        const old = turnCover(item, path, shot); kit.save();
         if (old) await kit.dropImage(old).catch(() => {});
     }
 
@@ -208,18 +208,18 @@ export function createShow(kit) {
         fronts.set(id, outfit.id);
         tell('Сцена готова. Картинка ещё не рисовалась.');
     }, { kind: 'covers', pictures: coversOf(id, who) }); };
-    /** A cover drawn again is a new cover. `same`: once more by the scene that is on the screen. */
-    const drawCover = (id, { who, onMannequin, outfitId, same = false }) => { hush(); return kit.job(id, same || !get(id).ideaDrawn && sceneFor(get(id)) ? 'Готовлю промпт' : 'Придумываю сцену', async signal => {
+    /** A cover drawn again is a new cover. `scene`: only another picture by this very scene, nothing is invented. */
+    const drawCover = (id, { who, onMannequin, outfitId, scene = '' }) => { hush(); return kit.job(id, scene || !get(id).ideaDrawn && sceneFor(get(id)) ? 'Готовлю промпт' : 'Придумываю сцену', async signal => {
         const entry = onMannequin ? null : await person(who);
-        const pool = wearable(id, who), ready = same ? get(id).idea : get(id).ideaDrawn ? '' : sceneFor(get(id));
+        const pool = wearable(id, who), ready = scene || (get(id).ideaDrawn ? '' : sceneFor(get(id)));
         // A scene that is waiting for its picture was invented for a certain outfit.
-        const chosen = frontOf(pool, outfitId || (ready && !same ? fronts.get(id) : ''));
+        const chosen = frontOf(pool, outfitId || (ready && !scene ? fronts.get(id) : ''));
         const outfit = await kit.inEnglish(chosen.id, signal);
         if (!outfit || !get(id)) return;
         // The words may have changed while the clothes were being translated.
-        const idea = (same ? get(id).idea : get(id).ideaDrawn ? '' : sceneFor(get(id))) || await inventScene(id, pool, outfit, signal);
+        const idea = scene || (get(id).ideaDrawn ? '' : sceneFor(get(id))) || await inventScene(id, pool, outfit, signal);
         if (!idea) return;
-        fronts.set(id, outfit.id);
+        if (!scene) fronts.set(id, outfit.id); // another scene may be waiting for its own picture
         const onStep = kit.drawingSteps(id, 'Рисую обложку');
         painting.add(id); signal.addEventListener('abort', () => painting.delete(id), { once: true });
         try {
@@ -230,7 +230,7 @@ export function createShow(kit) {
         onStep('save');
         const file = await kit.keepDrawn(source);
         if (get(id)?.idea === idea) { get(id).ideaDrawn = true; fronts.delete(id); }
-        await setCover(id, file);
+        await setCover(id, file, { idea, outfit: outfit.id, who: onMannequin ? '' : who.key });
         tell('Обложка готова. На ней «' + outfit.name + '».');
         } finally { painting.delete(id); }
     }, { kind: 'covers', count: 'шаг 1 из 4', pictures: coversOf(id, who) }); };
@@ -553,7 +553,7 @@ export function createShow(kit) {
     function openCollection(id, who, fresh = false) {
         if (!get(id) || !kit.view() || kit.view().child) return;
         const { dialog, body, close, closed, child } = childWindow('Коллекция', 'spi-wardrobe-editor', inside ? 'shelf-edit' : 'bag-' + id);
-        let onMannequin = !who?.inLibrary, outfitId = '', settled = !fresh;
+        let onMannequin = !who?.inLibrary, outfitId = '', settled = !fresh, picked = false;
         const left = el('div', 'spw-edit-photo', '', body), right = el('div', 'spw-edit-form', '', body);
         const field = (parent, text, node, key, note = '') => { const wrap = el('label', 'spw-field', '', parent); el('span', '', text, wrap); node.dataset.key = key; wrap.append(node); if (note) el('small', '', note, wrap); return node; };
 
@@ -563,15 +563,21 @@ export function createShow(kit) {
         const owner = field(top, 'Чья коллекция', el('select'), 'col-owner'), roster = kit.view().roster || [];
         for (const [key, text] of [['', 'Общая, для всех'], ...roster.map(item => [item.key, item.name])]) el('option', '', text, owner).value = key;
         owner.value = roster.find(item => ownsOutfit(item, get(id)))?.key || '';
+        /** What «Только картинка» repeats: the scene, the outfit and the person of the cover that is seen now. What was chosen by hand in this window wins. */
+        const again = () => {
+            const item = get(id), shot = item?.cover ? item.shot : null;
+            if (!shot) return null;
+            return { ...repeatCover(shot, { who, onMannequin, outfitId, picked, roster: kit.view()?.roster || [], wearable: person => wearable(id, person) }), scene: shot.idea };
+        };
         // Another name or wish needs another scene. Only the text changes: a redrawn button would lose the click that caused it.
-        const cost = el('p', 'spw-hint');
+        const cost = el('p', 'spw-hint'), repeat = el('p', 'spw-hint');
         let changed = false, able = false, later = null, watch = null;
         /** The scene on the screen is over. It is redrawn a moment later: the click that has left the field must still find its button. */
         const noScene = had => {
             changed ||= had; rethink(id); hush(); price();
             clearTimeout(later); later = setTimeout(() => { if (dialog.isConnected && able && !thinking.has(id)) keepPlace(dialog, body, paintScene); }, 400);
         };
-        const price = () => { const item = get(id); cost.textContent = (sceneFor(item) && !item.ideaDrawn ? 'Сцена уже придумана: уйдёт одна генерация картинки.' : item.ideaDrawn && item.idea ? 'Текстовая модель придумает новую сцену, непохожую на прежние, потом рисуется одна картинка.' : 'Текстовая модель посмотрит на все образы и придумает сцену, потом рисуется одна картинка.') + ' Название пишет сам гардероб, поэтому буквы не поедут.'; };
+        const price = () => { const item = get(id), more = again(); repeat.hidden = !more; repeat.textContent = more ? '«Только картинка»: ' + more.note + '.' : ''; cost.textContent = (sceneFor(item) && !item.ideaDrawn ? 'Сцена уже придумана: уйдёт одна генерация картинки.' : item.ideaDrawn && item.idea ? 'Текстовая модель придумает новую сцену, непохожую на прежние, потом рисуется одна картинка.' : 'Текстовая модель посмотрит на все образы и придумает сцену, потом рисуется одна картинка.') + ' Название пишет сам гардероб, поэтому буквы не поедут.'; };
         const commit = () => {
             const item = get(id);
             if (!item) return;
@@ -632,7 +638,7 @@ export function createShow(kit) {
             try { say('Ставлю обложку…'); await setCover(id, await kit.storeImage(await kit.shrinkPhoto(file, 1280))); say('Обложка на месте.'); }
             catch (error) { settled = before; say(String(error?.message || error), true); }
         };
-        const draw = (same = false) => { commit(); keepWish(); settled = true; void drawCover(id, { who, onMannequin, outfitId, same }); };
+        const draw = (how = {}) => { commit(); keepWish(); settled = true; void drawCover(id, { who, onMannequin, outfitId, ...how }); };
         const think = async () => {
             commit(); keepWish(); settled = true; changed = false;
             const over = thinkScene(id, { who, outfitId });
@@ -656,11 +662,12 @@ export function createShow(kit) {
             const busy = jobs.has(id), ready = sceneFor(item);
             if (ready) {
                 changed = false;
-                const said = el('div', 'spw-said is-raw', '', scene); el('small', '', item.ideaDrawn ? 'Сцена этой обложки' : 'Придуманная сцена, картинки по ней ещё нет', said); el('p', '', item.idea, said).lang = 'en';
+                const said = el('div', 'spw-said is-raw', '', scene); el('small', '', item.ideaDrawn ? (item.cover && item.shot?.idea === item.idea ? 'Сцена этой обложки' : 'Прошлая сцена, сейчас на обложке другая картинка') : 'Придуманная сцена, картинки по ней ещё нет', said); el('p', '', item.idea, said).lang = 'en';
             } else if (painting.has(id)) el('p', 'spw-hint', 'Эта обложка дорисуется по прежним словам, новые войдут в следующую. Не нужна — останови.', scene);
             else el('p', 'spw-hint', changed ? 'Слова поменялись, прежняя сцена не подходит. Пока ничего не запущено.' : item.idea ? 'Промпт обложки изменился, прежняя сцена не подходит.' : 'Можно сначала придумать только сцену и прочитать её, а картинку тратить потом.', scene);
             const acts = el('div', 'spw-actions', '', scene);
-            if (ready && item.ideaDrawn) askTwice(control(acts, 'Нарисовать эту же сцену', () => {}, { glyph: 'brush', className: 'is-quiet', key: 'col-same', title: 'Ещё одна картинка по этой сцене, без текстовой модели' }), 'Нарисовать 1 картинку?', () => draw(true)).disabled = busy;
+            // The scene of the cover itself is repeated by «Только картинка», right under the cover.
+            if (ready && item.ideaDrawn) { if (!item.cover || item.shot?.idea !== item.idea) askTwice(control(acts, 'Нарисовать эту же сцену', () => {}, { glyph: 'brush', className: 'is-quiet', key: 'col-same', title: 'Ещё одна картинка по этой сцене, без текстовой модели' }), 'Нарисовать 1 картинку?', () => draw({ scene: item.idea })).disabled = busy; }
             else if (ready) askTwice(control(acts, 'Нарисовать по этой сцене', () => {}, { glyph: 'brush', className: 'is-main', key: 'col-scene-draw' }), 'Нарисовать 1 картинку?', () => draw()).disabled = busy;
             control(acts, ready ? 'Придумать другую сцену' : 'Придумать сцену', () => void think(), { glyph: 'dice', className: ready ? 'is-quiet' : '', key: 'col-idea', title: 'Один запрос к текстовой модели, картинка не тратится' }).disabled = busy;
         }
@@ -683,8 +690,8 @@ export function createShow(kit) {
             const go = el('div', 'spw-draw-go is-near', '', left);
             const acts = el('div', 'spw-actions', '', left);
             control(acts, item.cover ? 'Другая картинка' : 'Своя картинка', () => kit.pickFiles({}, ([file]) => child.file(file)), { glyph: 'camera', key: 'col-file', title: 'Можно перетащить сюда или вставить Ctrl+V' }).disabled = busy;
-            if (item.before) control(acts, 'Вернуть прежнюю', () => { const live = get(id); [live.cover, live.before] = [live.before, live.cover]; kit.save(); }, { className: 'is-quiet', key: 'col-before' }).disabled = busy;
-            else if (item.cover) control(acts, 'Убрать', () => { const live = get(id); live.before = live.cover; live.cover = ''; kit.save(); }, { className: 'is-quiet', key: 'col-none' }).disabled = busy;
+            if (item.before) control(acts, 'Вернуть прежнюю', () => { const live = get(id); [live.cover, live.before, live.shot, live.shotBefore] = [live.before, live.cover, live.shotBefore, live.shot]; kit.save(); }, { className: 'is-quiet', key: 'col-before' }).disabled = busy;
+            else if (item.cover) control(acts, 'Убрать', () => { const live = get(id); live.before = live.cover; live.shotBefore = live.shot; live.cover = ''; live.shot = null; kit.save(); }, { className: 'is-quiet', key: 'col-none' }).disabled = busy;
 
             const seen = item.cover ? [] : outfitsOf(item, who).filter(outfit => outfitPicture(outfit, who));
             if (seen.length > 1 && closet().options.face === 'fan') {
@@ -707,7 +714,7 @@ export function createShow(kit) {
                 return;
             }
             wish.parentElement.hidden = false;
-            if (who?.inLibrary) choices(setup, 'Кто на обложке', 'col-who', onMannequin ? 'dummy' : 'person', [['person', who.name], ['dummy', 'Манекен']], value => { onMannequin = value === 'dummy'; repaint(); });
+            if (who?.inLibrary) choices(setup, 'Кто на обложке', 'col-who', onMannequin ? 'dummy' : 'person', [['person', who.name], ['dummy', 'Манекен']], value => { onMannequin = value === 'dummy'; picked = true; repaint(); });
             else el('p', 'spw-hint', 'На обложке будет манекен. Чтобы нарисовать героя, добавь его внешность в библиотеку.', setup);
             const strip = el('div', 'spw-choice', '', setup); el('span', '', 'В каком образе', strip);
             const row = el('div', 'spw-strip-row', '', strip); row.dataset.scroll = 'outfits'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'В каком образе');
@@ -730,7 +737,11 @@ export function createShow(kit) {
             able = true; paintScene();
             const button = askTwice(control(go, item.cover ? 'Нарисовать заново' : 'Нарисовать обложку', () => {}, { glyph: 'brush', className: 'is-main', key: 'col-draw' }), 'Нарисовать 1 картинку?', () => draw());
             button.disabled = busy;
-            price(); go.append(cost);
+            if (again()) {
+                go.classList.add('is-pair');
+                askTwice(control(go, 'Только картинка', () => {}, { glyph: 'picture', key: 'col-again', title: 'Ещё одна картинка по той же сцене, без текстовой модели' }), 'Нарисовать 1 картинку?', () => { const { note, ...how } = again() || {}; if (how.scene) draw(how); }).disabled = busy;
+            }
+            price(); go.append(cost, repeat);
         }
         let dummyOpen = false;
         const repaint = () => { keepPlace(dialog, body, paint); workLine(child.work, id); };

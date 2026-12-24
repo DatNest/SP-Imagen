@@ -9,12 +9,12 @@ import { createPostPictureCleanup, picturesInOtherChats } from './post-picture-c
 import { isLocalGalleryImage } from './security-network.js';
 import { mountPromptAreas } from './prompt-areas-view.js';
 import { homeOf, noteVariant } from './reply-variant.js';
-import { addressOf, deliverPicture } from './late-picture.js';
 import { savePicture } from './picture-save.js';
 import { stylePicture } from './style-pictures.js';
 import { mountPictureZoom, sayScale } from './picture-zoom.js';
 import { followShape, formatGlyph, FORMAT_HINTS } from './studio-view.js';
 import { NEW_PICTURE, REPEATED, STEPS_CSS, stepsView } from './drawing-steps.js';
+import { CHAT_LEFT, createDelivery, findPost, holdsPicture, markChat, markPost, packSwipe, sameChat } from './picture-delivery.js';
 export async function installSpImagenMediaSlots(options) {
   'use strict';
   const { getExtension } = options || {};
@@ -660,6 +660,35 @@ export async function installSpImagenMediaSlots(options) {
     return `${chatId}|${message ? postIds.get(message) : 'none'}|${kind}`;
   }
 
+  // Posts whose picture is being drawn. The player may open another chat and come back: the Tavern reads the chat
+  // from the disk again, and the same post is a new object then. `watched`: where a post stood, `moved`: what it is now.
+  const watched = new Map(), moved = new WeakMap();
+  const alive = message => { while (moved.has(message)) message = moved.get(message); return message; };
+  const whereIs = message => context()?.chat?.indexOf(alive(message)) ?? -1;
+  function watchPost(message) {
+    const current = context(), known = watched.get(message = alive(message));
+    if (known) known.runs++; // a new picture and a repeated one at once
+    else watched.set(message, { runs: 1, chat: markChat(current), post: markPost(message, current.chat.indexOf(message)) });
+  }
+  function forgetPost(message) {
+    const known = watched.get(message = alive(message));
+    if (known && !--known.runs) watched.delete(message);
+  }
+  function followPosts() {
+    const current = context();
+    for (const [message, origin] of [...watched]) {
+      if (current.chat?.includes(message)) continue;
+      const at = sameChat(origin.chat, current) ? findPost(current.chat, origin.post) : -1;
+      if (at < 0) continue;
+      const found = current.chat[at], all = works.get(message);
+      moved.set(message, found); watched.delete(message); watched.set(found, origin);
+      if (postIds.has(message)) postIds.set(found, postIds.get(message)); // the lock stays the same
+      if (!all) continue;
+      works.delete(message); works.set(found, all);
+      for (const work of all.values()) if (work.repeats) work.repeats = slotsOf(found)?.[work.kind]?.versions?.find(version => version.src === work.repeats.src) || null;
+    }
+  }
+
   // What is being drawn, by the post and the format. It is kept with the post itself, whose number may change.
   const works = new Map();
   let clockTimer = null;
@@ -667,6 +696,7 @@ export async function installSpImagenMediaSlots(options) {
    *  `again`: a picture drawn again. A new one may be on its way for the same format, each has a square of its own. */
   function showWork(message, kind, step, stop = null, again = false) {
     if (!message) return;
+    message = alive(message);
     const key = again ? kind + ' again' : kind, all = works.get(message) || new Map(), work = all.get(key);
     if (!step) { if (!all.delete(key)) return; if (!all.size) works.delete(message); }
     else {
@@ -1488,11 +1518,12 @@ export async function installSpImagenMediaSlots(options) {
     if (!(validKind(kind)||validCustomId(kind)) || !safeUrl(item?.src)) throw new Error('Неверный слот или адрес изображения.');
     const current = context();
     const originalChat = current.chat, originalId = current.chatId;
-    const message = originalChat?.[index];
+    let message = originalChat?.[index];
     // A post that was hidden while its picture was drawn still gets it.
     if (!message || !(made ? typeof message.mes === 'string' : eligible(message))) throw new Error('Целевой RP-пост не найден.');
     // Posts above may be deleted while the file is being saved: the picture follows its own post.
-    const place = () => context().chat === originalChat && context().chatId === originalId ? originalChat.indexOf(message) : -1;
+    const place = () => context().chat === originalChat && context().chatId === originalId ? originalChat.indexOf(alive(message)) : -1;
+    const left = (text, src) => Object.assign(new Error(text), { code: CHAT_LEFT, src });
     const extension = getExtension?.();
     // File saving is outside the text/image API deadlines. Give it a bounded
     // wait too, so a disconnected backend cannot indefinitely hold the lock.
@@ -1506,8 +1537,9 @@ export async function installSpImagenMediaSlots(options) {
       : item.src;
     if (!safeUrl(storedSrc) || /^data:/i.test(storedSrc)) throw new Error('SP Imagen не смог сохранить PNG как файл SillyTavern. Встраивание большого base64 в чат запрещено, чтобы не расходовать память.');
     if (place() < 0) {
-      throw new Error('Чат изменился до сохранения картинки.');
+      throw left('Чат изменился до сохранения картинки.', storedSrc);
     }
+    message = alive(message);
     const { home, swipe } = homeOf(message, made);
     const hadExtra = Boolean(home.extra);
     const previous = hadExtra && Object.hasOwn(home.extra, STORE)
@@ -1541,7 +1573,7 @@ export async function installSpImagenMediaSlots(options) {
         throw error;
       }
       if (place() < 0) {
-        throw new Error('Чат изменился во время сохранения галереи.');
+        throw left('Чат изменился во время сохранения галереи.', storedSrc);
       }
       paintPost(place());
       return storedItem;
@@ -1556,6 +1588,41 @@ export async function installSpImagenMediaSlots(options) {
       paint();
       throw error;
     }
+  }
+
+  // The shelf of finished pictures whose chat is not open now.
+  const delivery = createDelivery({
+    context,
+    shelf: () => getExtension?.()?.waitingPictures ?? [],
+    save: () => getExtension?.()?.saveWaitingPictures?.(),
+    holds: (message, record) => holdsPicture(message, STORE, record.kind, record.item.src),
+    publish: async (index, record, swipe) => {
+      const stored = await publish(index, record.kind, record.item, swipe, record.again), current = context(), message = current.chat?.[index];
+      // The draft was kept for this very picture.
+      if (message && stored.swipe === undefined && !stored.savePending && readPostDraft(current, index)?.final?.config?.prompt === record.item.config?.prompt) discardPostDraft(current, index);
+      return stored;
+    },
+    tell: (event, record, { index, swipe, error } = {}) => {
+      if (event === 'here') host.toastr?.success?.(swipe === undefined ? 'Картинка, которую рисовали без тебя, уже у своего поста. Нажми, чтобы посмотреть.' : 'Картинка, которую рисовали без тебя, в свайпе №' + (swipe + 1) + ' своего поста: для него её и заказали.', 'SP Imagen',
+        { timeOut: 9000, onclick: () => void revealPicture({ index, kind: record.kind, src: record.item.src, swipe: swipe ?? null }) });
+      else if (event === 'gone') host.toastr?.warning?.('Пост, для которого рисовали картинку, удалён. Сама картинка цела: нажми, чтобы открыть её.', 'SP Imagen', { timeOut: 0, extendedTimeOut: 0, onclick: () => host.open(record.item.src, '_blank', 'noopener') });
+      else host.toastr?.error?.('Готовая картинка ждёт этот чат, но не встала к посту: ' + String(error?.message || error) + ' SP Imagen попробует снова, когда откроешь чат.', 'SP Imagen', { timeOut: 12000 });
+    },
+  });
+  /** Puts a drawn picture where it was ordered: to its post, or on the shelf when another chat is open ({ waiting: true }). */
+  async function settle(message, kind, item, swipe, again = false) {
+    const origin = watched.get(alive(message)), at = whereIs(message);
+    let src = item.src;
+    if (at >= 0) {
+      try { return await publish(at, kind, item, swipe, again); }
+      catch (error) { if (error?.code !== CHAT_LEFT || !origin) throw error; src = error.src; }
+    } else if (!origin || context().chat?.length && sameChat(origin.chat, context())) throw new Error('Пост, для которого рисовалась картинка, удалён.');
+    else src = await withOperationDeadline(() => getExtension().persistImageSource(src), 60000, 'Сохранение файла изображения не подтвердилось за 60 секунд. Проверь соединение и попробуй снова.', { code: 'SP_IMAGEN_FILE_TIMEOUT' });
+    if (!safeUrl(src) || /^data:/i.test(src)) throw new Error('SP Imagen не смог сохранить картинку как файл SillyTavern.');
+    delivery.put({ chat: origin.chat, post: origin.post, swipe: packSwipe(swipe), kind, again, item: { src, config: item.config || null, at: Date.now() } });
+    showWork(message, kind, null, null, again);
+    void delivery.deliver(); // the player may have come back while the file was being written
+    return { waiting: true };
   }
 
   async function focus(index, kind) {
@@ -1749,11 +1816,11 @@ export async function installSpImagenMediaSlots(options) {
     if (!extension?.directGenerationEnabled?.(config,true,overrideConfig===null) || typeof extension.generateImage !== 'function') {
       throw new Error('Для повторной генерации проверь подключение выбранного провайдера в SP Imagen.');
     }
-    const lock = lockOf(index, kind), attempt = attemptKey(kind, item), here = () => context().chat === chat && context().chatId === current.chatId ? chat.indexOf(message) : -1;
+    const lock = lockOf(index, kind), attempt = attemptKey(kind, item);
     if (busy.has(lock)) throw new Error('Эта картинка уже генерируется.');
     const controller = new AbortController();
-    const address = addressOf(current, message);
-    busy.add(lock); drawing.set(lock, { controller, since: performance.now() });
+    const mark = noteVariant(message), entry = { controller, message, since: performance.now() };
+    busy.add(lock); drawing.set(lock, entry); watchPost(message);
     const step = (id, stop = () => pressStop(lock)) => showWork(message, kind, id, stop, true);
     step('send');
     paintPost(index);
@@ -1769,17 +1836,11 @@ export async function installSpImagenMediaSlots(options) {
       });
       drawing.delete(lock); // the picture is here: from now on it is only being saved
       step('save', null);
-      paintPost(here());
-      // The post may stand elsewhere by now, or another chat is open: a paid picture still belongs to it.
-      const { stored, late } = await deliverPicture({ getContext: context, storage: host.localStorage, address, message, kind, item: generated, publish: (at, which, saved, made) => publish(at, which, saved, made, true),
-        persist: src => typeof extension.persistImageSource === 'function' ? extension.persistImageSource(src) : src });
-      if (late) {
-        attempts.delete(attempt);
-        host.toastr?.info?.('Картинка готова. Она встанет под свой пост, когда вернёшься в тот чат.', 'SP Imagen', { timeOut: 9000 });
-        return;
-      }
-      if (stored.swipe !== undefined) host.toastr?.info?.('Картинка готова. Она в свайпе №' + (stored.swipe + 1) + ' этого поста: для него её и заказали.', 'SP Imagen', { timeOut: 9000 });
+      // The post may stand elsewhere by now, or in a chat that is closed: a paid picture still belongs to it.
+      const stored = await settle(message, kind, generated, mark, true);
       attempts.delete(attempt);
+      if (stored.waiting) { host.toastr?.success?.('Картинка готова. Она ждёт в том чате, где её заказали: открой его, и она встанет к своему посту.', 'SP Imagen', { timeOut: 9000 }); return; }
+      if (stored.swipe !== undefined) host.toastr?.info?.('Картинка готова. Она в свайпе №' + (stored.swipe + 1) + ' этого поста: для него её и заказали.', 'SP Imagen', { timeOut: 9000 });
       // The image is safely published before updating last-prompt history.
       if (typeof generated.config?.prompt === 'string' && generated.config.prompt.trim()) {
         current.chatMetadata.variables ||= {};
@@ -1795,7 +1856,8 @@ export async function installSpImagenMediaSlots(options) {
     } finally {
       busy.delete(lock); drawing.delete(lock);
       showWork(message, kind, null, null, true);
-      paintPost(here());
+      const at = whereIs(message); forgetPost(message);
+      if (at >= 0) paintPost(at);
     }
   }
 
@@ -1811,7 +1873,8 @@ export async function installSpImagenMediaSlots(options) {
 
   // Only one image request may start from this chat at a time. Navigation,
   // help, and settings remain usable while the image request is running.
-  const pendingGenerationClicks = new WeakSet();
+  // The Tavern keeps every chat in the same array, so the posts tell which chat a request belongs to.
+  const pendingGenerations = new Set();
   async function executeCommand(command, view, kind, includeText = true) {
     const current = context();
     const request = view && { chat: current.chat, chatId: current.chatId, index: view.index, message: view.message, kind, includeText };
@@ -1822,18 +1885,18 @@ export async function installSpImagenMediaSlots(options) {
       host.toastr?.error?.('SP Imagen не загружен.', 'SP Imagen');
       return;
     }
-    const generationChat = ['sp_ness_generate_at','sp_ness_resume_post'].includes(command) ? current.chat : null;
-    if (generationChat && pendingGenerationClicks.has(generationChat)) {
+    const generated = view && ['sp_ness_generate_at','sp_ness_resume_post'].includes(command) ? view.message : null;
+    if (generated && [...pendingGenerations].some(message => whereIs(message) >= 0)) {
       host.toastr?.info?.('Одна картинка этого чата уже делается. Закончи её или нажми «Остановить» в карточке внизу, потом начни следующую. Свёрнутое окно подготовки тоже считается.', 'SP Imagen', { preventDuplicates: true });
       return;
     }
-    if (generationChat) pendingGenerationClicks.add(generationChat);
+    if (generated) pendingGenerations.add(generated);
     try { await runAction(() => extension.run(command, kind, request)); }
     finally {
-      if (generationChat) {
-        pendingGenerationClicks.delete(generationChat);
-        const live=context();
-        if(request&&live.chat===generationChat&&live.chatId===request.chatId&&live.chat?.[request.index]===request.message)paintPost(request.index);
+      if (generated) {
+        pendingGenerations.delete(generated);
+        const at = whereIs(generated);
+        if (at >= 0) paintPost(at);
       }
     }
   }
@@ -1896,7 +1959,15 @@ export async function installSpImagenMediaSlots(options) {
   host.visualViewport?.addEventListener('scroll', viewportChanged);
   const chatChanged = () => { revealed.clear(); endGuideDemo(); closeToolsMenu(); closePromptPopup(); closeImageViewer(); postCleanup.reset(); migrateTail(); installMenuCommands(); paint(); };
   const messageChanged = () => paint();
+  // Before anything is drawn: a post that has come back gets its work back.
+  subscribe('CHAT_CHANGED', followPosts);
   subscribe('CHAT_CHANGED', chatChanged);
+  subscribe('CHAT_CHANGED', () => {
+    let away = 0;
+    for (const [message, origin] of watched) if (!origin.told && !sameChat(origin.chat, context())) { origin.told = true; away++; }
+    if (away) host.toastr?.info?.('Картинка дорисуется без тебя и подождёт в том чате, где её заказали.', 'SP Imagen', { timeOut: 7000 });
+    void delivery.deliver();
+  });
   for (const name of ['CHARACTER_MESSAGE_RENDERED', 'USER_MESSAGE_RENDERED', 'MESSAGE_EDITED', 'MESSAGE_UPDATED', 'MESSAGE_SWIPED', 'MESSAGE_DELETED', 'MORE_MESSAGES_LOADED']) {
     subscribe(name, messageChanged);
   }
@@ -1923,7 +1994,7 @@ export async function installSpImagenMediaSlots(options) {
       try { bus.removeListener?.(event, handler); } catch (_) {}
     }
     subscriptions.length = 0;
-    clearInterval(clockTimer); works.clear();
+    clearInterval(clockTimer); works.clear(); watched.clear();
     for (const view of mounted.values()) unmountPost(view);
     mounted.clear();
     wand?.node.remove();
@@ -1939,6 +2010,10 @@ export async function installSpImagenMediaSlots(options) {
     endGuideDemo,
     viewImage: showImageViewer,
     showWork,
+    watchPost,
+    forgetPost,
+    whereIs,
+    settle,
     closeImage: closeImageViewer,
     listPictures,
     deletePictures,
@@ -1956,5 +2031,6 @@ export async function installSpImagenMediaSlots(options) {
   host[CLEANUP_KEY] = dispose;
   migrateTail();
   paint();
+  void delivery.deliver(); // the chat may have been open before the gallery was ready
   return manager;
 }

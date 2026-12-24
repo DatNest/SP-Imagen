@@ -7,6 +7,8 @@ import { parseExperimentalDirector } from '../experimental-director.js';
 import { createAutoDraw } from '../auto-draw.js';
 import { insertSkinAppearance } from '../appearance-board.js';
 import { homeOf, noteVariant } from '../reply-variant.js';
+import { moveOldPictures } from '../late-picture.js';
+import { findPost, sameChat } from '../picture-delivery.js';
 
 const reply = (mes, extra = {}) => ({ name: 'Mira', mes, extra }), user = mes => ({ is_user: true, mes });
 const auto = (over = {}) => normalizeQuickMode({ auto: { mode: 'draw', ...over } }).auto;
@@ -222,8 +224,9 @@ test('A picture started by hand is not overtaken by one that waits', async () =>
 
 test('A second start by hand that is refused does not open the way for a waiting picture', () => {
     const runtime = readFileSync(new URL('../runtime.js', import.meta.url), 'utf8');
-    const line = runtime.split('\n').find(row => row.startsWith('const manualRuns='));
-    const runs = Function(line + 'return manualRuns;')(), chat = [], other = [];
+    const line = runtime.split('\n').find(row => row.startsWith('function countedRuns()'));
+    assert.match(runtime, /const autoRuns=countedRuns\(\);/); assert.match(runtime, /const manualRuns=countedRuns\(\);/);
+    const runs = Function(line + ';return countedRuns();')(), chat = [], other = [];
     runs.add(chat); runs.add(chat); runs.delete(chat); assert.equal(runs.has(chat), true, 'the first one still goes');
     assert.equal(runs.has(other), false); runs.delete(chat); assert.equal(runs.has(chat), false); runs.delete(chat); runs.add(chat); assert.equal(runs.has(chat), true);
 });
@@ -238,4 +241,29 @@ test('What the director left on the character stays, only the choice of the play
     const runtime = readFileSync(new URL('../runtime.js', import.meta.url), 'utf8');
     assert.match(runtime, /const transformWornNow=\(name,wear\)=>\{const row=oneRequest&&reviewForName\(name\);return row\?filterWardrobeForCoverage\(wear,row\.manual\):transformWardrobe\(name,wear\);\};/);
     assert.equal(runtime.split('transformWardrobe:transformWornNow').length, 3, 'both ways of reading the answer');
+});
+
+test('Pictures that an earlier version kept on the device move to the common shelf once', () => {
+    const kept = new Map(), storage = { getItem: key => kept.get(key) ?? null, removeItem: key => kept.delete(key) }, shelf = [];
+    const made = { id: 1, count: 2, text: 'Rain.' }, address = { owner: 'character:mira.png', chatId: 'A', mark: 'm', index: 1, name: 'Mira', date: 'd1', made };
+    const fill = () => kept.set('sp_imagen_late_pictures_v1', JSON.stringify([{ address, kind: 'snapshot', item: { src: '/a.png', config: null } }, { address: {}, item: {} }]));
+    fill(); assert.equal(moveOldPictures(storage, shelf, 'User'), 1); assert.equal(kept.size, 0);
+    const now = { chatId: 'A', characterId: 0, characters: [{ avatar: 'mira.png' }], chatMetadata: { integrity: 'm' }, chat: [{ mes: 'x' }, { mes: 'Rain.', send_date: 'd1', is_user: false }] };
+    assert.ok(sameChat(shelf[0].chat, now)); assert.equal(findPost(now.chat, shelf[0].post), 1); assert.ok(sameChat({ ...shelf[0].chat, integrity: '' }, now));
+    fill(); assert.equal(moveOldPictures(storage, shelf, 'User'), 0, 'not twice'); assert.equal(shelf.length, 1);
+    kept.set('sp_imagen_late_pictures_v1', '{'); assert.equal(moveOldPictures(storage, shelf), 0); assert.equal(moveOldPictures(null, shelf), 0);
+});
+
+test('A run that is left in another chat gives that chat back, and counts right when it ends', () => {
+    const source = readFileSync(new URL('../runtime.js', import.meta.url), 'utf8');
+    const body = source.match(/function countedRuns\(\)\{.*\n/)[0] + source.match(/function followLock\([\s\S]*?\n\}/)[0];
+    const locks = new WeakSet(), { countedRuns, followLock } = new Function('generationLocks', body + ';return {countedRuns,followLock};')(locks);
+    const chat = [], goal = {}, listeners = new Set(), bus = { on: (_e, f) => listeners.add(f), removeListener: (_e, f) => listeners.delete(f) };
+    let here = true; const slots = { whereIs: () => here ? 0 : -1, watchPost() {}, forgetPost() {} }, st = { chat, event_types: { CHAT_CHANGED: 'c' }, eventSource: bus };
+    const go = to => { here = to; for (const f of [...listeners]) f(); };
+    const runs = countedRuns(), begin = () => { runs.add(chat); locks.add(chat); return followLock(st, slots, goal, runs); };
+    let release = begin(); go(false); assert.ok(!runs.has(chat) && !locks.has(chat), 'the other chat is free');
+    runs.add(chat); release(); runs.delete(chat); assert.ok(runs.has(chat), 'the work of the other chat goes on'); runs.delete(chat); assert.ok(!runs.has(chat));
+    release = begin(); go(false); go(true); assert.ok(runs.has(chat) && locks.has(chat)); release(); runs.delete(chat);
+    assert.ok(!runs.has(chat) && !locks.has(chat)); assert.equal(listeners.size, 0);
 });

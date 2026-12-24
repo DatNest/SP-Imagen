@@ -28,6 +28,11 @@ export function picturesForStyle(pictures, id) {
     const mine = item => Boolean(id) && item.style === id, own = pictures.filter(mine);
     return { list: [...own, ...pictures.filter(item => !mine(item))], own: own.length };
 }
+/** What the big view shows: all styles with a picture, opened at this one. A copy with the same file must not show its name instead. */
+export function bigStylePictures(styles, id) {
+    const own = stylePicture(styles.find(style => style.id === id)), list = own ? styles.filter(style => style.id === id || stylePicture(style) && stylePicture(style) !== own) : [];
+    return { list: list.map(style => ({ src: '/' + stylePicture(style), label: style.name })), start: Math.max(0, list.findIndex(style => style.id === id)) };
+}
 /** What stands in place of a picture that has not been put yet. */
 export const styleLetter = name => [...String(name || '').replace(/[^\p{L}\p{N}]+/gu, '')][0]?.toLocaleUpperCase() || '✦';
 
@@ -52,6 +57,7 @@ export function paintStyleFace(node, style, letter = styleLetter(style.name)) {
 }
 
 const GLYPHS = {
+    zoom: '<circle cx="10.500" cy="10.500" r="6"/><path d="m15 15 5 5M8 10.500h5M10.500 8v5"/>',
     tiles: '<rect x="4" y="4" width="6.500" height="7" rx="1.500"/><rect x="13.500" y="4" width="6.500" height="7" rx="1.500"/><rect x="4" y="14" width="6.500" height="6" rx="1.500"/><rect x="13.500" y="14" width="6.500" height="6" rx="1.500"/>',
     list: '<rect x="4" y="4.500" width="4.500" height="5" rx="1.200"/><rect x="4" y="14.500" width="4.500" height="5" rx="1.200"/><path d="M12 7h8M12 17h8"/>',
 };
@@ -61,58 +67,72 @@ function glyph(doc, name) {
     svg.innerHTML = GLYPHS[name];
     return svg;
 }
+/** The mark on a picture that opens on the whole screen. */
+function loupe(doc) {
+    const node = doc.createElement('span');
+    node.className = 'spi-style-loupe'; node.setAttribute('aria-hidden', 'true'); node.append(glyph(doc, 'zoom'));
+    return node;
+}
+/** Lies over the face in a list: the face opens the picture, the rest of the row chooses the style. */
+export function styleZoomButton(doc, style, open) {
+    const node = doc.createElement('button'), place = doc.createElement('span');
+    node.type = 'button'; node.className = 'spi-style-zoom'; node.title = 'Открыть картинку крупно';
+    node.setAttribute('aria-label', 'Открыть картинку стиля «' + style.name + '» крупно');
+    place.append(loupe(doc)); node.append(place);
+    node.addEventListener('click', event => { event.stopPropagation(); open(node); });
+    return node;
+}
 const PAGE = 24;
+// What is being saved right now, and what went wrong, by style. The same style may be open in the window and in the panel, or be opened again meanwhile.
+const saving = new Set(), wrong = new Map(), boxes = new Set();
+const onScreen = node => node.isConnected && node.getClientRects().length > 0;
+function repaintBoxes() { for (const item of [...boxes]) if (item.box.isConnected) item.paint(); else boxes.delete(item); }
+/** The words of a browser about a failed request say nothing to a player. */
+function whyNot(error) {
+    if (error instanceof SyntaxError) return 'Таверна не приняла файл.';
+    return error instanceof TypeError ? 'Таверна не отвечает. Проверь, что она запущена, и попробуй ещё раз.' : String(error?.message || error);
+}
 
 /**
- * The pictures in the window «Стили»: faces in the list, the switch between a list and tiles, and the box in the editor.
- * parts: { layout, rows, controls, before } where `before` is the node of the editor the box stands in front of.
- * styles(): the live list; current(): the style open in the editor; change(id, path): saves it and returns false when the style is gone;
- * prepare(blob): a data URL; store(dataUrl): a path; drop(paths); chat(): pictures of the open chat; zoom(node, list, start); tiles(on?): reads or keeps the view.
+ * The box with the picture of one style: choose a file, take one from the chat, take it off, drop or paste it.
+ * zones: the nodes that take a dropped or pasted picture; place(box): puts the box where it belongs.
+ * styles(): the live list; current(): the style of this box; change(id, path): saves it and returns false when the style is gone;
+ * prepare(blob): a data URL; store(dataUrl): a path; drop(paths); chat(): pictures of the open chat; zoom(node, list, start), without it the frame chooses a file;
+ * failed(text): what went wrong when the box is not on the screen any more; sized(): the box has become taller or lower; brief: few words, for the panel of the floating button.
  */
-export function mountStylePictures({ layout, rows, controls, before }, { styles, current, change, prepare, store, drop, chat, zoom, tiles, ask = text => confirm(text) }) {
-    const doc = layout.ownerDocument;
+export function mountStylePictureBox(doc, { zones, place }, { styles, current, change, prepare, store, drop, chat, zoom, failed = () => {}, sized = () => {}, brief = false, ask = text => confirm(text) }) {
     const make = (tag, className = '', text = '', parent = null) => { const node = doc.createElement(tag); if (className) node.className = className; if (text) node.textContent = text; parent?.append(node); return node; };
     const press = (text, parent, action, className = '') => { const node = make('button', 'menu_button ' + className, text, parent); node.type = 'button'; node.addEventListener('click', action); return node; };
-    // What is being saved right now, and what went wrong, by style: the player may open another one meanwhile.
-    const saving = new Set(), wrong = new Map();
-
-    const view = press('', controls, () => { tiles(!tiles()); paintView(); rows.querySelector('.spi-selected')?.scrollIntoView({ block: 'nearest' }); }, 'spi-style-icon spi-style-view');
-    function paintView() {
-        const on = tiles();
-        rows.dataset.view = on ? 'tiles' : 'list';
-        view.replaceChildren(glyph(doc, on ? 'list' : 'tiles'));
-        view.title = on ? 'Показать списком' : 'Показать крупными картинками'; view.setAttribute('aria-label', view.title);
-    }
-    paintView();
-
-    const box = make('section', 'spi-style-picture'); box.setAttribute('aria-label', 'Картинка стиля');
-    before.before(box);
+    const box = make('section', 'spi-style-picture' + (brief ? ' is-brief' : '')); box.setAttribute('aria-label', 'Картинка стиля');
+    place(box);
     const picker = make('input', '', '', box); picker.type = 'file'; picker.accept = 'image/*'; picker.hidden = true;
-    const face = press('', box, () => { const style = current(); if (!style) return; if (stylePicture(style) && frame.dataset.lost === undefined) enlarge(style); else picker.click(); }, 'spi-style-picture-frame');
+    const face = press('', box, () => { const style = current(); if (!style) return; if (zoom && stylePicture(style) && frame.dataset.lost === undefined) enlarge(style); else picker.click(); }, 'spi-style-picture-frame');
     const frame = styleFace(doc, { name: '' }); face.append(frame);
+    if (brief && zoom) face.append(loupe(doc));
     frame.addEventListener('spi-face-lost', () => paint());
     const copy = make('div', 'spi-style-picture-copy', '', box);
-    make('strong', '', 'Картинка стиля', copy);
+    make('strong', '', brief ? 'Картинка' : 'Картинка стиля', copy);
     const note = make('p', 'spi-status', '', copy); note.setAttribute('role', 'status');
     const actions = make('div', 'spi-style-picture-actions', '', box);
     const choose = press('Выбрать файл', actions, () => picker.click());
-    const fromChat = press('Из чата', actions, () => { shelf.hidden = !shelf.hidden; paintShelf(); }); fromChat.setAttribute('aria-expanded', 'false'); fromChat.title = 'Взять картинку, нарисованную в открытом чате';
-    const remove = press('Убрать', actions, () => {
+    const fromChat = press('Из чата', actions, () => { shelf.hidden = !shelf.hidden; paintShelf(); sized(); }); fromChat.setAttribute('aria-expanded', 'false'); fromChat.title = 'Взять картинку, нарисованную в открытом чате';
+    const remove = press(brief ? '×' : 'Убрать', actions, () => {
         const style = current();
-        if (style && ask('Убрать картинку у стиля «' + style.name + '»? Сам стиль останется.')) { wrong.delete(style.id); change(style.id, ''); paint(); choose.focus({ preventScroll: true }); }
+        if (style && ask('Убрать картинку у стиля «' + style.name + '»? Сам стиль останется.')) { wrong.delete(style.id); change(style.id, ''); repaintBoxes(); choose.focus({ preventScroll: true }); }
     });
+    if (brief) { remove.classList.add('is-cross'); remove.title = 'Убрать картинку'; remove.setAttribute('aria-label', remove.title); }
     const shelf = make('div', 'spi-style-picture-shelf', '', box); shelf.hidden = true;
 
     function enlarge(style) {
-        const list = styles().filter(stylePicture).map(item => ({ id: item.id, src: '/' + stylePicture(item), label: item.name }));
-        zoom(face, list.map(({ src, label }) => ({ src, label })), Math.max(0, list.findIndex(item => item.id === style.id)));
+        const { list, start } = bigStylePictures(styles(), style.id);
+        zoom(face, list, start);
     }
     /** `take` gives the picture itself; the file is made small and kept apart, so the original may be deleted. */
     async function put(take) {
         const style = current();
         if (!style || saving.has(style.id)) return;
         const id = style.id, held = box.contains(doc.activeElement);
-        saving.add(id); wrong.delete(id); shelf.hidden = true; paint();
+        saving.add(id); wrong.delete(id); shelf.hidden = true; repaintBoxes();
         let path = '';
         try {
             path = await store(await prepare(await take()));
@@ -120,11 +140,13 @@ export function mountStylePictures({ layout, rows, controls, before }, { styles,
             if (change(id, path) === false) void drop([path]);
         } catch (error) {
             if (path) void drop([path]);
-            wrong.set(id, 'Картинка не сохранилась. ' + String(error?.message || error));
+            const text = 'Картинка не сохранилась. ' + whyNot(error);
+            // Said in the box of this style, wherever it is seen now, or else by a toast.
+            if ([...boxes].some(item => onScreen(item.box) && item.current()?.id === id)) wrong.set(id, text); else failed('«' + style.name + '»: ' + text);
         } finally {
-            saving.delete(id); paint();
+            saving.delete(id); repaintBoxes();
             // The pressed button was off meanwhile, and the keys would go to the chat below.
-            if (held && layout.isConnected && doc.activeElement === doc.body) choose.focus({ preventScroll: true });
+            if (held && box.isConnected && doc.activeElement === doc.body) choose.focus({ preventScroll: true });
         }
     }
     picker.addEventListener('change', () => { const file = picker.files?.[0]; picker.value = ''; if (file) void put(() => file); });
@@ -132,18 +154,23 @@ export function mountStylePictures({ layout, rows, controls, before }, { styles,
     const files = event => [...(event.dataTransfer?.types || [])].includes('Files');
     const image = list => [...(list || [])].find(file => file.type.startsWith('image/'));
     // Past the box the browser would open the file instead of the page, so the whole window takes it.
-    layout.addEventListener('dragover', event => { if (files(event)) { event.preventDefault(); box.dataset.over = ''; } });
-    layout.addEventListener('dragleave', event => { if (!layout.contains(event.relatedTarget)) delete box.dataset.over; });
-    layout.addEventListener('drop', event => {
-        delete box.dataset.over;
-        if (!files(event)) return;
-        event.preventDefault(); event.stopPropagation();
-        const file = image(event.dataTransfer.files);
-        if (file) void put(() => file); else if (current()) { wrong.set(current().id, 'Это не картинка. Подойдут JPG, PNG и WebP.'); paint(); }
-    });
-    layout.addEventListener('paste', event => { const file = image(event.clipboardData?.files); if (file && current()) { event.preventDefault(); void put(() => file); } });
+    // The Tavern takes files dropped on the page for characters: over this window it must not hear about them, or its curtain would stay.
+    for (const zone of zones) {
+        zone.addEventListener('dragover', event => { if (files(event)) { event.preventDefault(); event.stopPropagation(); box.dataset.over = ''; } });
+        zone.addEventListener('dragleave', event => { if (!zone.contains(event.relatedTarget)) delete box.dataset.over; });
+        zone.addEventListener('drop', event => {
+            delete box.dataset.over;
+            if (!files(event)) return;
+            event.preventDefault(); event.stopPropagation();
+            const file = image(event.dataTransfer.files);
+            if (file) void put(() => file); else if (current()) { wrong.set(current().id, 'Это не картинка. Подойдут JPG, PNG и WebP.'); paint(); }
+        });
+        // A piece copied from Word or a table brings its own picture along: in a field the words matter.
+        const words = event => event.target.matches?.('input,textarea') && event.clipboardData.getData('text/plain');
+        zone.addEventListener('paste', event => { const file = image(event.clipboardData?.files); if (file && current() && !words(event)) { event.preventDefault(); void put(() => file); } });
+    }
 
-    let shown = PAGE, shelfOf = '';
+    let shown = PAGE, shelfOf = '', looks = '';
     function paintShelf(more = false) {
         fromChat.setAttribute('aria-expanded', String(!shelf.hidden));
         if (shelf.hidden) { shelf.replaceChildren(); shelfOf = ''; return; }
@@ -172,9 +199,49 @@ export function mountStylePictures({ layout, rows, controls, before }, { styles,
         strip.scrollLeft = at;
     }
 
+    function paint() {
+        const style = current(), busy = Boolean(style) && saving.has(style.id), has = Boolean(stylePicture(style));
+        box.hidden = !style;
+        if (!style) { shelf.hidden = true; paintShelf(); return; }
+        paintStyleFace(frame, style);
+        const lost = frame.dataset.lost !== undefined;
+        face.title = !has || lost ? 'Выбрать картинку' : zoom ? 'Открыть картинку крупно' : 'Заменить картинку'; face.setAttribute('aria-label', face.title);
+        choose.textContent = has ? 'Заменить' : brief ? 'Выбрать' : 'Выбрать файл';
+        remove.hidden = !has;
+        for (const node of [face, choose, fromChat, remove]) node.disabled = busy;
+        box.toggleAttribute('data-busy', busy);
+        const text = busy ? 'Сохраняю картинку…' : wrong.get(style.id) || (lost ? 'Файл картинки пропал с диска. Выбери её заново.' : brief ? '' : has ? 'По ней стиль узнаётся в списке и в кнопке\u00a0✦. На рисование она не влияет.' : 'Поставь пример, чтобы узнавать стиль с первого взгляда. На рисование он не влияет.');
+        if (note.textContent !== text) note.textContent = text;
+        note.toggleAttribute('data-wrong', !busy && (lost || wrong.has(style.id)));
+        if (!shelf.hidden) paintShelf();
+        const now = [has, text, shelf.hidden].join('|');
+        if (looks !== now) { looks = now; sized(); }
+    }
+    boxes.add({ box, paint, current });
+    return { paint, box };
+}
+
+/**
+ * The pictures in the window «Стили»: faces in the list, the switch between a list and tiles, and the box in the editor.
+ * parts: { layout, rows, controls, before } where `before` is the node of the editor the box stands in front of.
+ * tiles(on?): reads or keeps the view; the rest goes to the box above.
+ */
+export function mountStylePictures({ layout, rows, controls, before }, { tiles, ...work }) {
+    const doc = layout.ownerDocument;
+    const view = doc.createElement('button'); view.type = 'button'; view.className = 'menu_button spi-style-icon spi-style-view'; controls.append(view);
+    view.addEventListener('click', () => { tiles(!tiles()); paintView(); rows.querySelector('.spi-selected')?.scrollIntoView({ block: 'nearest' }); });
+    function paintView() {
+        const on = tiles();
+        rows.dataset.view = on ? 'tiles' : 'list';
+        view.replaceChildren(glyph(doc, on ? 'list' : 'tiles'));
+        view.title = on ? 'Показать списком' : 'Показать крупными картинками'; view.setAttribute('aria-label', view.title);
+    }
+    paintView();
+    const picture = mountStylePictureBox(doc, { zones: [layout], place: box => before.before(box) }, work);
+
     /** Called after every change of the list, of the open style or of its name. */
     function paint() {
-        const list = styles(), byId = new Map(list.map(style => [style.id, style]));
+        const list = work.styles(), byId = new Map(list.map(style => [style.id, style]));
         rows.toggleAttribute('data-faces', list.some(stylePicture));
         for (const row of rows.children) {
             const style = byId.get(row.dataset.styleId), summary = row.querySelector('.spi-style-summary');
@@ -182,20 +249,7 @@ export function mountStylePictures({ layout, rows, controls, before }, { styles,
             const old = summary.querySelector('.spi-style-face');
             if (old) paintStyleFace(old, style); else summary.prepend(styleFace(doc, style));
         }
-        const style = current(), busy = Boolean(style) && saving.has(style.id), has = Boolean(stylePicture(style));
-        box.hidden = !style;
-        if (!style) { shelf.hidden = true; paintShelf(); return; }
-        paintStyleFace(frame, style);
-        const lost = frame.dataset.lost !== undefined;
-        face.title = has && !lost ? 'Открыть картинку крупно' : 'Выбрать картинку'; face.setAttribute('aria-label', face.title);
-        choose.textContent = has ? 'Заменить' : 'Выбрать файл';
-        remove.hidden = !has;
-        for (const node of [face, choose, fromChat, remove]) node.disabled = busy;
-        box.toggleAttribute('data-busy', busy);
-        const text = busy ? 'Сохраняю картинку…' : wrong.get(style.id) || (lost ? 'Файл картинки пропал с диска. Выбери её заново.' : has ? 'По ней стиль узнаётся в списке и в кнопке\u00a0✦. На рисование она не влияет.' : 'Поставь пример, чтобы узнавать стиль с первого взгляда. На рисование он не влияет.');
-        if (note.textContent !== text) note.textContent = text;
-        note.toggleAttribute('data-wrong', !busy && (lost || wrong.has(style.id)));
-        if (!shelf.hidden) paintShelf();
+        picture.paint();
     }
-    return { paint, box };
+    return { paint, box: picture.box };
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { freedStylePictures, ownedStylePicture, picturesForStyle, setStylePicture, styleLetter, stylePicture } from '../style-pictures.js';
+import { freedStylePictures, ownedStylePicture, picturesForStyle, setStylePicture, styleLetter, stylePicture, bigStylePictures } from '../style-pictures.js';
 import { normalizeNovelAISettings } from '../novelai.js';
 import { normalizeStylePresets, setModelForAllStyles } from '../generation-presets.js';
 import { restoreQuickStyle, snapshotQuickStyle } from '../quick-style-editor.js';
@@ -59,4 +59,19 @@ test('The letter in place of a picture', () => {
 });
 test('The editor of one picture shows the picture of the style chosen now', () => {
     assert.match(read('media-slots.js'), /refreshStyles\(`saved:\$\{saved\.id\}`\); showStyleFace\(\);/);
+});
+test('The panel of the floating button keeps the picture with the same box as the window', () => {
+    const quick = read('quick-style-editor.js'), index = read('index.js'), box = read('style-pictures.js');
+    assert.match(quick, /mountStylePictureBox\(document,\{zones:\[head,body,foot\]/);
+    assert.match(index, /picture:\{\.\.\.stylePictureFiles,change:\(style,path\)=>\{\s*const free=setStylePicture\(live\(\)\.novelai\.styles,style,path\);/);
+    // A picture dropped on our window must not wake the import of characters of the Tavern.
+    assert.match(box, /'dragover', event => \{ if \(files\(event\)\) \{ event\.preventDefault\(\); event\.stopPropagation\(\);/);
+});
+
+test('The big view opens at the pressed style, and a copy with the same file keeps its own name', () => {
+    const file = n => 'user/images/sp-imagen-styles/look_abcdef' + n + '.jpeg';
+    const styles = [{ id: 'a', name: 'First', picture: file(1) }, { id: 'b', name: 'Bare' }, { id: 'c', name: 'Copy', picture: file(1) }, { id: 'd', name: 'Other', picture: file(2) }];
+    assert.deepEqual(bigStylePictures(styles, 'c'), { list: [{ src: '/' + file(1), label: 'Copy' }, { src: '/' + file(2), label: 'Other' }], start: 0 });
+    assert.deepEqual([bigStylePictures(styles, 'd').list.length, bigStylePictures(styles, 'd').start], [3, 2]);
+    for (const id of ['b', 'gone', '']) assert.deepEqual(bigStylePictures(styles, id).list, []);
 });

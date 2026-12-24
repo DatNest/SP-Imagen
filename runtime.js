@@ -4,6 +4,7 @@ import { glyph } from './studio-view.js';
 import { activeLibraryForChat, readLibraryPins, chosenLibraryVersion, versionEntries, saveLibraryPin, validateLibraryVersions, libraryVersionSignature } from './library-versions.js';
 import { validateEntryData } from './library-entry-transfer.js';
 import { paintedNames } from './wardrobe-paint.js';
+import { hairInRecord, restyleEntry } from './wardrobe-hair.js';
 import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe, partitionRegionalAppearance, normalizeCoverage, filterWardrobeForCoverage, deriveReviewMode, parseReviewAssessment } from './wardrobe-state.js';
 import { findCharacter, normalizeCharacterName, characterNameKeys } from './character-identity.js';
 import { stripWear } from './wardrobe-story.js';
@@ -24,12 +25,11 @@ import { pageTextEnabled, verifyTextlessImagePrompt } from './page-text-mode.js'
 import { createSpImagenProgress } from './progress-ui.js';
 import { savePostDraft, readPostDraft, discardPostDraft, clearDraftsForOtherPost, postFingerprint } from './post-drafts.js';
 import { rememberPostPrompts } from './post-prompt-state.js';
-import { addressOf, deliverPicture, findPost, handOver } from './late-picture.js';
 import { normalizeAppearanceRules, normalizeAppearanceRanges, normalizeAppearanceSelections, appearanceVisibilityInstruction, insertVisibleAppearance, createFinalAppearanceVisibility, removeDirectorHeightFromCharacterSections, hasConfiguredAppearanceViews, resolveScrapbookAppearance } from './appearance-visibility.js';
 import { hasSkinSelections, skinAppearanceInstruction, insertSkinAppearance } from './appearance-board.js';
 import { prepareBodyAppearance } from './legacy-body-migration.js';
 import { mountPromptAreas } from './prompt-areas-view.js';
-import { noteVariant } from './reply-variant.js';
+import { homeOf, noteVariant } from './reply-variant.js';
 import { applyScene, sceneRequest } from './prompt-areas.js';
 import { markPicture, OPEN_CAST_RULE, catalogueText, oneRequestRule, possibleZones, readDirectorReview, settleCoverage, settleZones } from './quick-mode.js';
 import { withAutoRegionAssignments } from './appearance-mode-state.js';
@@ -1649,11 +1649,12 @@ async function lastRpIndex(chat){
 const generationLocks=new WeakSet();
 const preparationLocks=new WeakSet();
 const reviewLocks=new WeakSet();
-// A picture that started by itself holds its chat from the first step to the last: between the steps no other lock does.
-const autoRuns=new WeakSet();
-// The same for a picture started by hand: one that waits to start by itself must not slip in after the preparation window.
 // Counted: a second start that is refused must not open the way while the first one goes on.
-const manualRuns=(()=>{const runs=new WeakMap(),of=chat=>runs.get(chat)||0;return {has:chat=>of(chat)>0,add:chat=>runs.set(chat,of(chat)+1),delete:chat=>runs.set(chat,Math.max(0,of(chat)-1))};})();
+function countedRuns(){const runs=new WeakMap(),of=chat=>runs.get(chat)||0;return {has:chat=>of(chat)>0,add:chat=>runs.set(chat,of(chat)+1),delete:chat=>runs.set(chat,Math.max(0,of(chat)-1))};}
+// A picture that started by itself holds its chat from the first step to the last: between the steps no other lock does.
+const autoRuns=countedRuns();
+// The same for a picture started by hand: one that waits to start by itself must not slip in after the preparation window.
+const manualRuns=countedRuns();
 function requireNoAutoRun(chat){if(autoRuns.has(chat))throw Error('Сейчас сама готовится картинка к ответу. Дождись её или нажми «Остановить» на карточке.');}
 const npcJobs=new WeakMap();
 
@@ -2009,7 +2010,7 @@ async function reviewSceneDialog(providedProgress=null,{atOnce=false,auto=null}=
     assignments.set(normalize(canonicalActual),{name:canonicalActual, text:chunks.join('; '),source});
   };
 // OUTFIT SOURCE — explicit wardrobe tags written directly in RP posts.
-let wardrobeStatus = getExtension?.()?.ignoresClothesTags?.() ? 'Метки одежды не читаются: в гардеробе выбрано «Без меток»' : 'Одежда не найдена в прочитанных метках или включённых карточках';
+let wardrobeStatus = getExtension?.()?.ignoresClothesTags?.() ? 'Метки одежды не читаются: в настройках гардероба выбрано «Без меток»' : 'Одежда не найдена в прочитанных метках или включённых карточках';
 let wardrobeCount = 0;
 if (!manualMode) {
   const fallback = String(v.sp_imagen_rp_outfits || '');
@@ -2432,11 +2433,13 @@ const confirmedWardrobe=readReviewedWardrobe(activeProfile?.parser?.options?.inc
 const wardrobeById=new Map(),ambiguousWardrobe=new Set();
 for(const [name,wear] of confirmedWardrobe){const found=findCharacter(directory,{name});if(!found)continue;if(wardrobeById.has(found.id)&&wardrobeById.get(found.id)!==wear)ambiguousWardrobe.add(found.id);else wardrobeById.set(found.id,wear);}
 for(const id of ambiguousWardrobe)wardrobeById.delete(id);
+const hairWords=getExtension?.()?.closetPaint?.()||null;
 for(const [id,entry] of Object.entries({...data.personas,...data.characters})){
  if(!chosen.has(id))continue;
  // NSFW zones the user never set are filled from the NSFW catalogue, so
  // catalogue anatomy reaches the prompt for the matching visible region.
- const e=withAutoRegionAssignments(prepareBodyAppearance(entry));
+ // Another hairstyle is on: the old one leaves the description, the colour stays.
+ const e=restyleEntry(withAutoRegionAssignments(prepareBodyAppearance(entry)),hairInRecord(wardrobeById.get(id),hairWords,Boolean(getExtension?.()?.hairOf?.(id)?.length)));
  lines.push('CHARACTER: '+e.name);
  if(e.aliases?.length)lines.push('Aliases: '+e.aliases.join(', '));
  if(typeof e.promptName==='string'&&e.promptName.trim())lines.push('Prompt name: '+e.promptName.trim());
@@ -2590,22 +2593,19 @@ async function selectComposition(catalog,kind,scene,wardrobe='',signal=null){
 }
 
 // Module: render_image
-// While a picture is drawn the player may write on, delete posts above or open another chat.
-// A paid picture is lost only together with its own post.
-const lateStorage=()=>globalThis.localStorage;
-const putPicture=(address,message,kind,item)=>deliverPicture({getContext:()=>SillyTavern.getContext(),storage:lateStorage(),address,message,kind,item,
- persist:src=>spImagenExtension().persistImageSource(src),publish:(...args)=>getMediaSlots().publish(...args)});
-const tellLate=progress=>progress.ready('Изображение готово','Сейчас открыт другой чат. Картинка встанет под свой пост, когда вернёшься в него.');
-/** Called when a chat was opened. */
-async function placeLatePictures(){
- await handOver({getContext:()=>SillyTavern.getContext(),storage:lateStorage(),publish:(...args)=>getMediaSlots().publish(...args),
-  placed:(index,home,entry,stored)=>{
-   // Only the draft of this very picture: a repeated one has none, and the post may have got a new one.
-   if(home?.extra?.sp_imagen_post_draft_v1?.final?.config?.prompt===entry.item.config?.prompt)discardPostDraft(SillyTavern.getContext(),index,home);
-   globalThis.toastr?.success?.('Картинка, которую дорисовали без тебя, '+(stored?.swipe===undefined?'стоит под своим постом.':'лежит в свайпе №'+(stored.swipe+1)+' своего поста: для него её и заказали.'),'SP Imagen');
-  },
-  lost:error=>globalThis.toastr?.warning?.(error.message,'SP Imagen')});
+// While a paid picture is drawn the player may write on, delete posts above or open another chat.
+// The gallery finds the post again, or keeps the picture until that chat is open. Here only the lock is watched:
+// the Tavern has one array for every chat, and the chat that is open now is free to draw its own.
+function followLock(st,slots,message,runs){
+ const event=st.event_types?.CHAT_CHANGED,chat=st.chat;let held=true;
+ // The mark of the whole run goes with the lock: `runs` counts, so giving it back leaves the runs of the other chat alone.
+ const free=()=>{generationLocks.delete(chat);runs.delete(chat);},hold=()=>{generationLocks.add(chat);runs.add(chat);};
+ const move=()=>{const home=slots.whereIs(message)>=0;if(home===held)return;if(!home)free();else if(generationLocks.has(chat))return;else hold();held=home;};
+ slots.watchPost(message);
+ if(event)st.eventSource?.on?.(event,move);
+ return ()=>{if(event)st.eventSource?.removeListener?.(event,move);slots.forgetPost(message);if(held)generationLocks.delete(chat);else runs.add(chat);held=true;};
 }
+const WAITS_TITLE='Картинка готова и ждёт',WAITS_TEXT='Она в том чате, где её заказали: открой его, и она встанет к своему посту.';
 async function renderImage(kind,providedProgress=null,{auto=null}={}){
 validateKind(kind);
 
@@ -2629,8 +2629,9 @@ generationLocks.add(lockedChat);
 progress.set('Подготовка режиссёра', 'Собираю параметры и внешность для текстовой модели.');
 const originEvent=st.event_types?.CHAT_CHANGED;
 let onOriginChanged=null;
+let releaseLock=()=>generationLocks.delete(lockedChat);
 let userAbort=()=>{};
-let finished=false,paid=false;
+let finished=false;
 try{
 const beforeChat=st.chat,beforeId=st.chatId,startedAt=Date.now();let beforeCount=st.chat.length;
 const imageController=new AbortController();
@@ -2638,8 +2639,7 @@ userAbort=()=>imageController.abort(progress.signal.reason || new Error('Ост�
 if(progress.signal.aborted)userAbort();else progress.signal.addEventListener('abort',userAbort,{once:true});
 onOriginChanged=()=>{
  const now=SillyTavern.getContext();
- // A picture that is already paid is finished anyway and waits for its chat.
- if(!paid&&(now.chat!==beforeChat||now.chatId!==beforeId))imageController.abort(new Error('Открыт другой чат, поэтому работа остановлена. Картинка не заказана. Что готово, сохранено у поста: продолжить можно кнопкой ↪ под ним.'));
+ if(now.chat!==beforeChat||now.chatId!==beforeId)imageController.abort(new Error('Открыт другой чат, поэтому работа остановлена. Что готово, сохранено у поста: продолжить можно кнопкой ↪ под ним.'));
 };
 if(originEvent)st.eventSource?.on?.(originEvent,onOriginChanged);
 const requireSamePost=()=>{
@@ -2715,7 +2715,7 @@ const conditionRecords=filteredSource['CURRENT WARDROBE']?approvedCast.active&&!
 if(conditionRecords)filteredSource['CLOTHING CONDITION RECORDS']='Records from the posts, only for the condition of the clothes. CURRENT WARDROBE alone decides which garments are worn. If a record says that one of those garments is torn, wet, stained, open, displaced or taken off, add this condition in English right after the garment, or omit the garment that is taken off. Ignore garments that appear only here.\n'+conditionRecords;
 // Make-up from the dressing table, and not a word about the clothes: that is not an undressed person.
 const onlyPainted=paintedNames(readReviewedWardrobe(filteredSource['CURRENT WARDROBE'])).filter(name=>{const row=reviewForName(name);return !row||normalizeCoverage(row.coverage).upper!=='uncovered'&&normalizeCoverage(row.coverage).lower!=='uncovered';});
-if(onlyPainted.length)filteredSource['CLOTHES NOT RECORDED']='CURRENT WARDROBE holds only make-up and nails for: '+onlyPainted.join(', ')+'. Their clothes are simply not recorded, they are not undressed. Take the clothes from the RP posts; if the posts do not name them, choose clothes that suit the scene. Write the clothes first, then the listed make-up verbatim.';
+if(onlyPainted.length)filteredSource['CLOTHES NOT RECORDED']='CURRENT WARDROBE holds only make-up, nails or a hairstyle for: '+onlyPainted.join(', ')+'. Their clothes are simply not recorded, they are not undressed. Take the clothes from the RP posts; if the posts do not name them, choose clothes that suit the scene. Write the clothes first, then the listed make-up and hairstyle verbatim.';
 const structured=director.structured===true,oneRequest=v.sp_imagen_one_request===true,ratingChosen=v.sp_imagen_wardrobe_review?.modeManual===true?reviewMode:'';
 const catalog=oneRequest&&v.sp_imagen_pick_mood===true&&profile?.parser?.options?.includeComposition!==false?loadCompositionSettings().catalogs?.[baseKind]||{}:{},pickMood=Object.keys(catalog).length>0;
 if(pickMood)filteredSource['COMPOSITION CATALOGUE']=catalogueText(catalog);
@@ -2907,15 +2907,16 @@ const live = SillyTavern.getContext();
     throw new Error('SP Imagen генерирует самостоятельно. Проверь подключение в настройках.');
   }
   requireOrigin();
-  const address=addressOf(live,target,swipeMark);
-  paid=true;
+  // From here on the picture is paid for: another chat does not stop it any more.
+  if(originEvent)st.eventSource?.removeListener?.(originEvent,onOriginChanged);
+  releaseLock=followLock(st,slotManager,target,auto?autoRuns:manualRuns);
   progress.submitted(); // The paid request might have reached the service; stopping never promises the money back.
   const generated=await directExtension.generateImage(config,{reuseSnapshot:true,signal:imageController.signal,onStep:progress.step});
   if(imageController.signal.aborted)throw Error('Генерация остановлена или чат изменился.');
   progress.set('Сохранение изображения', 'Добавляю результат в галерею и жду подтверждения сохранения.', {stoppable:false,step:'save'});
-  const done=await putPicture(address,target,kind,generated);
-  if(done.late){finished=true;tellLate(progress);return 'SP Imagen: картинка ждёт, когда откроется её чат.';}
-  const {stored,index:savedAt,home}=done,persisted=home.extra?.ness_media_slots_v2?.[kind]?.versions;
+  const stored=await slotManager.settle(target,kind,generated,swipeMark);
+  if(stored.waiting){finished=true;progress.complete(WAITS_TITLE,WAITS_TEXT);return 'SP Imagen: '+kind+' ждёт в чате, где его заказали';}
+  const savedAt=slotManager.whereIs(target),home=savedAt<0?null:homeOf(st.chat[savedAt],swipeMark).home,persisted=home?.extra?.ness_media_slots_v2?.[kind]?.versions;
   if(!Array.isArray(persisted)||!persisted.some(item=>item?.src===stored?.src)){
     throw new Error('SP Imagen: сохранение картинки в собственной галерее не подтвердилось.');
   }
@@ -2935,7 +2936,7 @@ const live = SillyTavern.getContext();
     return 'SP Imagen: изображение добавлено; сохранение чата пока не подтверждено.';
   }
   // The chat is not scrolled under the hands of the player: the card shows the way instead.
-  progress.complete('Изображение готово', auto?'Картинка стоит под своим постом.':'Сохранено в галерее выбранного RP-поста.',auto?{label:'Показать',title:'Прокрутить чат к картинке',run:async()=>{const at=findPost(SillyTavern.getContext(),address,target);if(at>=0)await slotManager.focus(at,kind,true);}}:null);
+  progress.complete('Изображение готово', auto?'Картинка стоит под своим постом.':'Сохранено в галерее выбранного RP-поста.',auto?{label:'Показать',title:'Прокрутить чат к картинке',run:async()=>{const at=slotManager.whereIs(target);if(at>=0)await slotManager.focus(at,kind,true);}}:null);
   return 'SP Imagen: '+kind+' сохранён в слоте RP-поста #'+savedAt;
 
 }catch(error){
@@ -2948,7 +2949,7 @@ const live = SillyTavern.getContext();
    v.sp_imagen_preview_status='approved';
    void saveNessGenerationMetadata(st,'восстановление после ошибки').catch(error=>console.warn('SP Imagen: failed to restore preview',error));
  }
- generationLocks.delete(lockedChat);
+ releaseLock();
 }
 
 }
@@ -2983,6 +2984,7 @@ async function resumePost(request=null) {
    if(generationLocks.has(originalChat)||preparationLocks.has(originalChat))throw Error('Генерация или подготовка уже выполняется.');
    if(!getMediaSlots?.()?.installed)throw Error('Галерея SP Imagen не готова. Обнови страницу.');
    generationLocks.add(originalChat);
+   let releaseLock=()=>generationLocks.delete(originalChat);
    try{
     const config=JSON.parse(JSON.stringify(finalConfig));
     if(config.spImagenDirect?.settings?.apiKey || config.spImagenDirect?.settings?.endpoint)
@@ -3009,15 +3011,15 @@ async function resumePost(request=null) {
     ensureOrigin();
     validateImagePromptLayout(config.prompt,kind);
     validateSavedCast?.(config.prompt);
-    const address=addressOf(st,post,swipeMark);
+    const manager=getMediaSlots();
+    releaseLock=followLock(st,manager,post,manualRuns);
     progress.submitted();
     const output=await spImagenExtension().generateImage(config,{reuseSnapshot:true,signal:progress.signal,onStep:progress.step});
     progress.set('Сохранение изображения','Добавляю новую версию к исходному RP-посту.',{stoppable:false,step:'save'});
-    const manager=getMediaSlots();
-    const done=await putPicture(address,post,kind,output);
-    if(done.late){tellLate(progress);return 'SP Imagen: картинка ждёт, когда откроется её чат.';}
-    const {stored,index:savedAt,home}=done;
-    const versions=home.extra?.ness_media_slots_v2?.[kind]?.versions;
+    const stored=await manager.settle(post,kind,output,swipeMark);
+    if(stored.waiting){progress.complete(WAITS_TITLE,WAITS_TEXT);return 'SP Imagen: восстановленная генерация ждёт в чате, где её заказали';}
+    const savedAt=manager.whereIs(post),home=savedAt<0?null:homeOf(originalChat[savedAt],swipeMark).home;
+    const versions=home?.extra?.ness_media_slots_v2?.[kind]?.versions;
     if(!Array.isArray(versions)||!versions.some(x=>x.src===stored?.src))
       throw Error('Изображение не подтверждено галереей. Черновик сохранён.');
     discardPostDraft(st,savedAt,home);
@@ -3029,7 +3031,7 @@ async function resumePost(request=null) {
     try{await manager.focus(savedAt,kind,true);}catch(error){console.warn('[SP Imagen] Could not focus saved image',error);}
     progress.complete('Изображение готово','Сохранено без повторного запроса режиссёру.');
     return 'SP Imagen: восстановленная генерация сохранена в RP-посте #'+savedAt;
-   }finally{generationLocks.delete(originalChat);}
+   }finally{releaseLock();}
   }
   if(!draft.parser?.parsedScene)throw Error('Сохранённый черновик не содержит данных сцены. Не удаляй его до проверки.');
   if(preparationLocks.has(originalChat)||generationLocks.has(originalChat))throw Error('Подготовка или генерация уже выполняется.');
@@ -3106,12 +3108,14 @@ async function generateAt(request=null){
 const promptTools={
  catalog:kind=>loadCompositionSettings().catalogs?.[validateKind(kind)]||{},
  /** The looks of one character for every view. Areas of the body that depend on the scene are not a part of it. */
- async views(name,id=''){
+ /** `words`: the person in this very prompt. The hairstyle is looked for there: today it may be another one. */
+ async views(name,id='',words=null){
   await libraryStore?.refresh();
   if(!masterLibraryRaw())return null;
   const data=loadMasterLibrary(),found=findCharacter(new Map(Object.entries({...data.personas,...data.characters})),{id,name});
   if(!found)return null;
-  const e=prepareBodyAppearance(found.record),views={};
+  const said=words===null?null:String(words).toLowerCase(),hair=said===null?getExtension?.()?.hairOf?.(found.id)||[]:[...(getExtension?.()?.closetPaint?.()||[])].filter(([text,one])=>one.slot==='hair'&&text&&said.includes(text)).map(([text])=>({slot:'hair',text}));
+  const e=restyleEntry(prepareBodyAppearance(found.record),hair),views={};
   if(hasConfiguredAppearanceViews(e)){
    const records=createFinalAppearanceVisibility(new Map([['person',{base:e.base,name:e.name,ranges:e.appearanceRanges||[],selections:e.appearanceSelections||{},appearanceFormat:e.appearanceFormat||'tags'}]]));
    for(const preset of Object.keys(NESS_APPEARANCE_PRESETS)){const report=[];insertVisibleAppearance('[[NESS_VIS:person:'+preset+']]',records,{report});if(report[0]?.text)views[preset]=report[0].text;}
@@ -3129,6 +3133,6 @@ const promptTools={
 /** Something of SP Imagen is being prepared or drawn, or a window is open: a picture that starts by itself waits. */
 const isBusy=chat=>generationLocks.has(chat)||preparationLocks.has(chat)||reviewLocks.has(chat)||autoRuns.has(chat)||manualRuns.has(chat)||getMediaSlots?.()?.busy?.()===true
  ||Boolean(document.querySelector('#sp-imagen-review-overlay,.spi-overlay:not(.spi-collapsed,.spi-parked)'));
-return {isBusy,placeLatePictures,promptTools,generateAt,resumePost,prepareRp,reviewScene,prepareLibrary,manualPrepare,prepareNpc,selectComposition,renderImage,openLibrary,openSettings,utilities:{cleanRpVisualText,normalizeImagePrompt,parseImageHtml,getVisibleRpText,loadGen2Settings,validateGen2Settings,readConfiguredWardrobe,collectConfiguredRp,cleanConfiguredRp,saveGen2Settings,configuredDirectorPrompt,createGen2SettingsPanel,loadMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw}};
+return {isBusy,promptTools,generateAt,resumePost,prepareRp,reviewScene,prepareLibrary,manualPrepare,prepareNpc,selectComposition,renderImage,openLibrary,openSettings,utilities:{cleanRpVisualText,normalizeImagePrompt,parseImageHtml,getVisibleRpText,loadGen2Settings,validateGen2Settings,readConfiguredWardrobe,collectConfiguredRp,cleanConfiguredRp,saveGen2Settings,configuredDirectorPrompt,createGen2SettingsPanel,loadMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw}};
 
 }

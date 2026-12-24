@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_PAST, coverIdea, ideaMessages, keepPast, pastScenes, sceneOf } from '../wardrobe-collections.js';
+import { MAX_PAST, coverIdea, ideaMessages, keepPast, pastScenes, sceneOf, repeatCover, turnCover } from '../wardrobe-collections.js';
 import { ensureCloset, normalizeCollection, normalizeOutfit } from '../wardrobe-closet.js';
 import { joinItems } from '../wardrobe-import.js';
 import { NEW_PICTURE, REPEATED, clock, stepNow } from '../drawing-steps.js';
@@ -93,4 +93,40 @@ test('Fields that grow keep the size of a phone field, and the backdrop keeps it
     const own = css.split('\n').filter(line => line.includes(':is(.spw-draw:not(.spw-wall),.spw-edit-photo) > .spw-field textarea'));
     assert.equal(own.length, 2);
     assert.ok(own.some(line => /font-size:16px/.test(line)), 'iPhone zooms the page into a smaller field');
+});
+
+test('A cover remembers its scene, its outfit and its person, and they move together with the picture', () => {
+    const file = n => 'user/images/sp-imagen-wardrobe/wear_abcdef' + n + '.jpeg', shot = { idea: 'lake', outfit: 'o1', who: 'mira' };
+    const item = normalizeCollection({ id: 'c', idea: 'lake', cover: file(1), ideaDrawn: true, shot });
+    assert.deepEqual(item.shot, shot); assert.equal(item.shotBefore, null);
+    // An own picture has no scene, and the next reading of the settings must not invent one for it.
+    turnCover(item, file(2));
+    const kept = normalizeCollection(JSON.parse(JSON.stringify(item)));
+    assert.deepEqual([kept.cover, kept.before, kept.shot, kept.shotBefore], [file(2), file(1), null, shot]);
+    turnCover(kept, file(3), { idea: 'roof', outfit: 'o2', who: '' });
+    assert.deepEqual([kept.shot.idea, kept.shotBefore], ['roof', null]);
+    // Covers of the earlier version: the scene is known, the rest is not.
+    assert.deepEqual(normalizeCollection({ id: 'c', idea: 'bell', cover: file(1), ideaDrawn: true }).shot, { idea: 'bell', outfit: '', who: null });
+    for (const raw of [{ idea: 'bell', cover: file(1), ideaDrawn: false }, { idea: 'bell' }, { cover: file(1) }, { idea: 'x', cover: file(1), shot: 'oops' }, { cover: file(1), shot: { idea: ' ' } }]) assert.equal(normalizeCollection({ id: 'c', ...raw }).shot, null, JSON.stringify(raw));
+});
+
+test('Only the picture: the same person and outfit, unless something was chosen by hand or is gone', () => {
+    const mira = { key: 'mira', name: 'Mira', inLibrary: true }, noah = { key: 'noah', name: 'Noah', inLibrary: true }, guest = { key: 'guest', name: 'Guest', inLibrary: false };
+    const outfit = (id, pieces = [{}]) => ({ id, name: id.toUpperCase(), pieces }), closets = { mira: [outfit('coat'), outfit('gown')], noah: [outfit('coat'), outfit('suit'), outfit('bare', [])], guest: [outfit('coat')] };
+    const shot = { idea: 'lake', outfit: 'gown', who: 'mira' };
+    const ask = (over = {}, cover = shot) => { const it = repeatCover(cover, { who: mira, onMannequin: false, outfitId: '', picked: false, roster: [mira, noah, guest], wearable: person => closets[person.key], ...over }); return [it.onMannequin ? 'dummy' : it.who.key, it.outfitId, it.note]; };
+    assert.deepEqual(ask(), ['mira', 'gown', 'та же сцена, образ «GOWN»']);
+    // A common collection opened from another person still repeats the one on the cover, and says so.
+    assert.deepEqual(ask({ who: noah }), ['mira', 'gown', 'та же сцена, образ «GOWN», герой: Mira']);
+    assert.deepEqual(ask({ who: noah, outfitId: 'coat' }).slice(0, 2), ['mira', 'coat']);
+    assert.deepEqual(ask({ who: noah, outfitId: 'suit' }).slice(0, 2), ['noah', 'suit'], 'his own outfit is never lost silently');
+    assert.deepEqual(ask({ who: noah, picked: true }).slice(0, 2), ['noah', '']);
+    assert.deepEqual(ask({ picked: true, onMannequin: true }).slice(0, 2), ['dummy', 'gown']);
+    assert.deepEqual(ask({}, { ...shot, who: '' }), ['dummy', 'gown', 'та же сцена, образ «GOWN», на манекене']);
+    // The person has left the library: a mannequin or the open person instead of an error.
+    const gone = ask({ who: guest, onMannequin: true }, { ...shot, outfit: 'coat', who: 'guest' }); assert.equal(gone[0], 'dummy'); assert.match(gone[2], /больше нет в библиотеке/);
+    assert.equal(ask({ who: guest, onMannequin: true, roster: [guest] })[0], 'dummy');
+    const other = ask({ who: noah, roster: [noah] }); assert.equal(other[0], 'noah'); assert.match(other[2], /герой: Noah.*больше нет/);
+    assert.match(ask({ who: noah }, { idea: 'x', outfit: '', who: null })[2], /не записан/);
+    assert.equal(ask({ who: noah, outfitId: 'bare' }, { idea: 'x', outfit: 'bare', who: null })[1], '');
 });

@@ -243,7 +243,6 @@ export function paintStudio(body, page, state, { go, view, all, move, forget }) 
         live(action('styles'), state.styleText);
         live(action('library'), state.libraryText, state.people.slice(0, 4).map(face));
         live(action('wardrobe'), state.wearText, state.wearPhotos.slice(0, 3).map(thumb));
-        live(action('makeup'), state.makeupText);
         const before = body.querySelector('.sph-move'), held = before?.contains(document.activeElement) ? document.activeElement.className : '';
         before?.remove();
         if (state.move) {

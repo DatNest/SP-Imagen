@@ -235,6 +235,32 @@ function requestUrl(settings) {
     return OFFICIAL_NOVELAI_ORIGIN + '/ai/generate-image';
 }
 
+/**
+ * What the answer of NovelAI means and what to do about it. The words of the server only choose the hint:
+ * they may repeat the key or the prompt, so they never reach the screen.
+ */
+export function novelAIProblem(status, said = '', drawing = true) {
+    const text = String(said), code = ' (NovelAI ответил: ' + status + ')';
+    if (status === 401) return 'NovelAI не принял токен. Скорее всего, он устарел или вписан не целиком. Создай в аккаунте NovelAI новый постоянный токен (он начинается с pst-) и вставь его в «Художник».' + code;
+    if (status === 402 || /not enough anlas|insufficient (?:anlas|credits|training steps)/i.test(text)) return (/subscription/i.test(text) && !/anlas/i.test(text)
+        ? 'Для этой картинки NovelAI нужна активная подписка. Проверь, не закончилась ли она.'
+        : 'Кончились Anlas, или нет активной подписки NovelAI. Без Anlas рисуют подписка Opus, размер Normal и не больше 28 steps.') + code;
+    if (status === 403) return 'NovelAI отказал в доступе. Проверь, что аккаунту доступна выбранная модель и что токен от него. Иногда так отвечает защита сайта: тогда помогает сменить или выключить VPN.' + code;
+    if (status === 429 || /concurrent/i.test(text)) return (/concurrent/i.test(text)
+        ? 'NovelAI уже рисует другую картинку с этого аккаунта, а вторую одновременно не берёт. Дождись её и повтори.'
+        : 'Слишком частые запросы к NovelAI, или с этого аккаунта уже рисуется другая картинка. Подожди минуту и повтори.') + code;
+    if (status === 400 || status === 422) return 'NovelAI не понял запрос: что-то в настройках не подходит выбранной модели. Проверь в стиле модель, размер, Steps, CFG и sampler, а если промпт очень длинный, сократи его.' + code;
+    if (status === 404) return 'NovelAI не знает такой модели или адреса. Выбери в стиле другую модель.' + code;
+    if (status === 409) return 'У NovelAI сбой при рисовании этой картинки. Повтори, а если не поможет, выбери другой seed или немного поменяй промпт.' + code;
+    if (status >= 500) return 'Неполадка на стороне NovelAI, твои настройки ни при чём. Попробуй через несколько минут.' + code;
+    return (drawing ? 'NovelAI не нарисовал картинку.' : 'Не удалось проверить подписку NovelAI.') + ' Проверь подписку и настройки в кабинете NovelAI.' + code;
+}
+async function problemOf(response, drawing) {
+    let said = '';
+    try { said = (await response.text()).slice(0, 4000); } catch { /* the number is enough */ }
+    return Object.assign(new Error(novelAIProblem(response.status, said, drawing)), { status: response.status });
+}
+
 async function fetchWithTimeout(url, options, timeoutMs, outerSignal) {
     const controller = new AbortController();
     const abort = () => controller.abort(outerSignal?.reason);
@@ -273,7 +299,7 @@ export async function checkNovelAISubscription(input, signal) {
     const url = new URL(requestUrl(settings));
     url.pathname = url.pathname.replace(/\/ai\/generate-image$/, '/user/subscription');
     const response = await fetchWithTimeout(url, { cache: 'no-store', headers: { Authorization: `Bearer ${settings.apiKey}`, Accept: 'application/json' } }, 15000, signal);
-    if (!response.ok) throw new Error(`NovelAI ${response.status}: не удалось проверить подписку.`);
+    if (!response.ok) throw await problemOf(response, false);
     return await response.json();
 }
 
@@ -302,10 +328,7 @@ export async function generateNovelAI({ settings: input, prompt, style = '', asp
         headers: { Authorization: `Bearer ${settings.apiKey}`, 'Content-Type': 'application/json', Accept: 'application/zip, application/octet-stream, application/json' },
         body: JSON.stringify({ action: 'generate', model: settings.model, input: basePrompt, parameters }),
     }, 600000, signal);
-    if (!response.ok) {
-        // Untrusted error pages must not echo credentials or chat content into UI/logs.
-        throw new Error(`NovelAI: сервер ответил HTTP ${response.status}. Проверь подписку и настройки в кабинете NovelAI.`);
-    }
+    if (!response.ok) throw await problemOf(response, true);
     onStep?.('process');
     const contentType = response.headers.get('content-type') || '';
     let src;

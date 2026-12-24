@@ -31,7 +31,7 @@ test('Put on now beats the pin, the pin beats the photo; each slot apart', () =>
     assert.deepEqual(words(paintOutfit({ ...ball, paint: { makeup: 'gone' } }, { nails: 'gone' }, looks).pieces), words(ball.pieces), 'a deleted look leaves what was there');
     assert.equal(paintOutfit(ball, null, looks), ball, 'nothing is copied without need');
     assert.equal(ball.pieces.length, 3);
-    assert.deepEqual(Object.values(paintSources(pinned, { nails: '' }, looks)).map(item => item.from), ['outfit', 'washed']);
+    assert.deepEqual(Object.values(paintSources(pinned, { nails: '' }, looks)).map(item => item.from), ['outfit', '', 'washed']);
 });
 
 test('The choice survives the repair and the wardrobe without outfits works', () => {

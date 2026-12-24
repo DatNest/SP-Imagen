@@ -381,7 +381,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
         if (!names.length || !tools?.views) return;
         for (const name of names) library.set(name, null);
         let found = false;
-        for (const name of names) try { const entry = await tools.views(name, (map.people || []).find(item => item.name === name)?.id); if (entry) { library.set(name, entry); found = true; } } catch (error) { console.warn('[SP Imagen] prompt areas:', error); }
+        for (const name of names) try { const entry = await tools.views(name, (map.people || []).find(item => item.name === name)?.id, people.filter(person => person.name === name).map(person => field.value.slice(person.from, person.to)).join('\n')); if (entry) { library.set(name, entry); found = true; } } catch (error) { console.warn('[SP Imagen] prompt areas:', error); }
         // Never redraw under an open sheet: somebody may be typing there.
         if (found && !open) draw();
     }

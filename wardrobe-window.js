@@ -4,7 +4,7 @@ import { cleanPause, createTurns, pauseTime, photoReport } from './photo-turns.j
 import {
     CLOSET_SLOTS, CLOSET_TYPES, FACE_KEY, MAX_OUTFITS, ON_MANNEQUIN, WORN_KEY,
     closetId, closetPeople, collectionsFor, followedBy, goodHeat, looksPartial, looseOwnerKey, normalizeOutfit, normalizePiece, outfitFiles, outfitsFor,
-    englishPieces, markWorn, needsEnglish, outfitPicture, ownsOutfit, rememberEnglish, repairOutfits, setWorn, tryOnPrompt, visiblePieces, wornOutfit,
+    englishPieces, markWorn, needsEnglish, outfitPicture, ownsOutfit, rememberEnglish, repairOutfits, setWorn, tryOnPrompt, visiblePieces, faceWorn, wornOutfit,
 } from './wardrobe-closet.js';
 import { anchorNow, cleanNote } from './wardrobe-story.js';
 import { cleanPaint, hasClothes, isPaint, paintHead, paintOutfit } from './wardrobe-paint.js';
@@ -37,8 +37,10 @@ const ICONS = {
     back: '<path d="M19 12H5.5M11 6l-6 6 6 6"/>',
     zoom: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5M10.500 8v5M8 10.500h5"/>',
     dummy: '<ellipse cx="12" cy="4.6" rx="2.1" ry="2.6"/><path d="M12 7.2v1.4c-3 0-4.6.9-4.6 2.4 0 1.800 1.500 2.500 1.500 4.200h6.200c0-1.700 1.500-2.400 1.500-4.200 0-1.500-1.600-2.400-4.600-2.400"/><path d="M12 15.200V21M8.500 21h7"/>',
+    picture: '<rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="9" cy="9.5" r="1.5"/><path d="m5 18 5-5 3 3 2.500-2.500L19.500 17.500"/>',
     brush: '<path d="M14.5 4.5 19.5 9.5 11 18H6v-5z"/><path d="M4 21h16"/>',
     lipstick: '<path d="M9 11V6.800l6-3.300V11"/><path d="M7.500 11h9v4h-9zM6.500 15h11v6h-11z"/>',
+    comb: '<path d="M4 6.500h16v4H4z"/><path d="M6 10.500V18M9 10.500V18M12 10.500V18M15 10.500V18M18 10.500V18"/>',
     drop: '<path d="M12 3.500c3.600 4.400 5.800 7.300 5.800 10.200a5.800 5.800 0 0 1-11.600 0C6.200 10.800 8.400 7.900 12 3.500z"/><path d="M9.300 14.200a2.800 2.800 0 0 0 2.400 2.700"/>',
 };
 export function icon(name) {
@@ -167,30 +169,30 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
     let mover = null; // the outfits in the window that moves things in, see move-window.js
     let ownMove = false; // the move window was opened from here
     let looking = ''; // the outfit whose photo is being looked at from the queue
-    let tab = 'outfits'; // or 'collections'
+    let tab = 'outfits'; // or 'collections', 'table'
     let showing = '', filter = 'all', search = '', mirrorPhoto = false, noting = '', artistWords = false, lastChat;
 
     const closet = () => getState().closet;
     const find = id => closet().outfits.find(item => item.id === id);
     const wornState = () => getContext()?.chatMetadata?.variables?.[WORN_KEY];
     // The story may have torn or changed the clothes since they were put on.
-    const wearing = person => wornOutfit(closet(), wornState(), person, { chat: getContext()?.chat, follow: followedBy(closet().options) === 'marker', paint: getContext()?.chatMetadata?.variables?.[FACE_KEY] });
+    const story = () => ({ chat: getContext()?.chat, follow: followedBy(closet().options) === 'marker', face: closet().options.trackFace ? null : false, paint: getContext()?.chatMetadata?.variables?.[FACE_KEY] });
+    const wearing = person => wornOutfit(closet(), wornState(), person, story());
     /** An outfit as it is drawn: with the make-up pinned to it on the dressing table. */
     const painted = id => paintOutfit(find(id), null, closet().looks);
     const here = () => anchorNow(getContext()?.chat);
     const chatOpen = () => { const st = getContext(); return Boolean(st?.chatMetadata && st.chatId); };
-    const refresh = () => { view?.render(); view?.editor?.render(); mover?.render(); view?.child?.render(); vanity.render(); };
+    const refresh = () => { view?.render(); view?.editor?.render(); mover?.render(); view?.child?.render(); };
     const say = (text, error = false) => {
         mover?.say(text, error);
-        if (vanity.isOpen()) vanity.say(text, error);
         if (view) view.say(text, error);
         // The photos of the queue are reported together, when they are over.
-        else if (error && !mover && !looking && !vanity.isOpen()) toast({ kind: 'error', title: 'Ошибка', lines: [text], key: 'wardrobe' });
+        else if (error && !mover && !looking) toast({ kind: 'error', title: 'Ошибка', lines: [text], key: 'wardrobe' });
     };
 
     function save() { saveState(); onWornChange(); refresh(); }
     // From a field of the editor: redrawing it on blur would swallow the click that caused the blur.
-    function saveQuietly() { saveState(); onWornChange(); view?.render(); }
+    function saveQuietly() { saveState(); onWornChange(); if (tab !== 'table') view?.render(); }
 
     async function wear(person, value) {
         const st = getContext();
@@ -235,11 +237,13 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const now = wearing(person);
         if (now?.change) return wear(person, { ...(now.entry || { id: now.outfit.id, off: [] }), kept: here() });
     }
-    function hangStory(person, change) {
-        const name = change.pieces[0].label, table = change.pieces.filter(piece => piece.look && !piece.now);
+    function hangStory(person, { change, off }) {
+        // What was washed off in the story does not hang there.
+        const left = change.pieces.filter(piece => !isPaint(piece) || !off.has(piece.id));
+        const name = change.pieces[0].label, table = left.filter(piece => piece.look && !piece.now);
         // Make-up from the table stays there: the new outfit is only tied to it.
         const outfit = newOutfit(person, { name: name[0].toUpperCase() + name.slice(1), type: 'other', paint: Object.fromEntries(table.map(piece => [piece.slot, piece.look])),
-            pieces: change.pieces.filter(piece => !piece.look).map(({ slot, text, label, brief }) => ({ slot, text, label, ...(brief === undefined ? {} : { brief }) })) });
+            pieces: left.filter(piece => !piece.look).map(({ slot, text, label, brief }) => ({ slot, text, label, ...(brief === undefined ? {} : { brief }) })) });
         outfit.wornAt = Date.now(); saveState();
         void wear(person, { id: outfit.id, off: [], at: here() });
         return outfit;
@@ -247,7 +251,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
     function createFromStory(person) {
         const now = wearing(person);
         if (!now?.change) return;
-        try { openEditor(hangStory(person, now.change).id); say('Одежда из чата висит в гардеробе и уже надета. Можно добавить фото.'); }
+        try { openEditor(hangStory(person, now).id); say('Одежда из чата висит в гардеробе и уже надета. Можно добавить фото.'); }
         catch (error) { say(String(error?.message || error), true); }
     }
 
@@ -305,7 +309,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                 say(lastError, true); errorOf = id;
                 // On a phone the line at the bottom of the window is easy to miss.
                 const thing = find(id) || vanity.get(id);
-                if ((view || vanity.isOpen()) && looking !== id) toast({ kind: 'error', title: thing ? '«' + thing.name + '»: не получилось' : 'Не получилось', lines: [lastError], key: 'wardrobe' });
+                if (view && looking !== id) toast({ kind: 'error', title: thing ? '«' + thing.name + '»: не получилось' : 'Не получилось', lines: [lastError], key: 'wardrobe' });
             }
             return false;
         } finally { jobs.delete(id); refresh(); }
@@ -516,6 +520,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const images = [...files].filter(file => !file.type || file.type.startsWith('image/'));
         if (!images.length) { say('Это не картинка. Подойдут JPG, PNG и WebP.', true); return; }
         const bag = tab === 'collections' ? show.opened() : ''; // the user may open another one while the photos arrive
+        if (tab === 'collections' && !bag) { tab = 'outfits'; view?.render(); } // dropped on the shelf of collections: the photo hangs with the outfits, so show it there
         const fit = bag && person?.inLibrary && closet().options.tryNew ? { person, bag, off: false } : null;
         const hanging = { ids: [], notes: [], hung: false }, lost = []; // lost: photos that were not hung at all
         for (const [index, file] of images.entries()) {
@@ -778,8 +783,9 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         return field;
     }
     const vanity = createVanity({
-        el, control, icon, askTwice, plural, picture, zoomable, busyNote, workLine, shell, theme, closet, find, jobs, job, say, save, saveQuietly, refresh, wearing, here, translate, drawingSteps, pickFiles, wordsOf, searchField,
-        readLibrary, presentPeople, faceOf, openLibrary, drawImage, storeImage, dropImage, shrinkPhoto, photoData, keepDrawn, toast, onWornChange, turns, repair: () => repairOutfits(closet()),
+        el, control, icon, askTwice, plural, picture, zoomable, busyNote, workLine, closet, find, jobs, job, say, save, saveQuietly, refresh, wearing, here,
+        faceWorn: person => faceWorn(closet(), wornState(), person, story()), windowOpen: () => Boolean(view), translate, drawingSteps, pickFiles, wordsOf, searchField,
+        readLibrary, openLibrary, drawImage, storeImage, dropImage, shrinkPhoto, photoData, keepDrawn, toast, onWornChange, turns,
         prompt: key => resolveCodePrompt(getState().codePrompts, key), textApi: () => getState().textApi, context: getContext,
     });
     const show = createShow({
@@ -806,9 +812,14 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         if (above) dialog.parentElement?.classList.add('spi-over-library');
         const people = el('div', 'spw-people', '', dialog);
         people.setAttribute('role', 'group'); people.setAttribute('aria-label', 'Чей гардероб');
+        const tabs = el('div', 'spw-tabs', '', dialog); // outside of everything that scrolls: always at hand
         const room = el('div', 'spw-room', '', dialog);
         const mirror = el('section', 'spw-mirror', '', room);
         const side = el('section', 'spw-closet', '', room);
+        const place = el('div', 'spv-host', '', dialog); place.hidden = true;
+        let desk = null; // the dressing table while its tab is open
+        /** Forgotten first: what is saved on the way out may draw the window again. */
+        const putAway = closed => { const old = desk; desk = null; old?.leave(closed); };
         const work = el('div', 'spw-work', '', dialog), status = el('p', 'spw-status', '', dialog);
         status.setAttribute('role', 'status');
         let roster = [], loaded = false, offered = 0, offeredFrom = '';
@@ -840,7 +851,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         function drawPeople() {
             people.replaceChildren();
             for (const item of roster) {
-                const now = wearing(item);
+                const now = wearing(item), table = tab === 'table';
                 const chip = el('button', 'spw-person', '', people);
                 chip.type = 'button'; chip.dataset.key = 'person-' + item.key;
                 chip.setAttribute('aria-pressed', String(item === person()));
@@ -849,8 +860,8 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                 else face.textContent = item.name.slice(0, 1).toUpperCase();
                 const copy = el('span', 'spw-person-copy', '', chip);
                 el('strong', '', item.name, copy);
-                el('small', '', now ? now.change ? 'одежда из чата' : now.outfit.name : item.active ? 'в этом чате' : 'не из гардероба', copy);
-                if (now) chip.classList.add('is-dressed');
+                el('small', '', table ? vanity.line(item) : now ? now.change ? 'одежда из чата' : now.outfit.name : item.active ? 'в этом чате' : 'не из гардероба', copy);
+                if (table ? vanity.dressed(item) : now) chip.classList.add('is-dressed');
                 chip.addEventListener('click', () => { showing = item.key; mirrorPhoto = false; noting = ''; render(); });
             }
         }
@@ -860,25 +871,6 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             const who = person();
             if (!who) return;
             drawWorn(who);
-            const table = el('button', 'spw-to-table', '', mirror); table.type = 'button'; table.dataset.key = 'table';
-            el('span', 'spw-to-table-mark', '', table).append(icon('lipstick'));
-            const copy = el('span', '', '', table); el('strong', '', 'Косметический столик', copy); el('small', '', 'Макияж и ногти: ' + vanity.line(who), copy);
-            table.addEventListener('click', () => void vanity.open({ person: who.key }).then(() => view?.focus('table')));
-            drawSource();
-        }
-        /** Whose clothes win on the pictures. It works for everybody, so it stands apart from the outfit. */
-        function drawSource() {
-            const { priority } = closet().options, box = el('div', 'spw-source', '', mirror);
-            el('strong', '', 'Что важнее для картинок', box);
-            const group = el('div', 'spw-source-pick', '', box);
-            group.setAttribute('role', 'group'); group.setAttribute('aria-label', 'Что важнее для картинок');
-            for (const [value, label] of [['closet', 'Гардероб'], ['chat', 'Метки'], ['only', 'Без меток']]) {
-                const pick = control(group, label, () => { if (closet().options.priority === value) return; closet().options.priority = value; saveState(); onWornChange(); render(); }, { key: 'source-' + value });
-                pick.setAttribute('aria-pressed', String(priority === value));
-            }
-            el('p', 'spw-hint', priority === 'only' ? 'Метки одежды в постах, карточке и персоне не читаются совсем, сюжет образы не меняет. Кому образ не надет, того художник оденет по тексту поста.'
-                : priority === 'chat' ? 'Если у героя есть метка одежды, картинка берёт её. Образ нужен тем, у кого метки нет.'
-                    : 'Надетый образ важнее меток одежды из чата.' + (followedBy(closet().options) === 'marker' ? ' Меняет его только сюжет: порвали, сняли, переоделись.' : '') + ' Кому образ не надет, тот одет по меткам.', box).setAttribute('aria-live', 'polite');
         }
         const tagless = () => closet().options.priority === 'only';
         function drawWorn(who) {
@@ -1033,20 +1025,20 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             control(actions, 'Оставить «' + now.outfit.name + '»', () => void keepOutfit(who), { className: 'is-quiet', key: 'story-keep' });
         }
 
-        function drawTabs(who, all) {
-            const row = el('div', 'spw-tabs', '', side), group = el('div', 'spw-source-pick is-two', '', row);
+        function drawTabs() {
+            const who = person(), group = el('div', 'spw-source-pick is-three'), looks = vanity.mine(who).length;
             group.setAttribute('role', 'group'); group.setAttribute('aria-label', 'Что показать');
-            for (const [id, label, count] of [['outfits', 'Образы', all.length], ['collections', 'Коллекции', collectionsFor(closet(), who).length]]) {
-                const node = control(group, label, () => { if (tab === id && id === 'collections') show.reset(); tab = id; render(); }, { key: 'tab-' + id });
+            for (const [id, label, count] of [['outfits', 'Образы', (who ? outfitsFor(closet(), who) : closet().outfits).length], ['table', 'Столик', looks], ['collections', 'Коллекции', collectionsFor(closet(), who).length]]) {
+                const node = control(group, label, () => { if (tab === id && id === 'collections') show.reset(); tab = id; render(); }, { key: 'tab-' + id, title: id === 'table' ? 'Косметический столик: мейк, причёски и ногти' : '' });
                 node.setAttribute('aria-pressed', String(tab === id));
                 if (count) el('small', '', String(count), node);
             }
-            control(row, 'Настройки гардероба', openOptions, { glyph: 'gear', iconOnly: true, className: 'is-quiet spw-gear', key: 'options' });
+            tabs.replaceChildren(group);
+            control(tabs, 'Настройки гардероба', openOptions, { glyph: 'gear', iconOnly: true, className: 'is-quiet spw-gear', key: 'options' });
         }
         function drawCloset() {
             side.replaceChildren();
             const who = person(), all = who ? outfitsFor(closet(), who) : closet().outfits;
-            drawTabs(who, all);
             // Photos are described one by one: the queue must be stoppable from a collection as well.
             if (tab === 'collections') { if (queued()) queueStrip(side); show.draw(side, who); return; }
             const counts = new Map();
@@ -1155,19 +1147,32 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                 show.pills(card, outfit, who);
             }
         }
-        function render() { remember(() => { drawPeople(); drawMirror(); drawCloset(); const worn = person() && wearing(person())?.outfit?.id; workLine(work, jobs.has(worn) ? worn : undefined); }); }
+        function render() {
+            const table = tab === 'table', bags = tab === 'collections';
+            tabs.hidden = false; room.hidden = table; place.hidden = !table;
+            room.classList.toggle('is-wide', bags); mirror.hidden = bags;
+            if (!table) putAway();
+            if (table) {
+                // Nothing of the other tabs stays under it: the controls there have the same keys.
+                if (!desk) { mirror.replaceChildren(); side.replaceChildren(); desk = vanity.mount({ host: place, work, person, people: () => roster, entryOf: who => library.personas?.[who.key] || library.characters?.[who.key] || null, redrawPeople: drawPeople, reload: load }); }
+                remember(() => { drawTabs(); desk.render(); });
+                return;
+            }
+            remember(() => { drawPeople(); drawTabs(); if (bags) mirror.replaceChildren(); else drawMirror(); drawCloset(); const worn = person() && wearing(person())?.outfit?.id; workLine(work, jobs.has(worn) ? worn : undefined); });
+        }
 
         async function load() {
             try { library = await readLibrary(); }
             catch (error) { say('Библиотека не прочиталась: ' + String(error?.message || error), true); }
             if (!view) return;
-            roster = closetPeople({ library, present: presentPeople(), outfits: [...closet().outfits, ...closet().collections] }).map(item => item.icon ? item : { ...item, icon: faceOf(item.name, item.role) });
+            roster = closetPeople({ library, present: presentPeople(), outfits: [...closet().outfits, ...closet().collections, ...closet().looks] }).map(item => item.icon ? item : { ...item, icon: faceOf(item.name, item.role) });
             if (!roster.some(item => item.key === showing)) showing = (roster.find(item => item.active && item.role === 'character') || roster[0])?.key || '';
             view.roster = roster; loaded = true;
-            if (roster.length) { render(); room.hidden = false; } else remember(nobody);
+            if (roster.length) render(); else remember(nobody);
         }
         function nobody() {
-            room.hidden = true; people.replaceChildren();
+            putAway();
+            room.hidden = tabs.hidden = place.hidden = true; people.replaceChildren();
             if (queued()) queueStrip(people); // shared outfits are described even when there is nobody to wear them
             const empty = el('div', 'spw-nobody', '', people);
             el('p', '', 'Пока некого одевать. Открой чат с персонажем или добавь персонажа в библиотеку.', empty);
@@ -1181,17 +1186,17 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             if (strip) room.scrollTop += strip.top - box.top - Math.max(0, (box.height - strip.height) / 3);
         };
         const drop = event => {
-            if (view?.editor || vanity.isOpen() || mover || view?.child || !event.dataTransfer?.types?.includes('Files')) return;
+            if (view?.editor || mover || view?.child || !event.dataTransfer?.types?.includes('Files')) return;
             event.preventDefault(); event.stopPropagation();
             side.classList.toggle('is-over', event.type === 'dragover');
-            if (event.type === 'drop') void addPhotos(event.dataTransfer.files, person());
+            if (event.type === 'drop') { if (desk) { const files = [...event.dataTransfer.files].filter(file => !file.type || file.type.startsWith('image/')); if (files.length) desk.drop(files); else say('Это не картинка. Подойдут JPG, PNG и WebP.', true); } else void addPhotos(event.dataTransfer.files, person()); }
         };
         for (const type of ['dragover', 'dragleave', 'drop']) dialog.addEventListener(type, drop);
         const paste = event => {
-            if (view?.editor || view?.options || mover || view?.child || vanity.isOpen() || /^(?:input|textarea)$/i.test(event.target?.tagName || '')) return;
+            if (view?.editor || view?.options || mover || view?.child || /^(?:input|textarea)$/i.test(event.target?.tagName || '')) return;
             const files = [...(event.clipboardData?.files || [])].filter(file => file.type.startsWith('image/'));
             if (!files.length) return;
-            event.preventDefault(); event.stopPropagation(); void addPhotos(files, person());
+            event.preventDefault(); event.stopPropagation(); if (desk) desk.drop(files); else void addPhotos(files, person());
         };
         document.addEventListener('paste', paste, true);
 
@@ -1213,7 +1218,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             focus: key => (byKey(key) || byKey('add-photo'))?.focus({ preventScroll: true }), closed, roster, editor: null, options: false,
             say: (text, error) => { status.textContent = text; status.classList.toggle('is-error', error); if (view?.editor) view.editor.say(text, error); view?.child?.say(text, error); },
         };
-        void closed.then(() => { document.removeEventListener('paste', paste, true); view = null; });
+        void closed.then(() => { document.removeEventListener('paste', paste, true); putAway(true); view = null; refresh(); });
         await load();
         if (create && view && person()?.key === wantedPerson) createFromStory(person());
         if (queue) view?.toQueue(); else if (queued() && !create) view?.toQueue(false);
@@ -1336,14 +1341,14 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
 
             const looks = vanity.mine(holder || roster.find(item => item.key === showing)).filter(look => look.pieces.length);
             if (looks.length || vanity.takeable(outfit)) {
-                const box = el('div', 'spw-choice', '', right); el('span', '', 'Макияж со столика', box);
-                const group = el('div', 'spw-chips', '', box); group.setAttribute('role', 'group'); group.setAttribute('aria-label', 'Макияж со столика');
+                const box = el('div', 'spw-choice', '', right); el('span', '', 'Мейк и причёска со столика', box);
+                const group = el('div', 'spw-chips', '', box); group.setAttribute('role', 'group'); group.setAttribute('aria-label', 'Мейк и причёска со столика');
                 for (const look of looks) {
                     const on = Object.values(outfit.paint || {}).includes(look.id);
                     control(group, look.name, () => { const live = find(id), now = vanity.get(look.id); if (!live || !now) return; vanity.pin(live, now, !on); save(); }, { key: 'paint-' + look.id }).setAttribute('aria-pressed', String(on));
                 }
                 if (vanity.takeable(outfit)) control(group, 'Отложить макияж на столик', () => { vanity.take(find(id)); }, { glyph: 'lipstick', key: 'to-table', title: 'Макияж с этого фото подойдёт к любой одежде' }).disabled = busy;
-                if (outfit.paint) el('p', 'spw-hint', 'Включается вместе с образом' + (outfit.pieces.some(isPaint) ? ' вместо макияжа с фото.' : '.'), box);
+                if (outfit.paint) el('p', 'spw-hint', 'Включается вместе с образом' + (outfit.pieces.some(isPaint) ? ' и заменяет то, что было на фото.' : '.'), box);
             }
 
             const things = el('div', 'spw-things', '', right);
@@ -1462,6 +1467,15 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         status.setAttribute('role', 'status');
         const vision = structuredClone(closet().vision);
 
+        // Whose clothes win on the pictures. It works for everybody.
+        const first = el('fieldset', '', '', body); el('legend', '', 'Что важнее для картинок', first);
+        let priority = closet().options.priority;
+        for (const [value, label, note] of [['closet', 'Гардероб', 'Надетый образ важнее меток одежды из чата. Кому образ не надет, тот одет по меткам.'], ['chat', 'Метки', 'Если у героя есть метка одежды, картинка берёт её. Образ нужен тем, у кого метки нет.'], ['only', 'Без меток', 'Метки одежды в постах, карточке и персоне не читаются совсем, сюжет образы не меняет. Кому образ не надет, того художник оденет по тексту поста.']]) {
+            const holder = el('label', 'spw-check', '', first), pick = el('input', '', '', holder); pick.type = 'radio'; pick.name = 'spw-priority'; pick.value = value; pick.checked = value === priority; pick.dataset.key = 'source-' + value;
+            const copy = el('span', '', '', holder); el('strong', '', label, copy); el('small', '', note, copy);
+            pick.addEventListener('change', () => { if (pick.checked) { priority = value; explain(); } });
+        }
+
         const eyes = el('fieldset', '', '', body); el('legend', '', 'Кто смотрит на фото', eyes);
         el('p', 'spw-hint', 'Нужна модель, которая понимает картинки. По фото она составит список вещей.', eyes);
         const wrap = (label, node, note = '') => { const holder = el('label', 'spw-field', '', eyes); el('span', '', label, holder); holder.append(node); if (note) el('small', '', note, holder); return holder; };
@@ -1529,8 +1543,11 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const trackRow = el('label', 'spw-field', '', rules);
         el('span', '', 'Порвано, мокрое, переодевание', trackRow); trackRow.append(track);
         const trackNote = el('small', '', '', trackRow);
+        const followFace = toggle('Следить за мейком и причёской', '', closet().options.trackFace), faceNote = followFace.nextElementSibling.querySelector('small');
         const explain = () => {
-            trackNote.textContent = closet().options.priority === 'only' ? 'Сейчас не работает: в гардеробе выбрано «Без меток».' : track.value === 'marker' ? tell.checked ? 'Когда одежда меняется, ролевая модель добавляет к ответу скрытую строчку. Отдельных запросов нет.' : 'Для этого нужна галочка выше: без неё модель не знает, за чем следить.'
+            const works = priority !== 'only' && track.value === 'marker' && tell.checked;
+            faceNote.textContent = works ? 'Помада смазалась, волосы намокли или распустились, герой причесался иначе. Всё в той же скрытой строчке, отдельных запросов нет. Вернуть как было можно на вкладке «Столик».' : 'Работает только вместе со слежкой по сюжету, а она сейчас не включена.';
+            trackNote.textContent = priority === 'only' ? 'Сейчас не работает: наверху выбрано «Без меток».' : track.value === 'marker' ? tell.checked ? 'Когда одежда меняется, ролевая модель добавляет к ответу скрытую строчку. Отдельных запросов нет.' : 'Для этого нужна галочка выше: без неё модель не знает, за чем следить.'
                 : track.value === 'chat' ? 'Режиссёр увидит и образ, и запись об одежде из сообщений, и возьмёт из неё только состояние вещей. Переодевание так не замечается.' : 'Состояние вещей можно отмечать руками в гардеробе.';
         };
         track.addEventListener('change', explain); tell.addEventListener('change', explain); explain();
@@ -1575,7 +1592,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             const prompts = getState().codePrompts ??= {}, before = prompts.wardrobe_photo || '';
             if (ownPrompt()) prompts.wardrobe_photo = ownPrompt(); else delete prompts.wardrobe_photo;
             if ((prompts.wardrobe_photo || '') !== before) say('Промпт сохранён. Он действует на новые фото. Старый образ можно описать заново: карандаш, потом «Посмотреть на фото заново».');
-            closet().options = { autoDescribe: auto.checked, readMakeup: makeup.checked, tellModel: tell.checked, priority: closet().options.priority, sendPhotos: photos.checked, sendPortraits: portraits.checked, tryNew: closet().options.tryNew, track: track.value, face, photoPause: seconds, coverHeat: heat.value.trim() ? Number(heat.value) : null };
+            closet().options = { autoDescribe: auto.checked, readMakeup: makeup.checked, tellModel: tell.checked, priority, trackFace: followFace.checked, sendPhotos: photos.checked, sendPortraits: portraits.checked, tryNew: closet().options.tryNew, track: track.value, face, photoPause: seconds, coverHeat: heat.value.trim() ? Number(heat.value) : null };
             saveState(); onWornChange(); close();
         }, { className: 'is-main' });
     }
@@ -1791,10 +1808,10 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
     /** A reply arrived while the window is open. A field in use is left alone. */
     function update() {
         if (/^(?:INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
-        view?.render(); vanity.render();
+        view?.render();
     }
     return {
-        open, openTable: vanity.open, keep: keepOutfit, update, translate,
+        open, keep: keepOutfit, update, translate,
         moving: { part: outfitsPart, people: loadRoster, left: () => foreignNews(), found: () => foreignLeft(), any: () => foreignRails().some(rail => rail.items.length), rest: () => unsorted().length, halted: () => Boolean(run.stopped) && unsorted().length > 0, busy: () => Boolean(moving), queue: showQueue, looking: queued, turns, pauseField, settle: () => { closet().moveHidden = true; } },
     };
 }

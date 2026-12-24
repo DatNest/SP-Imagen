@@ -23,7 +23,9 @@ export const CODE_PROMPT_LABELS = Object.freeze({
   "wardrobe_mannequin": "Гардероб: картинка на манекене",
   "wardrobe_backdrop": "Гардероб: фон нарядов коллекции",
   "makeup_photo": "Косметический столик: макияж по фото",
-  "makeup_words": "Косметический столик: макияж по словам"
+  "makeup_words": "Косметический столик: макияж по словам",
+  "hair_photo": "Косметический столик: причёска по фото",
+  "hair_words": "Косметический столик: причёска по словам"
 });
 
 // Visual-only NPC descriptions for Comic/Story Page without printed lettering.
@@ -96,6 +98,23 @@ const MAKEUP_WORDS = [
   'For everything name the exact shade, the finish (matte, satin, glossy, metallic, shimmer), the shape and the place.',
   'Do not change the features of the face, the skin, the hair or the age. No clothes and no jewellery.',
 ].join('\n');
+const HAIR_PHOTO = [
+  'Describe the hairstyle in this image, so that a hairdresser could repeat it on another person without seeing the picture.',
+  'The hairstyle is how the hair is worn: loose, a bun, a ponytail, braids, half up, a cut. Say how high and how tight it is, the texture (straight, wavy, curly, sleek, messy), the parting, the loose strands, what is braided and where.',
+  'If the hair is loose or in a tail or a braid, say how long it is. If it is gathered up, leave the length out.',
+  'Describe the fringe separately, if there is one.',
+  'Ribbons, pins, flowers and other things in the hair belong to the hairstyle: tell their colour and place.',
+  'Never name the colour of the hair: the other person keeps their own.',
+  'Leave out the face, the skin, the make-up, the clothes, hats, earrings and the background.',
+  'If the image shows several hairstyles, describe the largest one. Name only what is visible.',
+].join('\n');
+const HAIR_WORDS = [
+  'You are a hairdresser. Invent one hairstyle from the wish of the client.',
+  'Everything the client names stays exactly as they said it. Add only what the hairstyle needs to be clear: how high and how tight it is, the texture, the parting, the loose strands.',
+  'If the client gives just a mood or a theme, choose one hairstyle that fits it. Add ribbons, pins or flowers only if the wish asks for them or the theme needs them.',
+  'Do not name the colour of the hair, unless the client names one.',
+  'No face, no make-up, no clothes, no hats.',
+].join('\n');
 // {{mannequin}}, {{backdrop}} and {{clothes}} are filled in by the wardrobe. The part after | is the figure itself.
 const WARDROBE_MANNEQUIN = 'no humans, {{mannequin}}, full body, front view, standing on a slim metal stand, soft boutique light, {{backdrop}}, soft shadow on the floor, refined fashion catalogue composition, clean image without any lettering | other, mannequin, {{clothes}}';
 // How a library card is described from a photo. The answer format is added by appearance-photo.js.
@@ -113,7 +132,7 @@ const APPEARANCE_PHOTO = [
   'Name only what is visible. Do not guess hidden parts.',
   'Describe the body neutrally.',
 ].join('\n');
-const DEFAULT_PROMPTS = Object.freeze({ ...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP, makeup_photo: MAKEUP_PHOTO, makeup_words: MAKEUP_WORDS });
+const DEFAULT_PROMPTS = Object.freeze({ ...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP, makeup_photo: MAKEUP_PHOTO, makeup_words: MAKEUP_WORDS, hair_photo: HAIR_PHOTO, hair_words: HAIR_WORDS });
 export { DEFAULT_PROMPTS as CODE_PROMPT_DEFAULTS };
 
 export function resolveCodePrompt(overrides, key) {
