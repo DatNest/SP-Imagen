@@ -5,6 +5,7 @@ import { BRIDGE_KEY, createPhoneConnect, exposePhoneSettings, configurePhone } f
 import { startQuickGuide, stopQuickGuide, makeGuideSteps, addFieldHelp } from './onboarding.js';
 import { resolveImageStyle } from './image-style-selection.js';
 import { mountMovablePresetSwitch } from './movable-preset-switch.js';
+import { drawQuickStyleEditor, quickStyleExists } from './quick-style-editor.js';
 import { activeGenerationStyle, normalizeStylePresets, presetFromSettings, setModelForAllStyles, resolveGenerationPreset, publicGenerationSettings, selectPresetRatio, fitsClothesToFrame, namesFrame } from './generation-presets.js';
 import { PROFILE_KINDS, PROFILE_ASPECT_RATIOS, profileAspectRatio, normalizeProfileAspectRatio, PROFILE_SWITCHES, normalizeProfile, normalizeExtraRule, normalizeProfileStore, profileById, generationFormats, baseKindFor, migrateLegacyProfiles, promoteBuiltInProfiles, primaryProfileId, isStructuredDirectorPrompt, createCustomProfileExport, parseCustomProfileImport } from './profiles.js';
 import { EXTBLOCKS_KEY, fillPromptMacros, readExtBlocks, readTransferText, extBlocksTransfer, profilePeople, personEntry, profileWithLibrary, isYoung } from './prompt-import.js';
@@ -42,12 +43,15 @@ import { closetLooks, picturedNames, planReferences, referenceInstruction, swapL
 import { clothesFor, outfitChoices } from './prompt-wardrobe.js';
 import { chatDates, settleAnchors, stripWear } from './wardrobe-story.js';
 import { paintChanges } from './wardrobe-post.js';
-import { MAX_OUTFITS, closetId, looksPartial, normalizeOutfit, CLOSET_FOLDER, WORN_KEY, ensureCloset, closetPeople, dressedPeople, englishPieces, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath } from './wardrobe-closet.js';
+import { isPaint, paintWords, paintOutfit } from './wardrobe-paint.js';
+import { MAX_OUTFITS, closetId, looksPartial, normalizeOutfit, CLOSET_FOLDER, WORN_KEY, FACE_KEY, ensureCloset, closetPeople, dressedPeople, englishPieces, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath } from './wardrobe-closet.js';
 import { characterNameKeys } from './character-identity.js';
 import { createToasts } from './spi-toast.js';
-import { createWardrobe, shrinkPhoto } from './wardrobe-window.js';
+import { createWardrobe, shrinkPhoto, pictureSet } from './wardrobe-window.js';
 import { createMover } from './move-window.js';
 import { PEOPLE_FOLDER, ownedPhotoPath } from './library-photo.js';
+import { STYLES_FOLDER, freedStylePictures, mountStylePictures, ownedStylePicture, setStylePicture, styleFace, stylePicture } from './style-pictures.js';
+import { chatPictures } from './gallery-file-cleanup.js';
 import { describePerson } from './appearance-photo.js';
 import { afterPress, choiceCards, glyph, formatGlyph, FORMAT_HINTS, paintStudio } from './studio-view.js';
 import { createPictureGallery } from './picture-gallery.js';
@@ -389,7 +393,7 @@ function shell(title, className = '', options = {}) {
         const seen = new ResizeObserver(() => {
             styles.settle();
             // While something is typed, the keyboard leaves too little room for a button over the field.
-            styles.root.toggleAttribute('data-typing', dialog.clientHeight < screen.height * .62 && Boolean(document.activeElement?.matches('textarea,input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file])')));
+            styles.root.toggleAttribute('data-typing', !styles.root.contains(document.activeElement) && dialog.clientHeight < screen.height * .62 && Boolean(document.activeElement?.matches('textarea,input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file])')));
         });
         seen.observe(dialog);
         styles.forget = () => seen.disconnect();
@@ -446,7 +450,7 @@ function shell(title, className = '', options = {}) {
         if (overlay.inert || (collapsed ? !dialog.contains(event.target) : [...document.querySelectorAll('.spi-overlay:not(.spi-collapsed,.spi-parked)')].at(-1) !== overlay)) return;
         // This Escape has already closed something above the window, such as the big picture.
         if (event.key === 'Escape' && event.defaultPrevented) return;
-        if (event.key === 'Escape' && styles?.close()) { event.preventDefault(); event.stopImmediatePropagation(); styles.root.firstElementChild.focus(); return; }
+        if (event.key === 'Escape' && styles?.back()) { event.preventDefault(); event.stopImmediatePropagation(); return; }
         if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); leave(); return; }
         if (event.key !== 'Tab' || collapsed) return;
         const nodes = [...overlay.querySelectorAll('button,textarea,input,select')].filter(node => !node.disabled && node.getClientRects().length);
@@ -1485,7 +1489,7 @@ function openTextApiSettings({ back = false } = {}) {
     return closed;
 }
 
-function openNovelAISettings({back=false,tab=settings().imageProvider==='universal'?'universal':'connection'}={}){
+function openNovelAISettings({back=false,tab=settings().imageProvider==='universal'?'universal':'connection',style}={}){
     const window=shell('SP Imagen · Художник','spi-connection-window spi-style-window spi-novelai-tabs',{back});
     const root=settings(),ready=key=>key?'Ключ сохранён':'Нужен ключ';
     const provider=select({novelai:'NovelAI',naistera:'NAISTERA',universal:'Универсальный API'},root.imageProvider);
@@ -1518,7 +1522,7 @@ function openNovelAISettings({back=false,tab=settings().imageProvider==='univers
         artists.setText('novelai',ready(saved.novelai.apiKey));artists.setText('naistera',ready(saved.naistera.apiKey));artists.setText('universal',saved.universalApi?.model||'Любой API для картинок');
         for(const [id,node] of controls){node.setAttribute('aria-selected',String(id===next));node.tabIndex=id===next?0:-1;}
         body.setAttribute('aria-labelledby','spi-novelai-tab-'+next);
-        if(next==='styles')openStyleLibrary({host:{dialog:body,closed:window.closed}});
+        if(next==='styles'){openStyleLibrary({host:{dialog:body,closed:window.closed},style});style=undefined;}
         else if(next==='universal')connectionDirty=renderUniversalApiConnection({dialog:body,close:window.close,onSaved:()=>{
             artists.setText('universal',root.universalApi.model);
             if(root.imageProvider==='universal')return 'Настройки сохранены.';
@@ -1614,7 +1618,8 @@ function renderUniversalApiConnection({dialog,close,onSaved=()=>'Настрой�
     });
     button('Отмена',actions,()=>close());
     const save=()=>{
-        const next=normalizeUniversalApiSettings({...values(),aspectPolicy:saved.aspectPolicy});
+        // The format is not a field here: the floating button may have changed it while this window was folded.
+        const next=normalizeUniversalApiSettings({...values(),aspectPolicy:settings().universalApi.aspectPolicy});saved.aspectPolicy=next.aspectPolicy;
         if(!next.endpoint||!next.apiKey||!next.model){status.textContent='Заполни адрес API, ключ и модель.';return false;}
         const problem=universalProblem(next);if(problem){status.textContent=problem;return false;}
         state.universalApi=next;saveSettings();initial=JSON.stringify(next);status.textContent=onSaved();return true;
@@ -1663,7 +1668,9 @@ function renderNovelAIConnection({dialog,close,onSaved}) {
     return Object.assign(dirty,{save});
 }
 
-function openStyleLibrary({ back = false, host = null } = {}) {
+/** Every open list of styles: a folded window must not bring back what the floating button has changed since. */
+const stylesChangedOutside = own => { for (const node of document.querySelectorAll('.spi-style-layout')) if (node !== own) node.dispatchEvent(new Event('spi-styles-changed')); };
+function openStyleLibrary({ back = false, host = null, style: wanted } = {}) {
     const rootSettings = settings();
     let novelai = rootSettings.novelai;
     const { dialog, closed } = host || shell('SP Imagen · Стили', 'spi-style-window', { back });
@@ -1747,11 +1754,12 @@ function openStyleLibrary({ back = false, host = null } = {}) {
       const model=direct?novelAIModelFromControls(presetModel.value,effort.value):provider==='naistera'?proxyModel.value:rootSettings.universalApi.model;
       return provider==='universal'?{provider,settings:{aspectPolicy:aspect.value}}:presetFromSettings(rootSettings,provider,{...(previous?.provider===provider?previous.settings:{}),model,steps:Number(steps.value),cfgScale:cfg.value,cfgRescale:rescale.value,sampler:sampler.value,negativePrompt:negative.value,aspectPolicy:aspect.value,...(direct?{mode:presetMode.value,resolution:resolution.value,seed:Number(seed.value),qualityPreset:quality.value,ucPreset:uc.value,noiseSchedule:noise.value,skipCfgAboveSigma:Number(variety.value),complexity:complexity.value,transparentBackground:transparent.checked}:{})});
     }
-    let selectedId = novelai.activeStyleId || novelai.styles[0]?.id || '';
+    let selectedId = wanted ?? (novelai.activeStyleId || novelai.styles[0]?.id || '');
 
     const persist = () => {
         rootSettings.novelai = novelai = normalizeNovelAISettings(novelai);
         saveSettings();
+        if (layout.isConnected) stylesChangedOutside(layout);
     };
     const current = () => novelai.styles.find(style => style.id === selectedId);
     let editorStyleId;
@@ -1763,6 +1771,7 @@ function openStyleLibrary({ back = false, host = null } = {}) {
             name.value = style?.name || ''; value.value = style?.value || '';
             loadPreset(style?.preset || presetFromSettings(rootSettings));
         }
+        pictures.paint();
         editorStatus.textContent = style ? (novelai.activeStyleId === style.id ? 'Активный стиль · автосохранение' : 'Выбран для редактирования · автосохранение') : 'Без пресета · базовые настройки · автосохранение';
     };
     const header = document.createElement('div'); header.className = 'spi-style-header';
@@ -1804,6 +1813,15 @@ function openStyleLibrary({ back = false, host = null } = {}) {
         taps = 0; rootSettings.modelForAllStyles = rootSettings.modelForAllStyles !== true; saveSettings(); showModelForAll();
         toastr.info(rootSettings.modelForAllStyles !== true ? 'Кнопка ⇉ спрятана.' : modelForAll.hidden ? 'Кнопка ⇉ включена. Она появится, когда рисует NovelAI или NAISTERA.' : 'Кнопка ⇉ включена: модель открытого стиля ставится всем.', 'SP Imagen');
     });
+    const pictures = mountStylePictures({ layout, rows, controls, before: promptGrid.parentElement }, { ...stylePictureFiles, styles: () => novelai.styles, current, tiles: on => { if (on !== undefined) { rootSettings.styleTiles = on; saveSettings(); } return rootSettings.styleTiles === true; },
+        change: (id, path) => {
+            novelai = rootSettings.novelai;
+            const free = setStylePicture(novelai.styles, id, path);
+            if (!free) return false;
+            persist(); pictures.paint(); void stylePictureFiles.drop(free);
+            if (!layout.isConnected) stylesChangedOutside(); // saved after this window was closed
+            return true;
+        } });
     const syncListState = () => {
         noneStyleButton.setAttribute('aria-pressed', String(!novelai.activeStyleId));
         for (const row of rows.querySelectorAll('.spi-style-row')) {
@@ -1854,7 +1872,9 @@ function openStyleLibrary({ back = false, host = null } = {}) {
                 const remove = iconButton('', 'Удалить', row, event => {
                     event.stopPropagation();
                     const source = novelai.styles.find(item => item.id === id); if (!source || !confirm(`Удалить стиль «${source.name}»?`)) return;
+                    const before = novelai.styles;
                     novelai.styles = novelai.styles.filter(item => item.id !== id);
+                    void stylePictureFiles.drop(freedStylePictures(before, novelai.styles));
                     if (novelai.activeStyleId === id) novelai.activeStyleId = '';
                     if (selectedId === id) selectedId = novelai.styles[0]?.id || '';
                     persist(); renderList(); syncEditor();
@@ -1873,14 +1893,14 @@ function openStyleLibrary({ back = false, host = null } = {}) {
             position++; previous.delete(id);
         }
         for (const row of previous.values()) row.remove();
-        syncListState(); rows.scrollTop = scrollTop;
+        syncListState(); pictures.paint(); rows.scrollTop = scrollTop;
     };
     const saveEditor = () => {
         const style = current(); if (!style) return;
         style.name = name.value.trim() || style.name; style.value = value.value.trim(); persist();
         editorStatus.textContent = 'Сохранено автоматически.';
         const row = [...library.querySelectorAll('.spi-style-row')].find(node => node.dataset.styleId === style.id);
-        if (!row) renderList(); else { const summary=row.querySelector('.spi-style-summary'); summary.title=style.name; summary.setAttribute('aria-label',style.name); row.querySelector('strong').textContent = style.name; row.querySelector('small').textContent = style.value || 'Пустой стиль'; }
+        if (!row) renderList(); else { const summary=row.querySelector('.spi-style-summary'); summary.title=style.name; summary.setAttribute('aria-label',style.name); row.querySelector('strong').textContent = style.name; row.querySelector('small').textContent = style.value || 'Пустой стиль'; pictures.paint(); }
     };
     const savePreset=()=>{
       const style=current(),previous=style?.preset||presetFromSettings(rootSettings);
@@ -1905,6 +1925,12 @@ function openStyleLibrary({ back = false, host = null } = {}) {
     name.addEventListener('input', saveEditor); value.addEventListener('input', saveEditor);
     renderList(); syncEditor(); layout.append(library, editor);
     dialog.append(layout);
+    if (wanted !== undefined) revealSelected();
+    layout.addEventListener('spi-styles-changed', () => {
+        novelai = rootSettings.novelai;
+        if (selectedId && !current()) selectedId = novelai.activeStyleId || novelai.styles[0]?.id || '';
+        editorStyleId = undefined; renderList(); syncEditor();
+    });
     return closed;
 }
 
@@ -1943,12 +1969,15 @@ function presentPeople(st=context()){
 }
 function dressedNow({library=closetLibrary(),scene='',everyone=false,bare=false,chat=context().chat,until}={}){
     const closet=settings().closet;
-    if(!closet.outfits.length)return [];
-    return dressedPeople({closet,scene,everyone,bare,story:{chat,until,follow:followedBy(closet.options)==='marker'},worn:context().chatMetadata?.variables?.[WORN_KEY],
-        people:closetPeople({library,present:presentPeople(),outfits:closet.outfits})});
+    if(!closet.outfits.length&&!closet.looks.length)return [];
+    const vars=context().chatMetadata?.variables;
+    return dressedPeople({closet,scene,everyone,bare,story:{chat,until,follow:followedBy(closet.options)==='marker',paint:vars?.[FACE_KEY]},worn:vars?.[WORN_KEY],
+        people:closetPeople({library,present:presentPeople(),outfits:[...closet.outfits,...closet.looks]})});
 }
 /** The same people with the words the artist gets: every Russian phrase has one stored translation. */
 const inEnglish=dressed=>dressed.map(row=>({...row,pieces:englishPieces(row.pieces,settings().closet.words)}));
+/** The short words for make-up and nails: the director copies the detailed ones, the framing decides which are used. */
+const closetPaint=()=>paintWords([...settings().closet.outfits,...settings().closet.looks].flatMap(outfit=>englishPieces(outfit.pieces.filter(isPaint),settings().closet.words)));
 /** Before a picture: translate what has no translation yet. Usually there is nothing to do and no request. */
 let translating=Promise.resolve();
 const translateCloset=(who,signal)=>translateDressed(()=>dressedNow(who),signal);
@@ -1967,7 +1996,7 @@ const promptWardrobe={
     people:()=>closetPeople({library:closetLibrary(),present:presentPeople(),outfits:settings().closet.outfits}),
     list:async({name,id})=>{await libraryStore.refresh().catch(()=>{});return outfitChoices({closet:settings().closet,people:promptWardrobe.people(),name,id});},
     async dress({outfitId,kind,...rest},signal){
-        await translateDressed(()=>settings().closet.outfits.filter(outfit=>outfit.id===outfitId),signal);
+        await translateDressed(()=>settings().closet.outfits.filter(outfit=>outfit.id===outfitId).map(outfit=>paintOutfit(outfit,null,settings().closet.looks)),signal);
         return clothesFor({...rest,outfitId,closet:settings().closet,people:promptWardrobe.people(),fit:fitsClothesToFrame(settings()),single:baseKindFor(settings(),kind)==='snapshot'});
     },
 };
@@ -2004,7 +2033,7 @@ let chatSeen={id:'',dates:[]};
 function followClothes({deleted=false}={}){
     if(!initialized)return;
     const st=context(),chat=st.chat||[];
-    if(chat.length||deleted)settleAnchors(st.chatMetadata?.variables?.[WORN_KEY],chat,deleted&&chatSeen.id===st.chatId?chatSeen.dates:null);
+    if(chat.length||deleted)for(const key of [WORN_KEY,FACE_KEY])settleAnchors(st.chatMetadata?.variables?.[key],chat,deleted&&chatSeen.id===st.chatId?chatSeen.dates:null);
     chatSeen={id:st.chatId,dates:chatDates(chat)};
     refreshCloset();wardrobe.update();
 }
@@ -2047,7 +2076,7 @@ async function loadReferences(config,pictured,signal){
     const library=closetLibrary(),faces=closet.options.sendPortraits||JSON.stringify(library).includes('"libraryPhotoShown":true');
     if(!closet.options.sendPhotos&&!faces)return null;
     const people=faces?closetPeople({library:resolveLibraryForChat(library,readLibraryPins(context())).data,present:presentPeople(),outfits:closet.outfits}).map(withPortrait):[];
-    const plan=planReferences({looks:swapLooks(config.spImagenLooks,config.spImagenAreas,id=>{const outfit=closet.outfits.find(item=>item.id===id);return outfit?{...outfit,pieces:englishPieces(outfit.pieces,closet.words)}:null;}),outfits:closet.outfits,people,pictured:names,options:closet.options,limit:target.limit});
+    const plan=planReferences({looks:swapLooks(config.spImagenLooks,config.spImagenAreas,id=>{const outfit=closet.outfits.find(item=>item.id===id);return outfit?{...outfit,pieces:englishPieces(paintOutfit(outfit,null,closet.looks).pieces,closet.words)}:null;}),outfits:closet.outfits,people,pictured:names,options:closet.options,limit:target.limit});
     const ready=[],lost=[];
     for(const item of plan){
         try{
@@ -2083,11 +2112,24 @@ async function describeLibraryPhoto(source,{hint='',signal}={}){
     return await describePerson({imageDataUrl,hint,signal,prompt:resolveCodePrompt(state.codePrompts,'appearance_photo'),vision:state.closet.vision,textApi:state.textApi,context:context()});
 }
 async function dropClosetImage(source){
-    const path=ownedClosetPath(source)||ownedPhotoPath(source);
+    const path=ownedClosetPath(source)||ownedPhotoPath(source)||ownedStylePicture(source);
     if(!path)return;
     const response=await fetch('/api/images/delete',{method:'POST',credentials:'same-origin',redirect:'error',headers:getRequestHeaders(),body:JSON.stringify({path})});
     if(!response.ok&&response.status!==404)throw Error('HTTP '+response.status);
 }
+const stylePictureFiles={
+    prepare:blob=>shrinkPhoto(blob),
+    store:async image=>{
+        const match=String(image).match(/^data:image\/jpeg;base64,([a-z\d+/=]+)$/i);
+        if(!match)throw Error('Не удалось подготовить картинку.');
+        const path=ownedStylePicture(await saveBase64AsFile(match[1],STYLES_FOLDER,'look_'+Date.now().toString(36)+Math.random().toString(36).slice(2,8),'jpeg'));
+        if(!path)throw Error('Таверна вернула неизвестный путь к файлу.');
+        return path;
+    },
+    drop:dropLibraryPhotos,
+    chat:()=>chatPictures(context().chat),
+    zoom:(node,list,start)=>{const set=pictureSet(list,list[start].src),now=set.items[set.start];bigPicture(node,now.src,now.label,set);},
+};
 const toasts=createToasts({theme:node=>applyNessTheme(node,loadNessTheme()||activeNessThemeForEditor())});
 // Any picture on the whole screen, with zoom: the same view as under the posts.
 const bigPicture=(...view)=>mediaSlots?.viewImage?.(...view);
@@ -2144,7 +2186,7 @@ const mover=createMover({
                 const preset=presetFromSettings(state,provider,style.negative&&provider!=='universal'?{negativePrompt:[own,style.negative].filter(Boolean).join(', ')}:{});
                 state.novelai.styles.push({id:`spi-style-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,name:style.name,value:style.value,preset});
             }
-            saveSettings();
+            saveSettings();stylesChangedOutside();
         },
     },
 });
@@ -2225,9 +2267,13 @@ function studioState() {
             if(shots.length<5&&isLocalGalleryImage(src,location.origin))shots.push({src,aspect:shown.config?.aspect_ratio||'',label:(names.get(kind)||PROFILE_KINDS[kind]||'Картинка')+' · пост '+(index+1)});
         }
     }
-    let library={},wear=[];
+    let library={},wear=[],made=[];
     try{library=closetLibrary();}catch{}
-    try{wear=dressedNow({everyone:true}).filter(item=>item.person.active!==false);}catch{}
+    try{
+        const rows=dressedNow({everyone:true}).filter(item=>item.person.active!==false);
+        // Make-up over the clothes of the chat has no outfit of its own.
+        wear=rows.filter(item=>item.outfit.id);made=rows.map(item=>({name:item.person.name,looks:[...new Set(item.pieces.map(piece=>piece.look).filter(Boolean))].map(id=>root.closet.looks.find(look=>look.id===id)?.name).filter(Boolean)})).filter(item=>item.looks.length);
+    }catch{}
     const known=Object.keys(library?.characters||{}).length+Object.keys(library?.personas||{}).length;
     const here=presentPeople(st),count=root.closet?.outfits?.length||0;
     return {
@@ -2236,6 +2282,7 @@ function studioState() {
         styleText:style?'Сейчас: '+style:nai.styles?.length?'Сейчас без стиля. Готовых: '+nai.styles.length:'Манера рисунка для всех картинок',
         libraryText:known?'Внешность записана: '+known:'Запиши внешность, чтобы лица не менялись',
         wearText:wear.length?wear.slice(0,2).map(item=>item.person.name+': '+item.outfit.name).join(' · '):count?'Вещей: '+count+', сейчас ни на ком':'Добавь одежду по фото',
+        makeupText:made.length?made.slice(0,2).map(item=>item.name+': '+item.looks.join(' и ')).join(' · '):root.closet?.looks?.length?'Готовых: '+root.closet.looks.length:'Макияж и ногти',
         wearPhotos:wear.map(item=>item.outfit.photo).filter(Boolean),
         stages:[
             {id:'scene',glyph:'scene',title:'Сцена',value:'Что читать из чата',ready:true,hint:'Сколько постов читать и откуда брать одежду'},
@@ -2298,6 +2345,7 @@ function decorateHub(body,page,openChild){
 
 const HUB_ICONS = Object.freeze({
     wardrobe: '<path d="M10 5.2a2.2 2.2 0 1 1 3.3 1.9c-.9.5-1.3 1-1.3 1.9v.8"/><path d="M12 9.8 2.6 17c-.8.7-.4 2 .7 2h17.4c1.1 0 1.5-1.3.7-2z"/>',
+    makeup: '<path d="M8.500 11V6.800L13.500 3.500V11"/><path d="M7 11h8v4H7zM6 15h10v6H6z"/><path d="M19.500 4v3M18 5.500h3"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="8"/>',
     styles: '<path d="M19.500 3.500c-4 1.700-8.200 5.300-10 9l2.500 2.500c3.700-1.800 6.800-6.700 7.500-11.500z"/><path d="M8.300 13.600c-2.400 0-3.300 1.600-3.500 3.200-.1 1.200-.7 2.200-1.800 2.900 4 1.200 8.200.2 8.200-3.400"/>',
     profiles: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -2359,7 +2407,8 @@ function openHub(page = 'home') {
             prompts.dataset.spiPrompts='';
             hubMenuAction(main,{id:'styles',title:'Стили',description:'Манера рисунка',icon:'styles',featured:true},()=>void openNovelAISettings({back:true,tab:'styles'}));
             hubMenuAction(main,{id:'library',title:'Библиотека',description:'Внешность персонажей',icon:'library',featured:true},()=>void openRuntimeChild(openLibrary));
-            hubMenuAction(main,{id:'wardrobe',title:'Гардероб',description:'Одежда по фото',icon:'wardrobe',featured:true},()=>void openRuntimeChild(()=>wardrobe.open())).classList.add('spi-hub-wide');
+            hubMenuAction(main,{id:'wardrobe',title:'Гардероб',description:'Одежда по фото',icon:'wardrobe',featured:true},()=>void openRuntimeChild(()=>wardrobe.open()));
+            hubMenuAction(main,{id:'makeup',title:'Косметический столик',description:'Макияж и ногти',icon:'makeup',featured:true},()=>void openRuntimeChild(()=>wardrobe.openTable()));
             const tools=hubMenuGroup(body,'Управление');
             hubMenuAction(tools,{id:'settings',title:'Настройки',description:'Модели и генерация',icon:'settings'},()=>render('settings'));
             hubMenuAction(tools,{id:'all-prompts',title:'Все промпты',description:'Системные инструкции',icon:'prompts'},openAllCodePrompts);
@@ -2461,7 +2510,7 @@ async function showGuideSection(view) {
     }
     // The practice buttons under the post belong only to the steps about the post.
     mediaSlots?.endGuideDemo?.();
-    if(view==='wardrobe'&&document.querySelector('.spi-wardrobe:not(.spi-wardrobe-options)'))return;
+    if(view==='wardrobe'&&document.querySelector('.spi-wardrobe:not(.spi-wardrobe-options,.spi-vanity)'))return;
     const isLibrary = view === 'library' || view.startsWith('library-');
     const libraryOverlay = document.querySelector('#sp-imagen-review-overlay');
     if (isLibrary && libraryOverlay) {
@@ -2657,7 +2706,7 @@ function saveImageStyle({name, value, preset}) {
     // Never change activeStyleId here: saving a style from a single image must not
     // apply it to the user's other images or chats.
     state.novelai.styles.push(style);
-    saveSettings();
+    saveSettings();stylesChangedOutside();
     return {...style};
 }
 
@@ -2670,6 +2719,7 @@ function snapshotGenerationConfig(config, kind='snapshot') {
     const style=profile?.parser?.options?.useArtStyle===false
         ? {id:'',name:'Без стиля',value:''}
         : clone(activeStyle(saved)||{id:'',name:'Без стиля',value:''});
+    delete style.picture;
     return {
         ...clone(config), kind,
         spImagenDirect: {version:1,provider,style,settings:clone(publicSettings)}
@@ -2800,15 +2850,46 @@ function layerStyleSwitches(){
 }
 function mountStyleSwitch(parent,options={}){
     const root=document.createElement('div');root.className='spi-quick-style';
-    const show=open=>{list.hidden=!open;trigger.setAttribute('aria-expanded',String(open));if(open){drawn=quickStyleRows();drawQuickStyleList(list,()=>{show(false);trigger.focus();});}};
-    let drawn='',said='';
+    let drawn='',said='',editing=null;
+    const show=open=>{
+        const edited=editing;editing=null;delete root.dataset.editing;
+        list.hidden=!open;trigger.setAttribute('aria-expanded',String(open));
+        // Themes may be half transparent: over the chat the panel needs solid colours. In a window they are set by the window.
+        if(open&&parent===document.body)applyNessTheme(root,loadNessTheme()||activeNessThemeForEditor());
+        if(open){drawn=quickStyleRows();drawQuickStyleList(list,()=>{show(false);trigger.focus();},edit);}
+        // The name on the button and its place waited for the end of the editing.
+        if(edited){if(!open)list.replaceChildren();paint();drag.refresh();}
+    };
+    const live=()=>context().extensionSettings[EXTENSION_KEY];
+    // The style is edited right here, in the same panel.
+    const edit=id=>{
+        editing={id,provider:live().imageProvider};root.dataset.editing='';
+        const editor=drawQuickStyleEditor(list,id,{
+            state:live,save:()=>{saveSettings();stylesChangedOutside();},back:toList,done:()=>{show(false);trigger.focus();},resized:()=>drag.refresh(),
+            more:style=>{show(false);void openNovelAISettings({back:parent!==document.body,tab:'styles',style});},
+        });
+        editor.focus();
+    };
+    const toList=()=>{
+        const id=editing?.id;show(true);
+        const pencil=[...list.querySelectorAll('.spi-quick-style-edit')].find(node=>node.dataset.style===id);
+        reveal(pencil?.parentElement);pencil?.focus({preventScroll:true});
+    };
+    /** One step back: from the editor to the list, from the list to the button. */
+    const back=()=>{if(list.hidden)return false;if(editing)toList();else{show(false);trigger.focus();}return true;};
     // A long list opens at the preset that is on.
-    const reveal=()=>{const row=list.querySelector('[aria-pressed=true]');if(row)list.scrollTop=row.offsetTop-(list.clientHeight-row.offsetHeight)/2;};
+    const reveal=(row=list.querySelector('[aria-pressed=true]')?.parentElement)=>{if(row)list.scrollTop=row.offsetTop-(list.clientHeight-row.offsetHeight)/2;};
     const trigger=button('',root,()=>{show(list.hidden);if(!list.hidden)reveal();}),caption=document.createElement('span');trigger.append(caption);
-    trigger.classList.add('spi-quick-style-trigger');trigger.title='Нажми для выбора пресета, перетащи для перемещения';
-    const list=document.createElement('div');list.className='spi-quick-style-list';show(false);root.append(list);
+    trigger.classList.add('spi-quick-style-trigger');trigger.title='Нажми, чтобы выбрать или поправить пресет, перетащи для перемещения';
+    const list=document.createElement('div');list.className='spi-quick-style-list';list.tabIndex=-1;show(false);root.append(list);
     const outside=event=>{if(!list.hidden&&!root.contains(event.target))show(false);};
-    root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!list.hidden){e.preventDefault();e.stopPropagation();show(false);trigger.focus();}});
+    root.addEventListener('keydown',e=>{
+        if(e.key==='Escape'&&back()){e.preventDefault();e.stopPropagation();}
+        // Keys typed into the fields are not commands for the chat.
+        else if(editing&&e.target.matches('input,textarea,select'))e.stopPropagation();
+        // The Tavern presses its buttons on Enter by itself: together with the browser it would be two presses.
+        else if(e.key==='Enter'&&e.target.tagName==='BUTTON')e.stopPropagation();
+    });
     root.addEventListener('focusout',e=>{if(e.relatedTarget&&!root.contains(e.relatedTarget))show(false);});
     // A finger outside the list closes it: on phones the focus does not move.
     document.addEventListener('pointerdown',outside,true);
@@ -2826,8 +2907,15 @@ function mountStyleSwitch(parent,options={}){
     paint();
     const drag=mountMovablePresetSwitch(root,trigger,list,{...options,onClose:()=>show(false)});
     const item={
-        root,settle:()=>drag.refresh(),close:()=>{const open=!list.hidden;show(false);return open;},
+        root,back,settle:()=>drag.refresh(),close:()=>{const open=!list.hidden;show(false);return open;},
         refresh(){
+            if(editing){
+                // Nothing is redrawn under the typing hand, unless the style itself is gone or another artist draws now.
+                if(!live().quickStyleSwitch)show(false);
+                else if(!quickStyleExists(live(),editing.id))show(true);
+                else if(editing.provider!==live().imageProvider)edit(editing.id);
+                return;
+            }
             if(paint())drag.refresh();
             // A list redrawn under the finger would lose the press.
             if(!list.hidden&&drawn!==quickStyleRows())show(true);
@@ -2837,22 +2925,28 @@ function mountStyleSwitch(parent,options={}){
     styleSwitches.add(item);
     return item;
 }
-const quickStyleRows=()=>{const state=context().extensionSettings[EXTENSION_KEY];return JSON.stringify([state.imageProvider,state.novelai.activeStyleId,state.novelai.styles.map(({id,name,preset})=>[id,name,preset?.provider,preset?.settings?.model,preset?.settings?.mode])]);};
-function drawQuickStyleList(list,done){
+const quickStyleRows=()=>{const state=context().extensionSettings[EXTENSION_KEY];return JSON.stringify([state.imageProvider,state.novelai.activeStyleId,state.novelai.styles.map(({id,name,picture,preset})=>[id,name,picture,preset?.provider,preset?.settings?.model,preset?.settings?.mode])]);};
+function drawQuickStyleList(list,done,edit){
     const state=context().extensionSettings[EXTENSION_KEY],top=list.scrollTop;
     list.replaceChildren();
+    const faces=state.novelai.styles.some(stylePicture);
     for(const style of [{id:'',name:'Без пресета',preset:presetFromSettings(state)},...state.novelai.styles]){
-        const row=button('',list,()=>{
+        const line=document.createElement('div');line.className='spi-quick-style-row';list.append(line);
+        const row=button('',line,()=>{
             const current=settings();
             if(style.id&&!current.novelai.styles.some(item=>item.id===style.id))return;
-            current.novelai.activeStyleId=style.id;done();saveSettings();
+            current.novelai.activeStyleId=style.id;done();saveSettings();stylesChangedOutside();
         });
         row.className='menu_button spi-quick-style-option';row.setAttribute('aria-pressed',String(style.id===state.novelai.activeStyleId));
-        const title=document.createElement('strong');title.textContent=style.name;
+        const title=document.createElement('strong');title.textContent=style.name;row.title=style.name;
         const detail=document.createElement('small');const p=style.preset;
         const model=p?.settings?.model;
         detail.textContent=state.imageProvider==='universal'?'Универсальный API':state.imageProvider==='naistera'?'NAISTERA · '+(p?.provider==='naistera'?(NAISTERA_MODELS[model]||model):'общие настройки'):(p?.provider==='novelai'?(NOVELAI_MODELS[model]||'NovelAI')+' · '+(p?.settings?.mode==='furry'?'Furry':'Anime'):'NovelAI · общие настройки');
+        if(faces)row.append(styleFace(document,style,style.id?undefined:'⊘'));
         row.append(title,detail);
+        const pencil=button('',line,()=>edit(style.id));pencil.classList.add('spi-quick-style-edit');pencil.dataset.style=style.id;
+        pencil.title=style.id?'Править стиль':'Править настройки без пресета';pencil.setAttribute('aria-label',pencil.title+(style.id?' «'+style.name+'»':''));
+        pencil.innerHTML='<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19zM14.5 6l3.5 3.5"/></svg>';
     }
     list.scrollTop=top;
 }
@@ -2955,6 +3049,7 @@ const extensionApi = {
     generateText,
     // Remembered with the picture, so that a repeat uses the clothes it was made with.
     closetLooks: (records,{until}={}) => closetLooks({dressed:inEnglish(dressedNow({everyone:true,until})),records}),
+    closetPaint,
     translateCloset,
     promptWardrobe,
     viewImage: bigPicture,
@@ -2968,7 +3063,7 @@ const extensionApi = {
 globalThis[BRIDGE_KEY]=createPhoneConnect({
     getState:settings,getContext:context,
     readLibrary:async()=>{const origin=context();const raw=await libraryStore.refresh();if(context().chat!==origin.chat||context().chatId!==origin.chatId)throw Error('Чат изменился.');return activeLibraryForChat(raw?JSON.parse(raw):{personas:{},characters:{}},origin,message=>toastr.warning(message,'SP Imagen'));},
-    generateText,generateImage,createProgress:createSpImagenProgress,
+    generateText,generateImage,createProgress:createSpImagenProgress,closetPaint,
     closetLooks:records=>closetLooks({dressed:inEnglish(dressedNow({everyone:true})),records}),
     readWardrobe:async(endIndex,{translate=false,signal=null}={})=>{const {utilities:u}=await getRuntime();const options=u.loadGen2Settings();return u.collectConfiguredRp('snapshot',options.wardrobe,options,endIndex,{chatOnly:true,translate,signal});},
     persistImage:async source=>{

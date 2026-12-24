@@ -25,7 +25,7 @@ const doc = { createElement: tag => new Node(tag), createElementNS: (_, tag) => 
 const quiet = run => { const real = globalThis.setInterval; const ticks = []; globalThis.setInterval = tick => { ticks.push(tick); return 0; }; try { return run(ticks); } finally { globalThis.setInterval = real; } };
 
 test('Every kind has its own picture, an unknown one does not break', () => {
-    const count = { hangers: 'spi-wait-hanger', covers: 'spi-wait-cover', look: 'spi-wait-lens', words: 'spi-wait-tag', pen: 'spi-wait-pen' };
+    const count = { hangers: 'spi-wait-hanger', covers: 'spi-wait-cover', look: 'spi-wait-lens', words: 'spi-wait-tag', pen: 'spi-wait-pen', makeup: 'spi-wait-lipstick' };
     for (const kind of WAIT_KINDS) assert.ok(waitingScene(doc, kind).all(count[kind]).length >= 1, kind);
     assert.equal(waitingScene(doc, 'hangers').all('spi-wait-hanger').length, 4);
     assert.equal(waitingScene(doc, 'nonsense').dataset.kind, 'words');

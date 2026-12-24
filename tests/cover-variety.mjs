@@ -74,3 +74,23 @@ test('The steps of a picture are told as they happen', async () => {
         assert.deepEqual(steps, ['draw', 'request'], 'a refusal is not called processing');
     } finally { globalThis.fetch = real; }
 });
+
+test('The wish of the client is stronger than the variety of the sketches, and it goes whole', () => {
+    const wish = 'dark academia, a university in Boston, ' + 'tall windows, old books, golden dust, '.repeat(200) + 'the last word';
+    const text = said({ wish, past: ['iron bell above'] });
+    assert.ok(text.includes('WISH OF THE CLIENT: ' + wish), 'no word of the wish is lost');
+    assert.match(text.slice(text.indexOf('COVERS THAT ALREADY EXIST')), /THE WISH OF THE CLIENT DECIDES[\s\S]+in ALL the sketches and in the finished "scene"/);
+    assert.doesNotMatch(said({}), /THE WISH OF THE CLIENT DECIDES/);
+});
+test('An error of the service is shown whole', async () => {
+    const long = 'reason '.repeat(120) + 'the end', textApi = { mode: 'direct', endpoint: 'https://example.com/v1', approvedOrigin: 'https://example.com', apiKey: 'k', model: 'm' };
+    const { backdropIdea } = await import('../wardrobe-collections.js');
+    await assert.rejects(backdropIdea({ name: 'Winter', outfits: [gown], textApi, generate: async () => { throw new Error(long); } }), error => error.message.includes('the end'));
+});
+test('Fields that grow keep the size of a phone field, and the backdrop keeps its own height', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+    const own = css.split('\n').filter(line => line.includes(':is(.spw-draw:not(.spw-wall),.spw-edit-photo) > .spw-field textarea'));
+    assert.equal(own.length, 2);
+    assert.ok(own.some(line => /font-size:16px/.test(line)), 'iPhone zooms the page into a smaller field');
+});

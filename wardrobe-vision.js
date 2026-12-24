@@ -3,6 +3,7 @@
 import { normalizeTextApiSettings, generateTextCompletion, isTokenLimit } from './text-api.js';
 import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { CLOSET_SLOTS, CLOSET_TYPES, cleanPieceText, needsEnglish, normalizePiece, looksPartial } from './wardrobe-closet.js';
+import { PAINT_SLOTS, isPaint, paintKind } from './wardrobe-paint.js';
 
 /** Always added after the instruction the user may edit: the wardrobe reads the answer by this form. */
 const ANSWER_FORMAT = [
@@ -11,18 +12,30 @@ const ANSWER_FORMAT = [
     '{"name":"short outfit name in Russian","type":"casual","complete":true,"items":[{"slot":"top","en":"the garment in English, described as told above","ru":"то же по-русски, коротко"}]}',
     'type: one of ' + Object.keys(CLOSET_TYPES).join(', ') + '.',
     'complete: true when the image shows a whole outfit, false when it shows only separate garments (for example just a jacket or just shoes).',
-    'slot: one of ' + Object.keys(CLOSET_SLOTS).join(', ') + '. outer = coats and jackets; full = dresses, jumpsuits, one-piece swimsuits; under = underwear, tights, stockings, socks; head = hats and hair accessories; acc = everything else.',
+    'slot: one of ' + Object.keys(CLOSET_SLOTS).filter(slot => !Object.hasOwn(PAINT_SLOTS, slot)).join(', ') + '. outer = coats and jackets; full = dresses, jumpsuits, one-piece swimsuits; under = underwear, tights, stockings, socks; head = hats and hair accessories; acc = everything else.',
     'en: one phrase in English per garment. No commas, semicolons or brackets inside it: join details with "and". Name only this garment, never another one it touches. Do not use the words no, not, without, or. Never write "at the top": say upper edge.',
     'ru: a short name of the same garment in Russian.',
     'Order items from the outermost and largest to the smallest.',
 ].join('\n');
 
-export function visionMessages(imageDataUrl, hint = '', prompt = '') {
+/** Asked for here, and not in the text the user may edit: a prompt of one's own reads make-up too. */
+const PAINT_FORMAT = [
+    '',
+    'MAKE-UP AND NAILS',
+    'Besides the clothes, look at the make-up and the nails of the same person, even if the text above says to ignore the face. Add them to "items" as separate things:',
+    '{"slot":"makeup","en":"glossy deep berry lipstick with a darker outline and soft blurred edges","short":"berry lipstick","ru":"ягодная глянцевая помада"}',
+    'slot "makeup": one item for each of these that is clearly put on: lipstick, eyeliner, eyeshadow, false lashes, blush, highlighter, brows, face gems, face paint. slot "nails": one item for the fingernails with their colour, length, shape and design, and one for painted toenails.',
+    'en: colour, finish and the name of the thing first, then "with" and its shape, place and details. short: the same thing in 2 to 4 words for a picture where the face or the hand is small. Leave short empty when nobody would notice it from a few steps away.',
+    'Describe only what is painted or glued on, never the face, its features, the skin, the colour of the eyes or the age. Natural-looking lips, eyes and nails are not items: if there is no visible make-up, add nothing. For a skin-like shade write beige or rosy beige.',
+    '"complete" and "type" are still decided by the clothes alone. If the image shows only make-up or only nails, return only them and "complete": false.',
+].join('\n');
+
+export function visionMessages(imageDataUrl, hint = '', prompt = '', makeup = true) {
     const note = String(hint || '').trim();
     return [{
         role: 'user',
         content: [
-            { type: 'text', text: (String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_photo) + '\n\n' + ANSWER_FORMAT + (note ? '\nThe user adds: ' + note : '') },
+            { type: 'text', text: (String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_photo) + '\n\n' + ANSWER_FORMAT + (makeup ? '\n' + PAINT_FORMAT : '') + (note ? '\nThe user adds: ' + note : '') },
             { type: 'image_url', image_url: { url: imageDataUrl } },
         ],
     }];
@@ -45,20 +58,21 @@ export function jsonCandidates(raw) {
     return out.sort((a, b) => b.length - a.length);
 }
 
-/** Returns {name,type,partial,pieces} or throws a message that is safe to show. */
-export function parseVisionOutfit(raw) {
+/** Returns {name,type,partial,pieces} or throws a message that is safe to show. `makeup`: whether it was asked for. */
+export function parseVisionOutfit(raw, makeup = true) {
     for (const candidate of jsonCandidates(raw)) {
         let data;
         try { data = JSON.parse(candidate.replace(/,\s*([}\]])/g, '$1')); } catch { continue; }
         if (!data || !Array.isArray(data.items)) continue;
         const seen = new Set(), pieces = [];
         for (const item of data.items) {
-            const slot = String(item?.slot || '').trim().toLowerCase();
-            const piece = normalizePiece({
-                slot, text: cleanPieceText(String(item?.en || '').replace(/[,;]+/g, ' ')), label: item?.ru,
-            });
+            const asked = String(item?.slot || '').trim().toLowerCase();
+            const english = text => cleanPieceText(String(text || '').replace(/[,;]+/g, ' ')), text = english(item?.en);
+            // "acc" is the shelf for everything else: a lipstick there is still a lipstick.
+            const slot = asked === 'acc' || !Object.hasOwn(CLOSET_SLOTS, asked) ? paintKind(text) || asked : asked;
+            const piece = normalizePiece({ slot, text, label: item?.ru, ...(typeof item?.short === 'string' ? { brief: english(item.short) } : {}) });
             const key = piece?.text.toLowerCase();
-            if (!piece || seen.has(key)) continue;
+            if (!piece || seen.has(key) || !makeup && isPaint(piece)) continue;
             seen.add(key); pieces.push(piece);
         }
         if (!pieces.length) throw new Error('Модель не нашла на фото одежды. Попробуй другой кадр или добавь вещи вручную.');
@@ -72,7 +86,7 @@ export function parseVisionOutfit(raw) {
         };
     }
     const answer = String(raw || '').replace(/\s+/g, ' ').trim();
-    throw new Error('Модель ответила не списком вещей' + (answer ? ': «' + answer.slice(0, 140) + (answer.length > 140 ? '…' : '') + '»' : '') + '. Проверь, что она умеет смотреть картинки.');
+    throw new Error('Модель ответила не списком вещей' + (answer ? ': «' + answer + '»' : '') + '. Проверь, что она умеет смотреть картинки.');
 }
 
 /** The limit for a photo: the player's own number, otherwise the director's. */
@@ -110,16 +124,16 @@ export async function askVision({ messages, vision, textApi, context, signal, ge
     catch (error) {
         if (signal?.aborted) throw error;
         // SillyTavern hides the provider's reason in `cause`.
-        const reason = String(error?.cause?.message || error?.message || error).slice(0, 260);
+        const reason = String(error?.cause?.message || error?.message || error);
         const blind = /HTTP (?:400|404|415|422)\b|Bad Request|API request failed/.test(reason) ? ' Скорее всего, эта модель не принимает картинки: выбери другую в настройках гардероба.' : '';
         throw new Error('Модель не посмотрела фото: ' + reason + blind, { cause: error });
     }
 }
-export async function describeClothes({ imageDataUrl, hint = '', prompt = '', ...ask }) {
-    return parseVisionOutfit(await askVision({ messages: visionMessages(imageDataUrl, hint, prompt), ...ask }));
+export async function describeClothes({ imageDataUrl, hint = '', prompt = '', makeup = true, ...ask }) {
+    return parseVisionOutfit(await askVision({ messages: visionMessages(imageDataUrl, hint, prompt, makeup), ...ask }), makeup);
 }
 
-export const needsTranslation = pieces => pieces.some(piece => needsEnglish(piece.text));
+export const needsTranslation = pieces => pieces.some(piece => needsEnglish(piece.text) || needsEnglish(piece.brief));
 
 /** One request for everything that is still in Russian. The result is stored, so the wording never changes again. */
 export async function translateWords({ texts, prompt = '', textApi, context, signal, generate = generateTextCompletion }) {

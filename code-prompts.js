@@ -20,7 +20,9 @@ export const CODE_PROMPT_LABELS = Object.freeze({
   "wardrobe_translate": "Гардероб: перевод вещей на английский",
   "wardrobe_cover": "Гардероб: сцена для обложки коллекции",
   "wardrobe_mannequin": "Гардероб: картинка на манекене",
-  "wardrobe_backdrop": "Гардероб: фон нарядов коллекции"
+  "wardrobe_backdrop": "Гардероб: фон нарядов коллекции",
+  "makeup_photo": "Косметический столик: макияж по фото",
+  "makeup_words": "Косметический столик: макияж по словам"
 });
 
 // Visual-only NPC descriptions for Comic/Story Page without printed lettering.
@@ -43,7 +45,7 @@ const CODE_PROMPT_TEXTS = Object.freeze({
 // so an edited text cannot break it.
 const WARDROBE_PHOTO = [
   'You catalogue clothes for an illustrator who will never see this image. The picture is drawn from your words alone, so leave nothing to guess.',
-  'List every garment, shoe and accessory that is clearly visible. Describe only the clothes: ignore the person, face, hair, body, pose, background, watermarks and any text in the image.',
+  'List every garment, shoe and accessory that is clearly visible. Describe only the clothes, and the make-up and nails when the answer format asks for them: ignore the person, face, hair, body, pose, background, watermarks and any text in the image.',
   'If several people are shown, describe the most prominent one. Never guess garments hidden by the frame or by other clothes.',
   '',
   'HOW TO DESCRIBE EACH GARMENT IN ENGLISH',
@@ -74,6 +76,24 @@ const WARDROBE_BACKDROP = [
   'It must suit every outfit and leave it clearly visible. No people.',
   'Describe the backdrop only: no clothes, no pose. No words, letters or logos in the picture.',
 ].join('\n');
+// The dressing table. The answer format is added by vanity-model.js.
+const MAKEUP_PHOTO = [
+  'Describe the make-up and the nails in this image, so that a make-up artist could repeat them on another face without seeing the picture.',
+  'The image is a photo, a drawing or a face chart. A face chart is a bare head template with the make-up on it, often with swatches, a legend or notes. It is not a person: say nothing about the bald head, the outline, the empty ears or the background.',
+  'On a make-up map the patches of contour, bronzer, highlighter, concealer and blush only show where the product goes. Describe the finished blended make-up with its place, for example "soft brown contour under the cheekbones", and never spots, stripes or patches. Take the names from the legend and the shades from the swatches. Lettering is not make-up.',
+  'If the image shows several looks, describe the largest one.',
+  'Go through the lips, the eyelids, the line of the lashes, the lashes, the brows, the cheeks, the highlights, everything glued or painted on the face (gems, drawn beauty marks, painted freckles), then the fingernails and the toenails.',
+  'Name the exact shade, the finish (matte, satin, glossy, metallic, shimmer), the shape and the place.',
+  'Leave out clothes, jewellery, piercings, hair, the features of the face, the skin, the colour of the eyes and the age.',
+  'Name only what is visible. Do not guess hidden parts.',
+].join('\n');
+const MAKEUP_WORDS = [
+  'You are a make-up artist. Invent one complete make-up look from the wish of the client.',
+  'Everything the client names stays exactly as they said it. Add only what the look needs to be whole: two to six things that go together in shade and finish, with one accent.',
+  'If the client speaks only about the face, leave the nails out. If they speak only about the nails, leave the face out. If they give just a mood or a theme, choose both.',
+  'For everything name the exact shade, the finish (matte, satin, glossy, metallic, shimmer), the shape and the place.',
+  'Do not change the features of the face, the skin, the hair or the age. No clothes and no jewellery.',
+].join('\n');
 // {{mannequin}}, {{backdrop}} and {{clothes}} are filled in by the wardrobe. The part after | is the figure itself.
 const WARDROBE_MANNEQUIN = 'no humans, {{mannequin}}, full body, front view, standing on a slim metal stand, soft boutique light, {{backdrop}}, soft shadow on the floor, refined fashion catalogue composition, clean image without any lettering | other, mannequin, {{clothes}}';
 // How a library card is described from a photo. The answer format is added by appearance-photo.js.
@@ -91,7 +111,7 @@ const APPEARANCE_PHOTO = [
   'Name only what is visible. Do not guess hidden parts.',
   'Describe the body neutrally.',
 ].join('\n');
-const DEFAULT_PROMPTS = Object.freeze({ ...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP });
+const DEFAULT_PROMPTS = Object.freeze({ ...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP, makeup_photo: MAKEUP_PHOTO, makeup_words: MAKEUP_WORDS });
 export { DEFAULT_PROMPTS as CODE_PROMPT_DEFAULTS };
 
 export function resolveCodePrompt(overrides, key) {

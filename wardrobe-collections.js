@@ -3,7 +3,8 @@
 import { generateTextCompletion } from './text-api.js';
 import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { jsonCandidates, visionReady, visionSettings } from './wardrobe-vision.js';
-import { backdropLine, needsEnglish, wornText } from './wardrobe-closet.js';
+import { backdropLine, farPieces, needsEnglish, wornText } from './wardrobe-closet.js';
+import { hasClothes, isPaint } from './wardrobe-paint.js';
 
 const list = value => Array.isArray(value) ? value : [];
 const oneLine = value => String(value ?? '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -28,7 +29,7 @@ export const COLOURS = Object.freeze({
 const DENIM = /\b(?:denim|jeans)\b|джинс/;
 /** Colours of the large garments. Buttons and trims come after "with" and do not make a dress golden. */
 export function outfitColours(outfit) {
-    const pieces = list(outfit?.pieces), large = pieces.filter(piece => ['full', 'outer', 'top', 'bottom'].includes(piece.slot));
+    const all = list(outfit?.pieces), pieces = hasClothes(all) ? all.filter(piece => !isPaint(piece)) : all, large = pieces.filter(piece => ['full', 'outer', 'top', 'bottom'].includes(piece.slot));
     const found = new Set();
     for (const piece of large.length ? large : pieces) {
         const text = String(piece.text || '').toLowerCase().split(/ with | trimmed /)[0], label = String(piece.label || '').toLowerCase().replace(/ё/g, 'е').split(/ с(?:о)? /)[0];
@@ -78,6 +79,7 @@ export const normalizeMannequin = raw => Object.fromEntries(Object.entries(MANNE
 const GROWN = /\b(?:lingerie|under(?:wear|pants|garments?)|bras?|bralettes?|briefs|boxers|knickers|pant(?:y|ies)|thong|g-string|bikinis?|monokini|tankini|swim\w*|bodysuits?|teddy(?! (?:bear|coat|jacket|fleece))|night(?:gown|dress|shirt)s?|chemise|camisoles?|slip dress|nude|naked|corsets?|bustier|garters?|suspenders|fishnet|stockings?|negligee|nightie|babydoll|sheer|see-through|transparent|latex|harness|bodystocking|micro|topless|cleavage)\b/i;
 const GROWN_RU = /бель[её]|лифчик|бюстгальт|трус(?:ы|ик|ов|ах|ам)|плавк|боди(?![а-яё])|стринг|монокини|танкини|бикини|ночн[а-яё]+ (?:сорочк|рубаш)|комбинаци|пеньюар|обнаж[её]н|корсет|бюстье|подвязк|чул(?:ки|ок)|прозрачн|просвечива|латекс|портупе|купальн|декольте/i;
 export const grownOnly = outfit => outfit?.type === 'beach' || list(outfit?.pieces).some(piece => {
+    if (isPaint(piece)) return false;
     const words = piece.text + ' ' + piece.label;
     return GROWN.test(words) || GROWN_RU.test(words) || (piece.slot === 'under' && !/\b(?:socks?|tights)\b|носк|гольф|колгот/i.test(words));
 });
@@ -87,13 +89,13 @@ export function mannequinWords(raw) {
     const look = normalizeMannequin(raw), word = key => MANNEQUIN[key][look[key]][1];
     return 'one elegant ' + word('figure') + ' ' + word('age') + ' display mannequin in ' + word('colour') + ', ' + word('material') + ', smooth faceless sculpted head';
 }
-const clothesOf = outfit => wornText({ ...outfit, partial: false }, outfit.pieces);
+const clothesOf = (outfit, painted = true) => wornText({ ...outfit, partial: false }, farPieces(outfit.pieces.filter(piece => painted || !isPaint(piece))));
 
 /** Light named in the backdrop. "Light blue" and "light snow" are not light. */
 const OWN_LIGHT = /\b(?:(?:side|back|rim|moon|sun|candle|lamp|spot|flood|street|torch|under)[ -]?light\w*|lighting|lights|lit|\w+ light(?=$|[,.;]| (?:from|on|at|behind|through|of|and)\b)|glow\w*|neon|sunset|sunrise|dusk|dawn|twilight|golden hour|night\w*|shadows?|low[ -]key|chiaroscuro)\b/i;
 /** The user may edit the text. What the picture cannot do without is added even if the slot is gone. */
 export function mannequinPrompt({ template = '', mannequin, outfit, backdrop = '' }) {
-    const body = mannequinWords(mannequinFor(mannequin, outfit)), clothes = clothesOf(outfit);
+    const body = mannequinWords(mannequinFor(mannequin, outfit)), clothes = clothesOf(outfit, false); // a faceless head wears no make-up
     let text = String(template || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_mannequin;
     const behind = backdropLine(backdrop);
     // Our boutique light would argue with the light of the backdrop. A text edited by the user stays as it is.
@@ -147,6 +149,12 @@ export function plainIdea({ name, wish = '', outfits }) {
     return [theme && 'theme of ' + theme, palette.length ? palette.join(' and ') + ' colour palette' : '', 'sculptural set with draped fabric', 'dramatic studio light', 'confident calm pose'].filter(Boolean).join(', ');
 }
 
+// Only with a wish, and the last thing the model reads: six unlike sketches would otherwise carry the cover away from it.
+const COVER_WISH = [
+    'THE WISH OF THE CLIENT DECIDES. It is stronger than every rule above.',
+    'Everything the client names is in ALL the sketches and in the finished "scene", in English and in plain sight: the place, buildings, objects, light, time of day, colours, style, mood. Do not soften it and do not replace it with something grander.',
+    'The sketches differ only in what the wish leaves open: the corner of that place, the camera, the pose, the other objects.',
+].join('\n');
 export function ideaMessages({ prompt = '', name, wish = '', outfits, outfit, past = [], number = 1 + Math.floor(Math.random() * SKETCHES) }) {
     const say = item => oneLine(item.name) + ': ' + item.pieces.map(piece => oneLine(piece.text)).join('; ');
     const described = list(outfits).filter(item => item.pieces.length), drawn = list(past).map(oneLine).filter(Boolean);
@@ -157,6 +165,7 @@ export function ideaMessages({ prompt = '', name, wish = '', outfits, outfit, pa
         ...(drawn.length ? ['', 'COVERS THAT ALREADY EXIST, of this collection and of others:', ...drawn.map(item => '- ' + item),
             'None of the sketches may look like any of them. Take another place, another camera angle, another pose and position of the arms, another main object. Whatever hangs, arches or flies in them does not come back.'
             + (oneLine(wish) ? ' Only what the client names in the wish stays, however often it has been drawn.' : '')] : []),
+        ...(oneLine(wish) ? ['', COVER_WISH] : []),
     ].join('\n') }];
 }
 export function cleanIdea(answer) {
@@ -209,7 +218,7 @@ async function askBackdrop(content, { textApi, context, signal, generate, heat =
     try { answer = await generate(inventive(visionSettings(null, textApi), heat), [{ role: 'user', content }], signal, context); }
     catch (error) {
         if (signal?.aborted) throw error;
-        throw new Error('Текстовая модель не ответила про фон: ' + String(error?.cause?.message || error?.message || error).slice(0, 220), { cause: error });
+        throw new Error('Текстовая модель не ответила про фон: ' + String(error?.cause?.message || error?.message || error), { cause: error });
     }
     const text = backdropLine(cleanIdea(answer).replace(/^backdrop\s*:\s*/i, ''));
     if (!/[a-z]{3}/i.test(text) || needsEnglish(text) || refused(answer)) throw new Error('Текстовая модель ответила не то. Попробуй ещё раз или впиши фон по-английски.');
@@ -333,5 +342,5 @@ export function coverPrompt({ entry = null, mannequin = null, outfit, idea = '' 
     const framed = /\b(?:full[- ]body|upper[- ]body|cowboy shot|portrait|close[- ]?up|(?:long|wide|medium|low|high|dutch|bird'?s|worm'?s)[- ](?:eye[- ])?(?:full[- ])?(?:angle|shot|view)|from (?:above|below|behind|the side|side))\b/i.test(idea);
     return [mannequin ? 'no humans' : 'solo', !mannequin && subject && subject !== 'other' ? '1' + subject : '',
         'high-end fashion editorial composition', framed ? '' : mannequin ? 'three-quarter view' : 'cowboy shot', 'one strong focal point', 'clean image without any lettering', oneLine(idea)].filter(Boolean).join(', ')
-        + ' | ' + [...who, clothesOf(outfit)].filter(Boolean).join(', ');
+        + ' | ' + [...who, clothesOf(outfit, !mannequin)].filter(Boolean).join(', ');
 }

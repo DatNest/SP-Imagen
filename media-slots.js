@@ -9,6 +9,7 @@ import { createPostPictureCleanup, picturesInOtherChats } from './post-picture-c
 import { isLocalGalleryImage } from './security-network.js';
 import { mountPromptAreas } from './prompt-areas-view.js';
 import { savePicture } from './picture-save.js';
+import { stylePicture } from './style-pictures.js';
 import { mountPictureZoom, sayScale } from './picture-zoom.js';
 import { followShape, formatGlyph, FORMAT_HINTS } from './studio-view.js';
 import { NEW_PICTURE, REPEATED, STEPS_CSS, stepsView } from './drawing-steps.js';
@@ -232,6 +233,9 @@ export async function installSpImagenMediaSlots(options) {
     .editor-style-row select { min-block-size: 40px; inline-size: 100%;
       color: inherit; background: var(--SmartThemeBlurTintColor, #282530);
       border: 1px solid var(--ms-line); border-radius: 7px; padding: 7px; }
+    .editor-style-face { inline-size: 54px; block-size: 72px; flex: none; object-fit: cover; object-position: 50% 20%; border-radius: 8px; outline: 1px solid color-mix(in srgb, currentColor 14%, transparent); outline-offset: -1px; }
+    .editor-style-face[hidden] { display: none; }
+    .editor-style-row:has(.editor-style-face:not([hidden])) { flex-wrap: nowrap; }
     .editor-save-style { inline-size: 100%; text-align: center; }
     .editor-style-save-panel {
       position: absolute; z-index: 2; inset: 0; background: var(--SmartThemeBlurTintColor, #282530);
@@ -827,15 +831,29 @@ export async function installSpImagenMediaSlots(options) {
       else if (styleSelect.value === 'none') chosenStyle = {id:'', name:'Без стиля', value:''};
       else if (styleSelect.value.startsWith('saved:')) {
         chosenStyle = clone(styles().find(style => `saved:${style.id}` === styleSelect.value) || {id:'',name:'Без стиля',value:''});
+        delete chosenStyle.picture;
       } else return;
       chosenPreset=styleSelect.value.startsWith('saved:')?clone(chosenStyle.preset||null):null;
       styleInput.value = chosenStyle.value;
+      showStyleFace();
     });
     styleInput.addEventListener('input', () => {
       chosenStyle = {id:'', name:'Свой стиль', value:styleInput.value};
       styleSelect.value = 'manual';
+      showStyleFace();
     });
-    styleChoices.append(styleSelect);
+    // The picture the player has put on this style in «Стили».
+    const styleFace = element('img', 'editor-style-face');
+    styleFace.alt = ''; styleFace.hidden = true;
+    styleFace.addEventListener('error', () => { styleFace.hidden = true; });
+    function showStyleFace() {
+      const id = styleSelect.value.startsWith('saved:') ? styleSelect.value.slice(6) : styleSelect.value === 'current' ? initialStyle.id : '';
+      const path = stylePicture(id && styles().find(style => style.id === id));
+      styleFace.hidden = !path;
+      if (path) styleFace.src = '/' + path; else styleFace.removeAttribute('src');
+    }
+    showStyleFace();
+    styleChoices.append(styleFace, styleSelect);
     styleField.append(styleLabel, styleChoices, styleInput, styleHelp, saveStyle);
 
     const note = element('p', 'prompt-note', previewOnly
@@ -902,7 +920,7 @@ export async function installSpImagenMediaSlots(options) {
         const saved = extension?.saveImageStyle?.({name:styleName.value, value:styleInput.value,preset:chosenPreset||(config?.spImagenDirect?.settings?{provider:config.spImagenDirect.provider||'novelai',settings:config.spImagenDirect.settings}:undefined)});
         if (!saved) throw new Error('Сохранение стиля недоступно.');
         chosenStyle = clone(saved);chosenPreset=clone(saved.preset||null);
-        refreshStyles(`saved:${saved.id}`);
+        refreshStyles(`saved:${saved.id}`); showStyleFace();
         styleSaveLayer.hidden = true;
         saveStyle.focus({preventScroll:true});
         host.toastr?.success?.('Стиль добавлен в раздел «Стили».', 'SP Imagen');

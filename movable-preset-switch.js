@@ -33,10 +33,17 @@ export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=
   root.dataset.menuAbove=String(above>below);
   root.dataset.menuLeft=String(x+rect.width/2>v.x+v.width/2);
   // Keep the entire dropdown in the visible viewport, independently of the button width.
-  const menuWidth=Math.min(230,Math.max(0,v.width-16));
+  // An editor in the panel needs more room than a list, and with a phone keyboard it may lie over the button itself.
+  const editing=root.dataset.editing!==undefined;
+  const menuWidth=Math.min(editing?360:264,Math.max(0,v.width-16));
   const menuX=clamp(root.dataset.menuLeft==='true'?x+rect.width-menuWidth:x,v.x+8,Math.max(v.x+8,v.x+v.width-8-menuWidth));
   list.style.width=menuWidth+'px';list.style.left=(menuX-x)+'px';
-  list.style.maxHeight=Math.max(0,Math.min(v.height*.42,Math.max(above,below)))+'px';
+  list.style.maxHeight=(editing?Math.max(0,v.height-16):Math.max(0,Math.min(v.height*.42,Math.max(above,below))))+'px';
+  root.toggleAttribute?.('data-short',v.height<480);
+  if(editing){
+   const height=list.offsetHeight||0,top=clamp(root.dataset.menuAbove==='true'?y-4-height:y+rect.height+4,v.y+8,Math.max(v.y+8,v.y+v.height-8-height));
+   list.style.top=(top-y)+'px';list.style.bottom='auto';
+  }else list.style.top=list.style.bottom='';
   return {x,y};
  };
  const refresh=()=>{

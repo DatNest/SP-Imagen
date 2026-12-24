@@ -1,6 +1,7 @@
 // Reference pictures for image models that can look at a photo: clothes from the wardrobe and portraits.
 // Pure rules only: no DOM, no network, no SillyTavern globals.
 import { characterNameKeys, normalizeCharacterName } from './character-identity.js';
+import { hasClothes, isPaint } from './wardrobe-paint.js';
 
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const list = value => Array.isArray(value) ? value : [];
@@ -72,7 +73,7 @@ export function closetLooks({ dressed, records }) {
         const record = [...records].find(([name]) => samePerson(names, [name]));
         if (!record) continue;
         const text = fold(record[1]), worn = pieces.filter(piece => text.includes(fold(piece.text)));
-        if (!worn.length) continue;
+        if (!hasClothes(worn)) continue; // the clothes are off: a photo of them would put them on again
         const kept = new Set(worn.map(piece => piece.id));
         const notes = Object.fromEntries(worn.filter(piece => piece.note && text.includes(fold(piece.note))).map(piece => [piece.id, piece.note]));
         looks.push({ name: person.name, names, outfit: outfit.id, off: outfit.pieces.filter(piece => !kept.has(piece.id)).map(piece => piece.id), ...(Object.keys(notes).length ? { notes } : {}) });
@@ -115,12 +116,13 @@ export function planReferences({ looks, outfits, people, pictured, options, limi
         const name = list(pictured).find(item => samePerson([look?.name, ...list(look?.names)], [item]));
         if (!outfit?.photo || !name || plan.some(item => item.name === name)) continue;
         const off = new Set(list(look.off)), notes = plain(look.notes) ? look.notes : {};
-        const worn = outfit.pieces.filter(piece => !off.has(piece.id));
+        // The photo is a sample of the clothes, the face on it is somebody else's. Make-up goes in words.
+        const clothes = outfit.pieces.filter(piece => !isPaint(piece)), worn = clothes.filter(piece => !off.has(piece.id));
         plan.push({
             kind: 'clothes', name, source: outfit.photo, partial: outfit.partial,
             worn: worn.map(piece => piece.text),
             changed: worn.filter(piece => notes[piece.id]).map(piece => piece.text + ': ' + notes[piece.id]),
-            off: outfit.pieces.filter(piece => off.has(piece.id)).map(piece => piece.text),
+            off: clothes.filter(piece => off.has(piece.id)).map(piece => piece.text),
         });
     }
     // A photo ticked on the library card goes even when portraits in general are off.

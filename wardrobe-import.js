@@ -2,6 +2,7 @@
 // Read only: nothing there is changed or deleted. Pure rules: no DOM, no network, no SillyTavern globals.
 import { CLOSET_TYPES } from './wardrobe-closet.js';
 import { cleanPieceText, guessSlot } from './wardrobe-story.js';
+import { isPaint } from './wardrobe-paint.js';
 
 export const SILLY_KEY = 'silly_wardrobe';
 
@@ -12,7 +13,7 @@ export function nameless(name) {
 }
 /** A name made of the clothes themselves, when nobody has given one. */
 export function nameOfPieces(pieces) {
-    const main = pieces.filter(piece => piece.slot !== 'acc'), words = (main.length ? main : pieces).slice(0, 2).map(piece => String(piece.label || piece.text || '').trim()).filter(Boolean).join(', ');
+    const main = pieces.filter(piece => piece.slot !== 'acc' && !isPaint(piece)), words = (main.length ? main : pieces).slice(0, 2).map(piece => String(piece.label || piece.text || '').trim()).filter(Boolean).join(', ');
     return words && words[0].toLocaleUpperCase() + words.slice(1);
 }
 

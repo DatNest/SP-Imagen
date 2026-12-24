@@ -1,5 +1,5 @@
 // What is shown while a model works outside the chat: hangers for the wardrobe, covers for a collection, a magnifier over a photo,
-// a tag for a translation and a pencil for a scene that is written anew.
+// a tag for a translation, a pencil for a scene that is written anew and a lipstick for a portrait of the dressing table.
 // The frame, the plate and the time are the same as at a picture in the chat (drawing-steps.js); the looks are in style.css, .spi-wait.
 //
 // The flowing frame is adapted to the colours of the theme:
@@ -21,7 +21,9 @@ const POSTERS = [
     '<path class="is-cloth" d="M19 9 9 30h7L7 46h24l-9-16h7z"/><path d="M19 46v7"/>',
 ];
 const PENCIL = '<path class="is-cloth" d="m2 22 1.500-6L17 2.500a2.100 2.100 0 0 1 3 0l1.500 1.500a2.100 2.100 0 0 1 0 3L8 20.500z"/><path d="m14.500 5 4.500 4.500"/>';
-export const WAIT_KINDS = Object.freeze(['hangers', 'covers', 'look', 'words', 'pen']);
+const LIPS = '<path class="is-cloth" d="M4 16Q18 3 25 5q5 2 10 0 7-2 21 11-12 15-26 15T4 16z"/><path class="is-paint" stroke="none" d="M4 16Q18 3 25 5q5 2 10 0 7-2 21 11-12 15-26 15T4 16z"/><path d="M4 16q13 3 26 1t26-1"/>';
+const LIPSTICK = '<path class="is-cloth" d="M8 16V6l8-4v14z"/><path class="is-cloth" d="M6 16h12v6H6zM4 22h16v16H4z"/>';
+export const WAIT_KINDS = Object.freeze(['hangers', 'covers', 'look', 'words', 'pen', 'makeup']);
 
 const svg = (doc, box, inside) => {
     const root = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -55,6 +57,9 @@ export function waitingScene(doc, kind, { since = Date.now(), pictures = [] } = 
         const sheet = make(doc, 'spi-wait-sheet', scene);
         for (let line = 0; line < 3; line++) turn(make(doc, 'spi-wait-line', sheet), line);
         make(doc, 'spi-wait-pen', scene).append(svg(doc, '0 0 24 24', PENCIL));
+    } else if (scene.dataset.kind === 'makeup') {
+        make(doc, 'spi-wait-lips', scene).append(svg(doc, '0 0 60 34', LIPS));
+        make(doc, 'spi-wait-lipstick', scene).append(svg(doc, '0 0 24 40', LIPSTICK));
     } else { const tag = make(doc, 'spi-wait-tag', scene); make(doc, 'is-front', tag, 'Я'); make(doc, 'is-back', tag, 'A'); }
     return scene;
 }

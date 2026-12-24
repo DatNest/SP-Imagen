@@ -3,6 +3,7 @@ import { createFramePicker } from './frame-picker.js';
 import { glyph } from './studio-view.js';
 import { activeLibraryForChat, readLibraryPins, chosenLibraryVersion, versionEntries, saveLibraryPin, validateLibraryVersions, libraryVersionSignature } from './library-versions.js';
 import { validateEntryData } from './library-entry-transfer.js';
+import { paintedNames } from './wardrobe-paint.js';
 import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe, partitionRegionalAppearance, normalizeCoverage, filterWardrobeForCoverage, deriveReviewMode, parseReviewAssessment } from './wardrobe-state.js';
 import { findCharacter, normalizeCharacterName, characterNameKeys } from './character-identity.js';
 import { stripWear } from './wardrobe-story.js';
@@ -2652,6 +2653,9 @@ else if(filteredSource['CURRENT WARDROBE'])filteredSource['CURRENT WARDROBE']=fi
 const chatRecords=(Array.isArray(v.sp_imagen_closet_used)?v.sp_imagen_closet_used:[]).filter(row=>row.record).map(row=>row.name+'_outfit: '+row.record).join('\n');
 const conditionRecords=filteredSource['CURRENT WARDROBE']?approvedCast.active?approvedWardrobeText(chatRecords,approvedCast,transformWardrobe):chatRecords:'';
 if(conditionRecords)filteredSource['CLOTHING CONDITION RECORDS']='Records from the posts, only for the condition of the clothes. CURRENT WARDROBE alone decides which garments are worn. If a record says that one of those garments is torn, wet, stained, open, displaced or taken off, add this condition in English right after the garment, or omit the garment that is taken off. Ignore garments that appear only here.\n'+conditionRecords;
+// Make-up from the dressing table, and not a word about the clothes: that is not an undressed person.
+const onlyPainted=paintedNames(readReviewedWardrobe(filteredSource['CURRENT WARDROBE'])).filter(name=>{const row=reviewForName(name);return !row||normalizeCoverage(row.coverage).upper!=='uncovered'&&normalizeCoverage(row.coverage).lower!=='uncovered';});
+if(onlyPainted.length)filteredSource['CLOTHES NOT RECORDED']='CURRENT WARDROBE holds only make-up and nails for: '+onlyPainted.join(', ')+'. Their clothes are simply not recorded, they are not undressed. Take the clothes from the RP posts; if the posts do not name them, choose clothes that suit the scene. Write the clothes first, then the listed make-up verbatim.';
 filteredSource['REVIEWED WARDROBE AND IMAGE RATING']=['Image rating: '+reviewMode.toUpperCase()+'.',reviewMode==='sfw'?'Use non-explicit framing and omit intimate library detail; keep established wardrobe facts.':'Respect the selected image rating and established wardrobe facts.',...reviewedRows.map(row=>row.name+': upper='+normalizeCoverage(row.coverage).upper+'; lower='+normalizeCoverage(row.coverage).lower+'. These confirmed states override conflicting wardrobe assumptions; retain accessories and never invent clothing for an uncovered region.')].join('\n');
 const identityInstruction=/^(?:Prompt name|Subject):/m.test(filteredSource['FIXED CHARACTER APPEARANCE']) ? codePrompt('identity_fields') : '';
 const appearancePunctuation=codePrompt('appearance_punctuation');
@@ -2667,6 +2671,7 @@ const maxWords=baseKind==='comic'?runtimeSettings.dialogue.comicWords:runtimeSet
 const experimentalRules=sharedRules.filter(rule=>rule?.enabled!==false&&String(rule?.prompt||'').trim())
  .map(rule=>String(rule.prompt)).join('\n\n');
 const fitClothes=spImagenExtension().fitsClothesToFrame?.()===true;
+const paintWords=spImagenExtension().closetPaint?.()||null;
 const framing=!scrapbook&&spImagenExtension().namesFrame?.(baseKind!=='snapshot')===true;
 const chosenFrame=baseKind==='snapshot'&&framing&&Object.hasOwn(FRAMES,v.sp_imagen_frame)?v.sp_imagen_frame:'';
 const frameRule=framing&&(fitClothes||chosenFrame)?frameInstruction({chosen:chosenFrame,slots:experimental,markers:visibility.size>0,page:baseKind!=='snapshot'}):'';
@@ -2699,9 +2704,9 @@ if(directorPostIndex>=0){
 let parsedTransport;
 try{
  parsedTransport=experimental&&scrapbook
-  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,fitClothes,transformWardrobe,resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,visibility)})
+  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,fitClothes,paintWords,transformWardrobe,resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,visibility)})
   :experimental
-  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,transformWardrobe,fitClothes,chosenFrame,framing})
+  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,transformWardrobe,fitClothes,chosenFrame,framing,paintWords})
   :parseImageHtml(raw);
  verifyApprovedDirectorCast(parsedTransport.config.prompt,approvedCast);
  verifyRejectedNpcNames(parsedTransport.config.prompt,rejectedNpcs,approvedCast);
@@ -2726,7 +2731,7 @@ verifyTextlessImagePrompt(config.prompt,baseKind,includeText);
 validateImagePromptLayout(config.prompt,baseKind);
 if(!experimental)config.prompt=normalizeImagePrompt(config.prompt,{parseLettering:includeText});
 // A structured director is already framed slot by slot, see parseExperimentalDirector.
-if((fitClothes||chosenFrame)&&!experimental)config.prompt=framePrompt(config.prompt,{wardrobe:readReviewedWardrobe(filteredSource['CURRENT WARDROBE']).values(),single:baseKind==='snapshot',chosen:chosenFrame,fit:fitClothes});
+if((fitClothes||chosenFrame)&&!experimental)config.prompt=framePrompt(config.prompt,{wardrobe:readReviewedWardrobe(filteredSource['CURRENT WARDROBE']).values(),single:baseKind==='snapshot',chosen:chosenFrame,fit:fitClothes,words:paintWords});
 if(npcLanguage&&!experimental){
  progress.set('Перевод NPC', 'Перевожу только нужные описания из подготовленного NPC-блока.');
  config.prompt=await repairNpcPromptLanguage(kind,config.prompt,imageController.signal);

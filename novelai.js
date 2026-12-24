@@ -1,3 +1,4 @@
+import { stylePicture } from './style-pictures.js';
 import { extractNovelAiPng, imageBlobDataUrl } from './zip-image.js';
 import { OFFICIAL_NOVELAI_ORIGIN, officialNovelAIEndpoint, credentialRequestOptions } from './security-network.js';
 export const NOVELAI_MODELS = Object.freeze({
@@ -132,6 +133,7 @@ export function normalizeNovelAISettings(value) {
         id: String(style?.id || `spi-style-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`),
         name: String(style?.name || '').trim() || `Стиль ${index + 1}`,
         value: String(style?.value || '').trim(),
+        ...(stylePicture(style)?{picture:stylePicture(style)}:{}),
         ...(sanitizeStylePreset(style?.preset)?{preset:sanitizeStylePreset(style.preset)}:{}),
     })) : [];
     if (!settings.styles.some(style => style.id === settings.activeStyleId)) settings.activeStyleId = '';
