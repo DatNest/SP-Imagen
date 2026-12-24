@@ -68,10 +68,10 @@ const WARDROBE_COVER = [
   'Follow the wish of the client if there is one.',
 ].join('\n');
 const WARDROBE_BACKDROP = [
-  'A clothing collection needs one calm backdrop. Every outfit of it will be drawn in front of this backdrop, so that all the pictures look like one series.',
-  'Choose a simple studio backdrop: one or two colours or a soft gradient, at most one light texture or motif, and the light.',
-  'It must suit every outfit and leave it clearly visible: no furniture, no buildings, no people, no busy pattern.',
-  'Follow the wish of the client if there is one. If the scene of the cover is given, take its colours and mood, not its objects.',
+  'A clothing collection needs one backdrop. Every outfit of it will be drawn in front of this backdrop, so that all the pictures look like one series.',
+  'If the client has a wish, draw exactly that place, light and mood, however complex it is.',
+  'If there is no wish, choose a simple studio backdrop: one or two colours or a soft gradient, at most one light texture or motif, and the light. No furniture, no buildings, no busy pattern. If the scene of the cover is given, take its colours and mood, not its objects.',
+  'It must suit every outfit and leave it clearly visible. No people.',
   'Describe the backdrop only: no clothes, no pose. No words, letters or logos in the picture.',
 ].join('\n');
 // {{mannequin}}, {{backdrop}} and {{clothes}} are filled in by the wardrobe. The part after | is the figure itself.

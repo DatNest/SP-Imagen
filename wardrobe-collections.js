@@ -89,11 +89,15 @@ export function mannequinWords(raw) {
 }
 const clothesOf = outfit => wornText({ ...outfit, partial: false }, outfit.pieces);
 
+/** Light named in the backdrop. "Light blue" and "light snow" are not light. */
+const OWN_LIGHT = /\b(?:(?:side|back|rim|moon|sun|candle|lamp|spot|flood|street|torch|under)[ -]?light\w*|lighting|lights|lit|\w+ light(?=$|[,.;]| (?:from|on|at|behind|through|of|and)\b)|glow\w*|neon|sunset|sunrise|dusk|dawn|twilight|golden hour|night\w*|shadows?|low[ -]key|chiaroscuro)\b/i;
 /** The user may edit the text. What the picture cannot do without is added even if the slot is gone. */
 export function mannequinPrompt({ template = '', mannequin, outfit, backdrop = '' }) {
     const body = mannequinWords(mannequinFor(mannequin, outfit)), clothes = clothesOf(outfit);
     let text = String(template || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_mannequin;
     const behind = backdropLine(backdrop);
+    // Our boutique light would argue with the light of the backdrop. A text edited by the user stays as it is.
+    if (text === CODE_PROMPT_DEFAULTS.wardrobe_mannequin && OWN_LIGHT.test(behind)) text = text.replace('soft boutique light, ', '').replace('soft shadow on the floor, ', '');
     if (behind && !text.includes('{{backdrop}}')) text = text.includes('|') ? text.replace(/\s*\|/, ', {{backdrop}} |') : text + ', {{backdrop}}';
     if (!text.includes('{{mannequin}}')) text = '{{mannequin}}, ' + text;
     if (!text.includes('{{clothes}}')) text += (text.includes('|') ? ', ' : ' | other, mannequin, ') + '{{clothes}}';
@@ -119,8 +123,10 @@ function paletteOf(outfits) {
     return [...count].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id]) => ({ gold: 'gold', brown: 'warm beige' })[id] || id);
 }
 /** Without a text model: the name of the collection and its colours still say something about it. */
-export function plainIdea({ name, outfits }) {
-    const palette = paletteOf(outfits);
+export function plainIdea({ name, wish = '', outfits }) {
+    const palette = paletteOf(outfits), wanted = oneLine(wish);
+    if (needsEnglish(wanted)) throw new Error('Пожелание записано по-русски, а художник понимает английский. Подключи текстовую модель в настройках SP Imagen или впиши пожелание по-английски. Картинка не рисовалась.');
+    if (wanted) return [wanted, palette.length ? palette.join(' and ') + ' clothes' : ''].filter(Boolean).join(', ');
     const theme = needsEnglish(name) ? '' : oneLine(name);
     return [theme && 'theme of ' + theme, palette.length ? palette.join(' and ') + ' colour palette' : '', 'sculptural set with draped fabric', 'dramatic studio light', 'confident calm pose'].filter(Boolean).join(', ');
 }
@@ -161,7 +167,7 @@ export function promptStamp(text) {
 }
 export async function coverIdea({ prompt, name, wish, outfits, outfit, textApi, context, signal, generate = generateTextCompletion }) {
     const settings = visionSettings(null, textApi);
-    if (!visionReady(settings)) return plainIdea({ name, outfits });
+    if (!visionReady(settings)) return plainIdea({ name, wish, outfits });
     let answer;
     try { answer = await generate(settings, ideaMessages({ prompt, name, wish, outfits, outfit }), signal, context); }
     catch (error) {
@@ -186,6 +192,12 @@ async function askBackdrop(content, { textApi, context, signal, generate }) {
     if (!/[a-z]{3}/i.test(text) || needsEnglish(text) || refused(answer)) throw new Error('Текстовая модель ответила не то. Попробуй ещё раз или впиши фон по-английски.');
     return text;
 }
+// Added to any text of the prompt, also to an edited one: what the user has described is not up for a vote.
+const WISH_RULES = [
+    'THE WISH OF THE CLIENT DECIDES. It is stronger than every rule above, also than the ones about a simple, calm or studio backdrop.',
+    'Keep everything the client names: the place, buildings, objects, the light with its colours and direction, the time of day, the blur, the mood. Do not soften it. Add no studio, no haze, no fog and no gradient unless the client asks for them.',
+    'Light that falls on the characters stays, described as light only. You may add what helps to draw the same picture: depth, colours, weather, texture. Leave out clothes, faces and poses.',
+].join('\n');
 /** One text request. `previous`: the last invented backdrop when the user asks for another one. */
 export async function backdropIdea({ prompt = '', name, wish = '', previous = '', idea = '', outfits, textApi, context, signal, generate = generateTextCompletion }) {
     if (!visionReady(visionSettings(null, textApi))) {
@@ -193,17 +205,19 @@ export async function backdropIdea({ prompt = '', name, wish = '', previous = ''
         const palette = paletteOf(outfits).slice(0, 2);
         return 'plain seamless ' + (palette.length ? 'backdrop in soft muted ' + palette.join(' and ') : 'pale grey backdrop') + ', soft studio light';
     }
-    const described = list(outfits).filter(item => item.pieces.length);
+    const described = list(outfits).filter(item => item.pieces.length), wanted = Boolean(oneLine(wish));
     return askBackdrop([
         String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_backdrop, IDEA_FORM, '',
         'COLLECTION NAME: ' + oneLine(name), ...(oneLine(wish) ? ['WISH OF THE CLIENT: ' + oneLine(wish)] : []),
-        ...(oneLine(idea) ? ['SCENE OF THE COVER: ' + oneLine(idea)] : []), ...(oneLine(previous) ? ['ALREADY OFFERED, INVENT A DIFFERENT ONE: ' + oneLine(previous)] : []),
+        ...(oneLine(idea) && !wanted ? ['SCENE OF THE COVER: ' + oneLine(idea)] : []),
+        ...(oneLine(previous) ? [(wanted ? 'ALREADY OFFERED, DRAW THE SAME WISH IN ANOTHER WAY: ' : 'ALREADY OFFERED, INVENT A DIFFERENT ONE: ') + oneLine(previous)] : []),
         ...(described.length ? ['OUTFITS:', ...described.map(item => '- ' + item.pieces.map(piece => oneLine(piece.text)).join('; '))] : []),
+        ...(wanted ? ['', WISH_RULES] : []),
     ].join('\n'), { textApi, context, signal, generate });
 }
 export async function backdropInEnglish({ text, textApi, context, signal, generate = generateTextCompletion }) {
     if (!visionReady(visionSettings(null, textApi))) throw new Error('Фон коллекции записан по-русски, а художник понимает английский. Подключи текстовую модель в настройках SP Imagen или впиши фон по-английски.');
-    return askBackdrop('Translate this description of a picture background into English for an illustrator. Keep every detail, add nothing. ' + IDEA_FORM + '\n\n' + oneLine(text), { textApi, context, signal, generate });
+    return askBackdrop('Translate this description of a picture background into English for an illustrator. Keep every detail, also the light on the characters, the time of day and the mood. Add nothing. ' + IDEA_FORM + '\n\n' + oneLine(text), { textApi, context, signal, generate });
 }
 
 /** The name is written by the wardrobe itself, so the picture must stay without letters. */

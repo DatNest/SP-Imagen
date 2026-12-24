@@ -80,8 +80,8 @@ function askTwice(node, question, action) {
     let timer = null, asked = 0;
     const calm = () => { clearTimeout(timer); timer = null; label.textContent = before; node.classList.remove('is-asking'); };
     node.addEventListener('click', event => {
-        // The second press of a hasty double tap is not an answer: the question has not been read yet.
-        if (timer && performance.now() - asked < 600) return;
+        // A double tap by accident is not an answer. A longer pause would swallow the second press of those who know the button.
+        if (timer && performance.now() - asked < 300) return;
         if (timer) { calm(); action(event); return; }
         asked = performance.now(); label.textContent = question; node.classList.add('is-asking');
         timer = setTimeout(calm, 4500);
@@ -497,6 +497,15 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const here = movedAlready();
         return rails.flatMap(rail => rail.items).filter(item => !item.twin && !here.has(item.from)).length;
     }
+    /** Those worth a line: what the user has seen in the moving window and left there is not news. */
+    function foreignNews(rails) {
+        const home = closet();
+        // Earlier the first move hid the offer for good, and outfits hung there later were never mentioned. That is undone once.
+        if (!Array.isArray(home.moveSeen)) { home.moveSeen = []; if (home.moveHidden && movedAlready().size) home.moveHidden = false; }
+        if (home.moveHidden) return 0;
+        const here = movedAlready(), seen = new Set(home.moveSeen);
+        return (rails || foreignRails()).flatMap(rail => rail.items).filter(item => !item.twin && !here.has(item.from) && !seen.has(item.from)).length;
+    }
     const movingText = () => 'Переношу образы: ' + moving.done + ' из ' + moving.total;
     /** Moved outfits whose photo nobody has looked at yet. */
     const unsorted = () => closet().outfits.filter(outfit => outfit.from && outfit.photo && (!outfit.pieces.length || outfit.rough) && !waiting.has(outfit.id) && !jobs.has(outfit.id));
@@ -547,7 +556,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         }
         moving = null;
         // The rest was left there on purpose, and a moved outfit deleted here must not be offered again and again.
-        if (run.moved && !run.stopped) closet().moveHidden = true;
+        if (run.moved && !run.stopped) closet().moveSeen = [...new Set([...(closet().moveSeen || []), ...foreignRails().flatMap(rail => rail.items).map(item => item.from)])];
         const shown = Boolean(mover);
         if (shown) mover.result = run;
         save();
@@ -708,7 +717,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const work = el('div', 'spw-work', '', dialog), status = el('p', 'spw-status', '', dialog);
         status.setAttribute('role', 'status');
         let roster = [], loaded = false, offered = 0, offeredFrom = '';
-        const countOffered = () => { const rails = closet().moveHidden ? [] : foreignRails(); offered = foreignLeft(rails); offeredFrom = sourcesOf(rails); };
+        const countOffered = () => { const rails = foreignRails(); offered = foreignNews(rails); offeredFrom = sourcesOf(rails); };
 
         const person = () => roster.find(item => item.key === showing) || roster[0] || null;
         // On a narrow screen everything scrolls together, and the mirror above the rail changes its height.
@@ -1600,6 +1609,6 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
     }
     return {
         open, keep: keepOutfit, update, translate,
-        moving: { part: outfitsPart, people: loadRoster, left: () => closet().moveHidden ? 0 : foreignLeft(), found: () => foreignLeft(), busy: () => Boolean(moving), queue: showQueue, looking: queued, turns, pauseField, settle: () => { closet().moveHidden = true; } },
+        moving: { part: outfitsPart, people: loadRoster, left: () => foreignNews(), found: () => foreignLeft(), busy: () => Boolean(moving), queue: showQueue, looking: queued, turns, pauseField, settle: () => { closet().moveHidden = true; } },
     };
 }

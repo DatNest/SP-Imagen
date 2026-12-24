@@ -499,30 +499,43 @@ export function createShow(kit) {
             repaint(); say((next ? 'Коллекция теперь у ' + next.name + '.' : 'Коллекция теперь общая.') + (hidden > 0 ? ' Не видно образов: ' + hidden + '. Это личные образы других героев, они остались в коллекции и видны у своих хозяев.' : '')); });
 
         const paper = el('section', 'spw-draw', '', right);
-        el('h3', '', 'Нарисовать обложку', paper);
+        el('h3', '', 'Что на обложке', paper);
         const setup = el('div', 'spw-draw-set', '', paper);
         const wish = field(paper, 'Пожелание (необязательно)', el('input'), 'col-wish'); wish.type = 'text'; wish.placeholder = 'Например: заснеженный лес и золотой свет'; wish.value = get(id).wish;
         const keepWish = () => { const item = get(id), next = wish.value.replace(/\s+/g, ' ').trim(); if (item && next !== item.wish) { item.wish = next; item.idea = ''; kit.saveState(); noScene(); } };
         wish.addEventListener('change', keepWish);
-        const scene = el('div', 'spw-scene', '', paper), go = el('div', 'spw-draw-go', '', paper);
+        const scene = el('div', 'spw-scene', '', paper);
 
         // One quiet background makes the pictures of the outfits look like one series.
         const wall = el('section', 'spw-draw spw-wall', '', right);
         el('h3', '', 'Общий фон для нарядов', wall);
-        const behind = field(wall, 'Какой фон', el('input'), 'col-behind', 'Встанет за нарядами коллекции в «Примерить» и «На манекене». Пусто — обычный фон. По-русски можно: переведётся один раз.');
-        behind.type = 'text'; behind.placeholder = 'Например: бледно-голубой, лёгкий снег'; behind.value = get(id).backdrop;
+        const behind = field(wall, 'Какой фон', el('textarea'), 'col-behind', 'Опиши место, свет, время суток, настроение: так и нарисуется. По-русски можно, переведётся один раз. Встанет за нарядами в «Примерить» и «На манекене». Пусто — обычный фон.');
+        behind.rows = 3; behind.placeholder = 'Например: размытый осенний парк, тёплый свет сзади, вечер'; behind.value = get(id).backdrop;
         let asked = '', made = '', typed = false;
-        behind.addEventListener('input', () => { typed = true; });
+        behind.addEventListener('input', () => { typed = true; offer(); });
         const keepBehind = () => { if (!typed) return; typed = false; const item = get(id), next = behind.value.replace(/\s+/g, ' ').trim(); if (item && next !== item.backdrop) { item.backdrop = next; item.backdropEnglish = ''; settled = true; kit.saveState(); } };
         behind.addEventListener('change', keepBehind);
         behind.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); behind.blur(); } });
-        const invent = control(wall, 'Придумать', async () => {
+        const wallActs = el('div', 'spw-actions', '', wall);
+        const invent = control(wallActs, 'Придумать', async () => {
             commit(); keepWish(); keepBehind(); settled = true;
             const now = get(id).backdrop, again = Boolean(made) && now === made;
             // The words in the field are the wish, unless they are the last answer of the model.
             if (!again) asked = now;
             made = await inventBackdrop(id, who, asked || get(id)?.wish || '', again ? made : '') || made;
-        }, { glyph: 'dice', key: 'col-behind-idea', title: 'Один запрос к текстовой модели. Напиши в поле пожелание, и она придумает фон по нему' });
+            offer();
+        }, { glyph: 'dice', key: 'col-behind-idea', title: 'Один запрос к текстовой модели. С пустым полем она придумает фон сама, а к твоим словам допишет детали' });
+        const mine = control(wallActs, 'Вернуть мои слова', () => {
+            const item = get(id);
+            if (!item || jobs.has(id)) return;
+            typed = false; behind.value = item.backdrop = asked; item.backdropEnglish = ''; made = ''; kit.saveState(); offer(); invent.focus({ preventScroll: true });
+        }, { className: 'is-quiet', key: 'col-behind-mine' });
+        /** The button says what will become of the words in the field. */
+        const offer = () => {
+            const now = behind.value.replace(/\s+/g, ' ').trim(), again = Boolean(made) && now === made;
+            invent.querySelector('span').textContent = again ? 'Другой вариант' : now ? 'Дополнить мои слова' : 'Придумать';
+            mine.hidden = !(again && asked); mine.disabled = jobs.has(id);
+        };
 
         child.file = async file => {
             if (!file || jobs.has(id)) return;
@@ -537,13 +550,16 @@ export function createShow(kit) {
             const busy = jobs.has(id);
             invent.disabled = busy;
             if (!typed) behind.value = item.backdrop;
-            left.replaceChildren(); setup.replaceChildren(); scene.replaceChildren(); scene.style.minHeight = ''; go.replaceChildren();
+            offer();
+            left.replaceChildren(); setup.replaceChildren(); scene.replaceChildren(); scene.style.minHeight = '';
             const stage = el('div', 'spw-bag is-open is-still', '', left), cloth = el('div', 'spw-bag-cloth', '', stage), face = el('div', 'spw-bag-face', '', cloth);
             paintFace(face, item, who);
             headline(el('div', 'spw-bag-more', '', cloth), name.value.trim() || NEW_COLLECTION, count(outfitsOf(item, who).length));
             const album = albumOf({ ...item, name: name.value.trim() || NEW_COLLECTION }, who);
             if (album.length) zoomable(cloth, album[0].label, () => album, album[0].src, { key: 'col-zoom' });
             busyNote(cloth, id);
+            // Right under the cover: on a phone nobody scrolls past all the settings to draw once more.
+            const go = el('div', 'spw-draw-go is-near', '', left);
             const acts = el('div', 'spw-actions', '', left);
             control(acts, item.cover ? 'Другая картинка' : 'Своя картинка', () => kit.pickFiles({}, ([file]) => child.file(file)), { glyph: 'camera', key: 'col-file', title: 'Можно перетащить сюда или вставить Ctrl+V' }).disabled = busy;
             if (item.before) control(acts, 'Вернуть прежнюю', () => { const live = get(id); [live.cover, live.before] = [live.before, live.cover]; kit.save(); }, { className: 'is-quiet', key: 'col-before' }).disabled = busy;
@@ -565,7 +581,7 @@ export function createShow(kit) {
 
             const outfits = outfitsOf(item, who).filter(outfit => outfit.pieces.length);
             if (!outfits.length) {
-                wish.parentElement.hidden = true;
+                go.remove(); wish.parentElement.hidden = true;
                 el('p', 'spw-hint', 'Сначала положи в коллекцию образы с описанием вещей. Свою картинку можно поставить уже сейчас.', setup);
                 return;
             }

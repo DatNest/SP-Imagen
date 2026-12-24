@@ -97,6 +97,8 @@ test('The cover: one scene by the text model, no letters, the clothes stay whole
     // Without a text model the cover is still possible.
     assert.match(await coverIdea({ name: 'Winter', outfits: all, outfit: gown, textApi: {}, generate: () => assert.fail('no request') }), /theme of Winter, .*blue/);
     assert.doesNotMatch(plainIdea({ name: 'Зима', outfits: [] }), /[а-я]|theme/i);
+    assert.match(plainIdea({ name: 'Winter', wish: 'clock tower, red sidelight', outfits: all }), /^clock tower, red sidelight, .*clothes$/);
+    assert.throws(() => plainIdea({ name: 'Winter', wish: 'башня', outfits: all }), /не рисовалась/, 'no money for a picture without the wish');
     const scene = 'a'.repeat(300) + ', ' + 'b'.repeat(300) + ', ' + 'c'.repeat(3000);
     assert.equal(cleanIdea(scene), scene);
     const prompt = coverPrompt({ entry: { subject: 'Girl', base: 'red hair,\ngreen eyes, ' }, outfit: gown, idea: 'snowy | forest' });
@@ -128,13 +130,23 @@ test('One backdrop of a collection goes to every picture of its outfits', () => 
     assert.doesNotMatch(mannequinPrompt({ template: 'a shop', mannequin: {}, outfit: coat }), /backdrop/, 'an own template is not changed without need');
 });
 
+test('The light of the backdrop is not argued with on the mannequin', () => {
+    const coat = outfit('x', [['outer', 'green parka']]), drawn = (backdrop, template = '') => mannequinPrompt({ template, mannequin: {}, outfit: coat, backdrop });
+    for (const own of ['red and blue side lighting, blurred clock tower', 'park at sunset', 'warm light from behind', 'neon street', 'soft light', 'rim light']) assert.doesNotMatch(drawn(own), /boutique light|soft shadow on/, own);
+    for (const plain of ['', 'pale blue, light snow', 'light blue wall', 'brick wall']) assert.match(drawn(plain), /soft boutique light, .+ soft shadow on the floor/, plain);
+    assert.match(drawn('neon street', 'soft boutique light, {{mannequin}}, {{backdrop}} | {{clothes}}'), /^soft boutique light/, 'an own template is not changed');
+});
+
 test('The backdrop is invented by one request or typed by hand', async () => {
     const textApi = { mode: 'direct', endpoint: 'https://example.com/v1', approvedOrigin: 'https://example.com', apiKey: 'k', model: 'm' }, outfits = [outfit('gown', [['full', 'pale blue satin gown']])];
     let asked = '', times = 0;
     const answer = text => async (settings, messages) => { times++; asked = messages[0].content; return text; };
     assert.equal(await backdropIdea({ name: 'Зима', wish: 'снег', previous: 'grey wall', idea: 'ice hall', outfits, textApi, generate: answer('Backdrop: "Pale blue | gradient, soft light."') }), 'Pale blue gradient, soft light');
-    assert.match(asked, /COLLECTION NAME: Зима\nWISH OF THE CLIENT: снег\nSCENE OF THE COVER: ice hall\nALREADY OFFERED, INVENT A DIFFERENT ONE: grey wall\nOUTFITS:\n- pale blue satin gown/); assert.equal(times, 1);
-    await backdropIdea({ name: 'Зима', outfits: [], textApi, generate: answer('pale blue') }); assert.doesNotMatch(asked, /WISH OF|SCENE OF|ALREADY|OUTFITS:/);
+    assert.match(asked, /COLLECTION NAME: Зима\nWISH OF THE CLIENT: снег\nALREADY OFFERED, DRAW THE SAME WISH IN ANOTHER WAY: grey wall\nOUTFITS:\n- pale blue satin gown\n\nTHE WISH OF THE CLIENT DECIDES/); assert.equal(times, 1);
+    // An edited prompt that wants a plain wall does not beat the words of the user either.
+    await backdropIdea({ prompt: 'Only a white studio.', name: 'x', wish: 'башня с часами', outfits, textApi, generate: answer('clock tower') }); assert.match(asked, /^Only a white studio\.[^]+stronger than every rule above/);
+    await backdropIdea({ name: 'Зима', previous: 'grey wall', idea: 'ice hall', outfits, textApi, generate: answer('pale blue') }); assert.match(asked, /SCENE OF THE COVER: ice hall\nALREADY OFFERED, INVENT A DIFFERENT ONE: grey wall/);
+    await backdropIdea({ name: 'Зима', outfits: [], textApi, generate: answer('pale blue') }); assert.doesNotMatch(asked, /WISH OF|SCENE OF|ALREADY|OUTFITS:/); assert.match(asked, /simple studio backdrop/);
     for (const bad of ['', '...', 'Голубой фон']) await assert.rejects(backdropIdea({ name: 'x', outfits, textApi, generate: answer(bad) }), /ответила не то/);
     await assert.rejects(backdropIdea({ name: 'x', outfits, textApi, generate: async () => { throw new Error('HTTP 500'); } }), /HTTP 500/);
     assert.equal(await backdropIdea({ name: 'x', outfits, textApi, generate: answer('soft fog, '.repeat(60) + 'the end') }), 'soft fog, '.repeat(60) + 'the end');
@@ -142,7 +154,7 @@ test('The backdrop is invented by one request or typed by hand', async () => {
     // Without a text model: colours of the clothes, but a wish is never silently ignored.
     const silent = () => assert.fail('no request');
     assert.equal(await backdropIdea({ name: 'x', outfits, textApi: {}, generate: silent }), 'plain seamless backdrop in soft muted blue, soft studio light');
-    await assert.rejects(backdropIdea({ name: 'x', wish: 'снег', outfits, textApi: {}, generate: silent }), /подключи текстовую модель/);
+    for (const wish of ['снег', 'a clock tower at sunset']) await assert.rejects(backdropIdea({ name: 'x', wish, outfits, textApi: {}, generate: silent }), /подключи текстовую модель/, 'words are never replaced by a grey wall');
     await assert.rejects(backdropInEnglish({ text: 'снег', textApi: {}, generate: silent }), /впиши фон по-английски/);
 });
 

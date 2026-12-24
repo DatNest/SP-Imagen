@@ -72,6 +72,8 @@ test('Hasty double taps spend nothing and stop nothing', () => {
     askTwice(node, 'Нарисовать 1 картинку?', () => done++);
     handlers.click(); now += 120; handlers.click(); assert.equal(done, 0); assert.equal(label.textContent, 'Нарисовать 1 картинку?');
     now += 700; handlers.click(); assert.equal(done, 1); assert.equal(label.textContent, 'Примерить');
+    // Two presses of those who know the button are enough: a third one is never needed.
+    now += 5000; handlers.click(); now += 350; handlers.click(); assert.equal(done, 2);
     const slots = read('media-slots.js');
     assert.match(slots, /\?pressStop\(lockOf\(index,kind\)\):regenerate\(index,kind\)/); assert.match(slots, /if \(running\) \{ pressStop\(lock\); return; \}/);
     assert.match(read('viewport-overlay.js'), /shieldTaps\(doc, win\);/);

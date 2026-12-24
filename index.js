@@ -2117,7 +2117,7 @@ const wardrobe=createWardrobe({
 const importStyle=style=>{
     const {negative='',...rest}=style;
     // A service without a separate negative field reads the wish from the style itself.
-    return !negative||settings().imageProvider!=='universal'?style:{...rest,value:(style.value.replace(/[.\s]+$/,'')+'. Avoid: '+negative)};
+    return !negative||settings().imageProvider!=='universal'?style:{...rest,value:(style.value?style.value.replace(/[.\s]+$/,'')+'. ':'')+'Avoid: '+negative};
 };
 const mover=createMover({
     viewImage:bigPicture,
@@ -2817,6 +2817,7 @@ function mountStyleSwitch(parent,options={}){
         const state=context().extensionSettings[EXTENSION_KEY],name=activeGenerationStyle(state)?.name||'Без пресета',now=state.quickStyleSwitch+name;
         if(now===said)return false;
         said=now;root.hidden=!state.quickStyleSwitch;
+        if(parent!==document.body)parent.classList.toggle('has-style-switch',!root.hidden);
         caption.textContent='✦ '+name;trigger.setAttribute('aria-label','Быстро сменить пресет. Сейчас: '+name);
         return true;
     };

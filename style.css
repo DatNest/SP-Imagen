@@ -2696,6 +2696,8 @@ body:has(.spi-overlay:not(.spi-collapsed),#sp-imagen-review-overlay:not([data-mi
 .spw-wall { justify-items:start; gap:12px; }
 .spw-wall > .spw-field { width:100%; }
 .spw-wall > .spw-field small { line-height:1.45; }
+/* A whole scene is written here: the field grows with it. */
+.spi-wardrobe .spw-wall textarea { field-sizing:content; min-height:76px; max-height:40vh; line-height:1.45; resize:vertical; }
 .spw-behind { display:flex; align-items:center; gap:10px; min-width:0; font-size:13px; font-weight:600; }
 .spw-behind select { flex:1; min-width:0; max-width:340px; text-overflow:ellipsis; }
 .spw-draw-set { display:grid; gap:16px; min-width:0; }
@@ -2851,7 +2853,7 @@ button.spw-send { cursor:pointer; }
   .spw-thing { grid-template-columns:minmax(0,1fr) auto; }
   .spw-thing > select { grid-column:1/-1; }
   .spi-wardrobe :is(input[type=text],input[type=number],input[type=search],input[type=password],select) { font-size:16px; min-height:44px; }
-  .spi-wardrobe :is(.spw-words .spw-en,.spw-prompt textarea) { font-size:16px; }
+  .spi-wardrobe :is(.spw-words .spw-en,.spw-prompt textarea,.spw-wall textarea) { font-size:16px; }
   .spw-said { padding-inline:6px 0; }
   .spi-wardrobe .spw-btn { min-height:44px; }
   .spi-wardrobe .spw-label .spw-btn[aria-label] { width:30px; min-height:44px; }
@@ -2887,6 +2889,8 @@ button.spw-send { cursor:pointer; }
   .spi-overlay:has(> .spi-wardrobe):not(.spi-collapsed) { padding:0; }
   .spi-dialog.spi-wardrobe { width:100%; height:100%; padding:12px 12px max(12px,env(safe-area-inset-bottom,0px)); gap:12px; border:0; border-radius:0; }
   .spi-dialog.spi-wardrobe-options { height:auto; align-self:end; border-radius:20px 20px 0 0; }
+  /* Scrolled to the end, the last buttons stand above the floating preset button. */
+  .has-style-switch :is(.spw-edit,.spw-room) { padding-block-end:70px; }
 }
 .spi-overlay.spi-collapsed > .spi-dialog.spi-wardrobe { height:auto; padding:10px 12px; }
 
@@ -3536,6 +3540,8 @@ button.spw-send { cursor:pointer; }
 .spw-move-copy small { color:var(--spw-muted); font-size:12px; }
 .spi-wardrobe .spw-move-row select { flex:1 1 170px; max-width:240px; min-height:44px; margin:0; font-size:16px; }
 .spw-move-styles { display:grid; gap:8px; }
+.spw-move-styles:empty { display:none; }
+.spw-move-pieces { margin-block-start:20px; }
 .spw-move-style { display:flex; align-items:flex-start; gap:12px; width:100%; min-width:0; margin:0; padding:12px; border:1px solid var(--spw-line); border-radius:14px; background:none; color:var(--spw-text); font:400 13px/1.45 system-ui,sans-serif; cursor:pointer; transition:background-color .15s var(--spw-ease),border-color .15s var(--spw-ease); }
 .spw-move-style[aria-pressed=true] { border-color:var(--spw-accent); background:var(--spw-soft); }
 .spw-move-style:disabled { opacity:.6; cursor:default; }

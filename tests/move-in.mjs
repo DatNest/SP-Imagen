@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createMover } from '../move-window.js';
 import { cardText, freshStyles, importedPeople, importedStyles, isSomebody, splitAvoid, textFormat } from '../people-import.js';
 import { importedOutfits, roughPieces, slayOutfits } from '../wardrobe-import.js';
 import { normalizeOutfit } from '../wardrobe-closet.js';
@@ -66,6 +67,50 @@ test('Styles come from every extension, negatives stay apart', () => {
     const notso = importedStyles({ inline_image_gen: { novelLibrary: [{ kind: 'style', id: '1', name: 'Tags', text: 'flat color' }, { kind: 'negative', id: 'negative:1', name: 'x', text: 'lowres' }], novelStyle: '1' } });
     assert.deepEqual([notso[0].value, notso[0].negative, notso[0].source, notso[0].active], ['flat color', 'lowres', 'notsosillynotsoimages', true]);
     assert.deepEqual(splitAvoid('calm, unavoidable light'), { value: 'calm, unavoidable light', negative: '' });
+});
+
+test('No style of Nya-Imagen gets lost: pieces, twins, a text of bans', () => {
+    const inline_image_gen = {
+        styles: [{ id: 'a', name: 'Ink', value: 'soft ink' }, { id: 'b', name: 'Twin', value: 'soft ink' }, { id: 'c', name: 'Bans', value: 'Negative prompt: lowres, blur' }, { id: 'd', name: 'Other bans', value: 'soft ink. Avoid: red' }, { id: 'e', name: 'Empty', value: ' ' }],
+        prefixes: [{ id: 'p', name: 'Pre', value: 'best quality' }], suffixes: [{ id: 's', name: '', value: 'sharp focus' }],
+        novelaiPresets: [{ id: 'n', name: 'Artists', value: 'flat color', tags: [] }, { id: 'o', name: 'Old', tags: 'thick lines' }], activePrefixId: 'p',
+    };
+    const styles = importedStyles({ inline_image_gen });
+    assert.deepEqual(styles.map(item => [item.name, item.value, item.piece, item.same]), [
+        ['Ink', 'soft ink', '', ''], ['Twin', 'soft ink', '', 'Ink'], ['Bans', '', '', ''], ['Other bans', 'soft ink.', '', ''],
+        ['Pre', 'best quality', 'Префикс', ''], ['Суффикс 1', 'sharp focus', 'Суффикс', ''], ['Artists', 'flat color', 'Пресет NovelAI', ''], ['Old', 'thick lines', 'Пресет NovelAI', ''],
+    ]);
+    assert.equal(styles[4].active, true); assert.equal(new Set(styles.map(item => item.id)).size, styles.length);
+    assert.deepEqual(freshStyles(styles, []).map(item => item.name), ['Ink', 'Bans', 'Other bans', 'Pre', 'Суффикс 1', 'Artists', 'Old']);
+    assert.equal(styles[2].negative, 'lowres, blur');
+    assert.equal(freshStyles([styles[2]], [{ name: 'Mine', value: '', preset: { settings: { negativePrompt: 'text' } } }]).length, 1, 'another style without a text');
+    assert.equal(freshStyles([styles[2]], [{ name: 'Mine', value: '', preset: { settings: { negativePrompt: 'text, lowres, blur' } } }]).length, 0);
+    // Records without an id, or with one id for two, stay apart.
+    const odd = importedStyles({ inline_image_gen: { styles: [{ value: 'x' }, { value: 'x' }, { id: 1, value: 'y' }, { id: 1, value: 'z' }], prefixes: [{ id: 1, value: 'only slay' }] }, slay_image_gen: { slayCustomStyles: [{ id: 's', name: 'Real', desc: 'only slay' }] } });
+    assert.equal(new Set(odd.map(item => item.id)).size, odd.length);
+    assert.deepEqual(odd.filter(item => item.value === 'only slay').map(item => [item.piece, item.same]), [['', ''], ['Префикс', 'Real']]);
+    // The picked style of SLAY is not shown a second time.
+    assert.equal(importedStyles({ slay_image_gen: { slayCustomStyles: [{ id: 's', name: 'Soft', desc: 'pastel' }], slayStyle: 'pastel' } }).length, 1);
+});
+
+test('The menu tells about styles that appear after the move, and stays silent after the cross', () => {
+    const style = id => ({ id, name: id, value: 'look ' + id }), realNow = Date.now;
+    const make = (moveIn, ids) => {
+        const state = { moveIn }, foreign = { styles: ids.map(style), prefixes: [style('p')] };
+        const wardrobe = { left: () => 0, settle() {} };
+        const mover = createMover({ getState: () => state, saveState() {}, getContext: () => ({ extensionSettings: { inline_image_gen: foreign } }), wardrobe, library: { peek: () => null }, photos: {}, styles: { list: () => [], compose: item => item } });
+        let now = realNow(); return { state, foreign, forget: mover.forget, offer: () => { now += 5000; Date.now = () => now; try { return mover.offer()?.text; } finally { Date.now = realNow; } } };
+    };
+    const id = name => importedStyles({ inline_image_gen: { styles: [style(name)], prefixes: [style('p')] } })[0].id;
+    // Settings left by the earlier version, which fell silent after the first move.
+    const old = make({ people: [], styles: [id('a')], settled: { styles: true } }, ['a', 'b', 'c']);
+    assert.equal(old.offer(), '2 стиля');
+    const after = make({ people: [], styles: [id('a')], seen: [id('b')], settled: {} }, ['a', 'b']);
+    assert.equal(after.offer(), undefined); after.foreign.styles.push(style('new')); assert.equal(after.offer(), '1 стиль');
+    after.forget(); after.foreign.styles.push(style('newer')); assert.equal(after.offer(), undefined);
+    assert.equal(make({ people: [], styles: [], settled: { people: true, styles: true } }, ['a', 'b']).offer(), undefined, 'the cross of the earlier version');
+    // Everything was moved, and everything was settled by that: still not a cross.
+    assert.equal(make({ people: ['who:mira'], styles: [id('a')], settled: { people: true, styles: true } }, ['a', 'b']).offer(), '1 стиль');
 });
 
 test('A style gets a free name and never comes twice', () => {
