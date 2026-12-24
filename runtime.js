@@ -30,6 +30,7 @@ import { hasSkinSelections, skinAppearanceInstruction, insertSkinAppearance } fr
 import { prepareBodyAppearance } from './legacy-body-migration.js';
 import { mountPromptAreas } from './prompt-areas-view.js';
 import { homeOf, noteVariant } from './reply-variant.js';
+import { findPost, markChat, markPost, sameChat } from './picture-delivery.js';
 import { applyScene, sceneRequest } from './prompt-areas.js';
 import { markPicture, OPEN_CAST_RULE, catalogueText, oneRequestRule, possibleZones, readDirectorReview, settleCoverage, settleZones } from './quick-mode.js';
 import { withAutoRegionAssignments } from './appearance-mode-state.js';
@@ -2910,6 +2911,7 @@ const live = SillyTavern.getContext();
   // From here on the picture is paid for: another chat does not stop it any more.
   if(originEvent)st.eventSource?.removeListener?.(originEvent,onOriginChanged);
   releaseLock=followLock(st,slotManager,target,auto?autoRuns:manualRuns);
+  const seat={chat:markChat(live),post:markPost(target,live.chat.indexOf(target))};
   progress.submitted(); // The paid request might have reached the service; stopping never promises the money back.
   const generated=await directExtension.generateImage(config,{reuseSnapshot:true,signal:imageController.signal,onStep:progress.step});
   if(imageController.signal.aborted)throw Error('Генерация остановлена или чат изменился.');
@@ -2936,7 +2938,7 @@ const live = SillyTavern.getContext();
     return 'SP Imagen: изображение добавлено; сохранение чата пока не подтверждено.';
   }
   // The chat is not scrolled under the hands of the player: the card shows the way instead.
-  progress.complete('Изображение готово', auto?'Картинка стоит под своим постом.':'Сохранено в галерее выбранного RP-поста.',auto?{label:'Показать',title:'Прокрутить чат к картинке',run:async()=>{const at=slotManager.whereIs(target);if(at>=0)await slotManager.focus(at,kind,true);}}:null);
+  progress.complete('Изображение готово', auto?'Картинка стоит под своим постом.':'Сохранено в галерее выбранного RP-поста.',auto?{label:'Показать',title:'Прокрутить чат к картинке',run:async()=>{const now=SillyTavern.getContext();let at=slotManager.whereIs(target);if(at<0&&sameChat(seat.chat,now))at=findPost(now.chat,seat.post);if(at>=0)await slotManager.revealPicture({index:at,kind,src:stored.src,swipe:homeOf(now.chat[at],swipeMark).swipe??null});else if(!sameChat(seat.chat,now))globalThis.toastr?.info?.('Картинка в том чате, где её заказали. Открой его, она стоит под своим постом.','SP Imagen');}}:null);
   return 'SP Imagen: '+kind+' сохранён в слоте RP-поста #'+savedAt;
 
 }catch(error){
@@ -3022,14 +3024,15 @@ async function resumePost(request=null) {
     const versions=home?.extra?.ness_media_slots_v2?.[kind]?.versions;
     if(!Array.isArray(versions)||!versions.some(x=>x.src===stored?.src))
       throw Error('Изображение не подтверждено галереей. Черновик сохранён.');
-    discardPostDraft(st,savedAt,home);
+    if(!stored.savePending)discardPostDraft(st,savedAt,home);
     if(stored.swipe!==undefined){
      dropFinishedDraft(st,savedAt,config.prompt);
      progress.complete('Изображение готово','Оно в свайпе №'+(stored.swipe+1)+' этого поста: для него картинку и заказали. Сейчас открыт другой.');
      return 'SP Imagen: восстановленная генерация сохранена в другом свайпе RP-поста #'+savedAt;
     }
     try{await manager.focus(savedAt,kind,true);}catch(error){console.warn('[SP Imagen] Could not focus saved image',error);}
-    progress.complete('Изображение готово','Сохранено без повторного запроса режиссёру.');
+    if(stored.savePending)progress.complete('Изображение добавлено','Чат ещё сохраняется. Не обновляй страницу до подтверждения.');
+    else progress.complete('Изображение готово','Сохранено без повторного запроса режиссёру.');
     return 'SP Imagen: восстановленная генерация сохранена в RP-посте #'+savedAt;
    }finally{releaseLock();}
   }

@@ -267,3 +267,10 @@ test('A run that is left in another chat gives that chat back, and counts right 
     release = begin(); go(false); go(true); assert.ok(runs.has(chat) && locks.has(chat)); release(); runs.delete(chat);
     assert.ok(!runs.has(chat) && !locks.has(chat)); assert.equal(listeners.size, 0);
 });
+
+test('«Показать» on the card really goes to the picture', () => {
+    const runtime = readFileSync(new URL('../runtime.js', import.meta.url), 'utf8'), way = runtime.split("{label:'Показать'")[1].slice(0, 600);
+    assert.ok(way.includes('slotManager.revealPicture({index:at,kind,src:stored.src')); assert.ok(way.includes('findPost(now.chat,seat.post)'));
+    const slots = readFileSync(new URL('../media-slots.js', import.meta.url), 'utf8').split('async function revealPicture(')[1].slice(0, 1200);
+    assert.ok(slots.includes('scrollIntoView'));
+});

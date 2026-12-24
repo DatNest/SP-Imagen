@@ -44,8 +44,27 @@ test('A post is found again after another swipe was opened or the reply was cont
     assert.equal(findPost(longer, mark), 1); assert.equal(findPost(longer.slice(1), mark), 0, 'posts above are deleted, too');
     assert.equal(findPost([chat[0], post('threefold')], markPost(post('three', 'd5'), 0)), -1, 'a short beginning is no proof');
     assert.equal(findPost([chat[0], chat[2]], mark), -1, 'deleted');
+    assert.equal(findPost([chat[0], post('Yes, and she laughs.')], markPost(post('Yes', 'd5'), 1)), -1, 'nor in the same place');
+    // Old chats keep minutes only, and a group has several authors: a neighbour of the same minute is not the post.
+    const minute = [post('x'), post(long, 'm'), post('A reply of the same minute.', 'm')], old = markPost(minute[1], 1);
+    const grown = again(minute); Object.assign(grown[1], { mes: long + ' Then she turns.', send_date: 'm2' });
+    assert.equal(findPost(grown, old), 1);
+    const other = again(minute); other.splice(1, 1); other[1].name = 'Rita'; assert.equal(findPost(other, old), -1, 'another author');
+    const yes = [post('x'), post('Yes.', 'm'), post('Yes.', 'm', { name: 'Rita' })], said = markPost(yes[1], 1);
+    assert.equal(findPost(again(yes), said), 1); assert.equal(findPost(again([yes[0], yes[2]]), said), -1, 'the same words of another one of the group');
+    const coarse = 'December 1, 2026 10:45pm', twice = [post('x'), post('One.', coarse), post('y'), post('Two.', coarse)], first = markPost(twice[1], 1);
+    assert.equal(findPost(again([twice[0], twice[2], twice[3]]), first), -1, 'the same author, the same minute, the post is deleted');
+    for (const [date, moved] of [[coarse, -1], ['2026-12-01T19:45:12.345Z', 0], ['2026-12-01@22h45m12s', 0], ['December 1, 2026 10:45:12pm', 0]]) {
+        const chat = [post('x'), post('One.', date)], mark = markPost(chat[1], 1), edited = again(chat); edited[1].mes = 'Other words';
+        assert.equal(findPost(edited, mark), 1, 'edited, ' + date);
+        assert.equal(findPost(edited.slice(1), mark), moved, 'edited and moved, ' + date);
+    }
+    const { who, ...older } = old; assert.equal(findPost(again(minute), older), 1, 'a record of the earlier version');
     const branch = chatOf('B', [], 'mark A'); branch.chatMetadata.main_chat = 'A';
+    const { main, ...earlier } = markChat(chatOf('A', []));
     assert.ok(!sameChat(markChat(chatOf('A', [])), branch), 'an old branch carries the stamp of its parent');
+    assert.ok(!sameChat(markChat(branch), chatOf('A', [])), 'ordered in the branch, the parent is open');
+    assert.ok(sameChat(markChat(branch), { ...branch, chatId: 'B renamed' })); assert.ok(!sameChat(earlier, branch)); assert.ok(sameChat(earlier, chatOf('A renamed', [], 'mark A')));
 });
 
 test('The words of the chat are not written into the settings', () => {
@@ -108,4 +127,10 @@ test('NovelAI errors say what happened and what to do, and never repeat the word
     const all = [400, 401, 402, 403, 404, 409, 418, 422, 429, 500].map(status => say(status, 'Bearer pst-secretsecret prompt words'));
     assert.equal(all.filter(text => /secret|prompt words/.test(text)).length, 0);
     for (const text of all) assert.match(text, /NovelAI ответил: \d+/);
+});
+
+test('A repeated picture and an unconfirmed save leave the draft of the player alone', () => {
+    const slots = read('media-slots.js'), runtime = read('runtime.js'), resume = runtime.slice(runtime.indexOf('// Module: resume_post'));
+    assert.match(slots, /if \(swipe !== undefined && !again\) delete home\.extra\.sp_imagen_post_draft_v1/);
+    assert.match(resume, /if\(!stored\.savePending\)discardPostDraft\(st,savedAt/);
 });
