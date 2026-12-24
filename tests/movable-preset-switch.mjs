@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {presetSwitchBounds,normalizeSwitchPosition,resolveSwitchPosition,mountMovablePresetSwitch} from '../movable-preset-switch.js';
@@ -21,7 +22,7 @@ function fixture(){
  trigger.getBoundingClientRect=()=>({left:parseFloat(root.style.left)||0,top:parseFloat(root.style.top)||0,width:120,height:32});
  trigger.setPointerCapture=()=>{};trigger.hasPointerCapture=()=>false;
  const send=(type,values={})=>{const e=new Event(type,{cancelable:true});Object.assign(e,values);trigger.dispatchEvent(e);return e;};
- const drag=()=>mountMovablePresetSwitch(root,trigger,list,{host,onClose:()=>closed++});
+ const drag=more=>mountMovablePresetSwitch(root,trigger,list,{host,onClose:()=>closed++,...more});
  return {root,trigger,list,host,send,drag,get stored(){return stored;},get writes(){return writes;},get closed(){return closed;}};
 }
 test('Tap is not a drag; touch drag saves once, does not select and survives remount',()=>{
@@ -47,5 +48,31 @@ test('Canceled drag restores the previous position without saving',()=>{
  f.send('pointerdown',p);f.send('pointermove',{...p,clientX:0,clientY:0});
  f.send('pointercancel',p);
  assert.equal(f.writes,0);assert.equal(f.root.style.left,left);assert.equal(f.root.style.top,top);
+ control.dispose();
+});
+test('The button gets its caption before its place is measured',()=>{
+ const source=readFileSync(new URL('../index.js',import.meta.url),'utf8'),mount=source.slice(source.indexOf('function mountStyleSwitch('));
+ const painted=mount.indexOf('    paint();'),placed=mount.indexOf('mountMovablePresetSwitch(');
+ assert.ok(painted>0&&painted<placed,'otherwise a long name hangs over the edge of the screen');
+});
+test('A lazy switch does not ask for sizes until it is told to',()=>{
+ const f=fixture();let asked=0;const rect=f.trigger.getBoundingClientRect;f.trigger.getBoundingClientRect=()=>{asked++;return rect();};
+ const control=f.drag({lazy:true,start:()=>({x:100,y:200})});
+ assert.equal(asked,0);control.refresh();assert.equal(f.root.style.left,'100px');assert.equal(f.root.style.top,'200px');control.dispose();
+});
+test('A switch with its own place starts at its corner, keeps its own memory and follows a drag made in another window',()=>{
+ const f=fixture(),store=new Map([['sp-imagen-quick-style-position-v1','{"x":0,"y":0}']]);
+ f.host.localStorage={getItem:key=>store.get(key)??null,setItem:(key,value)=>store.set(key,value)};
+ const control=f.drag({place:'wardrobe',start:size=>({x:300-size.width,y:600-size.height})});
+ assert.equal(f.root.style.left,'180px');assert.equal(f.root.style.top,'568px');
+ f.host.innerHeight=300;f.host.dispatchEvent(new Event('resize'));
+ assert.equal(f.root.style.top,'260px','stays on the screen');
+ f.host.innerHeight=640;
+ store.set('sp-imagen-quick-style-position-v1-wardrobe','{"x":0,"y":0}');control.refresh();
+ assert.equal(f.root.style.left,'8px');assert.equal(f.root.style.top,'8px');
+ const p={pointerId:1,button:0,isPrimary:true,clientX:20,clientY:20};
+ f.send('pointerdown',p);f.send('pointermove',{...p,clientX:900,clientY:20});f.send('pointerup',{...p,clientX:900,clientY:20});
+ assert.equal(JSON.parse(store.get('sp-imagen-quick-style-position-v1-wardrobe')).x,1);
+ assert.equal(store.get('sp-imagen-quick-style-position-v1'),'{"x":0,"y":0}');
  control.dispose();
 });

@@ -9,6 +9,7 @@ import { createPostPictureCleanup, picturesInOtherChats } from './post-picture-c
 import { isLocalGalleryImage } from './security-network.js';
 import { mountPromptAreas } from './prompt-areas-view.js';
 import { savePicture } from './picture-save.js';
+import { mountPictureZoom, sayScale } from './picture-zoom.js';
 import { followShape, formatGlyph, FORMAT_HINTS } from './studio-view.js';
 export async function installSpImagenMediaSlots(options) {
   'use strict';
@@ -255,8 +256,8 @@ export async function installSpImagenMediaSlots(options) {
     :host([data-ms="image-viewer"]) {
       position: fixed !important; inset: 0 !important;
       inline-size: 100vw !important; block-size: 100dvh !important;
-      z-index: 2147482600 !important; background: transparent !important;
-      overflow: hidden !important;
+      z-index: 2147483200 !important; background: transparent !important;
+      overflow: hidden !important; touch-action: none !important; overscroll-behavior: contain; outline: none !important;
     }
     .image-viewer-backdrop {
       display: grid; place-items: center; position: absolute; inset: 0;
@@ -278,15 +279,39 @@ export async function installSpImagenMediaSlots(options) {
       object-fit: contain !important; border-radius: 6px !important;
       box-shadow: 0 12px 45px rgba(0,0,0,.35) !important; opacity: 1 !important; filter: none !important; pointer-events: auto !important;
       -webkit-touch-callout: default !important; -webkit-user-select: auto !important; user-select: auto !important;
+      touch-action: none !important; cursor: zoom-in; outline: 1px solid rgb(255 255 255 / .1);
     }
+    :host([data-zoomed]) .image-viewer-stage ::slotted(.image-viewer-image) { cursor: grab; }
+    :host([data-zoomed]) .image-viewer-stage ::slotted(.image-viewer-image:active) { cursor: grabbing; }
+    :host([data-zoomed]) .image-viewer-backdrop { cursor: default; }
+    /* The buttons keep to the corners of the screen: an enlarged picture slides under them. */
     .image-viewer-close {
-      position: absolute; top: 7px; right: 7px; z-index: 1;
-      display: grid; place-items: center; inline-size: 42px; block-size: 42px;
+      position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); z-index: 3;
+      display: grid; place-items: center; inline-size: 44px; block-size: 44px;
       border-radius: 12px; border: 1px solid rgba(255,255,255,.6);
       background: rgba(18,14,18,.75); color: #fff; font-size: 27px;
       text-align: center;
     }
-    .image-viewer-close:hover { background: rgba(18,14,18,.95); }
+    .image-viewer-zoom {
+      position: fixed; top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); z-index: 3;
+      display: flex; border: 1px solid rgba(255,255,255,.6); border-radius: 12px; overflow: hidden; background: rgba(18,14,18,.75);
+    }
+    .image-viewer-zoom button { display: grid; place-items: center; min-inline-size: 43px; block-size: 42px; color: #fff; font: 600 15px/1 system-ui,sans-serif; font-variant-numeric: tabular-nums; text-align: center; }
+    .image-viewer-zoom button[data-zoom-value] { min-inline-size: 52px; }
+    .image-viewer-zoom button[aria-disabled="true"] { color: rgba(255,255,255,.45); cursor: default; }
+    .image-viewer-zoom svg { inline-size: 18px; block-size: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+    .image-viewer-close:focus-visible, .image-viewer-zoom button:focus-visible, .image-viewer-arrow:focus-visible, .image-viewer-action:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
+    :host([data-zoomed]) :is(.image-viewer-arrow, .image-viewer-bar) { opacity: 0; visibility: hidden; }
+    @media (hover: hover) { .image-viewer-close:hover, .image-viewer-zoom button:not([aria-disabled="true"]):hover { background: rgba(70,60,70,.95); } }
+    @media (prefers-reduced-motion: no-preference) {
+      .image-viewer-backdrop { animation: ms-viewer-in .16s ease-out; }
+      .image-viewer-stage ::slotted(.image-viewer-image) { animation: ms-viewer-closer .2s cubic-bezier(.2,0,0,1); }
+      :host([data-easing]) .image-viewer-stage ::slotted(.image-viewer-image) { transition: transform .22s cubic-bezier(.2,0,0,1) !important; }
+      .image-viewer-arrow, .image-viewer-bar { transition: opacity .15s ease-out, visibility .15s; }
+      .image-viewer-zoom button:active svg { scale: .8; }
+    }
+    @keyframes ms-viewer-in { from { opacity: 0; } }
+    @keyframes ms-viewer-closer { from { scale: .96; } }
     .has-tools { grid-template-rows: minmax(0,1fr) auto; gap: 10px; }
     .has-tools .image-viewer-stage ::slotted(.image-viewer-image) { max-block-size: calc(100dvh - 104px) !important; min-inline-size: 200px !important; min-block-size: 120px !important; color: #fff !important; font: 500 15px/1.5 system-ui,sans-serif !important; }
     .image-viewer-arrow {
@@ -439,6 +464,7 @@ export async function installSpImagenMediaSlots(options) {
   function closeImageViewer() {
     const previous=imageViewer;
     imageViewer=null;
+    previous?.zoom.destroy();
     previous?.node.remove();
     if(previous?.anchor?.isConnected)previous.anchor.focus({preventScroll:true});
   }
@@ -450,6 +476,8 @@ export async function installSpImagenMediaSlots(options) {
     node.setAttribute('role','dialog');
     node.setAttribute('aria-modal','true');
     node.setAttribute('aria-label','Просмотр изображения · '+label);
+    // A press on the picture leaves the focus here: otherwise the keys would go to the chat below.
+    node.tabIndex=-1;
     const backdrop=element('div','image-viewer-backdrop');
     const stage=element('div','image-viewer-stage');
     const image=element('img','image-viewer-image');
@@ -457,16 +485,51 @@ export async function installSpImagenMediaSlots(options) {
     const close=element('button','image-viewer-close','×');
     close.title='Закрыть просмотр';close.setAttribute('aria-label','Закрыть просмотр изображения');
     close.addEventListener('click',closeImageViewer);
-    backdrop.addEventListener('click',event=>{if(event.target===backdrop)closeImageViewer();});
+    // The second half of a double tap on the small picture lands here: it is not a wish to close.
+    const opened=Date.now();
+    backdrop.addEventListener('click',event=>{if(event.target===backdrop&&Date.now()-opened>350)closeImageViewer();});
     stage.append(element('slot'),close);backdrop.append(stage);root.append(backdrop);node.append(image);
-    if(gallery)addViewerTools({node,root,backdrop,stage,image},gallery);
+    const zoom=addViewerZoom({node,root,backdrop,stage,image});
+    if(gallery)addViewerTools({node,root,backdrop,stage,image,zoom},gallery);
+    node.addEventListener('keydown',event=>{
+      // The arrows also turn the answers of the chat: they stay in the viewer.
+      if(/^Arrow/.test(event.key)){event.preventDefault();event.stopPropagation();return;}
+      if(event.key!=='Tab')return;
+      const nodes=[...root.querySelectorAll('button')].filter(button=>!button.disabled&&host.getComputedStyle(button).visibility!=='hidden'),now=nodes.indexOf(root.activeElement);
+      event.preventDefault();event.stopPropagation();
+      nodes[now<0&&event.shiftKey?nodes.length-1:(now+(event.shiftKey?-1:1)+nodes.length)%nodes.length]?.focus();
+    });
     // Next to the SP Imagen windows: on phones the page body is a layer of its own, below them.
-    (doc.documentElement||doc.body).append(node);imageViewer={node,anchor};
+    (doc.documentElement||doc.body).append(node);imageViewer={node,anchor,zoom};
     close.focus({preventScroll:true});
   }
 
+  // Fingers and the wheel do the same, the buttons are for a keyboard and for those who cannot pinch.
+  function addViewerZoom({node,root,backdrop,stage,image}) {
+    const bar=element('div','image-viewer-zoom');
+    bar.setAttribute('role','group');bar.setAttribute('aria-label','Масштаб');
+    const part=(title,action)=>{
+      const button=element('button');button.title=title;button.setAttribute('aria-label',title);
+      button.addEventListener('click',()=>{if(button.getAttribute('aria-disabled')!=='true')action();});
+      bar.append(button);return button;
+    };
+    const less=part('Отдалить',()=>zoom.farther()),value=part('Показать целиком',()=>zoom.reset()),more=part('Приблизить',()=>zoom.closer());
+    less.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12"/></svg>';
+    more.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12"/></svg>';
+    value.dataset.zoomValue='';
+    const paint=(scale,most)=>{
+      value.textContent=sayScale(scale);value.setAttribute('aria-label','Масштаб '+sayScale(scale)+'. Показать целиком');
+      less.setAttribute('aria-disabled',String(scale<=1));more.setAttribute('aria-disabled',String(scale>=most-.01||!image.naturalWidth));
+      // The arrows and the caption step aside, the keyboard must not stay on them.
+      if(scale>1&&root.activeElement?.closest?.('.image-viewer-arrow,.image-viewer-bar'))value.focus({preventScroll:true});
+    };
+    const zoom=mountPictureZoom({node,stage,image,host,onChange:paint});
+    paint(1,4);backdrop.append(bar);
+    return zoom;
+  }
+
   // Arrows to the other pictures of the chat, and what can be done with this one.
-  function addViewerTools({node,root,backdrop,stage,image},gallery) {
+  function addViewerTools({node,root,backdrop,stage,image,zoom},gallery) {
     const items=gallery.items.slice();let at=gallery.start,working=false;
     backdrop.classList.add('has-tools');
     const bar=element('div','image-viewer-bar'),caption=element('span','image-viewer-caption');
@@ -478,10 +541,10 @@ export async function installSpImagenMediaSlots(options) {
     };
     const back=arrow('‹','Предыдущая картинка',-1),next=arrow('›','Следующая картинка',1);
     function draw(){
-      const item=items[at];
+      const item=items[at];zoom.reset(false);
       if(safeUrl(item.src)){image.src=item.src;image.alt=item.label;}
       else{image.removeAttribute('src');image.alt='Эту картинку нельзя показать';}
-      caption.textContent=item.label+' · '+(at+1)+' из '+items.length;
+      caption.textContent=item.label+(items.length>1?' · '+(at+1)+' из '+items.length:'');
       back.disabled=at===0;next.disabled=at===items.length-1;
     }
     function move(step){
@@ -504,14 +567,10 @@ export async function installSpImagenMediaSlots(options) {
     }
     backdrop.append(back,next,bar);
     node.addEventListener('keydown',event=>{
-      if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();event.stopPropagation();move(event.key==='ArrowLeft'?-1:1);return;}
-      if(event.key!=='Tab')return;
-      const nodes=[...root.querySelectorAll('button')].filter(button=>!button.disabled),now=nodes.indexOf(root.activeElement);
-      event.preventDefault();event.stopPropagation();
-      nodes[(now+(event.shiftKey?-1:1)+nodes.length)%nodes.length]?.focus();
+      if(event.key==='ArrowLeft'||event.key==='ArrowRight')move(event.key==='ArrowLeft'?-1:1);
     });
     let from=null;
-    stage.addEventListener('touchstart',event=>{from=event.touches.length===1?{x:event.touches[0].clientX,y:event.touches[0].clientY}:null;},{passive:true});
+    stage.addEventListener('touchstart',event=>{from=event.touches.length===1&&zoom.scale===1?{x:event.touches[0].clientX,y:event.touches[0].clientY}:null;},{passive:true});
     stage.addEventListener('touchend',event=>{
       if(!from)return;
       const x=event.changedTouches[0].clientX-from.x,y=event.changedTouches[0].clientY-from.y;from=null;
@@ -1734,7 +1793,7 @@ export async function installSpImagenMediaSlots(options) {
   }
 
   function escapeMenu(event) {
-    if(event.key==='Escape'&&imageViewer){event.preventDefault();event.stopPropagation();closeImageViewer();return;}
+    if(event.key==='Escape'&&imageViewer){event.preventDefault();event.stopImmediatePropagation();closeImageViewer();return;}
     if (event.key === 'Escape' && (openMenu || promptPopup)) {
       event.preventDefault();
       event.stopPropagation();

@@ -1,6 +1,6 @@
 // "Переезд в SP": outfits, people and styles of other picture extensions in one window.
 // Everything is copied. The other extensions are only read, nothing there changes.
-import { control, el, icon, plural } from './wardrobe-window.js';
+import { control, el, icon, pictureSet, plural, zoomButton } from './wardrobe-window.js';
 import { freshStyles, importedPeople, importedStyles, textFormat } from './people-import.js';
 import { cardsOf, newcomers, otherNames, putPeople, whoMark } from './move-people.js';
 import { cardPieces, newAliases } from './card-merge.js';
@@ -22,7 +22,7 @@ const NOTHING = {
  * wardrobe: the part of the wardrobe that moves outfits; library: { peek, open, save, newId };
  * photos: { prepare, store, drop, describe, format }; styles: { list, compose, add }.
  */
-export function createMover({ shell, theme, getState, saveState, getContext, wardrobe, library, photos, styles, onMoved = () => {} }) {
+export function createMover({ shell, theme, getState, saveState, getContext, wardrobe, library, photos, styles, onMoved = () => {}, viewImage = () => {} }) {
     let opened = false, part = 'outfits', offered = null;
     const memory = () => {
         const state = getState(), saved = state.moveIn && typeof state.moveIn === 'object' && !Array.isArray(state.moveIn) ? state.moveIn : state.moveIn = {};
@@ -100,8 +100,9 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
         box.append(icon(key === 'styles' ? 'brush' : 'eye'));
         el('strong', '', NOTHING[key][0], box); el('p', 'spw-hint', NOTHING[key][1], box);
     }
+    const shown = src => /^data:/.test(src) ? src : '/' + src;
     function thumb(parent, src) {
-        const image = el('img', '', '', parent); image.alt = ''; image.loading = 'lazy'; image.decoding = 'async'; image.src = /^data:/.test(src) ? src : '/' + src;
+        const image = el('img', '', '', parent); image.alt = ''; image.loading = 'lazy'; image.decoding = 'async'; image.src = shown(src);
         image.addEventListener('error', () => image.replaceWith(el('span', 'spw-lost', 'Файл фото не найден')), { once: true });
     }
 
@@ -125,8 +126,12 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
         const grid = (parent, list) => {
             const box = el('div', 'spw-move-grid', '', parent);
             for (const person of list) for (const look of person.looks) {
-                const node = el('button', 'spw-move-card', '', box); node.type = 'button'; node.title = look.text || person.name;
+                const cell = el('div', 'spw-move-cell', '', box), node = el('button', 'spw-move-card', '', cell); node.type = 'button'; node.title = look.text || person.name;
                 const photo = el('span', 'spw-photo', '', node);
+                if (look.image) zoomButton(cell, person.name, anchor => {
+                    const set = pictureSet(list.flatMap(other => other.looks.filter(one => one.image).map(one => ({ src: shown(one.image), label: other.name + (one.label ? ' · ' + one.label : '') }))), shown(look.image));
+                    viewImage(anchor, set.items[set.start].src, set.items[set.start].label, set);
+                }, { corner: true });
                 if (look.image) thumb(photo, look.image); else el('i', '', look.text.slice(0, 90), el('span', 'spw-tag', '', photo));
                 el('span', 'spw-mark', '', node).append(icon('check'));
                 el('strong', '', person.name, node);

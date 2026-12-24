@@ -12,9 +12,13 @@ export function resolveSwitchPosition(p,b){
  const pos=valid(p)?p:{x:1,y:.3};
  return {x:b.left+(b.right-b.left)*pos.x,y:b.top+(b.bottom-b.top)*pos.y};
 }
-export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=()=>{}}={}){
+/** place: a name of its own place for the button; start: where it stands until it is dragged for the first time.
+ *  lazy: the owner calls refresh() itself, once the page is laid out: asking for sizes earlier costs a layout of the whole chat. */
+export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=()=>{},place:own='',start=()=>null,lazy=false}={}){
+ const key=STORAGE_KEY+(own?'-'+own:'');
  let saved=null,drag=null,suppressClick=false;
- try{const p=JSON.parse(host.localStorage.getItem(STORAGE_KEY));if(valid(p))saved=p;}catch{}
+ // The same button may have been dragged in another window meanwhile.
+ const recall=()=>{try{const p=JSON.parse(host.localStorage.getItem(key));if(valid(p))saved=p;}catch{}};
  const viewport=()=>{
   const v=host.visualViewport;
   return {x:v?.offsetLeft||0,y:v?.offsetTop||0,width:v?.width||host.innerWidth,height:v?.height||host.innerHeight};
@@ -37,7 +41,8 @@ export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=
  };
  const refresh=()=>{
   if(drag)return;
-  const p=resolveSwitchPosition(saved,bounds());place(p.x,p.y);
+  recall();
+  const p=!saved&&start(trigger.getBoundingClientRect())||resolveSwitchPosition(saved,bounds());place(p.x,p.y);
  };
  const down=e=>{
   if(e.isPrimary===false||e.button!==0||drag)return;
@@ -59,7 +64,7 @@ export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=
   const current=drag;drag=null;delete root.dataset.dragging;
   if(current.moved&&!cancel&&current.last){
    saved=normalizeSwitchPosition(current.last.x,current.last.y,bounds());
-   try{host.localStorage.setItem(STORAGE_KEY,JSON.stringify(saved));}catch{}
+   try{host.localStorage.setItem(key,JSON.stringify(saved));}catch{}
   }
   try{if(trigger.hasPointerCapture?.(e.pointerId))trigger.releasePointerCapture(e.pointerId);}catch{}
   refresh();
@@ -75,7 +80,7 @@ export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=
  host.addEventListener('resize',refresh);
  host.visualViewport?.addEventListener('resize',refresh);
  host.visualViewport?.addEventListener('scroll',refresh);
- refresh();
+ if(!lazy)refresh();
  return {refresh,dispose(){
   if(drag)cancel({pointerId:drag.id});
   trigger.removeEventListener('pointerdown',down);trigger.removeEventListener('pointermove',move);

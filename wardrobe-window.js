@@ -14,6 +14,7 @@ import { CODE_PROMPT_DEFAULTS, resolveCodePrompt } from './code-prompts.js';
 import { isTokenLimit } from './text-api.js';
 import { FACES, randomOutfit } from './wardrobe-collections.js';
 import { createShow } from './wardrobe-show.js';
+import { savePicture } from './picture-save.js';
 
 const ICONS = {
     hanger: '<path d="M10 5.2a2.2 2.2 0 1 1 3.3 1.9c-.9.5-1.3 1-1.3 1.9v.8"/><path d="M12 9.8 2.6 17c-.8.7-.4 2 .7 2h17.4c1.1 0 1.5-1.3.7-2z"/>',
@@ -31,6 +32,7 @@ const ICONS = {
     bag: '<path d="M4 8.5h16l-1 10.6a1 1 0 0 1-1 .9H6a1 1 0 0 1-1-.9z"/><path d="M8.5 8.5V7a3.5 3.5 0 0 1 7 0v1.5"/><path d="M12 11.5v5m-2.2-2.2 2.2 2.2 2.2-2.2"/>',
     dice: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.6 8.6h.01M15.4 8.6h.01M12 12h.01M8.6 15.4h.01M15.4 15.4h.01" stroke-width="2.6"/>',
     back: '<path d="M19 12H5.5M11 6l-6 6 6 6"/>',
+    zoom: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5M10.500 8v5M8 10.500h5"/>',
     dummy: '<ellipse cx="12" cy="4.6" rx="2.1" ry="2.6"/><path d="M12 7.2v1.4c-3 0-4.6.9-4.6 2.4 0 1.800 1.500 2.500 1.500 4.200h6.200c0-1.700 1.500-2.400 1.500-4.200 0-1.500-1.600-2.400-4.600-2.400"/><path d="M12 15.200V21M8.500 21h7"/>',
     brush: '<path d="M14.5 4.5 19.5 9.5 11 18H6v-5z"/><path d="M4 21h16"/>',
 };
@@ -55,6 +57,21 @@ export function control(parent, label, action, { className = '', glyph = '', tit
     if (title || iconOnly) node.title = title || label;
     if (key) node.dataset.key = key;
     node.addEventListener('click', action);
+    return node;
+}
+/** The big view of pictures: the arrows go through `list`, [{ src, label }], it opens at `src`. */
+export function pictureSet(list, src) {
+    const items = list.filter((item, n) => item.src && list.findIndex(other => other.src === item.src) === n);
+    return { items, start: Math.max(0, items.findIndex(item => item.src === src)), actions: [{ title: 'Скачать', run: item => savePicture(item.src, 'sp-imagen') }] };
+}
+/** Lies over a picture and opens it on the whole screen. `corner`: only the magnifier is pressed, because a tap on the picture itself already means something else. */
+export function zoomButton(parent, label, open, { corner = false, key = '' } = {}) {
+    const node = el('button', 'spw-zoom' + (corner ? ' is-corner' : ''), '', parent);
+    node.type = 'button'; node.title = 'Открыть на весь экран';
+    node.setAttribute('aria-label', 'Открыть на весь экран: ' + label);
+    if (key) node.dataset.key = key;
+    el('span', '', '', node).append(icon('zoom'));
+    node.addEventListener('click', event => { event.stopPropagation(); open(node); });
     return node;
 }
 /** The first click asks, the second one acts. Used where something is spent or lost. */
@@ -109,7 +126,7 @@ export async function shrinkPhoto(blob, limit = 1024) {
     return canvas.toDataURL('image/jpeg', 0.88);
 }
 
-export function createWardrobe({ shell, theme, getState, saveState, getContext, readLibrary, presentPeople, faceOf = () => '', openLibrary, drawImage, storeImage, dropImage, approveOrigin, listProfiles, referenceTarget, openConnection, onWornChange, openMover, toast }) {
+export function createWardrobe({ shell, theme, getState, saveState, getContext, readLibrary, presentPeople, faceOf = () => '', openLibrary, drawImage, storeImage, dropImage, approveOrigin, listProfiles, referenceTarget, openConnection, onWornChange, openMover, toast, viewImage = () => {} }) {
     // Requests outlive the window: a photo keeps being described after the window is closed.
     const jobs = new Map();
     let view = null;
@@ -617,6 +634,19 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         image.addEventListener('error', () => { image.replaceWith(el('span', 'spw-lost', 'Файл фото не найден')); }, { once: true });
         return image;
     }
+    /** Everything that shows this outfit: its photo and the drawings of it. */
+    function picturesOf(outfit) {
+        const whose = key => key === ON_MANNEQUIN ? 'на манекене' : 'примерка' + (view?.roster?.find(item => item.key === key) ? ': ' + view.roster.find(item => item.key === key).name : '');
+        return [{ src: outfit.photo, label: outfit.name + ' · фото' }, ...Object.entries(outfit.tryOns).map(([key, src]) => ({ src, label: outfit.name + ' · ' + whose(key) }))];
+    }
+    /** `list` is asked for at the press: by then a new picture may have been drawn. */
+    function zoomable(parent, label, list, src, options) {
+        return zoomButton(parent, label, node => enlarge(node, list(), src), options);
+    }
+    function enlarge(node, list, src) {
+        const set = pictureSet(list, src);
+        if (set.items.length) viewImage(node, set.items[set.start].src, set.items[set.start].label, set);
+    }
     function tag(parent, outfit) {
         const note = el('span', 'spw-tag', '', parent);
         if (!outfit.pieces.length) el('i', '', 'Вещей пока нет', note);
@@ -649,7 +679,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         return field;
     }
     const show = createShow({
-        el, control, icon, askTwice, plural, picture, tag, busyNote, workLine, shell, theme, closet, find, say, save, saveState, refresh, job, jobs, pickFiles, addPhotos, wearRandom, wordsOf, searchField,
+        el, control, icon, askTwice, plural, picture, picturesOf, zoomable, enlarge, tag, busyNote, workLine, shell, theme, closet, find, say, save, saveState, refresh, job, jobs, pickFiles, addPhotos, wearRandom, wordsOf, searchField,
         readLibrary, drawImage, storeImage, dropImage, shrinkPhoto, keepDrawn, inEnglish: outfitInEnglish, addWords,
         prompt: key => resolveCodePrompt(getState().codePrompts, key), textApi: () => getState().textApi, context: getContext,
         person: () => view?.roster?.find(item => item.key === showing) || view?.roster?.[0],
@@ -667,7 +697,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         noting = ''; tab = 'outfits'; show.reset(); // the guide and the chat buttons expect the hangers
         repairOutfits(closet()); nameMoved();
         let library = {};
-        const { dialog, closed } = shell('Гардероб', 'spi-wardrobe', { back: true });
+        const { dialog, closed } = shell('Гардероб', 'spi-wardrobe', { back: true, styles: true });
         theme(dialog);
         if (above) dialog.parentElement?.classList.add('spi-over-library');
         const people = el('div', 'spw-people', '', dialog);
@@ -746,7 +776,9 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         function drawWorn(who) {
             const now = wearing(who);
             if (now?.change) { drawStory(who, now); return; }
-            const glass = el('div', 'spw-glass' + (now ? '' : ' is-empty'), '', mirror);
+            // The switch lies on a big picture, on a phone it stands under the small one.
+            const frame = now ? el('div', 'spw-pane', '', mirror) : mirror;
+            const glass = el('div', 'spw-glass' + (now ? '' : ' is-empty'), '', frame);
             if (!now) {
                 glass.append(icon('hanger'));
                 el('strong', '', who.name + ': не из гардероба', glass);
@@ -756,9 +788,9 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             const { outfit, off, auto } = now, worn = outfit.tryOns[who.key];
             const src = worn && !mirrorPhoto ? worn : outfit.photo || worn || outfit.tryOns[ON_MANNEQUIN];
             glass.classList.toggle('is-tall', Boolean(src) && src !== outfit.photo); // a try-on shows the whole figure
-            if (src) picture(glass, src, outfit.name); else tag(glass, outfit);
+            if (src) { picture(glass, src, outfit.name); zoomable(glass, outfit.name, () => picturesOf(outfit), src, { key: 'zoom-worn' }); } else tag(glass, outfit);
             if (worn && outfit.photo) {
-                const swap = el('div', 'spw-swap', '', glass);
+                const swap = el('div', 'spw-swap', '', frame);
                 swap.setAttribute('role', 'group'); swap.setAttribute('aria-label', 'Что в зеркале');
                 for (const [photo, label] of [[false, 'Примерка'], [true, 'Фото']]) {
                     const part = control(swap, label, () => { mirrorPhoto = photo; render(); }, { key: 'swap-' + photo });
@@ -982,6 +1014,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                 if (src) picture(cloth, src); else tag(cloth, outfit);
                 if (on) el('span', 'spw-worn', 'Надето', cloth);
                 hang.addEventListener('click', () => who && toggleOutfit(who, outfit));
+                if (src) zoomable(card, outfit.name, () => picturesOf(outfit), src, { corner: true, key: 'zoom-' + outfit.id });
                 busyNote(card, outfit.id);
                 const label = el('div', 'spw-label', '', card);
                 const text = el('span', 'spw-title', '', label);
@@ -1076,7 +1109,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
 
     function openEditor(id) {
         if (!find(id) || !view || view.editor) return;
-        const { dialog, close, closed } = shell('Образ', 'spi-wardrobe spi-wardrobe-editor', { back: true });
+        const { dialog, close, closed } = shell('Образ', 'spi-wardrobe spi-wardrobe-editor', { back: true, styles: true });
         theme(dialog);
         const body = el('div', 'spw-edit', '', dialog);
         const work = el('div', 'spw-work', '', dialog), status = el('p', 'spw-status', '', dialog); status.setAttribute('role', 'status');
@@ -1123,7 +1156,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
 
             const left = el('div', 'spw-edit-photo', '', body);
             const glass = el('div', 'spw-glass' + (outfit.photo ? '' : ' is-empty'), '', left);
-            if (outfit.photo) picture(glass, outfit.photo, outfit.name);
+            if (outfit.photo) { picture(glass, outfit.photo, outfit.name); zoomable(glass, outfit.name, () => picturesOf(outfit), outfit.photo, { key: 'zoom-edit' }); }
             else { glass.append(icon('camera')); el('span', '', 'Без фото тоже работает: добавь вещи словами.', glass); }
             busyNote(glass, id);
             const photoActions = el('div', 'spw-actions', '', left);
@@ -1472,9 +1505,10 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                 const grid = el('div', 'spw-move-grid', '', inside);
                 for (const item of rail.items) {
                     const done = here.has(item.from), name = item.name || 'Без названия';
-                    const card = el('button', 'spw-move-card', '', grid);
+                    const cell = el('div', 'spw-move-cell', '', grid), card = el('button', 'spw-move-card', '', cell);
                     card.type = 'button'; card.disabled = done; card.title = name;
                     const photo = el('span', 'spw-photo', '', card);
+                    if (item.image) zoomable(cell, name, () => rail.items.map(other => ({ src: other.image, label: other.name || 'Без названия' })), item.image, { corner: true });
                     if (item.image) picture(photo, item.image); else el('i', '', item.text.slice(0, 90), el('span', 'spw-tag', '', photo));
                     el('span', 'spw-mark', '', card).append(icon('check'));
                     el('strong', '', name, card);

@@ -211,6 +211,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
                 el('p', '', (outfit.partial ? 'Это отдельные вещи: они встанут на место похожих, остальное описание одежды останется.' : 'Нынешнее описание одежды заменится целиком.') + ' Меняется только эта картинка.'
                     + (outfit.translate ? ' Сначала один запрос к текстовой модели: перевести вещи на английский.' : ''), sure);
                 const row = el('div', 'row', '', sure), go = button('Заменить', row, () => void replace(outfit, go), 'main');
+                if (outfit.picture && tools.viewImage) { const look = button('Показать крупно', row, () => tools.viewImage(look, outfit.picture, outfit.name)); }
                 button('Отмена', row, () => { const { card } = cards.find(item => item.outfit === outfit); pick(null); card.focus({ preventScroll: true }); });
                 sure.scrollIntoView?.({ block: 'nearest' });
             };

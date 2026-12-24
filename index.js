@@ -377,6 +377,24 @@ function shell(title, className = '', options = {}) {
     applyNessTheme(dialog, loadNessTheme() || activeNessThemeForEditor());
     let closed = false;
     let collapsed = false;
+    // The windows that draw have the presets at hand: at first in the lower corner of the window, then where the player drags it.
+    const styles = options.styles ? mountStyleSwitch(overlay, { place: 'wardrobe', lazy: true, start: size => {
+        const box = dialog.getBoundingClientRect();
+        // On a phone the messages of the window take the whole lower line.
+        return { x: box.right - size.width - 14, y: box.bottom - size.height - (box.width <= 620 ? 64 : 14) };
+    } }) : null;
+    if (styles) {
+        applyNessTheme(styles.root, loadNessTheme() || activeNessThemeForEditor());
+        // Called when the window is laid out, and after a turn of the phone or its keyboard.
+        const seen = new ResizeObserver(() => {
+            styles.settle();
+            // While something is typed, the keyboard leaves too little room for a button over the field.
+            styles.root.toggleAttribute('data-typing', dialog.clientHeight < screen.height * .62 && Boolean(document.activeElement?.matches('textarea,input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file])')));
+        });
+        seen.observe(dialog);
+        styles.forget = () => seen.disconnect();
+    }
+    layerStyleSwitches();
     const setCollapsed = value => {
         if (closed || value === collapsed) return;
         collapsed = value;
@@ -390,6 +408,7 @@ function shell(title, className = '', options = {}) {
         else expandedDialogs.add(overlay);
         syncModalBackground();
         minimizeButton.focus();
+        styles?.close(); layerStyleSwitches();
         windowsChanged();
     };
     minimizeButton.addEventListener('click', () => setCollapsed(!collapsed));
@@ -403,7 +422,11 @@ function shell(title, className = '', options = {}) {
         expandedDialogs.delete(overlay);
         syncModalBackground();
         stopViewport();
+        styles?.forget(); styles?.dispose();
         overlay.remove();
+        layerStyleSwitches();
+        // The button may have been dragged in the window that has just closed.
+        if (styles) requestAnimationFrame(() => { for (const item of styleSwitches) if (item !== quickStyle) item.settle(); });
         if (reason !== 'chat') previous?.focus?.();
         options.onClose?.(reason);
         resolveClosed();
@@ -423,9 +446,10 @@ function shell(title, className = '', options = {}) {
         if (overlay.inert || (collapsed ? !dialog.contains(event.target) : [...document.querySelectorAll('.spi-overlay:not(.spi-collapsed,.spi-parked)')].at(-1) !== overlay)) return;
         // This Escape has already closed something above the window, such as the big picture.
         if (event.key === 'Escape' && event.defaultPrevented) return;
+        if (event.key === 'Escape' && styles?.close()) { event.preventDefault(); event.stopImmediatePropagation(); styles.root.firstElementChild.focus(); return; }
         if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); leave(); return; }
         if (event.key !== 'Tab' || collapsed) return;
-        const nodes = [...dialog.querySelectorAll('button,textarea,input,select')].filter(node => !node.disabled && node.getClientRects().length);
+        const nodes = [...overlay.querySelectorAll('button,textarea,input,select')].filter(node => !node.disabled && node.getClientRects().length);
         if (!nodes.length) return;
         const first = nodes[0], last = nodes.at(-1);
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
@@ -1690,7 +1714,7 @@ function openStyleLibrary({ back = false, host = null } = {}) {
     const variety=input(0,'number');variety.min='0';variety.step='any';const varietyField=formField(samplingGrid,'Variety+ / Skip CFG sigma',variety,'V4.5: 0 — выключено.');
     const mediumNote=document.createElement('p');mediumNote.className='spi-status';mediumNote.textContent='Medium: 14 Steps, Euler Ancestral, фиксированный негатив NovelAI. Твой негатив сохранён, но не отправляется.';
     editor.append(mediumNote);
-    const quick=input('', 'checkbox');quick.checked=rootSettings.quickStyleSwitch;formField(editor,'Плавающий переключатель пресетов',quick);quick.parentElement.classList.add('spi-quick-style-setting');
+    const quick=input('', 'checkbox');quick.checked=rootSettings.quickStyleSwitch;formField(editor,'Плавающий переключатель пресетов: в чате и в гардеробе',quick);quick.parentElement.classList.add('spi-quick-style-setting');
     quick.onchange=()=>{rootSettings.quickStyleSwitch=quick.checked;saveSettings();};
     editor.prepend(editorTitle);
     editor.append(editorStatus);
@@ -2065,6 +2089,8 @@ async function dropClosetImage(source){
     if(!response.ok&&response.status!==404)throw Error('HTTP '+response.status);
 }
 const toasts=createToasts({theme:node=>applyNessTheme(node,loadNessTheme()||activeNessThemeForEditor())});
+// Any picture on the whole screen, with zoom: the same view as under the posts.
+const bigPicture=(...view)=>mediaSlots?.viewImage?.(...view);
 const wardrobe=createWardrobe({
     shell,theme:dialog=>applyNessTheme(dialog,loadNessTheme()||activeNessThemeForEditor()),
     getState:settings,saveState:saveSettings,getContext:context,presentPeople,faceOf:tavernFace,openLibrary,
@@ -2085,7 +2111,7 @@ const wardrobe=createWardrobe({
     listProfiles:()=>listSillyTavernProfiles(context()),
     onWornChange:refreshCloset,
     openMover:options=>mover.open(options),
-    toast:message=>toasts.show(message),
+    toast:message=>toasts.show(message),viewImage:bigPicture,
 });
 // "Переезд в SP": what other picture extensions of this SillyTavern have saved.
 const importStyle=style=>{
@@ -2094,6 +2120,7 @@ const importStyle=style=>{
     return !negative||settings().imageProvider!=='universal'?style:{...rest,value:(style.value.replace(/[.\s]+$/,'')+'. Avoid: '+negative)};
 };
 const mover=createMover({
+    viewImage:bigPicture,
     shell,theme:dialog=>applyNessTheme(dialog,loadNessTheme()||activeNessThemeForEditor()),
     getState:settings,saveState:saveSettings,getContext:context,wardrobe:wardrobe.moving,
     library:{
@@ -2751,38 +2778,72 @@ async function run(command, kind, request = null) {
     return call();
 }
 
-let quickStyleRoot=null,quickStyleDrag=null;
+/** The floating button with the presets: one in the chat and one in every wardrobe window that draws. */
+const styleSwitches=new Set();
+let quickStyle=null;
 function refreshQuickStyleSwitch(){
     if(!initialized||!document.body)return;
-    const state=context().extensionSettings[EXTENSION_KEY];
-    if(!state?.quickStyleSwitch){quickStyleDrag?.dispose();quickStyleDrag=null;quickStyleRoot?.remove();quickStyleRoot=null;return;}
-    if(!quickStyleRoot?.isConnected){
-        quickStyleDrag?.dispose();
-        const root=document.createElement('div');root.className='spi-quick-style';root.id='spi-quick-style';
-        const trigger=button('✦',root,()=>{list.hidden=!list.hidden;trigger.setAttribute('aria-expanded',String(!list.hidden));if(!list.hidden)drawQuickStyleList();});
-        trigger.classList.add('spi-quick-style-trigger');trigger.title='Нажми для выбора пресета, перетащи для перемещения';trigger.setAttribute('aria-label','Быстро сменить пресет');trigger.setAttribute('aria-expanded','false');
-        const list=document.createElement('div');list.className='spi-quick-style-list';list.hidden=true;root.append(list);
-        root.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();list.hidden=true;trigger.setAttribute('aria-expanded','false');trigger.focus();}});
-        root.addEventListener('focusout',e=>{if(e.relatedTarget&&!root.contains(e.relatedTarget)){list.hidden=true;trigger.setAttribute('aria-expanded','false');}});
-        quickStyleRoot=root;document.body.append(root);
-        quickStyleDrag=mountMovablePresetSwitch(root,trigger,list,{onClose:()=>{list.hidden=true;trigger.setAttribute('aria-expanded','false');}});
+    const on=context().extensionSettings[EXTENSION_KEY]?.quickStyleSwitch;
+    if(!on||!quickStyle?.root.isConnected){quickStyle?.dispose();quickStyle=null;}
+    if(on&&!quickStyle){
+        quickStyle=mountStyleSwitch(document.body);quickStyle.root.id='spi-quick-style';
         if(expandedDialogs.size)syncModalBackground();
     }
-    const selected=activeGenerationStyle(state);
-    quickStyleRoot.querySelector('.spi-quick-style-trigger').textContent='✦ '+(selected?.name||'Без пресета');
-    quickStyleDrag?.refresh();
-    if(!quickStyleRoot.querySelector('.spi-quick-style-list').hidden)drawQuickStyleList();
+    for(const item of styleSwitches)item.refresh();
 }
-function drawQuickStyleList(){
-    const root=quickStyleRoot;if(!root)return;
-    const list=root.querySelector('.spi-quick-style-list'),state=context().extensionSettings[EXTENSION_KEY];
-    const trigger=root.querySelector('.spi-quick-style-trigger');
+/** Under another window the button of the lower one is hidden. */
+function layerStyleSwitches(){
+    if(!styleSwitches.size)return;
+    const top=[...document.querySelectorAll('.spi-overlay:not(.spi-collapsed,.spi-parked)')].at(-1);
+    for(const item of styleSwitches)if(item!==quickStyle)item.root.toggleAttribute('data-under',Boolean(top)&&item.root.parentElement!==top);
+}
+function mountStyleSwitch(parent,options={}){
+    const root=document.createElement('div');root.className='spi-quick-style';
+    const show=open=>{list.hidden=!open;trigger.setAttribute('aria-expanded',String(open));if(open){drawn=quickStyleRows();drawQuickStyleList(list,()=>{show(false);trigger.focus();});}};
+    let drawn='',said='';
+    // A long list opens at the preset that is on.
+    const reveal=()=>{const row=list.querySelector('[aria-pressed=true]');if(row)list.scrollTop=row.offsetTop-(list.clientHeight-row.offsetHeight)/2;};
+    const trigger=button('',root,()=>{show(list.hidden);if(!list.hidden)reveal();}),caption=document.createElement('span');trigger.append(caption);
+    trigger.classList.add('spi-quick-style-trigger');trigger.title='Нажми для выбора пресета, перетащи для перемещения';
+    const list=document.createElement('div');list.className='spi-quick-style-list';show(false);root.append(list);
+    const outside=event=>{if(!list.hidden&&!root.contains(event.target))show(false);};
+    root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!list.hidden){e.preventDefault();e.stopPropagation();show(false);trigger.focus();}});
+    root.addEventListener('focusout',e=>{if(e.relatedTarget&&!root.contains(e.relatedTarget))show(false);});
+    // A finger outside the list closes it: on phones the focus does not move.
+    document.addEventListener('pointerdown',outside,true);
+    parent.append(root);
+    // Settings are saved all the time, also by the work in the background: only a real change touches the page.
+    const paint=()=>{
+        const state=context().extensionSettings[EXTENSION_KEY],name=activeGenerationStyle(state)?.name||'Без пресета',now=state.quickStyleSwitch+name;
+        if(now===said)return false;
+        said=now;root.hidden=!state.quickStyleSwitch;
+        caption.textContent='✦ '+name;trigger.setAttribute('aria-label','Быстро сменить пресет. Сейчас: '+name);
+        return true;
+    };
+    // The name first: the place depends on the width of the button.
+    paint();
+    const drag=mountMovablePresetSwitch(root,trigger,list,{...options,onClose:()=>show(false)});
+    const item={
+        root,settle:()=>drag.refresh(),close:()=>{const open=!list.hidden;show(false);return open;},
+        refresh(){
+            if(paint())drag.refresh();
+            // A list redrawn under the finger would lose the press.
+            if(!list.hidden&&drawn!==quickStyleRows())show(true);
+        },
+        dispose(){styleSwitches.delete(item);document.removeEventListener('pointerdown',outside,true);drag.dispose();root.remove();},
+    };
+    styleSwitches.add(item);
+    return item;
+}
+const quickStyleRows=()=>{const state=context().extensionSettings[EXTENSION_KEY];return JSON.stringify([state.imageProvider,state.novelai.activeStyleId,state.novelai.styles.map(({id,name,preset})=>[id,name,preset?.provider,preset?.settings?.model,preset?.settings?.mode])]);};
+function drawQuickStyleList(list,done){
+    const state=context().extensionSettings[EXTENSION_KEY],top=list.scrollTop;
     list.replaceChildren();
     for(const style of [{id:'',name:'Без пресета',preset:presetFromSettings(state)},...state.novelai.styles]){
         const row=button('',list,()=>{
             const current=settings();
             if(style.id&&!current.novelai.styles.some(item=>item.id===style.id))return;
-            current.novelai.activeStyleId=style.id;list.hidden=true;trigger.setAttribute('aria-expanded','false');saveSettings();trigger.focus();
+            current.novelai.activeStyleId=style.id;done();saveSettings();
         });
         row.className='menu_button spi-quick-style-option';row.setAttribute('aria-pressed',String(style.id===state.novelai.activeStyleId));
         const title=document.createElement('strong');title.textContent=style.name;
@@ -2791,6 +2852,7 @@ function drawQuickStyleList(){
         detail.textContent=state.imageProvider==='universal'?'Универсальный API':state.imageProvider==='naistera'?'NAISTERA · '+(p?.provider==='naistera'?(NAISTERA_MODELS[model]||model):'общие настройки'):(p?.provider==='novelai'?(NOVELAI_MODELS[model]||'NovelAI')+' · '+(p?.settings?.mode==='furry'?'Furry':'Anime'):'NovelAI · общие настройки');
         row.append(title,detail);
     }
+    list.scrollTop=top;
 }
 function settingsPanel() {
     if (document.getElementById('spi-extension-settings')) return;
@@ -2893,6 +2955,7 @@ const extensionApi = {
     closetLooks: (records,{until}={}) => closetLooks({dressed:inEnglish(dressedNow({everyone:true,until})),records}),
     translateCloset,
     promptWardrobe,
+    viewImage: bigPicture,
     // "Without tags" in the photo wardrobe: clothes are read neither from the posts nor from the card.
     ignoresClothesTags: () => settings().closet.options.priority==='only',
     dressFromCloset: (records,{canonical,library,scene,everyone,until}={}) => applyClosetToWardrobe(records,inEnglish(dressedNow({library,scene,everyone,until})),{priority:settings().closet.options.priority,canonical,keepRecords:followedBy(settings().closet.options)==='chat'}),
@@ -2920,5 +2983,5 @@ if(event_types.PERSONA_CHANGED)eventSource.on(event_types.PERSONA_CHANGED,()=>fo
 if(event_types.MESSAGE_DELETED)eventSource.on(event_types.MESSAGE_DELETED,()=>followClothes({deleted:true}));
 for(const name of ['GENERATION_ENDED','GENERATION_STOPPED'])if(event_types[name])eventSource.on(event_types[name],repaintAfterReply);
 for(const name of ['CHAT_CHANGED','MESSAGE_RECEIVED','CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','MESSAGE_EDITED','MESSAGE_UPDATED','MESSAGE_SWIPED','MESSAGE_SWIPE_DELETED','MORE_MESSAGES_LOADED'])if(event_types[name])eventSource.on(event_types[name],()=>followClothes());
-if (event_types.CHAT_CHANGED) eventSource.on(event_types.CHAT_CHANGED, ()=>{stopQuickGuide();const list=quickStyleRoot?.querySelector('.spi-quick-style-list');if(list)list.hidden=true;quickStyleRoot?.querySelector('.spi-quick-style-trigger')?.setAttribute('aria-expanded','false');refreshQuickStyleSwitch();});
+if (event_types.CHAT_CHANGED) eventSource.on(event_types.CHAT_CHANGED, ()=>{stopQuickGuide();quickStyle?.close();refreshQuickStyleSwitch();});
 if (document.readyState !== 'loading') void initialize();

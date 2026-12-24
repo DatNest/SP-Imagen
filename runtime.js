@@ -2999,6 +2999,7 @@ const promptTools={
  },
  /** Outfits of the photo wardrobe for the clothes of one character. */
  get wardrobe(){return getExtension?.()?.promptWardrobe||null;},
+ viewImage:(...view)=>getMediaSlots?.()?.viewImage?.(...view),
  async rewriteScene(kind,prompt,{mood='',wish='',map={}},signal){
   const techniques=promptTools.catalog(kind)[mood]||'';
   return applyScene(prompt,await requestNessText(kind,sceneRequest(prompt,{mood,techniques,wish,map}),signal),map);

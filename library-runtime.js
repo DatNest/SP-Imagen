@@ -1377,11 +1377,7 @@ async function openLibraryEditor(){
    describe:()=>void describePhoto(''),
    stop:()=>{photoState()?.controller?.abort();},
    open:()=>openSeen(),
-   zoom:()=>{
-    const dialog=createNessChildDialog(document,panel,{title:'Фото · '+entry.name});
-    const image=el('img',undefined,dialog.body,'ness-photo-large');image.alt='Фото: '+entry.name;image.src='/'+libraryPhoto(entry);
-    button('Закрыть',dialog.actions,dialog.finish);
-   }
+   zoom:()=>getExtension?.()?.viewImage?.(document.activeElement,'/'+libraryPhoto(entry),'Фото: '+entry.name)
   }});
   async function describePhoto(hint){
    const path=libraryPhoto(findDraftRecord(id)&&resolveLibraryEntry(findDraftRecord(id),versionId));

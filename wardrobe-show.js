@@ -50,7 +50,7 @@ export function mannequinFigure(raw) {
 }
 
 export function createShow(kit) {
-    const { el, control, icon, askTwice, plural, picture, tag, busyNote, workLine, shell, theme, closet, find, say, jobs } = kit;
+    const { el, control, icon, askTwice, plural, picture, picturesOf, zoomable, enlarge, tag, busyNote, workLine, shell, theme, closet, find, say, jobs } = kit;
     const places = new Map(); // file → { focus, ratio }: where the person is on it
     // Where the user is on the "Коллекции" tab.
     let bag = '', inside = '', picking = false, colour = '', needle = '', scrolled = 0;
@@ -235,6 +235,10 @@ export function createShow(kit) {
         const cover = picture(art, item.cover);
         aim(cover, item.cover, { art }); cover.addEventListener('error', own, { once: true });
     }
+    /** The cover first, then the outfits: one collection to leaf through on the whole screen. */
+    function albumOf(item, who) {
+        return [{ src: item.cover, label: item.name + ' · обложка' }, ...outfitsOf(item, who).map(outfit => ({ src: outfitPicture(outfit, who), label: outfit.name }))].filter(one => one.src);
+    }
     /** A small card with drawn figures, to choose a look in the settings. */
     function sampleFace(parent, look) {
         const figure = ([wall, hair, dress, skin]) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="120"><rect width="80" height="120" fill="${wall}"/><path d="M24 40a16 18 0 0 1 32 0v34H24z" fill="${hair}"/><path d="M36 50h8v12h-8z" fill="${skin}"/><ellipse cx="40" cy="41" rx="10" ry="12" fill="${skin}"/><path d="M30 38q10-9 20 0v-7H30z" fill="${hair}"/><path d="M27 60h26l-5 24 14 36H18l14-36z" fill="${dress}"/></svg>`);
@@ -290,6 +294,8 @@ export function createShow(kit) {
             headline(more, item.name, count(outfits.length) + (item.owner ? '' : ' · общая')).append(icon('back'));
             // The picture itself opens the collection; the two other actions keep to the corners.
             dice(more, who, () => outfits, { iconOnly: true, label: 'Надеть случайный образ из «' + item.name + '»', title: 'Надеть случайный', key: 'bag-dice-' + item.id });
+            const album = albumOf(item, who);
+            if (album.length) control(more, 'Открыть на весь экран: ' + item.name, event => enlarge(event.currentTarget, album, album[0].src), { glyph: 'zoom', iconOnly: true, className: 'is-zoom', title: 'Смотреть на весь экран', key: 'bag-zoom-' + item.id });
             control(more, 'Изменить коллекцию «' + item.name + '»', () => openCollection(item.id, who), { glyph: 'pencil', iconOnly: true, title: 'Название и обложка', key: 'bag-edit-' + item.id });
             busyNote(cloth, item.id);
             face.addEventListener('click', () => bag === item.id ? enter(item.id) : pull(item.id));
@@ -388,10 +394,10 @@ export function createShow(kit) {
             const words = needle.trim().toLocaleLowerCase();
             grid.replaceChildren();
             for (const outfit of all.filter(outfit => !words || kit.wordsOf(outfit).includes(words))) {
-                const card = el('button', 'spw-move-card', '', grid), src = outfitPicture(outfit, who);
+                const cell = el('div', 'spw-move-cell', '', grid), card = el('button', 'spw-move-card', '', cell), src = outfitPicture(outfit, who);
                 card.type = 'button'; card.dataset.key = 'pick-' + outfit.id; card.setAttribute('aria-pressed', String(item.outfits.includes(outfit.id)));
                 const photo = el('span', 'spw-photo', '', card);
-                if (src) picture(photo, src); else tag(photo, outfit);
+                if (src) { picture(photo, src); zoomable(cell, outfit.name, () => picturesOf(outfit), src, { corner: true, key: 'pick-zoom-' + outfit.id }); } else tag(photo, outfit);
                 el('span', 'spw-mark', '', card).append(icon('check'));
                 el('strong', '', outfit.name, card);
                 card.addEventListener('click', () => {
@@ -438,7 +444,7 @@ export function createShow(kit) {
         if (key) dialog.querySelector('[data-key="' + CSS.escape(key) + '"]')?.focus({ preventScroll: true });
     }
     function childWindow(title, className, backKey) {
-        const { dialog, close, closed } = shell(title, 'spi-wardrobe ' + className, { back: true });
+        const { dialog, close, closed } = shell(title, 'spi-wardrobe ' + className, { back: true, styles: true });
         theme(dialog);
         const body = el('div', 'spw-edit', '', dialog), work = el('div', 'spw-work', '', dialog), status = el('p', 'spw-status', '', dialog); status.setAttribute('role', 'status');
         const view = kit.view(), child = { work, render: () => {}, say: (text, error) => { status.textContent = text; status.classList.toggle('is-error', Boolean(error)); } };
@@ -535,6 +541,8 @@ export function createShow(kit) {
             const stage = el('div', 'spw-bag is-open is-still', '', left), cloth = el('div', 'spw-bag-cloth', '', stage), face = el('div', 'spw-bag-face', '', cloth);
             paintFace(face, item, who);
             headline(el('div', 'spw-bag-more', '', cloth), name.value.trim() || NEW_COLLECTION, count(outfitsOf(item, who).length));
+            const album = albumOf({ ...item, name: name.value.trim() || NEW_COLLECTION }, who);
+            if (album.length) zoomable(cloth, album[0].label, () => album, album[0].src, { key: 'col-zoom' });
             busyNote(cloth, id);
             const acts = el('div', 'spw-actions', '', left);
             control(acts, item.cover ? 'Другая картинка' : 'Своя картинка', () => kit.pickFiles({}, ([file]) => child.file(file)), { glyph: 'camera', key: 'col-file', title: 'Можно перетащить сюда или вставить Ctrl+V' }).disabled = busy;
@@ -625,8 +633,15 @@ export function createShow(kit) {
             if (ready !== had) { had = ready; figure = !ready; }
             body.replaceChildren();
             const left = el('div', 'spw-edit-photo', '', body), stage = el('div', 'spw-stage' + (ready && !figure ? ' is-drawn' : ''), '', left);
-            if (ready && !figure) picture(stage, ready, outfit.name + ' на манекене'); else stage.append(mannequinFigure(mannequinFor(look(), outfit)));
+            if (ready && !figure) { picture(stage, ready, outfit.name + ' на манекене'); zoomable(stage, outfit.name + ' на манекене', () => picturesOf(outfit), ready, { key: 'dummy-zoom' }); } else stage.append(mannequinFigure(mannequinFor(look(), outfit)));
             busyNote(stage, id);
+            // Right under the figure: on a phone nobody scrolls past all the settings to draw once more.
+            const go = el('div', 'spw-draw-go is-near', '', left);
+            if (!outfit.pieces.length) el('p', 'spw-hint is-warn', 'Вещи не описаны, рисовать пока нечего. Открой образ карандашом и опиши их.', go);
+            else {
+                askTwice(control(go, ready ? 'Нарисовать заново' : 'Нарисовать на манекене', () => {}, { glyph: 'brush', className: 'is-main', key: 'dummy-draw' }), 'Нарисовать 1 картинку?', () => void drawMannequin(id, who)).disabled = busy;
+                el('p', 'spw-hint', 'Тратит одну генерацию. Выбранный манекен запомнится для следующих нарядов.', go);
+            }
             if (ready) {
                 const swap = el('div', 'spw-source-pick is-two', '', left); swap.setAttribute('role', 'group'); swap.setAttribute('aria-label', 'Что показать');
                 for (const [value, text] of [[false, 'Картинка'], [true, 'Манекен']]) control(swap, text, () => { figure = value; repaint(); }, { key: 'dummy-show-' + value }).setAttribute('aria-pressed', String(figure === value));
@@ -638,12 +653,6 @@ export function createShow(kit) {
             el('p', 'spw-hint', 'Наряд сам по себе, без героя. Удобно для общих образов и тех, что описаны словами.', intro);
             mannequinOptions(right, outfit, () => { figure = true; repaint(); });
             if (outfit.pieces.length) drawBackdrop(right, outfit, who, 'dummy');
-            const go = el('div', 'spw-draw-go', '', right);
-            if (!outfit.pieces.length) el('p', 'spw-hint is-warn', 'Вещи не описаны, рисовать пока нечего. Открой образ карандашом и опиши их.', go);
-            else {
-                askTwice(control(go, ready ? 'Нарисовать заново' : 'Нарисовать на манекене', () => {}, { glyph: 'brush', className: 'is-main', key: 'dummy-draw' }), 'Нарисовать 1 картинку?', () => void drawMannequin(id, who)).disabled = busy;
-                el('p', 'spw-hint', 'Тратит одну генерацию. Выбранный манекен запомнится для следующих нарядов.', go);
-            }
         }
         const repaint = () => { keepPlace(dialog, body, paint); workLine(child.work, id); };
         child.render = repaint; repaint();
