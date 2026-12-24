@@ -101,5 +101,5 @@ test('Found in the review: a stop at the last thing, a sheet without one photo, 
     // A new picture and one drawn again have squares of their own and do not end each other.
     assert.ok(slots.includes("again ? kind + ' again' : kind") && slots.includes('showWork(message, kind, null, null, again)'));
     // «The same scene» is the one on the screen.
-    assert.ok(show.includes('same ? get(id).idea :'));
+    assert.ok(show.includes('draw({ scene: item.idea })') && show.includes('const idea = scene ||'));
 });

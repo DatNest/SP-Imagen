@@ -2,6 +2,7 @@
 import {NOVELAI_MODELS,ASPECT_POLICIES,MEDIUM_MODEL,cfgValidationErrors} from './novelai.js';
 import {NAISTERA_MODELS} from './naistera.js';
 import {presetFromSettings} from './generation-presets.js';
+import {mountStylePictureBox} from './style-pictures.js';
 
 const NAMES={novelai:'NovelAI',naistera:'NAISTERA',universal:'Универсальный API'};
 const styleOf=(state,id)=>id?state.novelai.styles.find(style=>style.id===id)||null:null;
@@ -57,12 +58,15 @@ export function restoreQuickStyle(state,id,saved){
 /**
  * Draws the editor into `host`. `state()` gives the settings of the extension, `save()` keeps them,
  * `back()` returns to the list, `done()` closes the panel, `more(id)` opens the full editor, `resized()` asks to place the panel again.
+ * `picture`: what mountStylePictureBox needs to keep the picture of the style; without it there is no picture here.
  */
-export function drawQuickStyleEditor(host,id,{state,save,back,done,more,resized}){
+export function drawQuickStyleEditor(host,id,{state,save,back,done,more,resized,picture=null}){
  const make=(tag,className='',text='')=>{const node=document.createElement(tag);if(className)node.className=className;if(text)node.textContent=text;return node;};
  const press=(text,className,action)=>{const node=make('button','menu_button '+className,text);node.type='button';node.addEventListener('click',action);return node;};
- const start=snapshotQuickStyle(state(),id);
+ const start=snapshotQuickStyle(state(),id);let repainted=false;
  const head=make('div','spi-quick-edit-head'),body=make('div','spi-quick-edit-body'),foot=make('div','spi-quick-edit-foot');
+ // A press on an empty place keeps the keys here: Ctrl+V puts a picture.
+ body.tabIndex=-1;
  const status=make('p','spi-quick-edit-status');status.setAttribute('role','status');
  const say=(text,wrong=false)=>{if(status.textContent!==text)status.textContent=text;status.toggleAttribute('data-wrong',wrong);};
  const usual=()=>'Сохраняется само. '+(state().novelai.activeStyleId===id?(id?'Этот стиль сейчас включён.':'Сейчас рисует без пресета.'):(state().novelai.activeStyleId?'Сейчас включён другой стиль.':'Сейчас рисует без пресета.'));
@@ -71,7 +75,7 @@ export function drawQuickStyleEditor(host,id,{state,save,back,done,more,resized}
  const title=make('strong','',id?'Правка стиля':'Без пресета');
  const undo=press('↺','spi-quick-edit-undo',()=>{
   if(!restoreQuickStyle(state(),id,start))return;
-  save();fill();undo.hidden=true;say(id?'Стиль снова такой, каким был до правки.':'Настройки снова такие, какими были до правки.');goBack.focus({preventScroll:true});
+  save();fill();undo.hidden=true;say(id?(repainted?'Название, теги и настройки снова прежние. Картинка осталась новой.':'Стиль снова такой, каким был до правки.'):'Настройки снова такие, какими были до правки.');goBack.focus({preventScroll:true});
  });
  undo.title=id?'Вернуть стиль, каким он был до правки':'Вернуть настройки, какими они были до правки';undo.setAttribute('aria-label',undo.title);undo.hidden=true;
  head.append(goBack,title,undo,press('Готово','spi-quick-edit-done',()=>done()));
@@ -84,6 +88,8 @@ export function drawQuickStyleEditor(host,id,{state,save,back,done,more,resized}
  const choice=options=>{const node=make('select');for(const [value,label] of Object.entries(options)){const option=make('option','',label);option.value=value;node.append(option);}return node;};
  const line=mode=>{const node=make('input');node.type='text';node.autocomplete='off';if(mode)node.inputMode=mode;return node;};
 
+ const face=id&&picture?mountStylePictureBox(document,{zones:[head,body,foot],place:box=>body.append(box)},{...picture,brief:true,sized:()=>resized(),
+  styles:()=>state().novelai.styles,current:()=>styleOf(state(),id),change:(key,path)=>{const kept=picture.change(key,path);if(kept!==false)repainted=true;return kept;}}):null;
  const provider=readQuickStyle(state(),id).provider,drawn=provider!=='universal',note=make('p','spi-quick-edit-note');
  const name=id?field('Название',line()):null;
  const value=id?field('Стиль: теги, художники',area(5,'Например: 0.5::artist:name::, soft warm light')):null;
@@ -135,6 +141,6 @@ export function drawQuickStyleEditor(host,id,{state,save,back,done,more,resized}
   if(own.top<box.top+26||own.height>box.height-36)body.scrollTop+=own.top-box.top-26;
   else if(own.bottom>box.bottom-10)body.scrollTop+=own.bottom-box.bottom+10;
  }).observe(body);
- say(usual());fill();
- return {focus:()=>goBack.focus({preventScroll:true})};
+ say(usual());fill();face?.paint();
+ return {focus:()=>goBack.focus({preventScroll:true}),refresh:()=>face?.paint()};
 }

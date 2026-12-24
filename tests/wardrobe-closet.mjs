@@ -284,6 +284,6 @@ test('"Without tags" closes every road of the tags to the picture', () => {
     assert.doesNotMatch(read('index.js'), /options\.track===/);
     const view = read('wardrobe-window.js');
     assert.equal(view.split("options.track === 'marker'").length, 1);
-    // Saving the settings window keeps the choice made under the mirror.
-    assert.match(view, /priority: closet\(\)\.options\.priority, sendPhotos/);
+    // The choice stands in the settings window and is saved with the rest of it.
+    assert.match(view, /priority, trackFace: followFace\.checked, sendPhotos/);
 });

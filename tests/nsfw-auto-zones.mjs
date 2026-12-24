@@ -123,7 +123,7 @@ test('SFW keeps every NSFW detail out even when bare', () => {
 
 test('Generation and the library editor both use the automatic zones', () => {
   const runtime = readFileSync(new URL('../runtime.js', import.meta.url), 'utf8');
-  assert.match(runtime, /const e=withAutoRegionAssignments\(prepareBodyAppearance\(entry\)\);/);
+  assert.match(runtime, /const e=restyleEntry\(withAutoRegionAssignments\(prepareBodyAppearance\(entry\)\),/);
   const library = readFileSync(new URL('../library-runtime.js', import.meta.url), 'utf8');
   assert.match(library, /\.\.\.autoNsfwZones,\.\.\.readStoredRegionAssignments\(entry\)/);
   assert.match(library, /for\(const key of editor\.autoNsfwZones\|\|\[\]\)if\(!Object\.hasOwn\(entry,key\)\)entry\[key\]=String\(nsfw\[key\]\?\?''\);/);

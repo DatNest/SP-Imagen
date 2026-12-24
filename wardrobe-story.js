@@ -5,7 +5,7 @@
 // Pure rules only: no DOM, no network, no SillyTavern globals.
 import { characterNameKeys, normalizeCharacterName } from './character-identity.js';
 import { wardrobeCoverage } from './wardrobe-state.js';
-import { isPaint, paintKind } from './wardrobe-paint.js';
+import { PAINT_SLOTS, cosmeticOf, isPaint, paintKind, placeOf } from './wardrobe-paint.js';
 
 export const OUTER = /(?:jacket|coat|parka|blazer|cloak|пальто|куртк|пиджак|плащ|шуб|пухов)/iu;
 export const SHOES = /(?:shoe|boot|sneaker|sandal|slipper|loafer|heels|туфл|ботин|кроссов|сапог|сандал|тапо)/iu;
@@ -106,6 +106,28 @@ function splitGarments(text) {
     }
     return [...out, part].map(text => cleanPieceText(text)).filter(Boolean);
 }
+/** The whole face or the whole head of hair is named instead of one lipstick. */
+const FACE_WORDS = [
+    ['hair', /^(?:(?:the |her |his |their )?(?:hair|hair ?(?:style|do|cut))|волосы|прич[её]ска|укладка)$/i],
+    ['makeup', /^(?:(?:the |her |his |their )?(?:(?:all )?make-?up|face)|макияж|мейк(?:ап)?|лицо)$/i],
+    ['nails', /^(?:(?:the |her |his |their )?(?:nails|nail polish|manicure)|ногти|маникюр|лак)$/i],
+];
+/** Which thing a condition of the whole make-up is about. */
+const SMUDGES = [[/lip|помад|губ/i, /\blip|помад|губ/i], [/mascara|eye|tear|cry|туш|глаз|сл[её]з|плак|стрелк/i, /mascara|liner|lash|shadow|туш|стрелк|подводк|ресниц|тен/i]];
+/** "Now wet" is a condition, "new braid" and "now: a braid" are another hairstyle. */
+const ANEW = /^(?:new|нов(?:ое|ый|ая|ые))\s*[:—–-]?\s+(?=\S)|^(?:new|now|теперь|нов(?:ое|ый|ая|ые))\s*[:—–-]\s*(?=\S)/i;
+const WASHED = /^(?!.*(?:part(?:ly|ially)|half|almost|nearly|slightly|a (?:little|bit)|on one side|in places|наполовину|частично|немного|почти|слегка|местами|чуть|с одной стороны))(?:(?:(?:washed|wiped)(?: (?:off|away))?|undone|let down|taken down|down|смыт[аоы]?|смыл[аи]?(?:сь)?|смылся|ст[её]р(?:т[аоы]?|ла|ли|лась|лись|ся)?|распущ[а-яё]*|распустил[а-яё]*)(?:[\s,.;(—–-].*)?|(?:gone|none|nothing|нет)(?:\s*[,.;(].*)?)$/i;
+const LOOSE = /^(?:let down|taken down|down|распу)/i;
+function faceRow(name, garment, value) {
+    const slot = FACE_WORDS.find(([, test]) => test.test(garment))?.[0];
+    if (!slot) return null;
+    if (ANEW.test(value)) {
+        const things = splitGarments(value.replace(ANEW, ''));
+        return things.length ? { name, kind: 'face', slot, garments: things } : null;
+    }
+    const word = WASHED.test(value) ? 'off' : WORDS.find(([, test]) => test.test(value))?.[0], note = word ? '' : cleanNote(value);
+    return word || note ? { name, kind: word || 'note', slot, note, ...(word === 'off' && LOOSE.test(value) ? { down: true } : {}) } : null;
+}
 function parseRow(row) {
     const [name, garment, ...rest] = row.split('|').map(item => item.trim());
     const value = rest.join(' ').replace(/^[\s.]+|[\s.]+$/g, '');
@@ -115,7 +137,9 @@ function parseRow(row) {
         const garments = splitGarments(value);
         return garments.length ? { name, kind: 'change', garments } : null;
     }
-    const word = WORDS.find(([, test]) => test.test(value))?.[0];
+    const face = faceRow(name, garment, value);
+    if (face) return face;
+    const word = (paintKind(garment) && WASHED.test(value) ? 'off' : '') || WORDS.find(([, test]) => test.test(value))?.[0];
     if (EVERYTHING.test(garment)) {
         if (word === 'off') return { name, kind: 'bare' };
         const note = word ? '' : cleanNote(value);
@@ -246,9 +270,11 @@ export const extraMark = piece => 'x:' + fold(piece.label);
  *   at    — when the outfit was put on: earlier changes do not concern it;
  *   kept  — "keep the outfit" was pressed: earlier changes of the whole outfit are ignored;
  *   marks — garments the user touched by hand, each beats everything the story said before it.
+ * face: { makeup, hair, nails } with the place where each was chosen on the dressing table: the story before it is over.
+ *   false — the story does not change the make-up and the hair at all.
  * Returns { off, notes, extras, change }. `change` replaces the outfit until the user decides.
  */
-export function readStory({ outfit, entry, names, chat, follow = true, until = Infinity }) {
+export function readStory({ outfit, entry, names, chat, follow = true, until = Infinity, face = null }) {
     const marks = plain(entry?.marks) ? entry.marks : {}, messages = Array.isArray(chat) ? chat : [];
     const off = new Set(Array.isArray(entry?.off) ? entry.off : []), notes = new Map();
     const guards = new Map(), dates = chatDates(messages);
@@ -267,22 +293,79 @@ export function readStory({ outfit, entry, names, chat, follow = true, until = I
     const since = after(entry?.at, dates), sinceKept = plain(entry?.kept) ? after(entry.kept, dates) : () => true;
     const open = (id, index, event) => guards.get(id)?.(index, event.row) ?? true;
     const changeState = { off: new Set(), notes: new Map() };
+    const chosen = new Map(face ? Object.entries(face).filter(([, at]) => plain(at)).map(([slot, at]) => [slot, after(at, dates)]) : []);
+    const faceOpen = (slot, index, event) => !Object.hasOwn(PAINT_SLOTS, slot) || face !== false && (chosen.get(slot)?.(index, event.row) ?? true);
+    // What is on the face does not change together with the clothes, unless the outfit brings a face of its own.
+    const counts = (slot, index, event) => slot && Object.hasOwn(PAINT_SLOTS, slot) && !outfit.pieces.some(piece => piece.slot === slot && !piece.now) || since(index, event.row);
     const set = (piece, event, index) => {
         const state = change ? changeState : { off, notes };
+        if (!faceOpen(piece.slot, index, event)) return;
         if (!change && !open(piece.id, index, event)) return;
         if (event.kind === 'off') state.off.add(piece.id);
         else if (event.kind === 'on') state.off.delete(piece.id);
         else if (event.kind === 'ok') state.notes.delete(piece.id);
         else state.notes.set(piece.id, event.note);
     };
+    /** Another hairstyle, make-up or manicure instead of the one that was there. */
+    const renew = (slot, garments, event, index) => {
+        const mine = (change ? change.pieces : outfit.pieces).filter(piece => piece.slot === slot);
+        for (const piece of mine) set(piece, { ...event, kind: 'off' }, index);
+        // The player has put the old one back by hand since then.
+        const refusedByHand = !change && mine.some(piece => marks[piece.id]?.off === false && !open(piece.id, index, event));
+        extras = [...extras.filter(piece => piece.slot !== slot), ...(refusedByHand ? [] : garments.map(text => ({ ...storyPiece('', text), slot })).map(piece => ({ ...piece, id: extraMark(piece) })).filter(piece => open(piece.id, index, event)))];
+    };
+    /** The clothes from the story are over. What has happened to the face in them is not. */
+    const undress = (index, event) => {
+        if (!change) return;
+        for (const piece of change.pieces) {
+            if (!isPaint(piece)) continue;
+            const gone = changeState.off.has(piece.id), note = changeState.notes.get(piece.id);
+            if (!outfit.pieces.includes(piece)) {
+                const next = { ...piece, id: extraMark(piece), ...(note ? { note } : {}) };
+                if (!gone) extras = [...extras.filter(other => other.id !== next.id), next];
+            } else if (open(piece.id, index, event)) {
+                if (gone) off.add(piece.id); else off.delete(piece.id);
+                if (note) notes.set(piece.id, note); else notes.delete(piece.id);
+            }
+        }
+        change = null;
+    };
     const last = Math.min(messages.length - 1, until);
     for (let index = 0; index <= last; index++) {
         const { events } = wearIn(messages[index]);
         for (const event of events) {
-            if (!since(index, event.row)) continue;
+            if (!counts(event.slot || (event.garment ? paintKind(event.garment) : ''), index, event)) continue;
             if (!characterNameKeys(event.name).some(key => wanted.has(key))) continue;
+            if (event.slot) {
+                // The hair, the whole make-up or the nails at once.
+                if (!faceOpen(event.slot, index, event)) continue;
+                const mine = (change ? change.pieces : outfit.pieces).filter(piece => piece.slot === event.slot);
+                if (event.kind === 'face') { renew(event.slot, event.garments, event, index); continue; }
+                // "Let down" about hair that is loose already.
+                if (event.down) {
+                    const seen = [...mine.filter(piece => !(change ? changeState.off : off).has(piece.id)), ...extras.filter(piece => piece.slot === event.slot)].filter(piece => cosmeticOf(piece) !== 'bangs');
+                    if (seen.length && seen.every(piece => cosmeticOf(piece) === 'loose')) continue;
+                }
+                const again = event.kind === 'note' && mine.length && !extras.some(piece => piece.slot === event.slot) && mine.every(piece => (change ? changeState.off : off).has(piece.id));
+                // "Smeared" about what was washed off long ago says nothing. One mark for the whole face, not the same words behind every brush stroke.
+                if (!again) {
+                    const worn = mine.filter(piece => event.kind !== 'note' || !(change ? changeState.off : off).has(piece.id));
+                    if (event.kind !== 'note' || event.slot === 'nails') for (const piece of worn) set(piece, event, index);
+                    else {
+                        // The condition is always told as a whole: the older words about another place of the face are over.
+                        for (const piece of worn) set(piece, { ...event, kind: 'ok' }, index);
+                        const place = event.slot === 'hair' ? null : SMUDGES.find(([told]) => told.test(event.note))?.[1];
+                        // "Wet" is said once, of the hair and not of the fringe.
+                        const main = place ? worn.find(piece => place.test(piece.text + ' ' + piece.label)) : event.slot === 'hair' ? worn.find(piece => cosmeticOf(piece) !== 'bangs') : null;
+                        if (worn.length) set(main || worn[0], event, index);
+                    }
+                }
+                if (event.kind === 'off' || event.kind === 'on' && mine.length) extras = extras.filter(piece => piece.slot !== event.slot);
+                else if (event.kind === 'note' || event.kind === 'ok') extras = extras.map(piece => { if (piece.slot !== event.slot) return piece; const { note, ...rest } = piece; return event.kind === 'note' ? { ...rest, note: event.note } : rest; });
+                continue;
+            }
             if (event.kind === 'bare') {
-                change = null; extras = extras.filter(isPaint);
+                undress(index, event); extras = extras.filter(isPaint);
                 // Undressed is not washed: the lipstick stays.
                 for (const piece of outfit.pieces) if (!isPaint(piece)) set(piece, { ...event, kind: 'off' }, index);
                 continue;
@@ -297,29 +380,42 @@ export function readStory({ outfit, entry, names, chat, follow = true, until = I
                 // "Keep the outfit" also silences later lines about the refused clothes.
                 refused = sinceKept(index, event.row) ? [] : event.garments.map(text => storyPiece('', text));
                 if (refused.length) continue;
-                const back = event.garments.map(garment => matchGarment(garment, outfit.pieces, true));
-                extras = [];
+                // A lipstick named with the clothes before another one was put on at the table is over.
+                const garments = event.garments.filter(text => faceOpen(storyPiece('', text).slot, index, event));
+                if (!garments.length) continue;
+                const back = garments.map(garment => matchGarment(garment, outfit.pieces, true));
+                const slots = new Set(garments.map(text => storyPiece('', text).slot).filter(slot => Object.hasOwn(PAINT_SLOTS, slot)));
+                undress(index, event);
+                extras = extras.filter(piece => isPaint(piece) && !slots.has(piece.slot));
                 if (back.some(piece => piece && !isPaint(piece)) && back.every(Boolean) && new Set(back).size === back.length) {
                     // Dressed in the same clothes again, for example after a shower.
-                    change = null;
                     for (const piece of outfit.pieces) if (!isPaint(piece) || back.includes(piece)) set(piece, { ...event, kind: back.includes(piece) ? 'on' : 'off' }, index);
                     continue;
                 }
-                change = { index, text: event.garments.join(', '), pieces: event.garments.map((text, order) => storyPiece('s' + order, text)) };
+                for (const piece of outfit.pieces) if (slots.has(piece.slot)) set(piece, { ...event, kind: 'off' }, index);
+                change = { index, text: garments.join(', '), pieces: garments.map((text, order) => storyPiece('s' + order, text)) };
                 changeState.off.clear(); changeState.notes.clear();
                 // Another dress, the same face. New make-up named with the clothes replaces the old one of its kind.
-                for (const piece of outfit.pieces) if (isPaint(piece) && !off.has(piece.id) && !change.pieces.some(item => item.slot === piece.slot && item.id.startsWith('s'))) {
+                for (const piece of outfit.pieces) if (isPaint(piece) && !slots.has(piece.slot)) {
                     change.pieces.push(piece);
+                    if (off.has(piece.id)) changeState.off.add(piece.id);
                     if (notes.has(piece.id)) changeState.notes.set(piece.id, notes.get(piece.id));
                 }
                 continue;
             }
             const known = matchGarment(event.garment, change ? change.pieces : outfit.pieces);
-            if (known) { set(known, event, index); continue; }
+            if (known) {
+                set(known, event, index);
+                if (known.slot === 'hair' && event.kind === 'on' && cosmeticOf(known) !== 'bangs') extras = extras.filter(piece => piece.slot !== 'hair');
+                continue;
+            }
             // Something that is not in the outfit: a coat was put on, the trousers from the chat got wet.
             const extra = matchGarment(event.garment, extras);
+            if (!faceOpen(extra?.slot || paintKind(event.garment), index, event)) continue;
             if (!extra && matchGarment(event.garment, refused)) continue;
             if (event.kind === 'off') { extras = extras.filter(piece => piece !== extra); continue; }
+            // A hairstyle named instead of the word "hair": there is only one on a head.
+            if (!extra && event.kind === 'on' && placeOf(storyPiece('', event.garment)) === 'hair' && paintKind(event.garment) === 'hair') { renew('hair', [event.garment], event, index); continue; }
             if (!extra && event.kind === 'ok') continue;
             const next = extra ? { ...extra } : storyPiece('', event.garment);
             next.id = extraMark(next);
@@ -343,5 +439,11 @@ export const WEAR_REQUEST = 'Clothes log. If this reply changes the clothes list
     + 'NAME and GARMENT: as in the list. CONDITION: the whole current condition of that garment, briefly, in the language of the reply; '
     + 'or one word: off (taken off), on (put on), ok (as good as before).\n'
     + 'If someone on the list changes into other clothes, write one line with everything they wear now:\n'
-    + '<!--[wear: NAME | new | GARMENT, GARMENT]-->\n'
-    + 'If the clothes did not change, add nothing. Never mention this log in the story.';
+    + '<!--[wear: NAME | new | GARMENT, GARMENT]-->\n';
+/** Asked only when somebody has a hairstyle, make-up or nails of their own here. */
+export const FACE_REQUEST = 'The hairstyle, make-up and nails in the list are followed in the same way: smeared, running, washed off, chipped, dishevelled, wet, let down. For them GARMENT is one of these words: hair, makeup, nails.\n'
+    + '<!--[wear: NAME | makeup | CONDITION]-->\n'
+    + 'CONDITION: as above; off means washed off, or for the hair: let down as it naturally is.\n'
+    + 'If someone on the list gets another hairstyle, make-up or manicure, describe the new one after "new:":\n'
+    + '<!--[wear: NAME | hair | new: HAIRSTYLE]-->\n';
+export const WEAR_END = 'If nothing of this changed, add nothing. Never mention this log in the story.';

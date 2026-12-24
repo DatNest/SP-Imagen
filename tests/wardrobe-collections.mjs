@@ -243,9 +243,9 @@ test('What arrives late stays with the collection it was meant for', () => {
 
 test('A cover that was put aside survives the next one', () => {
     const item = { cover: '', before: 'good' };
-    assert.equal(turnCover(item, 'new'), ''); assert.deepEqual(item, { cover: 'new', before: 'good' });
-    assert.equal(turnCover(item, 'newer'), 'good'); assert.deepEqual(item, { cover: 'newer', before: 'new' });
-    const first = { cover: '', before: '' }; assert.equal(turnCover(first, 'a'), ''); assert.deepEqual(first, { cover: 'a', before: '' });
+    assert.equal(turnCover(item, 'new'), ''); assert.deepEqual(item, { cover: 'new', before: 'good', shot: null });
+    assert.equal(turnCover(item, 'newer'), 'good'); assert.deepEqual(item, { cover: 'newer', before: 'new', shot: null, shotBefore: null });
+    const first = { cover: '', before: '' }; assert.equal(turnCover(first, 'a'), ''); assert.deepEqual(first, { cover: 'a', before: '', shot: null });
 });
 
 test('Underwear, nightwear and swimwear in other words are for adult mannequins too', () => {

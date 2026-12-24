@@ -2368,8 +2368,6 @@ body:has(.spi-overlay:not(.spi-collapsed),#sp-imagen-review-overlay:not([data-mi
 .spw-swap { position:absolute; inset-block-end:10px; z-index:1; display:flex; gap:2px; padding:3px; border-radius:13px; background:var(--spw-bg); }
 .spi-wardrobe .spw-swap .spw-btn { min-height:34px; border-color:transparent; border-radius:10px; background:transparent; }
 .spi-wardrobe .spw-swap .spw-btn[aria-pressed=true] { background:var(--spw-tint); }
-.spw-source { display:grid; flex:none; gap:8px; padding-block-start:14px; border-block-start:1px solid var(--spw-line); }
-.spw-source > strong { font:600 13px/1.3 system-ui,sans-serif; }
 .spw-source-pick { display:grid; grid-template-columns:auto auto auto; gap:2px; padding:3px; border-radius:13px; background:var(--spw-soft); }
 .spi-wardrobe .spw-source-pick .spw-btn { justify-content:center; min-height:36px; padding:5px 8px; border-color:transparent; border-radius:10px; background:transparent; font-size:13px; }
 .spi-wardrobe .spw-source-pick .spw-btn[aria-pressed=true] { border-color:var(--spw-accent); background:var(--spw-tint); }
@@ -2604,11 +2602,13 @@ button.spw-home:focus-visible { outline:2px solid var(--spw-accent); outline-off
 .spw-look:has(input:checked) { box-shadow:0 0 0 2px var(--spw-accent); font-weight:700; }
 .spw-look:has(input:focus-visible) { outline:2px solid var(--spw-text); outline-offset:2px; }
 .spw-check { display:flex; align-items:flex-start; gap:11px; min-height:44px; cursor:pointer; }
-.spi-wardrobe .spw-check input { flex:none; width:20px; height:20px; margin:1px 0 0; }
+.spi-wardrobe .spw-check input { flex:none; width:20px; height:20px; margin:1px 0 0; accent-color:var(--spw-accent); }
 .spw-wire { justify-self:start; }
 
 /* Collections: garment bags on the same rail. The open one shows its cover. */
-.spw-tabs { display:flex; flex:none; align-items:center; gap:8px; }
+.spw-tabs { display:flex; flex:none; align-items:center; justify-content:space-between; gap:8px; }
+.spw-tabs[hidden],.spi-wardrobe .spw-mirror[hidden] { display:none; }
+.spw-room.is-wide { grid-template-columns:minmax(0,1fr); }
 .spw-source-pick.is-two { grid-template-columns:auto auto; }
 .spw-tabs small { font-size:12px; font-variant-numeric:tabular-nums; }
 .spi-wardrobe .spw-tabs .spw-source-pick .spw-btn { min-height:38px; padding-inline:16px; font-size:14px; }
@@ -2714,6 +2714,10 @@ button.spw-home:focus-visible { outline:2px solid var(--spw-accent); outline-off
 .spw-draw-set { display:grid; gap:16px; min-width:0; }
 .spw-draw-go { display:grid; justify-items:start; gap:8px; }
 .spw-draw-go.is-near { justify-items:stretch; }
+/* Two ways to draw the cover again. The question is longer than the name of the button: the place for two lines is kept, so nothing moves under the finger. */
+.spw-draw-go.is-pair { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.spw-draw-go.is-pair > p { grid-column:1/-1; }
+.spi-wardrobe .spw-draw-go.is-pair > .spw-btn { min-width:0; min-height:56px; padding-inline:10px; white-space:normal; line-height:1.25; text-wrap:balance; }
 .spw-scene { display:grid; justify-items:start; gap:4px; }
 .spw-scene:empty { display:none; }
 .spi-wardrobe :is(.spw-draw:not(.spw-wall),.spw-edit-photo) > .spw-field textarea { box-sizing:border-box; field-sizing:content; min-height:40px; max-height:40vh; overflow:auto; line-height:1.45; resize:vertical; }
@@ -2859,7 +2863,7 @@ button.spw-send { cursor:pointer; }
   .spw-now:not(.is-wide) > :is(.spw-now-head,.spw-now-head + .spw-actions) { grid-column:2; align-content:start; }
   .spw-mirror .spw-glass.is-empty { grid-column:1/-1; aspect-ratio:auto; border-radius:16px; padding:18px; }
   .spw-mirror .spw-glass > .spw-tag { padding:40px 14px 10px; }
-  .spw-now.is-wide,.spw-source { grid-column:1/-1; }
+  .spw-now.is-wide { grid-column:1/-1; }
   /* Two buttons in a row, or one above the other when the letters are large. */
   .spw-swap { position:static; flex-wrap:wrap; gap:0; box-sizing:border-box; width:100%; padding:2px; background:var(--spw-soft); }
   .spi-wardrobe .spw-swap .spw-btn { flex:1 1 auto; min-height:40px; padding:4px 3px; border-radius:11px; font-size:12px; }
@@ -2882,8 +2886,8 @@ button.spw-send { cursor:pointer; }
   .spw-chips { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
   .spi-wardrobe .spw-chips .spw-btn { flex:none; min-height:40px; }
   .spi-wardrobe .spw-source-pick .spw-btn { min-height:44px; }
-  .spi-wardrobe .spw-tabs .spw-source-pick { flex:1; grid-template-columns:1fr 1fr; }
-  .spi-wardrobe .spw-tabs .spw-source-pick .spw-btn { min-height:44px; padding-inline:8px; }
+  .spi-wardrobe .spw-tabs .spw-source-pick { flex:1; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .spi-wardrobe .spw-tabs .spw-source-pick .spw-btn { min-height:44px; min-width:0; padding-inline:4px; }
   /* On a narrow screen the bags lie one above another: a slit 80px wide cannot be read there. */
   .spw-bags { flex-direction:column; min-height:0; max-height:none; overflow:visible; background:none; }
   .spw-bag { flex:none; width:100%; }
@@ -3953,14 +3957,14 @@ label.spi-import-move[hidden] { display:none; }
 .spi-wait-lipstick { position:absolute; top:calc(var(--u) * 2); left:calc(50% + var(--u) * 14); width:calc(var(--u) * 21); height:calc(var(--u) * 35); transform:rotate(200deg); }
 
 /* ==== The dressing table ==== */
-.spi-dialog.spi-vanity { width:min(1000px,100%); }
+.spv-host { display:flex; flex:1; flex-direction:column; min-height:0; }
+.spv-host[hidden] { display:none; }
 .spv-room { display:grid; flex:1; grid-template-columns:320px minmax(0,1fr); gap:28px; min-height:0; }
-.spv-room[hidden] { display:none; }
 .spv-side,.spv-table { display:grid; grid-auto-rows:max-content; align-content:start; gap:14px; min-width:0; min-height:0; padding:4px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
 .spv-table { gap:18px; padding-inline-end:10px; }
 /* The mirror: five bulbs on each side. They are on while the look is on the face. */
 .spv-mirror { position:relative; display:grid; padding:12px 36px; border-radius:26px; background:linear-gradient(180deg,color-mix(in srgb,var(--spw-soft) 90%,#fff 10%),var(--spw-soft)); box-shadow:inset 0 0 0 1px var(--spw-line),0 2px 5px rgb(0 0 0 / .14); }
-.spv-glass { position:relative; display:grid; place-items:center; aspect-ratio:5/6; overflow:hidden; border-radius:16px; background:linear-gradient(160deg,#f6eef0,#d9cfd8); box-shadow:0 0 0 1px rgb(0 0 0 / .22),0 0 0 4px var(--spw-bg); }
+.spv-glass { position:relative; display:grid; place-items:center; aspect-ratio:8/9; overflow:hidden; border-radius:16px; background:linear-gradient(160deg,#f6eef0,#d9cfd8); box-shadow:0 0 0 1px rgb(0 0 0 / .22),0 0 0 4px var(--spw-bg); }
 .spv-small { place-items:center; }
 .spv-glass::after { content:""; position:absolute; inset:0; pointer-events:none; background:linear-gradient(115deg,transparent 24%,rgb(255 255 255 / .2) 34%,transparent 44%); }
 .spi-wardrobe :is(.spv-glass,.spv-small) > img { position:absolute; inset:0; width:100%; max-width:none; height:100%; object-fit:cover; object-position:50% 38%; }
@@ -3982,10 +3986,13 @@ label.spi-import-move[hidden] { display:none; }
 .spv-swap { grid-auto-flow:column; }
 .spv-acts { display:grid; gap:8px; }
 .spi-wardrobe .spv-acts .spw-btn { min-height:44px; }
-.spv-now { display:grid; gap:2px; padding-block-start:12px; border-block-start:1px solid var(--spw-line); }
-.spi-wardrobe .spv-now h3 { font-size:14px; margin-block-end:4px; }
-.spv-line { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:52px; }
-.spv-line > span { display:grid; min-width:0; }
+.spv-now[open] { padding-block-end:8px; }
+.spv-now > summary .spw-note { grid-column:1; justify-self:start; margin:3px 0 2px; overflow-wrap:anywhere; }
+.spv-now[open] > summary .spw-note { display:none; }
+.spv-now > .spv-line { padding-inline-start:6px; }
+.spv-line { display:grid; grid-template-columns:68px minmax(0,1fr) auto; align-items:center; gap:0 8px; min-height:40px; padding-block:4px; }
+.spv-line > span { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; }
+.spv-line strong.is-none { color:var(--spw-muted); font-weight:400; }
 .spv-line strong { font:600 14px/1.3 system-ui,sans-serif; overflow-wrap:anywhere; }
 .spv-line small { font-size:12px; line-height:1.35; overflow-wrap:anywhere; }
 
@@ -4048,27 +4055,30 @@ label.spi-import-move[hidden] { display:none; }
 .spv-empty .spw-hint { max-width:52ch; text-wrap:pretty; }
 .spv-samples { display:flex; gap:18px; padding:14px 4px 0; opacity:.75; }
 
-/* The way there from the wardrobe */
 .spw-choice > .spw-hint { font-weight:400; }
-.spw-to-table { display:flex; flex:none; align-items:center; gap:11px; min-height:52px; margin:0; padding:7px 12px 7px 8px; box-sizing:border-box; border:1px solid var(--spw-line); border-radius:13px; background:var(--spw-soft); color:var(--spw-text); font:inherit; text-align:start; cursor:pointer; transition:background-color .15s var(--spw-ease),scale .15s var(--spw-ease); }
-.spw-to-table:active { scale:.96; }
-.spw-to-table > span:last-child { display:grid; min-width:0; }
-.spw-to-table strong { font:600 14px/1.3 system-ui,sans-serif; }
-.spw-to-table small { font-size:12px; line-height:1.35; overflow-wrap:anywhere; }
-.spw-to-table-mark { display:grid; flex:none; place-items:center; width:36px; height:36px; border-radius:10px; background:var(--spw-tint); }
 
 @container spw (max-width:700px) {
-  .spw-to-table { grid-column:1/-1; }
   .spv-room { display:block; margin:0 -6px; padding:0 6px; overflow-y:auto; overscroll-behavior:contain; }
   .spv-side,.spv-table { overflow:visible; padding-inline:2px; }
   .spv-side { margin-block-end:22px; }
-  .spv-mirror { width:min(264px,100%); box-sizing:border-box; justify-self:center; }
+  /* The mirror is small here and the buttons stand beside it: the shelf is one swipe away. */
+  .spv-side { grid-template-columns:148px minmax(0,1fr); }
+  .spv-side > * { grid-column:1 / -1; }
+  .spv-side > .spv-mirror { grid-column:1; box-sizing:border-box; align-self:center; padding:9px 24px; border-radius:20px; }
+  .spv-side > .spv-acts { grid-column:2; align-self:center; }
+  .spv-side > .spv-swap { order:1; }
+  .spv-side:not(:has(> .spv-acts > *)) > .spv-mirror { grid-column:1 / -1; justify-self:center; width:148px; }
+  .spv-side .spv-bulb { inset-inline-start:7px; width:11px; height:11px; }
+  .spv-side .spv-bulb:nth-child(n + 6) { inset-inline:auto 7px; }
+  .spv-side .spv-kit { --size:36px; --gap:7px; }
+  .spv-side .spv-kit:has(> :only-child) { --size:62px; }
+  .spv-side .spv-kit:has(> :nth-child(5)) { --size:25px; --gap:5px; }
   .spi-vanity .spw-field :is(input,select,textarea) { min-height:44px; font-size:16px; }
   .spv-shelf { grid-auto-columns:104px; }
 }
 @media (max-width:620px) { .has-style-switch .spv-room { padding-block-end:70px; } }
 @media (hover:hover) {
-  .spv-cell:hover,.spw-to-table:hover { background:var(--spw-tint); }
+  .spv-cell:hover { background:var(--spw-tint); }
   .spv-cell:hover .is-out { translate:0 -6px; }
   .spv-front:hover .spv-knob { translate:0 2px; }
 }
@@ -4084,12 +4094,35 @@ label.spi-import-move[hidden] { display:none; }
 @keyframes spi-wait-rouge { 0%,8% { transform:translateX(calc(var(--u) * -48)) rotate(200deg); } 55%,80% { transform:rotate(200deg); } 100% { transform:translateX(calc(var(--u) * -48)) rotate(200deg); } }
 @keyframes spi-wait-paint { 0%,8% { clip-path:inset(0 100% 0 0); opacity:1; } 55%,82% { clip-path:inset(0); opacity:1; } 96%,100% { clip-path:inset(0); opacity:0; } }
 .spv-acts:empty { display:none; }
-.spi-wardrobe.spi-vanity .spw-chips { flex:none; flex-wrap:wrap; overflow:visible; }
-.spi-wardrobe.spi-vanity .spw-chips .spw-btn[aria-pressed=false] { border-color:var(--spw-line); }
+.spi-wardrobe .spv-parts { justify-self:start; }
+.spv-parts small { font-size:12px; font-variant-numeric:tabular-nums; }
+/* "Was - will be" of the hair: the card on the left of the words, the result under it. */
+.spv-swapped { display:grid; gap:6px; padding:12px 14px; border-radius:12px; background:var(--spw-soft); }
+.spv-swap-line { display:grid; grid-template-columns:78px minmax(0,1fr); gap:10px; align-items:baseline; font-size:13px; line-height:1.4; }
+.spv-swap-line > * { overflow-wrap:anywhere; }
+.spv-swap-line:first-child > span { color:var(--spw-muted); }
+.spv-swap-line + .spv-swap-line > span { font-weight:600; }
+.spv-line:has(> .spv-restore) { padding-block:6px; align-items:start; }
+.spv-line:has(> .spv-restore) > span { grid-column:2 / -1; }
+.spi-wardrobe .spv-line > .spv-restore { grid-column:2 / -1; justify-self:start; margin-block-start:7px; }
+.spv-line .spw-note { grid-column:1; justify-self:start; margin:5px 0 0; }
+/* What was found on another photo: a list to tick. */
+.spi-vanity :is(.spv-arrived,.spv-edit) > h3 { margin:0; font-size:14px; }
+.spv-arrived-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr)); gap:4px 14px; }
+.spv-arrived-row { display:grid; grid-template-columns:20px 34px minmax(0,1fr); align-items:center; gap:11px; min-height:52px; cursor:pointer; }
+.spi-wardrobe .spv-arrived-row input { width:20px; height:20px; margin:0; }
+.spi-wardrobe .spv-arrived-row .spv-thing { width:34px; height:43px; }
+.spv-arrived-row > span { display:grid; gap:2px; min-width:0; }
+.spv-arrived-row strong { font:600 14px/1.3 system-ui,sans-serif; overflow-wrap:anywhere; }
+.spv-arrived-row small { font-size:12px; line-height:1.35; overflow-wrap:anywhere; }
+.spw-mini .spv-kit { --size:20px; --gap:3px; }
+.spw-mini .spv-kit:has(> :only-child) { --size:34px; }
+@container spw (max-width:430px) { .spw-tabs .spw-source-pick small { display:none; } }
+.spi-wardrobe .spi-vanity .spw-chips { flex:none; flex-wrap:wrap; overflow:visible; }
+.spi-wardrobe .spi-vanity .spw-chips .spw-btn[aria-pressed=false] { border-color:var(--spw-line); }
 .spi-wardrobe .spv-ask { max-width:100%; white-space:normal; text-align:start; }
 .spi-wardrobe .spv-ask > span,.spv-add > .spv-said { min-width:0; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; }
-@media (max-width:700px) { .spi-wardrobe.spi-vanity .spw-chips .spw-btn { min-height:44px; } }
-@container spw (max-width:350px) { .spi-vanity .spi-dialog-head h2 { font-size:18px; } }
+@media (max-width:700px) { .spi-wardrobe .spi-vanity .spw-chips .spw-btn { min-height:44px; } }
 
 /* -- Pictures of the styles: the list, the tiles, the box in the editor and the floating button -- */
 .spi-style-face { position:relative; display:grid; place-items:center; overflow:hidden; box-sizing:border-box; border-radius:8px; background:var(--st-tint); color:var(--st-muted); font:650 17px/1 var(--st-font); user-select:none; -webkit-user-select:none; }
@@ -4141,8 +4174,53 @@ label.spi-import-move[hidden] { display:none; }
 .spi-style-picture-pick[data-own] > img { box-sizing:border-box; border:2px solid var(--st-accent); border-radius:10px; }
 .spi-dialog .spi-style-picture-strip .spi-style-picture-more { align-self:center; width:auto; padding:6px 14px; }
 
+/* The same box in the panel of the floating button: small, without a card around it. */
+.spi-style-picture.is-brief { grid-column:1/-1; grid-template-columns:60px minmax(0,1fr); gap:4px 12px; align-items:start; min-width:0; padding:0; border-radius:10px; background:none; }
+.spi-quick-style .spi-style-picture .menu_button { width:auto; min-height:44px; margin:0; padding:6px 10px; border:1px solid var(--st-line); border-radius:10px; background:transparent; color:var(--st-text); font:600 14px/1.25 var(--st-font); white-space:nowrap; }
+.spi-quick-style .spi-style-picture .spi-style-picture-frame { grid-row:1/4; width:60px; min-width:0; height:80px; padding:0; border:0; }
+.is-brief .spi-style-picture-frame > .spi-style-face { border-radius:10px; font-size:26px; }
+.is-brief .spi-style-picture-copy { gap:2px; }
+.is-brief .spi-style-picture-copy > strong { font-size:13px; font-weight:600; }
+.spi-quick-edit-body:focus { outline:none; }
+.is-brief[data-over] { outline-offset:5px; }
+.is-brief .spi-status { margin:0; overflow-wrap:anywhere; color:var(--st-muted); font-size:13px; line-height:1.4; text-wrap:pretty; }
+.is-brief .spi-status[data-wrong] { color:var(--st-text); font-weight:600; }
+.is-brief .spi-style-picture-actions { grid-column:2; gap:5px; }
+.spi-quick-style .spi-style-picture .menu_button.is-cross { width:44px; padding:0 0 2px; border-color:transparent; font-size:22px; font-weight:400; line-height:1; }
+@media(max-width:340px) {
+  .spi-style-picture.is-brief { grid-template-columns:52px minmax(0,1fr); column-gap:8px; }
+  .spi-quick-style .is-brief .spi-style-picture-frame.spi-style-picture-frame { width:52px; height:70px; }
+  .spi-quick-style .is-brief .spi-style-picture-actions .menu_button:not(.is-cross) { padding-inline:7px; }
+}
+.spi-quick-style .spi-style-picture .menu_button:focus-visible { outline:2px solid var(--st-accent); outline-offset:1px; }
+.spi-quick-style .spi-style-picture .menu_button:disabled { opacity:.55; }
+.spi-quick-style .spi-style-picture-strip .menu_button { flex:none; }
+.spi-quick-style .spi-style-picture-strip .spi-style-picture-pick { width:72px; height:96px; padding:0; border:0; overflow:hidden; background:var(--st-tint); }
+.spi-quick-style .spi-style-picture-strip .spi-style-picture-pick[data-own] { box-shadow:inset 0 0 0 2px var(--st-accent); }
+.spi-quick-style .spi-style-picture-strip .spi-style-picture-more { align-self:center; }
+@media (hover:hover) { .spi-quick-style .spi-style-picture .menu_button:not(.spi-style-picture-frame,.spi-style-picture-pick):hover { background:var(--st-tint); } }
+@media (prefers-reduced-motion:no-preference) {
+  .spi-quick-style .spi-style-picture .menu_button { transition:scale .14s var(--st-ease),background-color .14s; }
+  .spi-quick-style .spi-style-picture .menu_button:active:not(:disabled) { scale:.96; }
+}
 .spi-quick-style .spi-quick-style-option:has(> .spi-style-face) { grid-template-columns:44px minmax(0,1fr); grid-template-rows:auto auto; align-content:center; column-gap:10px; padding:5px 8px 5px 5px; opacity:1; filter:none; }
 .spi-quick-style-option:has(> .spi-style-face) > strong { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
+/* The face in the list opens its picture, the mark in its corner says so. */
+.spi-quick-style-row { position:relative; }
+.spi-style-loupe { position:absolute; inset:auto 2px 2px auto; display:grid; place-items:center; width:20px; height:20px; border-radius:50%; background:rgb(0 0 0 / .62); box-shadow:0 0 0 1px rgb(255 255 255 / .28); color:#fff; pointer-events:none; }
+.spi-style-loupe > svg { width:13px; height:13px; }
+.spi-style-zoom { position:absolute; inset:0 auto 0 0; display:grid; place-items:center; width:54px; margin:0; padding:0; border:0; border-radius:10px; background:none; color:inherit; cursor:zoom-in; -webkit-tap-highlight-color:transparent; }
+.spi-style-zoom > span { position:relative; display:block; width:44px; height:58px; }
+.spi-style-zoom:focus-visible { outline:2px solid var(--st-accent); outline-offset:-2px; }
+.spi-quick-style-option:has([data-lost]) ~ .spi-style-zoom { display:none; }
+.spi-quick-style .is-brief .spi-style-picture-frame { position:relative; }
+.is-brief .spi-style-face:is([data-empty],[data-lost]) ~ .spi-style-loupe, .is-brief[data-busy] .spi-style-loupe { display:none; }
+@media (hover:hover) { :is(.spi-style-zoom,.spi-style-picture-frame):hover .spi-style-loupe { background:rgb(0 0 0 / .85); } }
+@media (prefers-reduced-motion:no-preference) {
+  .spi-style-loupe { transition:scale .15s cubic-bezier(.2,0,0,1),background-color .15s; }
+  .spi-style-zoom:active .spi-style-loupe { scale:.96; }
+}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) { :is(.spi-style-zoom,.spi-style-picture-frame):hover .spi-style-loupe { scale:1.12; } }
 .spi-quick-style-option > .spi-style-face { grid-area:1/1/3/2; align-self:center; width:44px; height:58px; }
 .spi-quick-style-option > .spi-style-face ~ strong { grid-area:1/2; align-self:end; }
 .spi-quick-style-option > .spi-style-face ~ small { grid-area:2/2; align-self:start; }

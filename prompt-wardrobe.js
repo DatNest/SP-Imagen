@@ -64,7 +64,8 @@ export function clothesFor({ closet, people = [], outfitId, prompt, map = {}, in
     const outfit = paintOutfit(closet.outfits.find(item => item.id === outfitId), null, closet.looks), drawn = splitPrompt(prompt), who = drawn.people[index];
     if (!outfit?.pieces.length) throw Error('Этого наряда уже нет в гардеробе. Одежда не изменена.');
     if (!who) throw Error('Этого персонажа уже нет в промпте.');
-    const pieces = englishPieces(outfit.pieces, closet.words).map(piece => ({ ...piece, text: harmless(piece.text) }));
+    // The hairstyle of a finished picture is a part of the appearance, and only the clothes are changed here.
+    const pieces = englishPieces(outfit.pieces.filter(piece => piece.slot !== 'hair'), closet.words).map(piece => ({ ...piece, text: harmless(piece.text) }));
     const full = dressOver(outfit, pieces, now).trim();
     let text = full;
     if (fit) {

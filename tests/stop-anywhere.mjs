@@ -1,6 +1,7 @@
 // Every request can be stopped, and the prompt of a stopped one opens again.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { findPost, markChat, markPost, sameChat } from '../picture-delivery.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createSpImagenProgress } from '../progress-ui.js';
 import { checkNovelAISubscription } from '../novelai.js';
@@ -104,13 +105,20 @@ test('The phone app that gives no signal gets our own card with the stop button'
     assert.deepEqual(await run(new AbortController().signal, false), [], 'an app with its own stop button gets no second card');
 });
 
-test('A paid picture follows its post when the chat grows or posts above are deleted', () => {
-    const body = read('runtime.js').match(/function placeOfPost\([\s\S]*?\n}/)[0], post = { mes: 'here' }, chat = [{}, {}, post];
-    const now = { chat, chatId: 'a' }, place = new Function('SillyTavern', body + '; return placeOfPost;')({ getContext: () => now });
-    chat.push({ mes: 'written meanwhile' }); assert.equal(place(chat, 'a', post), 2);
-    chat.shift(); assert.equal(place(chat, 'a', post), 1);
-    chat.splice(1, 1); assert.throws(() => place(chat, 'a', post), /удалён/);
-    now.chatId = 'b'; assert.throws(() => place(chat, 'a', post), /Чат сменился/);
+test('A paid picture follows its post when the chat grows, posts above are deleted or the chat is read again', () => {
+    const source = read('media-slots.js'), body = source.slice(source.indexOf('  const watched = new Map()'), source.indexOf('  // What is being drawn, by the post'));
+    const post = { mes: 'here', send_date: '3' }, chat = [{ send_date: '1' }, { send_date: '2' }, post], now = { chat, chatId: 'a' };
+    const postIds = new WeakMap([[post, 7]]), works = new Map([[post, new Map()]]);
+    const api = new Function('context', 'markChat', 'markPost', 'sameChat', 'findPost', 'postIds', 'works', 'slotsOf', body + '; return { watched, whereIs, watchPost, forgetPost, followPosts };')(
+        () => now, markChat, markPost, sameChat, findPost, postIds, works, () => null);
+    api.watchPost(post); api.watchPost(post);
+    chat.push({ mes: 'written meanwhile' }); assert.equal(api.whereIs(post), 2);
+    chat.shift(); assert.equal(api.whereIs(post), 1);
+    now.chatId = 'b'; chat.splice(0, 9, { mes: 'here', send_date: '9' }); api.followPosts(); assert.equal(api.whereIs(post), -1);
+    now.chatId = 'a'; const back = { mes: 'here', send_date: '3' }; chat.splice(0, 9, { send_date: '2' }, back); api.followPosts();
+    assert.equal(api.whereIs(post), 1); assert.equal(postIds.get(back), 7); assert.ok(works.has(back) && !works.has(post));
+    api.forgetPost(post); assert.equal(api.watched.size, 1, 'the other picture of this post is still being drawn');
+    api.forgetPost(post); assert.equal(api.watched.size, 0);
 });
 
 test('A repeated picture is locked by its post, not by the number of the post', () => {

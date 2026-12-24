@@ -72,7 +72,7 @@ export function parseVisionOutfit(raw, makeup = true) {
             const slot = asked === 'acc' || !Object.hasOwn(CLOSET_SLOTS, asked) ? paintKind(text) || asked : asked;
             const piece = normalizePiece({ slot, text, label: item?.ru, ...(typeof item?.short === 'string' ? { brief: english(item.short) } : {}) });
             const key = piece?.text.toLowerCase();
-            if (!piece || seen.has(key) || !makeup && isPaint(piece)) continue;
+            if (!piece || seen.has(key) || !makeup && isPaint(piece) || slot === 'hair') continue; // a hairstyle is taken to the dressing table on purpose, never by the way
             seen.add(key); pieces.push(piece);
         }
         if (!pieces.length) throw new Error('Модель не нашла на фото одежды. Попробуй другой кадр или добавь вещи вручную.');

@@ -1,7 +1,7 @@
-// Make-up and nails of an outfit. They are not clothes: they cover nothing, and how much is said about
+// Make-up, nails and the hairstyle of a person. They are not clothes: they cover nothing, and how much is said about
 // them depends on how close the camera is. Pure text rules: no DOM, no network, no model calls.
 
-export const PAINT_SLOTS = Object.freeze({ makeup: 'Макияж', nails: 'Ногти' });
+export const PAINT_SLOTS = Object.freeze({ makeup: 'Макияж', hair: 'Причёска', nails: 'Ногти' });
 export const isPaint = piece => Object.hasOwn(PAINT_SLOTS, String(piece?.slot));
 /** Whether anything here is really worn, and not only painted on. */
 export const hasClothes = pieces => (Array.isArray(pieces) ? pieces : []).some(piece => !isPaint(piece));
@@ -10,6 +10,31 @@ const NAILS = /\b(?:nail (?:polish|varnish|lacquer|art)|(?:finger|toe)?nails?|ma
 const MAKEUP = /\b(?:lipsticks?|lip ?(?:gloss|liner|tint|stain|balm)|lips|eye ?liner|(?:cat|smok(?:e)?y) eyes?|eye ?shadows?|mascara|kohl|(?:eye ?)?lashes|blush(?:er)?|rouge|highlight(?:er)?|contour(?:ing)?|bronzer|foundation|concealer|beauty (?:marks?|spots?)|(?:faux|painted) freckles|(?:eye ?)?brows?|(?:face|war) ?paint|make-?up|(?:face|eye) (?:gems|pearls|rhinestones|glitter))$/i;
 const NAILS_RU = /(?:^|[^а-яё])(?:ногт|ноготк|маникюр|педикюр|лак(?:ом)? (?:для|на) ногт)/i;
 const MAKEUP_RU = /(?:^|[^а-яё])(?:помад|блеск(?:ом)? для губ|подводк|стрелк[аи] (?:на|для) (?:глаз|век)|тен(?:и|ями) (?:для|на) (?:век|глаз)|туш(?:ь|ью)(?![а-яё])|румян|хайлайтер|макияж|мейк|накладн[а-яё]+ ресниц)/i;
+const HAIR = /\b(?:hair|(?:hair ?)?(?:buns?|top[ -]?knots?)|chignon|up-?do|pony ?tails?|pig ?tails?|(?:twin|side)[ -]?tails?|braids?|plaits?|cornrows|dreadlocks|french twist|half[- ]up(?:[ -]+half[- ]down)?|(?:bob|pixie|hime|wolf|crew|buzz|bowl)[ -]?cuts?|pixie|bob|undercut|mohawk|mullet|pompadour|hair[ -]?(?:cut|style|do)|ringlets|(?:loose|beach|soft|hollywood|tousled|big|messy|finger|glossy|long|voluminous|romantic|bouncy) (?:[\w-]+ )?(?:waves|curls)|afro|bangs|(?:side|curtain|blunt|wispy|straight|thick|choppy)(?:[ -]swept)? fringe)$|\bhair (?:worn |let |left |is |loosely |neatly |half )*(?:down|up|loose|tied|untied|pulled|swept|slicked|combed|brushed|gathered|pinned|braided|parted)\b/i;
+/** "Tail" and "wave" alone may belong to a cat and to a print. */
+const HAIR_RU = /(?:^|[^а-яё])(?:прич[её]ск|уклад(?:к[аиоу]|кой)|(?:высок|низк|конск|тугой|гладк|небрежн)[а-яё]* хвост|хвостик|пуч(?:ок|ка|ком)(?![а-яё])|гульк|косич|кос(?:а|ы|у)(?![а-яё])|ч[её]лк|локон|дред|волос(?:ы|ами)?(?![а-яё])|(?:распущенн|собранн|заплет[её]нн)[а-яё]* волос)/i;
+/** Things worn in the hair. Alone they are not a hairstyle, and their colour is not the colour of the hair. */
+const TRINKET = /^(?:hair)?(?:ribbons?|bows?|pins?|clips?|barrettes?|flowers?|roses?|beads?|bands?|scrunchies?|ornaments?|threads?|ties?|gems?|pearls?|jewels?|jewel(?:le)?ry|rhinestones?|sticks?|nets?|feathers?|leaf|leaves|chains?|rings?|scarf|scarves|bandanas?|tiaras?|diadems?|wreaths?|stars?|butterfl(?:y|ies)|charms?|accessor(?:y|ies))$/i;
+const HAIR_WORD = /^(?:(?:hair|top|up|pony|pig|twin|side)?-?(?:hair|buns?|knots?|dos?|updos?|tails?|braids?|plaits?|cuts?|styles?)|chignons?|cornrows|dreadlocks|dreads|twists?|bob|pixie|undercut|mohawk|mullet|pompadour|ringlets|waves|curls|afro|bangs|fringe|locks|strands?|half-up|half-down|up|down)$/i;
+const JOINT = /^(?:and|with|by|in|of|on|tied|held|decorated|adorned|fastened|secured|pinned|woven|laced)$/i;
+/** "High ponytail black satin ribbon" → "High ponytail". Empty: only a ribbon is named here. */
+export function hairOnly(text) {
+    const words = String(text ?? '').split(/\s+/).filter(Boolean), gone = new Set();
+    words.forEach((word, index) => {
+        if (!TRINKET.test(word.replace(/[^\w-]/g, ''))) return;
+        gone.add(index);
+        for (let i = index - 1; i >= 0 && index - i <= 4 && !gone.has(i); i--) {
+            const before = words[i].replace(/[^\w-]/g, '');
+            if (HAIR_WORD.test(before)) break;
+            gone.add(i);
+            if (JOINT.test(before)) break;
+        }
+    });
+    return words.filter((word, index) => !gone.has(index)).join(' ');
+}
+/** "A veil covering her hair", "заколка для волос": the garment is named first, the hair only says where it is. */
+const NOT_HAIR = /^(?:[\w-]+\s+){0,4}?(?:ribbons?|bows?|veil|scarf|headscarf|hood|hat|cap|bandana|flowers?|jacket|coat|dress|top|shirt|cloak|hairpins?|(?:hair ?)?clips?|(?:hair|head) ?bands?|scrunchie|net|wreath|tiara|beads?|chains?|feathers?|pins?|shawl|pearls?)\s+(?:\w+(?:ed|ing|en)|through|behind|for|to|by|around|into|of)\b/i;
+const NOT_HAIR_RU = /(?:^|[^а-яё])(?:заколк[аиу]|резинк[аиу]|лент[аыу]|ленточк[аиу]|ободок|ободки|плат(?:ок|ки)|повязк[аиу]|бант(?:ик)?и?|шпильк[аиу]|невидимк[аиу]|сетк[аиу]|гребень|гребни|крабик|диадем[аыу]|вен(?:ок|ки)|куртк[аиу]|топ|плать[ея]|рубашк[аиу]|кофт[аыу]|пальто|жакет|юбк[аиу]|плащ|шапк[аиу]|шляп[аыу]|капюшон|пиджак|свитер|блузк[аиу]|брюки|джинсы|футболк[аиу]|майк[аиу]|молни[яию]|бретел[ьи])(?![а-яё])/i;
 const TOES = /\b(?:toe ?nails?|pedicure)\b|педикюр|на ногах/i;
 /** Everything after these words is a detail of what stands before them. */
 const DETAILS = /\s(?:with|on|at|in|along|across|over|under|around|above|below|from|featuring|that|which|с|со|на|в|по|вдоль)\s/i;
@@ -21,15 +46,28 @@ const fold = text => String(text ?? '').normalize('NFKC').toLowerCase().replace(
 /** "glossy berry lipstick with a dark outline" → "glossy berry lipstick". */
 export const paintHead = text => String(text ?? '').split(DETAILS)[0].trim();
 
-/** 'makeup', 'nails' or '': what these words name. "White top with a lipstick print" is a top. */
+/** 'makeup', 'hair', 'nails' or '': what these words name. "White top with a lipstick print" is a top. */
 export function paintKind(text) {
     const words = String(text ?? '').trim(), head = paintHead(words), russian = words.split(DETAILS_RU)[0];
     if (NAILS.test(head) || NAILS_RU.test(russian)) return 'nails';
-    return MAKEUP.test(head) || MAKEUP_RU.test(russian) ? 'makeup' : '';
+    if (MAKEUP.test(head) || MAKEUP_RU.test(russian)) return 'makeup';
+    if (HAIR.test(head)) return NOT_HAIR.test(head) ? '' : 'hair';
+    const named = HAIR_RU.exec(russian), thing = named && NOT_HAIR_RU.exec(russian);
+    return named && !(thing && thing.index <= named.index) ? 'hair' : '';
 }
 
-/** People whose record holds make-up and nothing else. `records`: [name, text] pairs. */
-export const paintedNames = records => [...records].filter(([, text]) => { const parts = String(text ?? '').split(/[,;\n]/).map(part => part.trim()).filter(Boolean); return parts.length > 0 && parts.every(paintKind); }).map(([name]) => name);
+/** People whose record holds make-up, nails or a hairstyle and nothing else. `records`: [name, text] pairs. */
+export const paintedNames = records => [...records].filter(([, text]) => { const parts = recordParts(text); return parts.length > 0 && parts.every(paintKind); }).map(([name]) => name);
+/** "Red dress, high bun (wet, tangled)" → "Red dress", "high bun". A comma inside the brackets belongs to the condition. */
+export function recordParts(record) {
+    const out = [];
+    let depth = 0, part = '';
+    for (const char of String(record ?? '')) {
+        if (char === '(') depth++; else if (char === ')') depth = Math.max(0, depth - 1);
+        if (char === '\n' || !depth && (char === ',' || char === ';')) { out.push(part); part = ''; depth = 0; } else part += char;
+    }
+    return [...out, part].map(text => text.replace(/\s*\([^()]*\)\s*$/, '').trim()).filter(Boolean);
+}
 
 /** A comma would cut one lipstick into two things, and "nude" is a colour here, not a state of the person. */
 export const cleanPaint = text => String(text ?? '').replace(/\s*[,;]+\s*/g, ' and ').replace(/\bnude\b/gi, 'beige').trim();
@@ -40,6 +78,8 @@ export const cleanPaint = text => String(text ?? '').replace(/\s*[,;]+\s*/g, ' a
  */
 export const shortPaint = piece => piece.brief || paintHead(piece.text);
 
+/** The key of a description in the map below. */
+export const paintKey = text => fold(text);
 /** The short words for every description that may turn up in a wardrobe record. */
 export function paintWords(pieces) {
     return new Map(pieces.filter(isPaint).map(piece => [fold(piece.text), { slot: piece.slot, brief: piece.brief }]));
@@ -48,10 +88,11 @@ export function paintWords(pieces) {
 const HANDS = /\b(?:hands?|fingers?|fingertips?|palms?|fists?|nails?|manicure|knuckles|holding|holds|clutch\w*|clasp\w*|grip\w*|cupping|pinch\w*)\b/i;
 const FEET = /\b(?:barefoot|bare feet|foot|feet|toes?)\b/i;
 const FACE = /\b(?:face|lips?|mouth|eyes?|eyelids?|eyelash\w*|lashes|cheeks?|make-?up|lipstick)\b/i;
+const HEAD = /\b(?:hair\w*|head|neck|nape|braids?|pony ?tails?|buns?|locks)\b/i;
 const LOOKS_BACK = /\b(?:look\w*|glanc\w*|turn\w*|peek\w*) (?:back|behind|over (?:her|his|their|the|one) (?:\w+ )?shoulder)|\b(?:face|head) turned\b|\bprofile\b/i;
 
 /**
- * One phrase of the wardrobe for one picture. null: these are not make-up or nails. '': the picture cannot show it.
+ * One phrase of the wardrobe for one picture. null: these are not make-up, nails or hair. '': the picture cannot show it.
  * `view`: which part of the person is shown. `sure`: the figure is certainly small, not just "nothing is known".
  * `own`: what this person does. `detail`: the words of a picture that shows a part of somebody.
  */
@@ -63,6 +104,12 @@ export function framePaint(phrase, { view = '', sure = false, own = '', detail =
     // What the story did to it is worth a few words even from afar.
     const far = sure && known && known.brief === '' && !note ? '' : short;
     const middle = view.startsWith('upper_'), close = view === 'head' || view === 'face';
+    if (kind === 'hair') {
+        // The hair is seen from behind as well, unlike the face.
+        if (view === 'legs' || view === 'arms') return '';
+        if (detail) return HEAD.test(detail) || FACE.test(detail) ? near : HANDS.test(detail) || FEET.test(detail) ? '' : short;
+        return close || middle ? near : far || body + note;
+    }
     if (kind === 'nails') {
         if (TOES.test(body)) return view === 'legs' || detail && FEET.test(detail) ? near : close || middle || view === 'arms' || detail ? '' : far;
         if (view === 'arms') return near;
@@ -96,7 +143,7 @@ export function pickLook(choice, slot, looks) {
     return find(own) || Object.values(choice).map(find).find(Boolean);
 }
 
-/** Where the make-up and the nails come from: { makeup: { from, look }, nails: … }; from: 'now', 'outfit', 'own', 'washed' or ''. */
+/** Where the make-up, the hairstyle and the nails come from: { makeup: { from, look }, hair: …, nails: … }; from: 'now', 'outfit', 'own', 'washed' or ''. */
 export function paintSources(outfit, choice, looks) {
     return Object.fromEntries(Object.keys(PAINT_SLOTS).map(slot => {
         const now = pickLook(choice, slot, looks);
@@ -125,16 +172,21 @@ export function paintOutfit(outfit, choice, looks) {
 }
 
 // How a thing looks in the drawer: its kind and its shade. Nothing here goes to the artist.
+const HAIRSTYLES = [
+    ['bangs', /\b(?:bangs|fringe)$|ч[её]лк/i], ['braid', /\b(?:braids?|plaits?|cornrows|dreadlocks|braided crown)\b|кос(?:а|ы|у|ой|ич)|дред/i], ['tail', /tails?\b|хвост/i],
+    ['bun', /\b(?:buns?|top[ -]?knots?|chignon|up-?do|twist)\b|пуч(?:ок|ка)|гульк/i], ['crop', /\b(?:bob|pixie|crew|buzz|bowl|undercut|mohawk|mullet|pompadour|short)\b|каре|стрижк|коротк/i],
+];
 const KINDS = [
     ['gems', /\b(?:gems?|rhinestones?|glitter|sequins?)$|страз|блестк/i], ['gloss', /\blip ?(?:gloss|tint|balm|oil)$|блеск|тинт/i],
     ['lips', /\b(?:lipsticks?|lips|lip ?(?:liner|stain))$|помад|губ/i], ['lashes', /\b(?:mascara|(?:eye ?)?lashes)$|туш|ресниц/i],
     ['liner', /\b(?:eye ?liner|kohl|(?:cat|smok(?:e)?y) eyes?)$|подводк|стрелк|кайал/i], ['shadow', /\beye ?shadows?$|тен(?:и|ями)/i],
     ['brows', /\bbrows?$|\beyebrows?$|бров/i], ['cheeks', /\b(?:blush(?:er)?|rouge|bronzer|highlight(?:er)?|contour(?:ing)?|foundation|concealer)$|румян|хайлайтер|бронзер|скульптор|контуринг|консилер|тональ/i],
 ];
-/** 'lips', 'gloss', 'liner', 'shadow', 'lashes', 'brows', 'cheeks', 'gems', 'toes', 'nails' or 'paint'. */
+/** 'lips', 'gloss', 'liner', 'shadow', 'lashes', 'brows', 'cheeks', 'gems', 'toes', 'nails', 'paint' or a hairstyle: 'bangs', 'braid', 'tail', 'bun', 'crop', 'loose'. */
 export function cosmeticOf(piece) {
     const text = String(piece?.text || ''), head = paintHead(text);
     if (piece?.slot === 'nails') return TOES.test(text) ? 'toes' : 'nails';
+    if (piece?.slot === 'hair') return HAIRSTYLES.find(([, test]) => test.test(head))?.[0] || HAIRSTYLES.find(([, test]) => test.test(text + ' ' + String(piece?.label || '')))?.[0] || 'loose';
     return KINDS.find(([, test]) => test.test(head))?.[0] || KINDS.find(([, test]) => test.test(String(piece?.label || '')))?.[0] || 'paint';
 }
 const SHADES = [
@@ -146,16 +198,56 @@ const SHADES = [
     [/navy|blue|cobalt|син(?:ий|яя|ее|ие)|голуб/i, '#37589f'], [/emerald|green|olive|зел[её]н|изумруд|оливк/i, '#3f7a56'], [/yellow|ж[её]лт/i, '#e3bf3c'], [/orange|оранж/i, '#e27a33'],
     [/caramel|toffee|карамел/i, '#a9673c'], [/chocolate|brown|taupe|коричн|шоколад|кофе/i, '#6f4a36'], [/beige|nude|sand|skin|беж|нюд|телесн|песочн/i, '#c99a80'], [/clear|transparent|прозрачн/i, '#ead9d6'],
 ];
-const USUAL = { lips: '#b5566a', gloss: '#dc8a98', liner: '#26232a', shadow: '#8d7a86', lashes: '#26232a', brows: '#6f4a36', cheeks: '#e3958c', gems: '#cfd9ea', nails: '#d9a0a4', toes: '#d9a0a4', paint: '#8f8796' };
+const USUAL = { lips: '#b5566a', gloss: '#dc8a98', liner: '#26232a', shadow: '#8d7a86', lashes: '#26232a', brows: '#6f4a36', cheeks: '#e3958c', gems: '#cfd9ea', nails: '#d9a0a4', toes: '#d9a0a4', paint: '#8f8796', bangs: '#8a5b42', braid: '#8a5b42', tail: '#8a5b42', bun: '#8a5b42', crop: '#8a5b42', loose: '#8a5b42' };
+const HAIR_SHADES = [[/\b(?:blonde?|golden|honey|platinum)\b|блонд|русы/i, '#d8b070'], [/\b(?:chestnut|auburn)\b|каштан/i, '#7a4630'], [/\b(?:ginger|copper|red)\b|рыж/i, '#b1593b']];
 /**
  * The shade of the drawing. In the first words of an English description the colour nearest to the thing wins: "black cherry lipstick" is cherry.
  * In the rest it is the earliest one: "lipstick, berry with a black outline" is berry.
  */
 export function shadeOf(piece) {
+    if (piece?.slot === 'hair') {
+        // The colour of the hair belongs to the card. "Bun with a red ribbon" is not a red bun.
+        const words = paintHead(piece.text), own = HAIR_SHADES.find(([test]) => test.test(words)) || SHADES.find(([test]) => test.test(words));
+        return own ? own[1] : USUAL.loose;
+    }
     for (const [words, last] of [[paintHead(piece?.text), true], [String(piece?.label || ''), false], [String(piece?.text || ''), false]]) {
         const found = SHADES.map(([test, colour]) => { const hit = test.exec(words); return hit && { at: hit.index, end: hit.index + hit[0].length, colour }; }).filter(Boolean)
             .sort((a, b) => last && b.end - a.end || a.at - b.at)[0];
         if (found) return found.colour;
     }
     return USUAL[cosmeticOf(piece)];
+}
+
+// Things added to a look -------------------------------------------------------
+
+const APART = [
+    ['liner of lips', /\blip ?liner$|карандаш\S* для губ|контур губ/i], ['false lashes', /\b(?:false|fake|faux)\b.*lashes$|накладн/i], ['lashes', /\bmascara$|\blashes$|туш|ресниц/i],
+    ['bronzer', /\bbronzer$|бронзер/i], ['highlighter', /\bhighlight(?:er)?$|хайлайтер/i], ['contour', /\bcontour(?:ing)?$|контуринг|скульптор/i], ['blush', /\b(?:blush(?:er)?|rouge)$|румян/i],
+    ['base', /\b(?:foundation|concealer)$|тональ|консилер/i],
+];
+/** Things of one kind take the same place on the face: a new lipstick replaces the old one. '': there may be several of them. */
+export function placeOf(piece) {
+    // A ribbon is added to the bun and does not take its place.
+    if (piece?.slot === 'hair') return !/[а-яё]/i.test(piece.text) && !hairOnly(piece.text) ? '' : cosmeticOf(piece) === 'bangs' ? 'bangs' : 'hair';
+    const kind = cosmeticOf(piece);
+    if (kind === 'gems' || kind === 'paint') return '';
+    const head = paintHead(piece?.text), found = APART.find(([, test]) => test.test(head)) || APART.find(([, test]) => test.test(String(piece?.label || '')));
+    return found && ['lips', 'lashes', 'cheeks'].includes(kind) ? found[0] : kind;
+}
+/** One short name "лак" may stand for a black and for a red one. */
+const same = (a, b) => fold(a.text) === fold(b.text) || Boolean(a.label && fold(a.label) === fold(b.label) && (!a.text || !b.text || shadeOf(a) === shadeOf(b)));
+/** What new things do to the drawer: [{ piece, replaces }]. `replaces`: what lies there in the same place. What is there already is left out. */
+export function newcomers(pieces, found) {
+    return found.filter(piece => !pieces.some(old => old.slot === piece.slot && same(old, piece)))
+        .map(piece => { const place = placeOf(piece); return { piece, replaces: place ? pieces.filter(old => old.slot === piece.slot && placeOf(old) === place) : [] }; });
+}
+/** Puts the picked things in. A replaced one gives its place in the row to the new one. Two shadows from one photo do not replace each other. */
+export function addThings(pieces, picked) {
+    const out = pieces.flatMap(old => {
+        const place = placeOf(old), news = place ? picked.filter(piece => piece.slot === old.slot && placeOf(piece) === place) : [];
+        // The new ones stand where the first of the replaced ones was.
+        if (!news.length) return [old];
+        return pieces.find(one => one.slot === old.slot && placeOf(one) === place) === old ? news : [];
+    });
+    return [...out, ...picked.filter(piece => !out.includes(piece))];
 }

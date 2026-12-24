@@ -4,6 +4,7 @@ import { glyph } from './studio-view.js';
 import { activeLibraryForChat, readLibraryPins, chosenLibraryVersion, versionEntries, saveLibraryPin, validateLibraryVersions, libraryVersionSignature } from './library-versions.js';
 import { validateEntryData } from './library-entry-transfer.js';
 import { paintedNames } from './wardrobe-paint.js';
+import { hairInRecord, restyleEntry } from './wardrobe-hair.js';
 import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe, partitionRegionalAppearance, normalizeCoverage, filterWardrobeForCoverage, deriveReviewMode, parseReviewAssessment } from './wardrobe-state.js';
 import { findCharacter, normalizeCharacterName, characterNameKeys } from './character-identity.js';
 import { stripWear } from './wardrobe-story.js';
@@ -1993,7 +1994,7 @@ async function reviewSceneDialog(providedProgress=null,{atOnce=false}={}){
     assignments.set(normalize(canonicalActual),{name:canonicalActual, text:chunks.join('; '),source});
   };
 // OUTFIT SOURCE — explicit wardrobe tags written directly in RP posts.
-let wardrobeStatus = getExtension?.()?.ignoresClothesTags?.() ? 'Метки одежды не читаются: в гардеробе выбрано «Без меток»' : 'Одежда не найдена в прочитанных метках или включённых карточках';
+let wardrobeStatus = getExtension?.()?.ignoresClothesTags?.() ? 'Метки одежды не читаются: в настройках гардероба выбрано «Без меток»' : 'Одежда не найдена в прочитанных метках или включённых карточках';
 let wardrobeCount = 0;
 if (!manualMode) {
   const fallback = String(v.sp_imagen_rp_outfits || '');
@@ -2393,11 +2394,13 @@ const confirmedWardrobe=readReviewedWardrobe(activeProfile?.parser?.options?.inc
 const wardrobeById=new Map(),ambiguousWardrobe=new Set();
 for(const [name,wear] of confirmedWardrobe){const found=findCharacter(directory,{name});if(!found)continue;if(wardrobeById.has(found.id)&&wardrobeById.get(found.id)!==wear)ambiguousWardrobe.add(found.id);else wardrobeById.set(found.id,wear);}
 for(const id of ambiguousWardrobe)wardrobeById.delete(id);
+const hairWords=getExtension?.()?.closetPaint?.()||null;
 for(const [id,entry] of Object.entries({...data.personas,...data.characters})){
  if(!chosen.has(id))continue;
  // NSFW zones the user never set are filled from the NSFW catalogue, so
  // catalogue anatomy reaches the prompt for the matching visible region.
- const e=withAutoRegionAssignments(prepareBodyAppearance(entry));
+ // Another hairstyle is on: the old one leaves the description, the colour stays.
+ const e=restyleEntry(withAutoRegionAssignments(prepareBodyAppearance(entry)),hairInRecord(wardrobeById.get(id),hairWords,Boolean(getExtension?.()?.hairOf?.(id)?.length)));
  lines.push('CHARACTER: '+e.name);
  if(e.aliases?.length)lines.push('Aliases: '+e.aliases.join(', '));
  if(typeof e.promptName==='string'&&e.promptName.trim())lines.push('Prompt name: '+e.promptName.trim());
@@ -2548,15 +2551,17 @@ async function selectComposition(catalog,kind,scene,wardrobe='',signal=null){
 }
 
 // Module: render_image
-// While a picture is drawn the player may write on or delete posts above. A paid picture
-// is lost only together with its own post: this finds where that post stands now.
-function placeOfPost(chat,chatId,message){
- const now=SillyTavern.getContext();
- if(now.chat!==chat||now.chatId!==chatId)throw Error('Чат сменился за время генерации, картинку некуда добавить.');
- const at=chat.indexOf(message);
- if(at<0)throw Error('Пост, для которого рисовалась картинка, удалён.');
- return at;
+// While a paid picture is drawn the player may write on, delete posts above or open another chat.
+// The gallery finds the post again, or keeps the picture until that chat is open. Here only the lock is watched:
+// the Tavern has one array for every chat, and the chat that is open now is free to draw its own.
+function followLock(st,slots,message){
+ const event=st.event_types?.CHAT_CHANGED,chat=st.chat;let held=true;
+ const move=()=>{const home=slots.whereIs(message)>=0;if(home===held)return;if(!home)generationLocks.delete(chat);else if(generationLocks.has(chat))return;else generationLocks.add(chat);held=home;};
+ slots.watchPost(message);
+ if(event)st.eventSource?.on?.(event,move);
+ return ()=>{if(event)st.eventSource?.removeListener?.(event,move);slots.forgetPost(message);if(held)generationLocks.delete(chat);held=false;};
 }
+const WAITS_TITLE='Картинка готова и ждёт',WAITS_TEXT='Она в том чате, где её заказали: открой его, и она встанет к своему посту.';
 async function renderImage(kind,providedProgress=null){
 validateKind(kind);
 
@@ -2580,16 +2585,17 @@ generationLocks.add(lockedChat);
 progress.set('Подготовка режиссёра', 'Собираю параметры и внешность для текстовой модели.');
 const originEvent=st.event_types?.CHAT_CHANGED;
 let onOriginChanged=null;
+let releaseLock=()=>generationLocks.delete(lockedChat);
 let userAbort=()=>{};
 let finished=false;
 try{
-const beforeChat=st.chat,beforeId=st.chatId,startedAt=Date.now();let beforeCount=st.chat.length,paid=false;
+const beforeChat=st.chat,beforeId=st.chatId,startedAt=Date.now();let beforeCount=st.chat.length;
 const imageController=new AbortController();
 userAbort=()=>imageController.abort(progress.signal.reason || new Error('Остановлено пользователем.'));
 if(progress.signal.aborted)userAbort();else progress.signal.addEventListener('abort',userAbort,{once:true});
 onOriginChanged=()=>{
  const now=SillyTavern.getContext();
- if(now.chat!==beforeChat||now.chatId!==beforeId)imageController.abort(new Error('Открыт другой чат, поэтому работа остановлена.'+(paid?' Запрос на картинку уже ушёл, сервис может списать за него оплату.':'')+' Что готово, сохранено у поста: продолжить можно кнопкой ↪ под ним.'));
+ if(now.chat!==beforeChat||now.chatId!==beforeId)imageController.abort(new Error('Открыт другой чат, поэтому работа остановлена. Что готово, сохранено у поста: продолжить можно кнопкой ↪ под ним.'));
 };
 if(originEvent)st.eventSource?.on?.(originEvent,onOriginChanged);
 const requireSamePost=()=>{
@@ -2655,7 +2661,7 @@ const conditionRecords=filteredSource['CURRENT WARDROBE']?approvedCast.active?ap
 if(conditionRecords)filteredSource['CLOTHING CONDITION RECORDS']='Records from the posts, only for the condition of the clothes. CURRENT WARDROBE alone decides which garments are worn. If a record says that one of those garments is torn, wet, stained, open, displaced or taken off, add this condition in English right after the garment, or omit the garment that is taken off. Ignore garments that appear only here.\n'+conditionRecords;
 // Make-up from the dressing table, and not a word about the clothes: that is not an undressed person.
 const onlyPainted=paintedNames(readReviewedWardrobe(filteredSource['CURRENT WARDROBE'])).filter(name=>{const row=reviewForName(name);return !row||normalizeCoverage(row.coverage).upper!=='uncovered'&&normalizeCoverage(row.coverage).lower!=='uncovered';});
-if(onlyPainted.length)filteredSource['CLOTHES NOT RECORDED']='CURRENT WARDROBE holds only make-up and nails for: '+onlyPainted.join(', ')+'. Their clothes are simply not recorded, they are not undressed. Take the clothes from the RP posts; if the posts do not name them, choose clothes that suit the scene. Write the clothes first, then the listed make-up verbatim.';
+if(onlyPainted.length)filteredSource['CLOTHES NOT RECORDED']='CURRENT WARDROBE holds only make-up, nails or a hairstyle for: '+onlyPainted.join(', ')+'. Their clothes are simply not recorded, they are not undressed. Take the clothes from the RP posts; if the posts do not name them, choose clothes that suit the scene. Write the clothes first, then the listed make-up and hairstyle verbatim.';
 filteredSource['REVIEWED WARDROBE AND IMAGE RATING']=['Image rating: '+reviewMode.toUpperCase()+'.',reviewMode==='sfw'?'Use non-explicit framing and omit intimate library detail; keep established wardrobe facts.':'Respect the selected image rating and established wardrobe facts.',...reviewedRows.map(row=>row.name+': upper='+normalizeCoverage(row.coverage).upper+'; lower='+normalizeCoverage(row.coverage).lower+'. These confirmed states override conflicting wardrobe assumptions; retain accessories and never invent clothing for an uncovered region.')].join('\n');
 const identityInstruction=/^(?:Prompt name|Subject):/m.test(filteredSource['FIXED CHARACTER APPEARANCE']) ? codePrompt('identity_fields') : '';
 const appearancePunctuation=codePrompt('appearance_punctuation');
@@ -2813,14 +2819,16 @@ const live = SillyTavern.getContext();
     throw new Error('SP Imagen генерирует самостоятельно. Проверь подключение в настройках.');
   }
   requireOrigin();
-  paid=true;
+  // From here on the picture is paid for: another chat does not stop it any more.
+  if(originEvent)st.eventSource?.removeListener?.(originEvent,onOriginChanged);
+  releaseLock=followLock(st,slotManager,target);
   progress.submitted(); // The paid request might have reached the service; stopping never promises the money back.
   const generated=await directExtension.generateImage(config,{reuseSnapshot:true,signal:imageController.signal,onStep:progress.step});
   if(imageController.signal.aborted)throw Error('Генерация остановлена или чат изменился.');
-  const place=()=>placeOfPost(beforeChat,beforeId,target);
   progress.set('Сохранение изображения', 'Добавляю результат в галерею и жду подтверждения сохранения.', {stoppable:false,step:'save'});
-  const stored=await slotManager.publish(place(),kind,generated,swipeMark);
-  const savedAt=place(),persisted=target.extra?.ness_media_slots_v2?.[kind]?.versions;
+  const stored=await slotManager.settle(target,kind,generated,swipeMark);
+  if(stored.waiting){finished=true;progress.complete(WAITS_TITLE,WAITS_TEXT);return 'SP Imagen: '+kind+' ждёт в чате, где его заказали';}
+  const savedAt=slotManager.whereIs(target),persisted=st.chat[savedAt]?.extra?.ness_media_slots_v2?.[kind]?.versions;
   const swiped=stored?.swipe!==undefined;
   if(!swiped&&(!Array.isArray(persisted)||!persisted.some(item=>item?.src===stored?.src))){
     throw new Error('SP Imagen: сохранение картинки в собственной галерее не подтвердилось.');
@@ -2853,7 +2861,7 @@ const live = SillyTavern.getContext();
    v.sp_imagen_preview_status='approved';
    void saveNessGenerationMetadata(st,'восстановление после ошибки').catch(error=>console.warn('SP Imagen: failed to restore preview',error));
  }
- generationLocks.delete(lockedChat);
+ releaseLock();
 }
 
 }
@@ -2886,6 +2894,7 @@ async function resumePost(request=null) {
    if(generationLocks.has(originalChat)||preparationLocks.has(originalChat))throw Error('Генерация или подготовка уже выполняется.');
    if(!getMediaSlots?.()?.installed)throw Error('Галерея SP Imagen не готова. Обнови страницу.');
    generationLocks.add(originalChat);
+   let releaseLock=()=>generationLocks.delete(originalChat);
    try{
     const config=JSON.parse(JSON.stringify(finalConfig));
     if(config.spImagenDirect?.settings?.apiKey || config.spImagenDirect?.settings?.endpoint)
@@ -2912,26 +2921,27 @@ async function resumePost(request=null) {
     ensureOrigin();
     validateImagePromptLayout(config.prompt,kind);
     validateSavedCast?.(config.prompt);
+    const manager=getMediaSlots();
+    releaseLock=followLock(st,manager,post);
     progress.submitted();
     const output=await spImagenExtension().generateImage(config,{reuseSnapshot:true,signal:progress.signal,onStep:progress.step});
-    const place=()=>placeOfPost(originalChat,originalId,post);
     progress.set('Сохранение изображения','Добавляю новую версию к исходному RP-посту.',{stoppable:false,step:'save'});
-    const manager=getMediaSlots();
-    const stored=await manager.publish(place(),kind,output,swipeMark);
-    const savedAt=place();
+    const stored=await manager.settle(post,kind,output,swipeMark);
+    if(stored.waiting){progress.complete(WAITS_TITLE,WAITS_TEXT);return 'SP Imagen: восстановленная генерация ждёт в чате, где её заказали';}
+    const savedAt=manager.whereIs(post);
     if(stored?.swipe!==undefined){
      dropFinishedDraft(st,savedAt,config.prompt);
      progress.complete('Изображение готово','Оно в свайпе №'+(stored.swipe+1)+' этого поста: для него картинку и заказали. Сейчас открыт другой.');
      return 'SP Imagen: восстановленная генерация сохранена в другом свайпе RP-поста #'+savedAt;
     }
-    const versions=post.extra?.ness_media_slots_v2?.[kind]?.versions;
+    const versions=originalChat[savedAt]?.extra?.ness_media_slots_v2?.[kind]?.versions;
     if(!Array.isArray(versions)||!versions.some(x=>x.src===stored?.src))
       throw Error('Изображение не подтверждено галереей. Черновик сохранён.');
     discardPostDraft(st,savedAt);
     try{await manager.focus(savedAt,kind,true);}catch(error){console.warn('[SP Imagen] Could not focus saved image',error);}
     progress.complete('Изображение готово','Сохранено без повторного запроса режиссёру.');
     return 'SP Imagen: восстановленная генерация сохранена в RP-посте #'+savedAt;
-   }finally{generationLocks.delete(originalChat);}
+   }finally{releaseLock();}
   }
   if(!draft.parser?.parsedScene)throw Error('Сохранённый черновик не содержит данных сцены. Не удаляй его до проверки.');
   if(preparationLocks.has(originalChat)||generationLocks.has(originalChat))throw Error('Подготовка или генерация уже выполняется.');
@@ -2995,12 +3005,14 @@ async function generateAt(request=null){
 const promptTools={
  catalog:kind=>loadCompositionSettings().catalogs?.[validateKind(kind)]||{},
  /** The looks of one character for every view. Areas of the body that depend on the scene are not a part of it. */
- async views(name,id=''){
+ /** `words`: the person in this very prompt. The hairstyle is looked for there: today it may be another one. */
+ async views(name,id='',words=null){
   await libraryStore?.refresh();
   if(!masterLibraryRaw())return null;
   const data=loadMasterLibrary(),found=findCharacter(new Map(Object.entries({...data.personas,...data.characters})),{id,name});
   if(!found)return null;
-  const e=prepareBodyAppearance(found.record),views={};
+  const said=words===null?null:String(words).toLowerCase(),hair=said===null?getExtension?.()?.hairOf?.(found.id)||[]:[...(getExtension?.()?.closetPaint?.()||[])].filter(([text,one])=>one.slot==='hair'&&text&&said.includes(text)).map(([text])=>({slot:'hair',text}));
+  const e=restyleEntry(prepareBodyAppearance(found.record),hair),views={};
   if(hasConfiguredAppearanceViews(e)){
    const records=createFinalAppearanceVisibility(new Map([['person',{base:e.base,name:e.name,ranges:e.appearanceRanges||[],selections:e.appearanceSelections||{},appearanceFormat:e.appearanceFormat||'tags'}]]));
    for(const preset of Object.keys(NESS_APPEARANCE_PRESETS)){const report=[];insertVisibleAppearance('[[NESS_VIS:person:'+preset+']]',records,{report});if(report[0]?.text)views[preset]=report[0].text;}

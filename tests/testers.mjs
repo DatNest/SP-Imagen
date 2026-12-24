@@ -43,7 +43,7 @@ test('A paid picture goes to the swipe it was ordered for', () => {
     assert.equal(homeOf(message, mark).home, message); message.swipe_id = 1;
     assert.equal(homeOf(message, mark).home, message.swipe_info[0]);
     const runtime = read('runtime.js');
-    assert.equal(runtime.match(/publish\(place\(\),kind,(?:generated|output),swipeMark\)/g).length, 2);
+    assert.equal(runtime.match(/settle\((?:target|post),kind,(?:generated|output),swipeMark\)/g).length, 2);
 });
 
 test('Work on one swipe never writes drafts under another', () => {

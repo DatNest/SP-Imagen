@@ -5,7 +5,8 @@ import { PHOTO_PAUSE, cleanPause } from './photo-turns.js';
 import { libraryPhoto, photoShown } from './library-photo.js';
 import { characterNameKeys, normalizeCharacterName } from './character-identity.js';
 import { filterWardrobeForCoverage, wardrobeCoverage } from './wardrobe-state.js';
-import { OUTER, SHOES, WEAR_REQUEST, cleanNote, cleanPieceText, logName, readStory } from './wardrobe-story.js';
+import { FACE_REQUEST, OUTER, SHOES, WEAR_END, WEAR_REQUEST, cleanNote, cleanPieceText, logName, readStory } from './wardrobe-story.js';
+import { restyleEntry } from './wardrobe-hair.js';
 import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, hasClothes, isPaint, paintKind, paintOutfit, shortPaint } from './wardrobe-paint.js';
 export { cleanPieceText };
 
@@ -97,14 +98,17 @@ function pinsOf(raw) {
     const pins = Object.entries(plain(raw) ? raw : {}).filter(([slot, id]) => own(PAINT_SLOTS, slot) && typeof id === 'string' && id);
     return pins.length ? Object.fromEntries(pins) : null;
 }
-/** A look of the dressing table: make-up, nails or both. It hangs on nobody until it is put on or pinned. */
+/** A look of the dressing table: make-up, nails or both, or a hairstyle. It hangs on nobody until it is put on or pinned. */
 export function normalizeLook(raw) {
     if (!plain(raw) || typeof raw.id !== 'string' || !raw.id) return null;
+    const hair = raw.kind === 'hair';
     return {
         id: raw.id,
+        // A hairstyle lies on a shelf of its own and never holds make-up, and the other way round.
+        ...(hair ? { kind: 'hair' } : {}),
         owner: typeof raw.owner === 'string' ? raw.owner : '',
         ownerName: String(raw.ownerName || ''),
-        name: String(raw.name || '').replace(/\s+/g, ' ').trim() || NEW_LOOK,
+        name: String(raw.name || '').replace(/\s+/g, ' ').trim() || (hair ? NEW_HAIR : NEW_LOOK),
         // The words it was invented from: they are asked for again as they were.
         wish: typeof raw.wish === 'string' ? raw.wish : '',
         // What to take from its photo and what to leave there.
@@ -112,7 +116,7 @@ export function normalizeLook(raw) {
         photo: ownedClosetPath(raw.photo) ? String(raw.photo) : '',
         tryOns: Object.fromEntries(Object.entries(plain(raw.tryOns) ? raw.tryOns : {}).filter(([, file]) => ownedClosetPath(file))),
         ...(raw.cover === 'portrait' ? { cover: 'portrait' } : {}),
-        pieces: list(raw.pieces).map(normalizePiece).filter(isPaint),
+        pieces: list(raw.pieces).map(normalizePiece).filter(piece => isPaint(piece) && (piece.slot === 'hair') === hair),
         createdAt: Number(raw.createdAt) || 0,
         // The outfit whose photo it was read from, so that it is not offered twice.
         ...(typeof raw.from === 'string' && raw.from ? { from: raw.from.slice(0, 100) } : {}),
@@ -120,6 +124,11 @@ export function normalizeLook(raw) {
 }
 
 /** A collection only points at outfits: one outfit may be in several, deleting a collection deletes no clothes. */
+/** What a drawn cover was made of: the scene, the outfit, and whose it is ('' for a mannequin, null when it was not written down). An own picture has none. */
+function coverShot(raw) {
+    const idea = plain(raw) ? String(raw.idea || '').replace(/\s+/g, ' ').trim() : '';
+    return idea ? { idea, outfit: typeof raw.outfit === 'string' ? raw.outfit : '', who: typeof raw.who === 'string' ? raw.who : null } : null;
+}
 export function normalizeCollection(raw, known = null) {
     if (!plain(raw) || typeof raw.id !== 'string' || !raw.id) return null;
     const path = value => ownedClosetPath(value) ? String(value) : '', line = value => String(value || '').replace(/\s+/g, ' ').trim();
@@ -139,6 +148,9 @@ export function normalizeCollection(raw, known = null) {
         ideaFrom: typeof raw.ideaFrom === 'string' ? raw.ideaFrom : '',
         // Whether the scene is already on a cover, and the scenes before it: a new one must not be like them.
         ideaDrawn: typeof raw.ideaDrawn === 'boolean' ? raw.ideaDrawn : Boolean(raw.idea && raw.cover),
+        // Belongs to the picture itself and moves together with it. Covers of the earlier version know only the scene.
+        shot: raw.shot === undefined ? coverShot(raw.cover && raw.ideaDrawn !== false ? { idea: raw.idea } : null) : coverShot(raw.shot),
+        shotBefore: coverShot(raw.shotBefore),
         past: list(raw.past).filter(text => typeof text === 'string').map(line).filter(Boolean),
         // One simple backdrop for all pictures of these outfits, as typed and in English for the artist.
         backdrop: line(raw.backdrop), backdropEnglish: line(raw.backdropEnglish),
@@ -147,6 +159,7 @@ export function normalizeCollection(raw, known = null) {
 }
 export const NEW_COLLECTION = 'Новая коллекция';
 export const NEW_LOOK = 'Новый мейк';
+export const NEW_HAIR = 'Новая причёска';
 export const collectionsFor = (closet, person) => closet.collections.filter(item => !item.owner || (person && ownsOutfit(person, item)));
 /** What this person can wear of a collection, in the order of the rail. */
 export const collectionOutfits = (closet, person, collection) => { const ids = new Set(collection.outfits); return (person ? outfitsFor(closet, person) : closet.outfits).filter(outfit => ids.has(outfit.id)); };
@@ -172,10 +185,12 @@ export function defaultCloset() {
         looks: [],
         favourites: {},
         // Pictures for the image service are opt-in: they cost input tokens and leave the computer.
-        options: { autoDescribe: true, readMakeup: true, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, tryNew: false, track: 'marker', face: 'strips', photoPause: PHOTO_PAUSE, coverHeat: 1 },
+        options: { autoDescribe: true, readMakeup: true, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, tryNew: false, track: 'marker', trackFace: true, face: 'strips', photoPause: PHOTO_PAUSE, coverHeat: 1 },
         vision: { mode: 'director', profileId: '', endpoint: '', approvedOrigin: '', apiKey: '', model: '', maxTokens: null },
         // What to take or to leave out when make-up is read from any new photo.
         lookWish: '',
+        // The same for hairstyles.
+        hairWish: '',
         // Russian words of the story ("порван рукав") with their one English translation.
         words: {},
     };
@@ -189,7 +204,7 @@ export function ensureCloset(state) {
     closet.version = 1;
     if (!Array.isArray(closet.outfits)) closet.outfits = [];
     if (!Array.isArray(closet.collections)) closet.collections = [];
-    if (typeof closet.lookWish !== 'string') closet.lookWish = '';
+    for (const key of ['lookWish', 'hairWish']) if (typeof closet[key] !== 'string') closet[key] = '';
     if (!Array.isArray(closet.looks)) closet.looks = [];
     if (!plain(closet.favourites)) closet.favourites = {};
     closet.options = { ...base.options, ...(plain(closet.options) ? closet.options : {}) };
@@ -202,7 +217,7 @@ export function ensureCloset(state) {
     closet.options.photoPause = cleanPause(closet.options.photoPause);
     // The temperature for scenes of the covers. null: the same as the director has.
     if (closet.options.coverHeat !== null && !goodHeat(closet.options.coverHeat)) closet.options.coverHeat = 1;
-    for (const key of ['autoDescribe', 'readMakeup', 'tellModel']) closet.options[key] = closet.options[key] !== false;
+    for (const key of ['autoDescribe', 'readMakeup', 'tellModel', 'trackFace']) closet.options[key] = closet.options[key] !== false;
     for (const key of ['sendPhotos', 'sendPortraits', 'tryNew']) closet.options[key] = closet.options[key] === true;
     closet.vision = { ...base.vision, ...(plain(closet.vision) ? closet.vision : {}) };
     if (!['director', 'st', 'direct'].includes(closet.vision.mode)) closet.vision.mode = 'director';
@@ -329,7 +344,7 @@ export function wornOutfit(closet, worn, person, story = {}) {
     const choice = storedChoice(worn, person);
     const face = faceOf(story.paint, person), dressed = (bare, entry, auto) => {
         const outfit = paintOutfit(bare, face?.choice, closet.looks);
-        return { outfit, auto, entry, ...readStory({ outfit, entry: withFace(entry, outfit, face), names: [person.name, ...list(person.aliases)], ...story }) };
+        return { outfit, auto, entry, ...readStory({ outfit, entry: withFace(entry, outfit, face), names: [person.name, ...list(person.aliases)], ...story, face: faceSince(face, story) }) };
     };
     if (choice === null) return null;
     if (choice !== undefined) {
@@ -351,16 +366,21 @@ export function faceOf(paint, person) {
     const chosen = Object.entries(marks).filter(([slot, mark]) => own(PAINT_SLOTS, slot) && plain(mark) && typeof mark.id === 'string');
     return chosen.length ? { marks, choice: Object.fromEntries(chosen.map(([slot, mark]) => [slot, mark.id])) } : null;
 }
+/** Since when the story concerns the face: from the moment something was chosen for it. `story.face` false: it never does. */
+const faceSince = (face, story) => story.face === false ? false : face ? Object.fromEntries(Object.entries(face.marks).map(([slot, mark]) => [slot, mark?.at])) : null;
 /** What the story did to the old lipstick does not concern the one put on later. The user's own marks stay. */
 function withFace(entry, outfit, face) {
     const marks = Object.fromEntries(outfit.pieces.filter(piece => piece.now).map(piece => [piece.id, { off: false, note: '', at: (face.marks[piece.slot] || Object.values(face.marks).find(mark => mark?.id === piece.look))?.at }]));
     return Object.keys(marks).length ? { ...(entry || { off: [] }), marks: { ...marks, ...(plain(entry?.marks) ? entry.marks : {}) } } : entry;
 }
-/** Puts looks on, washes them off ('') or gives the slot back to the outfit ('auto'). `ids`: { makeup, nails }, one or both. */
+/**
+ * Puts looks on, washes them off ('') or gives the slot back to the outfit ('auto'). `ids`: { makeup, hair, nails }, any of them.
+ * `at`: from here on the story concerns it. 'auto' keeps the place too, so that old smudges do not come back with the outfit.
+ */
 export function setFace(paint, person, ids, at) {
     const before = storedChoice(paint, person), marks = { ...(plain(before?.marks) ? before.marks : {}) };
     for (const [slot, id] of Object.entries(ids)) marks[slot] = { id, at };
-    return setWorn(paint, person, Object.values(marks).every(mark => mark?.id === AS_OUTFIT) ? null : { marks });
+    return setWorn(paint, person, Object.values(marks).every(mark => mark?.id === AS_OUTFIT && !mark.at) ? null : { marks });
 }
 /** Somebody dressed from the chat, with make-up from the table. Of the story only what happened to the make-up is taken. */
 function paintedOnly(closet, person, story) {
@@ -370,9 +390,14 @@ function paintedOnly(closet, person, story) {
     if (!outfit.pieces.length) return null;
     const names = [...new Set(outfit.pieces.map(piece => closet.looks.find(look => look.id === piece.look)?.name))].filter(Boolean);
     outfit.name = names.join(' и ');
-    const wear = readStory({ outfit, entry: withFace(null, outfit, face), names: [person.name, ...list(person.aliases)], ...story });
+    const wear = readStory({ outfit, entry: withFace(null, outfit, face), names: [person.name, ...list(person.aliases)], ...story, face: faceSince(face, story) });
     const pieces = visiblePieces({ outfit, ...wear }).filter(isPaint);
     return pieces.length ? { outfit, pieces } : null;
+}
+/** What is really on the face of a person now, after everything the story has done: pieces of the three slots with their notes. */
+export function faceWorn(closet, worn, person, story = {}) {
+    const wear = wornOutfit(closet, worn, person, story);
+    return (wear ? visiblePieces(wear) : paintedOnly(closet, person, story)?.pieces || []).filter(isPaint);
 }
 
 export function setWorn(worn, person, value) {
@@ -501,7 +526,9 @@ export function applyClosetToWardrobe(wardrobe, dressed, { priority = 'closet', 
         const name = canonical(person.name);
         const record = wardrobe.get(name);
         // The tag in the post wins over the outfit. It says nothing about the make-up put on at the table.
-        const face = priority === 'chat' && record !== undefined ? pieces.filter(piece => piece.now) : null;
+        // What the story has made of it (another hairstyle, a washed lip) belongs to it as well.
+        const table = new Set((outfit?.pieces || []).filter(piece => piece.now).map(piece => piece.slot));
+        const face = priority === 'chat' && record !== undefined ? pieces.filter(piece => piece.now || isPaint(piece) && table.has(piece.slot)) : null;
         if (face && !face.length) continue;
         wardrobe.set(name, face ? wornText({ partial: false }, face, record) : wornText(outfit, pieces, record));
         used.push({ name, outfit: outfit.name, ...(keepRecords && record && record !== 'no clothing' ? { record } : {}) });
@@ -511,16 +538,17 @@ export function applyClosetToWardrobe(wardrobe, dressed, { priority = 'closet', 
 
 /**
  * A short note for the role-play model. Empty when nobody is dressed from the wardrobe.
- * `log`: also ask for a hidden line whenever the story changes these clothes.
+ * `log`: also ask for a hidden line whenever the story changes these clothes, `face`: and the make-up and the hair.
  */
-export function closetNote(dressed, { log = false } = {}) {
+export function closetNote(dressed, { log = false, face = true } = {}) {
     if (!dressed.length) return '';
     const words = piece => logName(piece.label) + (piece.note ? ' (' + piece.note + ')' : '');
+    const slots = list => [['hairstyle: ', list.filter(piece => piece.slot === 'hair')], ['make-up and nails: ', list.filter(piece => piece.slot !== 'hair')]].filter(([, some]) => some.length).map(([name, some]) => name + some.map(words).join(', ')).join('; ');
     return '[Current clothing, chosen by the user. Keep it consistent; it changes only when the story changes it.\n'
         + dressed.map(({ person, outfit, pieces: all, off = [] }) => ({ person, outfit, off, pieces: all.filter(piece => !isPaint(piece)), paint: all.filter(isPaint) })).map(({ person, outfit, pieces, paint, off }) => logName(person.name)
             + (pieces.length ? (outfit.partial ? ' has on, among other clothes: ' : ' is wearing: ') + pieces.map(words).join(', ') : hasClothes(off) || !paint.length ? ' has taken everything off' : '')
-            + (paint.length ? (pieces.length || hasClothes(off) ? '; make-up and nails: ' : ' has this make-up and nails: ') + paint.map(words).join(', ') : '') + (log && off.length ? '; not worn now: ' + off.map(words).join(', ') : '')).join('\n')
-        + (log ? '\n\n' + WEAR_REQUEST : '') + ']';
+            + (paint.length ? (pieces.length || hasClothes(off) ? '; ' : ' has this ') + slots(paint) : '') + (log && off.length ? '; not worn now: ' + off.map(words).join(', ') : '')).join('\n')
+        + (log ? '\n\n' + WEAR_REQUEST + (face && dressed.some(row => [...row.pieces, ...(row.off || [])].some(isPaint)) ? FACE_REQUEST : '') + WEAR_END : '') + ']';
 }
 
 // Files --------------------------------------------------------------------
@@ -538,7 +566,8 @@ export function ownedClosetPath(source) {
 
 /** The | divides the scene from the person, so it cannot stay inside a backdrop. */
 export const backdropLine = text => String(text || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,.]+|[\s,.]+$/g, '');
-export function tryOnPrompt({ entry, outfit, pieces, backdrop = '' }) {
+export function tryOnPrompt({ entry: card, outfit, pieces, backdrop = '' }) {
+    const entry = restyleEntry(card, pieces);
     const subject = /^(?:girl|boy|cat|dog|other)$/i.test(String(entry?.subject || '').trim()) ? entry.subject.trim().toLowerCase() : '';
     const appearance = String(entry?.base || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/[\s,]+$/, '').trim();
     // Make-up alone is looked at from near, everything else shows the whole figure with short words for the face.

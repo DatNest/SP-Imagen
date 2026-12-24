@@ -1,3 +1,12 @@
+/** A picture ordered in one chat may still be drawn while another chat orders its own: the older card stands above the newer one. */
+function stackCards() {
+    let lift = 0;
+    for (const card of [...document.querySelectorAll('.spi-generation-progress')].reverse()) {
+        // A wide screen holds the card by its bottom, a narrow one by its top.
+        card.style.marginBottom = lift ? lift + 'px' : ''; card.style.marginTop = lift ? -lift + 'px' : '';
+        lift += card.offsetHeight + 8;
+    }
+}
 /** SP Imagen generation progress: real stages, no invented percentages or fake pause. */
 export function createSpImagenProgress() {
     const controller = new AbortController();
@@ -77,7 +86,7 @@ export function createSpImagenProgress() {
     function destroy() {
         ended = true; leave();
         if (timer !== null) clearInterval(timer);
-        root.remove();
+        sizes?.disconnect(); root.remove(); stackCards();
     }
     const set = (stage, description = '', { stoppable = true, step = place } = {}) => {
         if (ended || root.dataset.finished === 'true') return;
@@ -118,6 +127,8 @@ export function createSpImagenProgress() {
     };
     // Mount outside theme-transformed body containers, as other SP Imagen dialogs do.
     (document.documentElement || document.body).appendChild(root);
+    const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(stackCards) : null;
+    sizes?.observe(root); // the text of a card changes its height
     timer = setInterval(updateTime, 1000);
     set('Подготовка иллюстрации', 'Собираю данные из выбранных постов.');
     return {

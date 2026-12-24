@@ -4,6 +4,7 @@ import { generateTextCompletion } from './text-api.js';
 import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { jsonCandidates, visionReady, visionSettings } from './wardrobe-vision.js';
 import { backdropLine, farPieces, needsEnglish, wornText } from './wardrobe-closet.js';
+import { restyleEntry } from './wardrobe-hair.js';
 import { hasClothes, isPaint } from './wardrobe-paint.js';
 
 const list = value => Array.isArray(value) ? value : [];
@@ -49,12 +50,31 @@ export function randomOutfit(outfits, current = '', random = Math.random) {
 }
 
 /** Puts a new cover on a collection. Returns the file nobody needs any more. */
-export function turnCover(item, path) {
+export function turnCover(item, path, shot = null) {
     // "Убрать" has already put the good cover aside: it must survive the next one.
     const old = item.cover ? item.before : '';
-    if (item.cover) item.before = item.cover;
-    item.cover = path;
+    if (item.cover) { item.before = item.cover; item.shotBefore = item.shot || null; }
+    item.cover = path; item.shot = shot;
     return old;
+}
+
+/**
+ * Who and what «Только картинка» draws, and the words about it. `shot` is what the cover was made of; the rest is the window as it is now:
+ * the open person, the choice «Кто на обложке» (`picked`: made by hand) and the outfit chosen by hand. What was chosen by hand wins.
+ */
+export function repeatCover(shot, { who, onMannequin, outfitId, picked, roster, wearable }) {
+    const find = (person, key) => wearable(person).find(outfit => outfit.id === key && outfit.pieces.length);
+    const kept = shot.who ? roster.find(person => person.key === shot.who) : null;
+    let own = picked || shot.who === null, person = !own && kept || who;
+    // An outfit of the open person that the one on the cover does not have: then the open person is meant.
+    if (outfitId && !find(person, outfitId) && person !== who) { own = true; person = who; }
+    // Without a card in the library there is nobody to draw.
+    const dummy = own ? onMannequin : !shot.who || !person?.inLibrary, outfit = find(person, outfitId || shot.outfit);
+    const model = dummy ? (onMannequin ? '' : 'на манекене') : person !== who || onMannequin || shot.who && person.key !== shot.who ? 'герой: ' + person.name : '';
+    const lost = !own && shot.who && !kept?.inLibrary ? '. Героя с этой обложки больше нет в библиотеке' : '';
+    const note = 'та же сцена' + (outfit ? ', образ «' + outfit.name + '»' : '') + (model ? ', ' + model : '') + lost
+        + (outfit ? '' : shot.outfit ? '. Образа с этой обложки здесь уже нет, возьму случайный' : '. Образ у этой обложки не записан, возьму случайный или выбранный в «В каком образе»');
+    return { who: person, onMannequin: dummy, outfitId: outfit?.id || '', note };
 }
 
 // Mannequin ------------------------------------------------------------------
@@ -334,7 +354,8 @@ export function ribbons(count) {
     });
 }
 
-export function coverPrompt({ entry = null, mannequin = null, outfit, idea = '' }) {
+export function coverPrompt({ entry: card = null, mannequin = null, outfit, idea = '' }) {
+    const entry = restyleEntry(card, outfit?.pieces);
     const subject = /^(?:girl|boy|cat|dog|other)$/i.test(String(entry?.subject || '').trim()) ? entry.subject.trim().toLowerCase() : '';
     const appearance = oneLine(entry?.base).replace(/[\s,]+$/, '');
     const who = mannequin ? ['other', mannequinWords(mannequinFor(mannequin, outfit))] : [subject || 'other', appearance];

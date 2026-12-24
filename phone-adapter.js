@@ -11,6 +11,7 @@ import { prepareBodyAppearance } from './legacy-body-migration.js';
 import { normalizeCharacterName, characterNameKeys, findCharacter } from './character-identity.js';
 import { resolveGenerationPreset, publicGenerationSettings, fitsClothesToFrame, namesFrame } from './generation-presets.js';
 
+import { hairInRecord, restyleEntry } from './wardrobe-hair.js';
 import { phoneWardrobeMode, phoneWardrobeCandidates, phoneWardrobeForActor, resolvePhoneWardrobe } from './phone-wardrobe.js';
 import { PHONE_PROFILE, PHONE_DIRECTOR_NAME, phoneDirectorProfile } from './phone-director.js';
 export { PHONE_PROFILE };
@@ -76,7 +77,7 @@ function resolvePhoneSubject(actor,index,records){
  const shown=typeof actor.subject==='string'?JSON.stringify(actor.subject.slice(0,100)):actor.subject==null?'не указан':'не текст';
  throw Error('Режиссёр: неизвестный subject у персонажа #'+(index+1)+' ('+shown+'). Допустимы boy, girl, cat, dog, other. Запрос изображения не отправлен.');
 }
-function libraryRecords(master,scene,enabled){
+function libraryRecords(master,scene,enabled,styled=new Map()){
  const records=new Map(),lines=[];
  if(!enabled)return {records,lines};
  const normalized=' '+normalizeCharacterName(scene)+' ';
@@ -86,7 +87,8 @@ function libraryRecords(master,scene,enabled){
   if(!/^[a-z][a-z0-9_]*$/.test(id)||!entry?.name||!entry.base)continue;
   const names=[entry.name,entry.promptName,...(entry.aliases||[])].filter(Boolean);
   if(!names.some(n=>characterNameKeys(n).some(key=>key.length>=2&&normalized.includes(' '+key+' '))&&findCharacter(directory,{name:n})?.id===id))continue;
-  const e=prepareBodyAppearance(entry);
+  const own=[...styled].find(([name])=>findCharacter(directory,{name})?.id===id)?.[1]||[];
+  const e=restyleEntry(prepareBodyAppearance(entry),own);
   const subject=canonicalPhoneSubject(e.subject);
   records.set(id,{name:e.name,promptName:e.promptName,aliases:e.aliases||[],subject,base:e.base,ranges:e.appearanceRanges||[],selections:e.appearanceSelections||{},appearanceFormat:e.appearanceFormat||'tags',skinTags:e.appearanceSkin||{}});
   lines.push('Name: '+e.name+'; aliases: '+(e.aliases||[]).join(', ')+'; prompt name: '+(e.promptName||e.name)+(subject?'; subject: '+subject:'')+'; NESS_VIS character ID: '+id);
@@ -135,7 +137,6 @@ export function createPhoneConnect({getState,getContext,readLibrary,generateText
     onStatus?.('SP Imagen · читаю описание и библиотеку…');
     const master=includeLibrary||wardrobeMode!=='description'?await readLibrary():{};
     ensure();
-    const {records,lines}=libraryRecords(master,scene,includeLibrary);
     let wardrobe=[];
     if(wardrobeMode!=='description'){
      onStatus?.('SP Imagen · читаю одежду из RP-постов…');
@@ -146,6 +147,9 @@ export function createPhoneConnect({getState,getContext,readLibrary,generateText
      if(!wardrobe.length)onStatus?.('SP Imagen · записи одежды для участников не найдены, рисую по описанию…');
      else onStatus?.('SP Imagen · одежда найдена: '+wardrobe.map(r=>r.name).join(', '));
     }
+    // The library is read again with the hairstyles that are on.
+    const hair=closetPaint(),styled=new Map(wardrobe.map(row=>[row.name,hairInRecord(row.outfit,hair)]).filter(([,pieces])=>pieces.length));
+    const {records,lines}=libraryRecords(master,scene,includeLibrary,styled);
     const scrapbook=profile.directorPrompt?.includes(SCRAPBOOK_PROFILE_MARKER);
     const structured=profile.structured;
     const base=(profile.directorPrompt&&fillPromptMacros(profile.directorPrompt,macro=>origin.substituteParams?.(macro)))||experimentalDirectorPrompt(profile.kind,{includeText:true,postCount:1,aspectRatio:ratio});
