@@ -831,7 +831,7 @@ export async function installSpImagenMediaSlots(options) {
       }
       if (running) { pressStop(lock); return; }
       const wait = areas.settle();
-      if (wait) { note.textContent = wait; return; }
+      if (wait) { note.textContent = wait; promptArea.addEventListener('input', () => { if (note.textContent === wait) note.textContent = ''; }, { once: true }); return; }
       try {
         const next = clone(config) || {};
         next.prompt = promptArea.value.trim();

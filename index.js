@@ -35,7 +35,8 @@ import { NOVELAI_MODELS, NOVELAI_MODEL_CHOICES, QUALITY_PRESETS, UC_PRESETS, ASP
 import { TEXT_SAMPLING_FIELDS, answerWasCut, defaultTextApiSettings, generateTextCompletion, isTokenLimit, isWait, listSillyTavernProfiles, onCutAnswer, normalizeTextApiSettings, reasoningRequestOptions, testSillyTavernProfile, testTextApi } from './text-api.js';
 import { OFFICIAL_NOVELAI_ORIGIN, directTextOrigin, officialNovelAIEndpoint, isHomeHost, isLocalGalleryImage } from './security-network.js';
 import { normalizeUniversalApiSettings, generateUniversalImage, universalReferences, universalEndpoint, universalProblem, UNIVERSAL_PRESETS } from './universal-api.js';
-import { closetLooks, picturedNames, planReferences, referenceInstruction } from './image-references.js';
+import { closetLooks, picturedNames, planReferences, referenceInstruction, swapLooks } from './image-references.js';
+import { clothesFor, outfitChoices } from './prompt-wardrobe.js';
 import { chatDates, settleAnchors, stripWear } from './wardrobe-story.js';
 import { paintChanges } from './wardrobe-post.js';
 import { CLOSET_FOLDER, WORN_KEY, ensureCloset, closetPeople, dressedPeople, englishPieces, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath } from './wardrobe-closet.js';
@@ -1818,16 +1819,26 @@ function dressedNow({library=closetLibrary(),scene='',everyone=false,bare=false,
 const inEnglish=dressed=>dressed.map(row=>({...row,pieces:englishPieces(row.pieces,settings().closet.words)}));
 /** Before a picture: translate what has no translation yet. Usually there is nothing to do and no request. */
 let translating=Promise.resolve();
-function translateCloset(who,signal){
+const translateCloset=(who,signal)=>translateDressed(()=>dressedNow(who),signal);
+function translateDressed(dressed,signal){
     // One at a time: two pictures started together must not get two different translations.
     translating=translating.catch(()=>{}).then(async()=>{
         signal?.throwIfAborted();
-        const texts=untranslated(dressedNow(who),settings().closet.words);
+        const texts=untranslated(dressed(),settings().closet.words);
         if(!texts.length)return;
         await wardrobe.translate(texts,signal);
     });
     return untilStopped(translating,signal);
 }
+/** Clothes for one finished prompt. What is worn in the chat stays as it is. */
+const promptWardrobe={
+    people:()=>closetPeople({library:closetLibrary(),present:presentPeople(),outfits:settings().closet.outfits}),
+    list:async({name,id})=>{await libraryStore.refresh().catch(()=>{});return outfitChoices({closet:settings().closet,people:promptWardrobe.people(),name,id});},
+    async dress({outfitId,kind,...rest},signal){
+        await translateDressed(()=>settings().closet.outfits.filter(outfit=>outfit.id===outfitId),signal);
+        return clothesFor({...rest,outfitId,closet:settings().closet,people:promptWardrobe.people(),fit:fitsClothesToFrame(settings()),single:baseKindFor(settings(),kind)==='snapshot'});
+    },
+};
 let closetLog=true;
 function refreshClosetNote(type){
     try{
@@ -1904,7 +1915,7 @@ async function loadReferences(config,pictured,signal){
     const library=closetLibrary(),faces=closet.options.sendPortraits||JSON.stringify(library).includes('"libraryPhotoShown":true');
     if(!closet.options.sendPhotos&&!faces)return null;
     const people=faces?closetPeople({library:resolveLibraryForChat(library,readLibraryPins(context())).data,present:presentPeople(),outfits:closet.outfits}).map(withPortrait):[];
-    const plan=planReferences({looks:config.spImagenLooks,outfits:closet.outfits,people,pictured:names,options:closet.options,limit:target.limit});
+    const plan=planReferences({looks:swapLooks(config.spImagenLooks,config.spImagenAreas,id=>{const outfit=closet.outfits.find(item=>item.id===id);return outfit?{...outfit,pieces:englishPieces(outfit.pieces,closet.words)}:null;}),outfits:closet.outfits,people,pictured:names,options:closet.options,limit:target.limit});
     const ready=[],lost=[];
     for(const item of plan){
         try{
@@ -2856,6 +2867,7 @@ const extensionApi = {
     // Remembered with the picture, so that a repeat uses the clothes it was made with.
     closetLooks: (records,{until}={}) => closetLooks({dressed:inEnglish(dressedNow({everyone:true,until})),records}),
     translateCloset,
+    promptWardrobe,
     // "Without tags" in the photo wardrobe: clothes are read neither from the posts nor from the card.
     ignoresClothesTags: () => settings().closet.options.priority==='only',
     dressFromCloset: (records,{canonical,library,scene,everyone,until}={}) => applyClosetToWardrobe(records,inEnglish(dressedNow({library,scene,everyone,until})),{priority:settings().closet.options.priority,canonical,keepRecords:followedBy(settings().closet.options)==='chat'}),

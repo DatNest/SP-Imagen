@@ -129,6 +129,11 @@ export function personPieces(value, person, known = {}, views = {}) {
     }
     return pieces.sort((a, b) => a.from - b.from);
 }
+/** What the code remembers about this person. Two people with one name are told apart by their order. */
+export function knownPerson(map, person, people) {
+    const twins = people.filter(item => item.name === person.name), saved = (map.people || []).filter(item => item.name === person.name);
+    return saved[twins.findIndex(item => item.from === person.from)] || null;
+}
 export const viewLabel = preset => NESS_APPEARANCE_PRESETS[preset]?.label || '';
 
 /** Cut a piece together with the separator it leaves behind. */

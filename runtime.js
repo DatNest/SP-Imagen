@@ -1105,7 +1105,7 @@ async function previewFinalPrompt(config, origin) {
   if(!closed&&edited&&postNow()>=0&&!otherSwipe())
    savePostDraft(now,postNow(),{kind:origin.kind,stage:'prompt',final:{config:JSON.parse(JSON.stringify({...config,prompt:edited}))}});
  };
- field.oninput=()=>{updateCount();if(editTimer!==null)clearTimeout(editTimer);editTimer=setTimeout(saveEdit,650);};
+ field.oninput=()=>{updateCount();error.style.display='none';if(editTimer!==null)clearTimeout(editTimer);editTimer=setTimeout(saveEdit,650);};
  const onLeave=()=>{areas.settle();saveEdit();};
  window.addEventListener('pagehide',onLeave);
  updateCount();
@@ -3094,6 +3094,8 @@ const promptTools={
   }
   return {id:found.id,name:e.name,views};
  },
+ /** Outfits of the photo wardrobe for the clothes of one character. */
+ get wardrobe(){return getExtension?.()?.promptWardrobe||null;},
  async rewriteScene(kind,prompt,{mood='',wish='',map={}},signal){
   const techniques=promptTools.catalog(kind)[mood]||'';
   return applyScene(prompt,await requestNessText(kind,sceneRequest(prompt,{mood,techniques,wish,map}),signal),map);

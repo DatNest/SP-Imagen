@@ -1,6 +1,7 @@
 // The prompt editor by areas. It lives above an ordinary text field and that field stays the truth:
 // drafts, checks and sending go on reading it as before.
-import { splitPrompt, scenePieces, personPieces, replacePiece, replacePrinted, removePerson, mentions, viewLabel, headCount } from './prompt-areas.js';
+import { splitPrompt, scenePieces, personPieces, replacePiece, replacePrinted, removePerson, mentions, viewLabel, headCount, knownPerson } from './prompt-areas.js';
+import { matches } from './prompt-wardrobe.js';
 
 const HUES = ['#d9688c', '#4f94d8', '#d08a2e', '#8f74dc', '#3f9f7c', '#b4688f'];
 const SCENE = '#5b9c57', PRINTED = '#8b8b93';
@@ -51,9 +52,25 @@ option { background:var(--ness-input,var(--SmartThemeBlurTintColor,Canvas)); col
 .note { margin:0 0 10px; padding:9px 12px; border-radius:11px; background:var(--soft); }
 .note:empty { display:none; }
 :host([data-busy]) .piece { opacity:.6; cursor:default; }
-@media(max-width:767px),(pointer:coarse) { button { min-height:44px; } textarea,select,input { font-size:16px; } .area { padding:9px 10px 11px; } }
-@media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none!important; } }
+.closet { display:grid; gap:9px; min-width:0; padding-block-start:11px; border-block-start:1px solid var(--line); }
+.rail { display:grid; grid-template-columns:repeat(auto-fill,minmax(84px,1fr)); grid-auto-rows:max-content; align-items:start; gap:8px; max-height:300px; padding:4px; overflow-y:auto; }
+button.outfit { display:flex; flex-direction:column; gap:3px; min-width:0; padding:4px 4px 7px; border-color:transparent; border-radius:12px; text-align:start; line-height:1.3; content-visibility:auto; contain-intrinsic-size:auto 90px auto 160px; }
+button.outfit[aria-pressed=true] { border-color:currentColor; background:color-mix(in srgb,var(--hue) 34%,transparent); font-weight:600; }
+.photo { position:relative; flex:none; display:grid; place-items:center; width:100%; aspect-ratio:3/4; margin-block-end:3px; overflow:hidden; border-radius:8px; background:var(--soft); }
+.photo img { width:100%; height:100%; object-fit:cover; object-position:top; transition:scale .25s ease-out; }
+.photo svg { width:52%; color:var(--ink); transform-origin:50% 12%; transition:rotate .25s ease-out; }
+.photo::after { content:'✓'; position:absolute; inset-block-start:5px; inset-inline-end:5px; display:grid; place-items:center; width:22px; height:22px; border-radius:50%; background:var(--hue); color:#fff; font-size:13px; font-weight:700; opacity:0; scale:.25; transition:opacity .15s ease-out,scale .15s ease-out; }
+.outfit[aria-pressed=true] .photo::after { opacity:1; scale:1; }
+.called { display:-webkit-box; overflow:hidden; font-size:13px; overflow-wrap:anywhere; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+.outfit small { overflow:hidden; color:var(--ink); font-size:12px; font-weight:400; text-overflow:ellipsis; white-space:nowrap; }
+.sure { display:grid; gap:7px; padding:11px; border-radius:11px; background:color-mix(in srgb,var(--hue) 18%,transparent); animation:rise .18s ease-out; }
+.sure strong,.sure p { overflow-wrap:anywhere; }
+@keyframes rise { from { opacity:0; translate:0 6px; } }
+@media(hover:hover) { .outfit:hover img { scale:1.05; } .outfit:hover svg { rotate:-7deg; } }
+@media(max-width:767px),(pointer:coarse) { button { min-height:44px; } textarea,select,input { font-size:16px; } .rail { grid-template-columns:repeat(auto-fill,minmax(66px,1fr)); gap:6px; padding:2px; } .area { padding:9px 10px 11px; } }
+@media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none!important; animation:none!important; } }
 `;
+const HANGER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.8 6.200a2.200 2.200 0 1 1 3.300 1.900c-.7.4-1.100.9-1.100 1.600v.8l8.300 5.700c1.200.8.6 2.800-.9 2.800H4.600c-1.500 0-2.100-2-.9-2.800l8.300-5.700"/></svg>';
 
 /**
  * `field`: the text field of the whole prompt. `map`: what the code remembers about its pieces, changed in place.
@@ -73,7 +90,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
     const keepTyped = () => { if (typed !== null && field.value !== typed) history.push({ text: typed, map: copyMap(), gone: [...gone] }); typed = parts ? null : field.value; };
     const undo = button('↶ Вернуть', bar, () => { if (request || isLocked()) return; commit(); keepTyped(); const last = history.pop(); if (last) { restoreMap(last.map); gone = last.gone; open = ''; write(last.text, false); if (typed !== null) typed = field.value; } }, 'undo');
     const history = [], library = new Map();
-    let wished = () => false, gone = [], open = '', tools = null, request = null, closed = false, parts = true, focusOn = '', typed = null, editing = null;
+    let wished = () => false, gone = [], open = '', tools = null, request = null, closed = false, parts = true, focusOn = '', typed = null, editing = null, picked = '', requestName = '';
     /** What is typed in an open part is taken in: nobody has to remember «Применить». Returns what moved in the text. */
     const commit = () => { const now = editing; editing = null; return now && !request && !isLocked() ? now.take() : null; };
     /** Nothing is changed under a picture that is being drawn, and the player is told so. */
@@ -93,12 +110,9 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
         field.dispatchEvent(new Event('input', { bubbles: true }));
         draw();
     }
-    const known = (person, people) => {
-        const twins = people.filter(item => item.name === person.name), saved = (map.people || []).filter(item => item.name === person.name);
-        return saved[twins.findIndex(item => item.from === person.from)] || null;
-    };
+    const known = (person, people) => knownPerson(map, person, people);
     /** One part gets other words (none: the part goes). The memory of the pieces goes along, so clothes stay clothes. */
-    function change(piece, person, words) {
+    function change(piece, person, words, extra = {}) {
         let next = String(words || '').trim();
         const before = field.value, count = headCount(before);
         // The head count stands in the first part, but it belongs to the people, not to the description.
@@ -106,6 +120,9 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
         remember(); open = '';
         const saved = person && ['view', 'skin', 'wear'].includes(piece.kind) ? known(person, splitPrompt(before).people) : null;
         if (saved) saved[piece.kind] = next;
+        if (saved && piece.kind === 'wear' && next && !saved.was) saved.was = before.slice(piece.from, piece.to); // the photo of these clothes is compared with it
+        if (saved && piece.kind === 'wear' && !next) saved.look = null; // no clothes in the text, no photo of them either
+        if (saved) Object.assign(saved, extra);
         if (piece.kind === 'opening') map.opening = next.replace(/^(?:\d+\s*(?:girl|boy|cat|dog|other)s?\s*[,;]\s*)+/iu, '');
         if (piece.kind === 'borders') map.borders = next.replace(/^panel borders:\s*/iu, '');
         write(['bubble', 'lettering'].includes(piece.kind) ? replacePrinted(before, piece, next) : replacePiece(before, piece.from, piece.to, next), false);
@@ -143,7 +160,93 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
             if (piece.kind !== 'borders' && !(piece.kind === 'scene' && piece.panel)) button(piece.kind === 'view' ? 'Убрать внешность' : 'Убрать эту часть', row, () => { if (held()) return; editing = null; focusOn = open; change(piece, person, ''); });
             const leave = button('Закрыть', row, () => { focusOn = open; open = ''; draw(); });
             area2.addEventListener('input', () => { leave.textContent = differs() ? 'Не менять' : 'Закрыть'; });
+            if (piece.kind === 'wear' && person) hangers(node, piece, words, person, area2);
         });
+    }
+    /** The wardrobe under the text of the clothes: find an outfit, tap it, agree to the replacement. */
+    function hangers(sheetNode, piece, words, person, typedIn) {
+        const place = el('section', 'closet', '', sheetNode); place.hidden = true;
+        void ready.then(async () => {
+            const all = await tools?.wardrobe?.list({ name: person.name, id: known(person, splitPrompt(field.value).people)?.id }) || [];
+            if (closed || !place.isConnected || !all.length) return;
+            place.hidden = false;
+            const search = el('input', '', '', el('label', '', 'Заменить нарядом из гардероба', place)); search.type = 'search'; search.placeholder = 'Название или вещь'; search.autocomplete = 'off';
+            const rail = el('div', 'rail', '', place), none = el('p', 'none', 'Ничего не нашлось.', place), sure = el('div', 'sure', '', place), cards = [];
+            rail.setAttribute('role', 'group'); rail.setAttribute('aria-label', 'Наряды'); none.hidden = sure.hidden = true;
+            none.setAttribute('role', 'status'); sure.setAttribute('aria-live', 'polite');
+            const Watch = doc.defaultView?.IntersectionObserver, near = Watch && new Watch(rows => { for (const { isIntersecting, target } of rows) if (isIntersecting) { near.unobserve(target); target.src = target.dataset.src; } }, { root: rail, rootMargin: '240px' });
+            const bare = photo => { photo.innerHTML = HANGER; };
+            for (const outfit of all) {
+                const card = button('', rail, event => {
+                    if (request || held()) return;
+                    pick(card.getAttribute('aria-pressed') === 'true' ? null : outfit); stopAt(card);
+                    if (!event.detail) sure.querySelector('button')?.focus({ preventScroll: true }); // chosen with a key: the question is next
+                }, 'outfit'), photo = el('span', 'photo', '', card);
+                photo.setAttribute('aria-hidden', 'true'); card.title = outfit.name;
+                if (outfit.picture) {
+                    const image = el('img', '', '', photo); image.alt = ''; image.decoding = 'async'; image.addEventListener('error', () => bare(photo), { once: true });
+                    if (near) { image.dataset.src = outfit.picture; near.observe(image); } else image.src = outfit.picture;
+                } else bare(photo);
+                el('span', 'called', outfit.name, card); if (outfit.whose) el('small', '', outfit.whose, card);
+                cards.push({ card, outfit });
+            }
+            // One stop for Tab, arrows inside: nobody walks through hundreds of outfits to reach the rest of the window.
+            const stopAt = card => { for (const item of cards) item.card.tabIndex = item.card === card ? 0 : -1; };
+            rail.addEventListener('keydown', event => {
+                const seen = cards.map(item => item.card).filter(card => !card.hidden), at = seen.indexOf(root.activeElement);
+                if (at < 0) return;
+                const wide = seen.filter(card => card.offsetTop === seen[0].offsetTop).length, to = { ArrowRight: at + 1, ArrowLeft: at - 1, ArrowDown: at + wide, ArrowUp: at - wide, Home: 0, End: seen.length - 1 }[event.key];
+                if (to === undefined) return;
+                event.preventDefault(); const next = seen[to]; if (next) { stopAt(next); next.focus(); }
+            });
+            const pick = outfit => {
+                picked = outfit ? outfit.name : ''; sure.replaceChildren(); sure.hidden = !outfit;
+                for (const item of cards) item.card.setAttribute('aria-pressed', String(item.outfit === outfit));
+                if (!outfit) return;
+                el('strong', '', outfit.name, sure); el('p', 'plain', outfit.wears.join(', '), sure);
+                el('p', '', (outfit.partial ? 'Это отдельные вещи: они встанут на место похожих, остальное описание одежды останется.' : 'Нынешнее описание одежды заменится целиком.') + ' Меняется только эта картинка.'
+                    + (outfit.translate ? ' Сначала один запрос к текстовой модели: перевести вещи на английский.' : ''), sure);
+                const row = el('div', 'row', '', sure), go = button('Заменить', row, () => void replace(outfit, go), 'main');
+                button('Отмена', row, () => { const { card } = cards.find(item => item.outfit === outfit); pick(null); card.focus({ preventScroll: true }); });
+                sure.scrollIntoView?.({ block: 'nearest' });
+            };
+            let begun = 0;
+            const replace = async (outfit, go) => {
+                // A quick second tap on the same button is not a wish to stop.
+                if (request) { if (outfit.translate && Date.now() - begun > 700) request.abort(Error('stopped')); return; }
+                if (held()) return;
+                begun = Date.now();
+                const before = field.value, own = request = new AbortController(), people = splitPrompt(before).people, typedHere = editing?.differs() ? typedIn.value.trim() : '';
+                requestName = 'Наряд ещё переводится на английский. Дождись ответа или нажми «Остановить».';
+                if (outfit.translate) go.textContent = 'Остановить'; setBusy(true, go); typedIn.readOnly = search.disabled = true; if (outfit.translate) note.textContent = 'Перевожу вещи…';
+                try {
+                    const next = await tools.wardrobe.dress({ outfitId: outfit.id, kind, prompt: before, map, index: people.findIndex(item => item.from === person.from), now: typedHere || words }, own.signal);
+                    if (closed || own.signal.aborted) return;
+                    if (field.value !== before || isLocked()) throw Error('Пока шёл запрос, промпт изменился. Одежда не заменена.');
+                    request = null; setBusy(false); focusOn = open;
+                    // What was typed here becomes a step of its own, «Вернуть» brings it back.
+                    let here = piece; const key = open;
+                    if (typedHere) { change(piece, person, typedHere); here = { ...piece, to: piece.from + typedHere.length }; focusOn = key; }
+                    change(here, person, next.text, { look: next.look, was: '' });
+                    note.textContent = '«' + outfit.name + '» теперь в описании.' + (next.cut ? ' Того, что не видно в этом кадре, в нём нет.' : '') + ' Прежнюю одежду вернёт кнопка «Вернуть».'
+                        + (known(person, splitPrompt(field.value).people)?.skin ? ' В промпте есть часть «открытые области»: проверь, подходит ли она к новой одежде.' : '');
+                    root.activeElement?.scrollIntoView?.({ block: 'nearest' });
+                } catch (error) {
+                    if (closed) return;
+                    note.textContent = own.signal.aborted ? 'Остановлено. Одежда не изменена.' : String(error?.message || error);
+                    go.textContent = 'Заменить'; setBusy(false); typedIn.readOnly = Boolean(isLocked()); search.disabled = false;
+                } finally { if (request === own) request = null; }
+            };
+            search.addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
+            search.addEventListener('input', () => {
+                let found = 0;
+                for (const { card, outfit } of cards) { card.hidden = !matches(outfit, search.value); if (!card.hidden) found++; }
+                none.hidden = found > 0; rail.hidden = !found; rail.scrollTop = 0; stopAt(cards.find(({ card }) => !card.hidden)?.card);
+                // What is not on the screen any more must not be put on by the button below.
+                if (cards.some(({ card }) => card.hidden && card.getAttribute('aria-pressed') === 'true')) pick(null);
+            });
+            pick(null); stopAt(cards[0].card);
+        }).catch(error => { place.hidden = true; console.warn('[SP Imagen] prompt wardrobe:', error); });
     }
     function setView(person, piece, preset, words) {
         remember();
@@ -165,6 +268,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
                 if (held()) return;
                 if (!choice.value && !wish.value.trim()) { note.textContent = 'Выбери композицию или напиши, что поменять.'; return; }
                 const before = field.value, mood = choice.value, own = request = new AbortController();
+                requestName = 'Режиссёр ещё переписывает сцену. Дождись ответа или нажми «Остановить» в блоке «Сцена».';
                 go.textContent = 'Остановить'; setBusy(true, go); choice.disabled = wish.disabled = true; note.textContent = 'Режиссёр переписывает сцену…';
                 try {
                     const next = await tools.rewriteScene(kind, before, { mood, wish: wish.value.trim(), map }, own.signal);
@@ -232,7 +336,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
         const text = field.value, { base, people, printed } = splitPrompt(text), present = people.map(person => person.name);
         const left = gone.filter(name => !present.includes(name)).map(name => ({ name, found: mentions(text, name, present) })).filter(item => item.found.length);
         const marks = left.flatMap(item => item.found).sort((a, b) => a.from - b.from).filter((mark, i, all) => !i || mark.from >= all[i - 1].to);
-        editing = null; wished = () => false;
+        editing = null; picked = ''; wished = () => false;
         list.replaceChildren();
         const scene = block(SCENE, 'Сцена', map.mood ? 'композиция: ' + map.mood : 'фон и композиция'), change = button('Другая композиция', scene.head, () => { if (request || held()) return; commit(); open = open === 'scene' ? '' : 'scene'; focusOn = 'scene'; draw(); });
         change.dataset.key = 'scene'; change.setAttribute('aria-expanded', String(open === 'scene'));
@@ -265,13 +369,17 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
     }
     function show(value) { if (request || value === parts) return; commit(); keepTyped(); parts = value; typed = value ? null : field.value; open = ''; note.textContent = ''; draw(); if (!value) field.focus({ preventScroll: true }); }
     shown.before(host);
+    const ready = Promise.resolve().then(getTools).then(value => { tools = value; });
     draw();
-    void Promise.resolve().then(getTools).then(value => { tools = value; if (!open || open === 'scene' && !wished()) draw(); }).catch(error => console.warn('[SP Imagen] prompt areas:', error));
+    void ready.then(() => { if (!open || open === 'scene' && !wished()) draw(); }).catch(error => console.warn('[SP Imagen] prompt areas:', error));
     return { host,
         /** Before the text is used: the typed words are taken in. Returns why the text is not ready yet, or ''. */
         settle() {
+            const chosen = parts && picked;
             commit();
-            if (request) return 'Режиссёр ещё переписывает сцену. Дождись ответа или нажми «Остановить» в блоке «Сцена».';
+            if (request) return requestName;
+            if (parts && picked) return 'Наряд «' + picked + '» выбран, но одежда в промпте прежняя. Нажми «Заменить» или «Отмена» под нарядами.';
+            if (chosen) return 'Наряд «' + chosen + '» не поставлен: в промпт попал текст, набранный вручную. Проверь одежду и отправь ещё раз.';
             return parts && open === 'scene' && wished() ? 'Новая композиция выбрана, но сцена ещё не переписана. Нажми «Переписать сцену» или закрой этот выбор.' : '';
         },
         get dirty() { return Boolean(editing?.differs() || request); },
