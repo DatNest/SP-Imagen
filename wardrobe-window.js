@@ -286,6 +286,8 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
     // Long jobs ------------------------------------------------------------
 
     let lastError = '', errorOf = '';
+    /** The whole queue was stopped: it says itself where to go on, and the photo it was busy with stays silent. */
+    const QUEUE_STOPPED = new Error('Остановлено');
     /** `look`: what is shown meanwhile, { kind, count, photo, pictures } of waiting-view.js. */
     async function job(id, label, run, look = {}) {
         if (jobs.has(id)) return false;
@@ -298,7 +300,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         catch (error) {
             lastError = controller.signal.aborted ? '' : String(error?.message || error);
             // Deleted together with its work: «удалён» has been said already.
-            if (controller.signal.aborted) { if (find(id) || vanity.get(id) || closet().collections.some(item => item.id === id)) say('Остановлено.'); }
+            if (controller.signal.aborted) { if (controller.signal.reason !== QUEUE_STOPPED && (find(id) || vanity.get(id) || closet().collections.some(item => item.id === id))) say('Остановлено.'); }
             else {
                 say(lastError, true); errorOf = id;
                 // On a phone the line at the bottom of the window is easy to miss.
@@ -505,10 +507,10 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         return { node, holder, tell };
     }
     function stopLooking() {
-        const ids = [...waiting], moved = ids.some(id => find(id)?.from);
+        const ids = [...waiting, ...(jobs.has(looking) ? [looking] : [])], moved = ids.some(id => find(id)?.from);
         waiting.clear(); run.stopped = true; // whoever has pressed the button knows that it is not everything
-        jobs.get(looking)?.controller.abort(); // a photo opened by hand is not of the queue
-        refresh(); if (ids.length) say('Разбор фото остановлен.' + (moved ? ' Продолжить можно в настройках гардероба, «Перенести из других расширений».' : ''));
+        jobs.get(looking)?.controller.abort(QUEUE_STOPPED); // a photo opened by hand is not of the queue
+        refresh(); if (ids.length) say('Разбор фото остановлен.' + (moved ? ' Продолжить можно в главном меню SP Imagen: «Настройки», потом «Перенести из других расширений».' : ''));
     }
     async function addPhotos(files, person) {
         const images = [...files].filter(file => !file.type || file.type.startsWith('image/'));
@@ -646,7 +648,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         if (!shown) void view?.reload(); // new owners among the people
         const text = 'Перенесено: ' + plural(run.moved, 'образ', 'образа', 'образов') + '.' + (run.lost ? ' Без фото, только описание: ' + run.lost + '.' : '') + (run.some ? ' Не все фото собранных образов нашлись: ' + run.some + '.' : '')
             + (run.failed.length ? ' Не получилось: ' + run.failed.length + '.' : '') + (run.stopped ? ' ' + run.stopped : '')
-            + (!shown && unsorted().length ? ' Разобрать фото на вещи можно в настройках гардероба, «Перенести из других расширений».' : '');
+            + (!shown && unsorted().length ? ' Разобрать фото на вещи можно в главном меню SP Imagen: «Настройки», потом «Перенести из других расширений».' : '');
         say(text, Boolean(run.failed.length));
     }
 
@@ -1080,7 +1082,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                 strip.append(icon('bag'));
                 el('span', '', 'В ' + offeredFrom + ' ' + plural(offered, 'наряд', 'наряда', 'нарядов') + '. Можно забрать сюда.', strip);
                 control(strip, 'Перенести', move, { className: 'is-main', key: 'move' });
-                control(strip, 'Не предлагать', () => { closet().moveHidden = true; offered = 0; saveState(); render(); say('Больше не предлагаю. Перенос остался в настройках гардероба.'); }, { glyph: 'cross', iconOnly: true, className: 'is-quiet', key: 'move-hide' });
+                control(strip, 'Не предлагать', () => { closet().moveHidden = true; offered = 0; saveState(); render(); say('Больше не предлагаю. Перенос остался в главном меню SP Imagen: «Настройки», потом «Перенести из других расширений».'); }, { glyph: 'cross', iconOnly: true, className: 'is-quiet', key: 'move-hide' });
             }
             side.append(rail);
             fillRail(rail, who, all);
@@ -1554,12 +1556,6 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const heat = el('input', '', '', heatRow); heat.type = 'number'; heat.min = '0'; heat.max = '2'; heat.step = '0.1'; heat.inputMode = 'decimal'; heat.dataset.key = 'cover-heat'; heat.value = closet().options.coverHeat ?? ''; heat.placeholder = 'как у режиссёра';
         el('small', '', 'Для сцен обложек и придуманных фонов. Чем больше число, тем смелее и разнообразнее. Обычно хватает 1, больше принимают не все модели. Пусто: как у режиссёра.', heatRow);
 
-        const other = el('fieldset', '', '', body); el('legend', '', 'Другие расширения', other);
-        const rails = foreignRails(), left = foreignLeft(rails);
-        el('p', 'spw-hint', !rails.length ? 'Наряды из SillyWardrobe (Nya-Imagen) и SLAY Images можно забрать сюда. Сейчас в этой Таверне их нет.'
-            : left ? 'В ' + sourcesOf(rails) + ' нашлось: ' + plural(left, 'новый наряд', 'новых наряда', 'новых нарядов') + '. Фото и описания копируются, там всё остаётся на месте.' : 'Все наряды из ' + sourcesOf(rails) + ' уже перенесены.', other);
-        control(other, 'Перенести из других расширений', () => { close(); void closed.then(() => setTimeout(move)); }, { glyph: 'bag', key: 'move-options' }).classList.add('spw-wire');
-
         const actions = el('div', 'spw-actions spw-foot', '', dialog);
         control(actions, 'Отмена', () => close(), { className: 'is-quiet' });
         control(actions, 'Сохранить', () => {
@@ -1799,6 +1795,6 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
     }
     return {
         open, openTable: vanity.open, keep: keepOutfit, update, translate,
-        moving: { part: outfitsPart, people: loadRoster, left: () => foreignNews(), found: () => foreignLeft(), busy: () => Boolean(moving), queue: showQueue, looking: queued, turns, pauseField, settle: () => { closet().moveHidden = true; } },
+        moving: { part: outfitsPart, people: loadRoster, left: () => foreignNews(), found: () => foreignLeft(), any: () => foreignRails().some(rail => rail.items.length), rest: () => unsorted().length, halted: () => Boolean(run.stopped) && unsorted().length > 0, busy: () => Boolean(moving), queue: showQueue, looking: queued, turns, pauseField, settle: () => { closet().moveHidden = true; } },
     };
 }

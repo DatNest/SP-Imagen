@@ -258,6 +258,7 @@ export function paintStudio(body, page, state, { go, view, all, move, forget }) 
             if (held) strip.querySelector('.' + held)?.focus();
         }
     } else if (page === 'settings') {
+        live(action('move'), state.move ? 'Нашлось: ' + state.move.text : 'Наряды, персонажи и стили');
         for (const [id, stage] of [['text-api', 'director'], ['novelai', 'artist']]) {
             const found = state.stages.find(item => item.id === stage), node = action(id);
             if (!found || !node) continue;
