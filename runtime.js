@@ -2937,9 +2937,10 @@ async function resumePost(request=null) {
     const versions=originalChat[savedAt]?.extra?.ness_media_slots_v2?.[kind]?.versions;
     if(!Array.isArray(versions)||!versions.some(x=>x.src===stored?.src))
       throw Error('Изображение не подтверждено галереей. Черновик сохранён.');
-    discardPostDraft(st,savedAt);
+    if(!stored.savePending)discardPostDraft(st,savedAt);
     try{await manager.focus(savedAt,kind,true);}catch(error){console.warn('[SP Imagen] Could not focus saved image',error);}
-    progress.complete('Изображение готово','Сохранено без повторного запроса режиссёру.');
+    if(stored.savePending)progress.complete('Изображение добавлено','Чат ещё сохраняется. Не обновляй страницу до подтверждения.');
+    else progress.complete('Изображение готово','Сохранено без повторного запроса режиссёру.');
     return 'SP Imagen: восстановленная генерация сохранена в RP-посте #'+savedAt;
    }finally{releaseLock();}
   }

@@ -1554,6 +1554,7 @@ export async function installSpImagenMediaSlots(options) {
     const hadExtra = Boolean(home.extra);
     const previous = hadExtra && Object.hasOwn(home.extra, STORE)
       ? JSON.parse(JSON.stringify(home.extra[STORE])) : undefined;
+    const draft = home.extra?.sp_imagen_post_draft_v1;
     const storedItem = { ...item, src: storedSrc, ...(swipe === undefined ? {} : { swipe }) };
     try {
       migrateMessage(home);
@@ -1563,7 +1564,7 @@ export async function installSpImagenMediaSlots(options) {
       slots[kind].label=String(item?.config?.profileName||slots[kind].label||LABEL[kind]);
       addVersion(slots[kind], storedItem);
       showWork(message, kind, null, null, again); // the picture itself is here now, the chat goes on being saved
-      if (swipe !== undefined) delete home.extra.sp_imagen_post_draft_v1; // the work that this draft was kept for is done
+      if (swipe !== undefined && !again) delete home.extra.sp_imagen_post_draft_v1; // the work that this draft was kept for is done; a repeated picture has none
       paintPost(place());
       // A chat-save timeout is NOT proof of failure: the host's save promise
       // might still finish. Keep the image attached rather than rolling back
@@ -1593,6 +1594,7 @@ export async function installSpImagenMediaSlots(options) {
       if (home.extra) {
         if (previous === undefined) delete home.extra[STORE];
         else home.extra[STORE] = previous;
+        if (draft) home.extra.sp_imagen_post_draft_v1 = draft;
         if (!hadExtra && !Object.keys(home.extra).length) delete home.extra;
       }
       paint();
