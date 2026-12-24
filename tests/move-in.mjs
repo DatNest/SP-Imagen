@@ -204,3 +204,12 @@ test('Nothing is cut off: long descriptions, many looks, names, styles and garme
     assert.equal(pieces.map(piece => piece.text).join(' ').match(/wool/g).length, 2000);
     const start = performance.now(); cardText('row of words\n'.repeat(80000)); cardText('<a '.repeat(100000)); assert.ok(performance.now() - start < 1500);
 });
+
+test('The moving window is reached from the settings of the main menu, and every hint leads there', async () => {
+    const { readFileSync } = await import('node:fs'), read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
+    const wardrobe = read('wardrobe-window.js');
+    assert.match(read('index.js'), /id:'move',title:'Перенести из других расширений'/);
+    assert.doesNotMatch(wardrobe, /move-options/);
+    for (const name of ['wardrobe-window.js', 'onboarding.js', 'move-window.js']) assert.doesNotMatch(read(name), /настройках гардероба[^.']{0,6}«Перенести из других/, name);
+    assert.equal(wardrobe.split('«Настройки», потом «Перенести из других расширений»').length - 1, 3);
+});

@@ -2441,6 +2441,7 @@ const HUB_ICONS = Object.freeze({
     generation: '<path d="M4 5.5h16v10.5h-9L6.5 20v-4H4z"/><path d="M8 9.2h8M8 12.3h5"/>',
     text: '<path d="M4 9.5h16V20H4zM4 9.5 5 5.2l15-1.7.4 3.4z"/><path d="M9 4.8 11 8.8M14.2 4.2l2 4"/>',
     novelai: '<path d="M12 3.5c-5 0-8.5 3.6-8.5 8.2 0 4.8 3.8 8.8 8.3 8.8 1.4 0 2.1-.9 2.1-1.9 0-1.4-1.2-1.7-1.2-2.8 0-.9.7-1.5 1.8-1.5h2.2c2.300 0 3.800-1.600 3.800-3.900 0-4-3.700-6.900-8.500-6.900z"/><path d="M7.600 11.500h.01M10 7.900h.01M14.300 7.900h.01"/>',
+    move: '<path d="M4 13.500V19a1.500 1.500 0 0 0 1.500 1.500h13A1.500 1.500 0 0 0 20 19v-5.500"/><path d="M12 3.500v11M7.500 10.200l4.500 4.500 4.500-4.500"/>',
     phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
     guide: '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3h.01"/>',
     arrow: '<path d="m9 6 6 6-6 6"/>',
@@ -2521,6 +2522,7 @@ function openHub(page = 'home') {
             hubMenuAction(tools,{id:'text-api',title:'Режиссёр · текстовая модель',description:'Подключение режиссёра',icon:'text'},()=>void openTextApiSettings({back:true}));
             hubMenuAction(tools,{id:'quick',title:'Быстрый режим',description:quickSummary(),icon:'quick'},()=>openQuickMode());
             hubMenuAction(tools,{id:'novelai',title:'Художник · кто рисует',description:'Художник и стили',icon:'novelai'},()=>void openNovelAISettings({back:true}));
+            hubMenuAction(tools,{id:'move',title:'Перенести из других расширений',description:'Наряды, персонажи и стили',icon:'move'},()=>void openRuntimeChild(()=>mover.open()));
             hubMenuAction(tools,{id:'connect',title:'Подключить телефон',description:'Кошка-телефон и Ness Fork',icon:'phone'},()=>render('connect'));
             addPictureFilesSwitch(body);
         }

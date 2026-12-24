@@ -62,6 +62,20 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
     }
     function forget() { offered = null; memory().settled = { people: true, styles: true }; wardrobe.settle(); saveState(); }
 
+    /** The menu opens the window without naming a tab: photos the user has just stopped, then the news its line promises, then what is left to sort or to take, then whatever is there at all. */
+    function bestPart() {
+        const ask = get => { try { return Boolean(get()); } catch { return false; } }; // unreadable records are explained inside the window
+        if (ask(() => wardrobe.halted())) return 'outfits';
+        const news = offer()?.part;
+        if (news) return news;
+        const saved = memory(), free = [
+            ['outfits', () => wardrobe.rest() || wardrobe.found()],
+            ['people', () => newcomers(foundPeople(), library.peek(), new Set(saved.people)).length],
+            ['styles', () => freshOf(importedStyles(everything()).filter(style => !style.piece && !saved.styles.includes(style.id))).length],
+        ], there = [['outfits', () => wardrobe.any()], ['people', () => foundPeople().length], ['styles', () => importedStyles(everything()).length]];
+        return [...free, ...there].find(([, get]) => ask(get))?.[0] || 'outfits';
+    }
+
     async function open(options = {}) {
         if (opened) return;
         opened = true;
@@ -85,7 +99,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
                 paintTabs();
             };
             for (const [key, label] of PARTS) { const node = control(tabs, label, () => { if (part !== key) show(key); }, { key: 'part-' + key }); node.dataset.part = key; }
-            if (PARTS.some(([key]) => key === options.part)) part = options.part;
+            part = PARTS.some(([key]) => key === options.part) ? options.part : bestPart();
             void closed.then(() => { alive = false; current?.leave(); });
             paintTabs();
             try { people = await wardrobe.people(); } catch (error) { say('Библиотека не прочиталась: ' + String(error?.message || error), true); }
