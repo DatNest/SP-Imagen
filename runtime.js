@@ -15,7 +15,7 @@ import { CODE_PROMPT_DEFAULTS, NPC_LANGUAGE_VISUAL_ONLY } from './code-prompts.j
 import { filterProfileSources, directorProfileGuidance } from './profiles.js';
 import { addFieldHelp } from './onboarding.js';
 import { createDialogHeader, createOwnedDialogShell, mountOwnedDialog, unfoldDialog, keyOutsideFolded } from './dialog-shell.js';
-import { NESS_FIELD_HELP, NESS_HELP_LABELS, NESS_THEME_LABELS, MASTER_LIBRARY_KEY, MASTER_SNAPSHOT_KEY, MASTER_BACKUP_KEY, cloneLibrary, safeLibraryId } from './shared-data.js';
+import { NESS_APPEARANCE_PRESETS, NESS_FIELD_HELP, NESS_HELP_LABELS, NESS_THEME_LABELS, MASTER_LIBRARY_KEY, MASTER_SNAPSHOT_KEY, MASTER_BACKUP_KEY, cloneLibrary, safeLibraryId } from './shared-data.js';
 import { parseImageHtml } from './image-transport.js';
 import { normalizeImagePrompt, limitComicDialogue, validateImagePromptLayout } from './image-prompt.js';
 import { experimentalDirectorPrompt, parseExperimentalDirector, directorRatioInstruction, SCRAPBOOK_PROFILE_MARKER } from './experimental-director.js';
@@ -26,6 +26,8 @@ import { rememberPostPrompts } from './post-prompt-state.js';
 import { normalizeAppearanceRules, normalizeAppearanceRanges, normalizeAppearanceSelections, appearanceVisibilityInstruction, insertVisibleAppearance, createFinalAppearanceVisibility, removeDirectorHeightFromCharacterSections, hasConfiguredAppearanceViews, resolveScrapbookAppearance } from './appearance-visibility.js';
 import { hasSkinSelections, skinAppearanceInstruction, insertSkinAppearance } from './appearance-board.js';
 import { prepareBodyAppearance } from './legacy-body-migration.js';
+import { mountPromptAreas } from './prompt-areas-view.js';
+import { applyScene, sceneRequest } from './prompt-areas.js';
 import { withAutoRegionAssignments } from './appearance-mode-state.js';
 // Single resolver for editable system instructions. Original text lives in code-prompts.js.
 export function createSpImagenRuntime({ getExtension, getMediaSlots, libraryStore } = {}){
@@ -985,12 +987,13 @@ function createChatCastPicker(D,entries,initialIds,selectedIds,persist,organizer
 
 // The previous release offered this in-place save choice at both interruption points.
 // Keep it inside the current modal so there is no additional focus trap.
-function confirmKeepingDraft(panel, actions, what='черновик') {
+// `own`: for a finished prompt that was corrected in this window, the corrections alone can be dropped.
+function confirmKeepingDraft(panel, actions, what='черновик', {own=false,drop='Не сохранять',lost=''}={}) {
  return new Promise(resolve=>{
   unfoldDialog(panel);actions.hidden=true;
   const box=document.createElement('div');box.className='ness-save-confirm';
   const title=document.createElement('strong');title.textContent='Сохранить '+what+' до возвращения?';
-  const note=document.createElement('p');note.textContent='Черновик останется у этого поста. Открыть его можно кнопкой ↪ под ним, другим постам он не мешает.';
+  const note=document.createElement('p');note.textContent='Он останется у этого поста. Открыть его снова: значок ↪ под постом.'+(lost?' '+lost:'');
   const buttons=document.createElement('div');buttons.className='ness-save-confirm-actions';
   let settled=false;
   function choose(label,value) {
@@ -998,7 +1001,7 @@ function confirmKeepingDraft(panel, actions, what='черновик') {
    b.onclick=()=>{if(settled)return;settled=true;box.remove();actions.hidden=false;resolve(value);};
    buttons.append(b);
   }
-  choose('Сохранить',true);choose('Не сохранять',false);choose('Назад',null);
+  choose('Сохранить',true);if(own)choose('Без этих правок','before');choose(drop,false);choose('Назад',null);
   box.append(title,note,buttons);panel.append(box);
  });
 }
@@ -1100,31 +1103,36 @@ async function previewFinalPrompt(config, origin) {
   if(!closed&&edited&&postNow()>=0&&!otherSwipe())
    savePostDraft(now,postNow(),{kind:origin.kind,stage:'prompt',final:{config:JSON.parse(JSON.stringify({...config,prompt:edited}))}});
  };
- field.oninput=()=>{updateCount();if(editTimer!==null)clearTimeout(editTimer);editTimer=setTimeout(saveEdit,650);};
- window.addEventListener('pagehide',saveEdit);
+ field.oninput=()=>{updateCount();error.style.display='none';if(editTimer!==null)clearTimeout(editTimer);editTimer=setTimeout(saveEdit,650);};
+ const onLeave=()=>{areas.settle();saveEdit();};
+ window.addEventListener('pagehide',onLeave);
  updateCount();
+ const opened={prompt:config.prompt,areas:JSON.parse(JSON.stringify(config.spImagenAreas||{}))};
+ const areas=mountPromptAreas(field,{map:config.spImagenAreas||={},kind:origin.kind,getTools:async()=>promptTools,shown:field.closest('.ness-field')||field});
  const cleanupViewport=mountDialog(overlay,()=>onChatSwitch());
  return await new Promise(resolve=>{
   const close=result=>{
-   if(closed)return;closed=true;
+   if(closed)return;closed=true;areas.destroy();
    document.removeEventListener('keydown',onKey,true);
-   window.removeEventListener('pagehide',saveEdit);
+   window.removeEventListener('pagehide',onLeave);
    if(editTimer!==null)clearTimeout(editTimer);
    cleanupViewport();overlay.remove();previousFocus?.focus?.();resolve(result);
   };
   onChatSwitch=()=>close(false);
   // "Остановить" on the progress card works while this window is open or folded. What was typed is kept.
-  const onStop=()=>{saveEdit();close(false);};
+  const onStop=()=>{areas.settle();saveEdit();close(false);};
   if(origin.signal?.aborted)onStop();else origin.signal?.addEventListener('abort',onStop,{once:true});
   const askCancel=async()=>{
    if(closed||asking)return;asking=true;
    try{
-    const keep=await confirmKeepingDraft(panel,actions,'готовый промпт');
+    areas.settle();
+    const keep=await confirmKeepingDraft(panel,actions,'готовый промпт',{own:field.value.trim()!==opened.prompt.trim(),drop:'Удалить промпт',lost:'Если удалить, режиссёра придётся запускать заново.'});
     if(keep===null)return;
     const now=SillyTavern.getContext();
     if(keep&&postNow()>=0&&otherSwipe()){error.textContent=SWIPED_AWAY;error.style.display='block';return;}
     if(postNow()>=0&&!otherSwipe()){
      if(keep){
+      if(keep==='before'){field.value=opened.prompt;config.spImagenAreas=opened.areas;}
       const edited=field.value.trim();
       if(!edited){
        error.textContent='Сохраняемый промпт не может быть пустым.';
@@ -1148,6 +1156,8 @@ async function previewFinalPrompt(config, origin) {
    const now=SillyTavern.getContext();
    if(now.chat!==origin.chat||now.chatId!==origin.id||now.chat[origin.index]!==origin.message){error.textContent='Пока окно было открыто, посты чата сдвинулись или открыт другой чат. Нажми «Отмена», потом «Сохранить»: промпт откроется снова кнопкой ↪ под своим постом.';error.style.display='block';return;}
    if(otherSwipe()){error.textContent=SWIPED_AWAY;error.style.display='block';return;}
+   const wait=areas.settle();
+   if(wait){error.textContent=wait;error.style.display='block';return;}
    const edited=field.value.trim();
    if(!edited){error.textContent='Промпт не может быть пустым.';error.style.display='block';return;}
    try{validateImagePromptLayout(edited,validateKind(origin.kind));origin.validatePrompt?.(edited);}
@@ -2719,16 +2729,17 @@ if(npcLanguage&&!experimental){
  config.prompt=await repairNpcPromptLanguage(kind,config.prompt,imageController.signal);
  requireOrigin();
 }
+const views=[],skins=[];
 if(visibility.size && profile?.parser?.options?.includeCharacters!==false){
  const baseMarkerPrompt=config.prompt;
  // Keep the full library records for skin deduplication and director context.
  // Height-free copies are used only for final NESS_VIS expansion.
  const finalVisibility=createFinalAppearanceVisibility(visibility);
- if(scrapbook)config.prompt=insertVisibleAppearance(config.prompt,finalVisibility,{headOnly:true});
+ if(scrapbook)config.prompt=insertVisibleAppearance(config.prompt,finalVisibility,{headOnly:true,report:views});
  else{
  const warnings=[];
- config.prompt=insertSkinAppearance(config.prompt,visibility,baseMarkerPrompt,{warnings});
- config.prompt=insertVisibleAppearance(config.prompt,finalVisibility);
+ config.prompt=insertSkinAppearance(config.prompt,visibility,baseMarkerPrompt,{warnings,report:skins});
+ config.prompt=insertVisibleAppearance(config.prompt,finalVisibility,{report:views});
  if(warnings.length)config.appearanceWarnings=warnings;
  }
 }
@@ -2737,6 +2748,12 @@ if(scrapbook&&/\[\[NESS_(?:VIS|SKIN)\b/i.test(config.prompt))throw Error('Scrapb
 // Personal composition rules are already included in the director's instructions.
 // Never prepend their raw text to the NAI5 image prompt.
 if(useDialogueSettings&&!experimental)config.prompt=limitComicDialogue(config.prompt,baseKind,runtimeSettings);
+// Which piece came from where: the editor shows the prompt by areas.
+config.spImagenAreas={mood:String(v.sp_imagen_composition_wishes||'').match(/^Mood: (.+)$/m)?.[1]?.trim()||'',opening:parsedTransport.slots?.opening||'',borders:parsedTransport.slots?.borders||'',chosen:chosenFrame,frame:parsedTransport.slots?.frame||'',
+ people:(parsedTransport.slots?.characters||[]).map(actor=>{
+  const id=actor.appearance.match(/\[\[NESS_(?:VIS|SKIN):([a-z][a-z0-9_]*)/)?.[1]||'',view=views.find(item=>item.id===id),skin=skins.find(item=>item.id===id);
+  return {name:actor.name,id,preset:view?.preset||'',view:view?.text||'',skin:skin?.text||'',wear:actor.wardrobe||'',frame:actor.frame||''};
+ })};
 verifyApprovedDirectorCast(config.prompt,approvedCast);
 verifyRejectedNpcNames(config.prompt,rejectedNpcs,approvedCast);
 validateImagePromptLayout(config.prompt,baseKind);
@@ -2769,6 +2786,7 @@ if(config.appearanceWarnings?.length||(v.sp_imagen_skip_prompt_preview===undefin
 validateImagePromptLayout(config.prompt,baseKind);
 verifyApprovedDirectorCast(config.prompt,approvedCast);
 verifyRejectedNpcNames(config.prompt,rejectedNpcs,approvedCast);
+rememberPostPrompts(st,targetIndex,{kind,finalPrompt:config.prompt}); // corrected in the window
 const imagePrompt=config.prompt,cast=Array.isArray(v.sp_imagen_present_ids)?v.sp_imagen_present_ids:[];
 savePostDraft(st,targetIndex,{kind,stage:'prompt',final:{config:JSON.parse(JSON.stringify(config))}});
 const live = SillyTavern.getContext();
@@ -2963,6 +2981,29 @@ async function generateAt(request=null){
 }
 
 // Module: runtime_exports
-return {generateAt,resumePost,prepareRp,reviewScene,prepareLibrary,manualPrepare,prepareNpc,selectComposition,renderImage,openLibrary,openSettings,utilities:{cleanRpVisualText,normalizeImagePrompt,parseImageHtml,getVisibleRpText,loadGen2Settings,validateGen2Settings,readConfiguredWardrobe,collectConfiguredRp,cleanConfiguredRp,saveGen2Settings,configuredDirectorPrompt,createGen2SettingsPanel,loadMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw}};
+/** What the prompt editor by areas needs from the library and the text model. */
+const promptTools={
+ catalog:kind=>loadCompositionSettings().catalogs?.[validateKind(kind)]||{},
+ /** The looks of one character for every view. Areas of the body that depend on the scene are not a part of it. */
+ async views(name,id=''){
+  await libraryStore?.refresh();
+  if(!masterLibraryRaw())return null;
+  const data=loadMasterLibrary(),found=findCharacter(new Map(Object.entries({...data.personas,...data.characters})),{id,name});
+  if(!found)return null;
+  const e=prepareBodyAppearance(found.record),views={};
+  if(hasConfiguredAppearanceViews(e)){
+   const records=createFinalAppearanceVisibility(new Map([['person',{base:e.base,name:e.name,ranges:e.appearanceRanges||[],selections:e.appearanceSelections||{},appearanceFormat:e.appearanceFormat||'tags'}]]));
+   for(const preset of Object.keys(NESS_APPEARANCE_PRESETS)){const report=[];insertVisibleAppearance('[[NESS_VIS:person:'+preset+']]',records,{report});if(report[0]?.text)views[preset]=report[0].text;}
+  }
+  return {id:found.id,name:e.name,views};
+ },
+ /** Outfits of the photo wardrobe for the clothes of one character. */
+ get wardrobe(){return getExtension?.()?.promptWardrobe||null;},
+ async rewriteScene(kind,prompt,{mood='',wish='',map={}},signal){
+  const techniques=promptTools.catalog(kind)[mood]||'';
+  return applyScene(prompt,await requestNessText(kind,sceneRequest(prompt,{mood,techniques,wish,map}),signal),map);
+ },
+};
+return {promptTools,generateAt,resumePost,prepareRp,reviewScene,prepareLibrary,manualPrepare,prepareNpc,selectComposition,renderImage,openLibrary,openSettings,utilities:{cleanRpVisualText,normalizeImagePrompt,parseImageHtml,getVisibleRpText,loadGen2Settings,validateGen2Settings,readConfiguredWardrobe,collectConfiguredRp,cleanConfiguredRp,saveGen2Settings,configuredDirectorPrompt,createGen2SettingsPanel,loadMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw}};
 
 }

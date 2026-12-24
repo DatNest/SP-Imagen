@@ -80,6 +80,30 @@ export function closetLooks({ dressed, records }) {
     return looks;
 }
 
+/** The garment itself, "dress" in "long green dress with lace": whether these words still name it. */
+const names = (text, piece) => {
+    const noun = String(piece?.text || '').toLowerCase().split(/\s+(?:with|in|of|and|over|under)\s+|[,;(]/u)[0].match(/[\p{L}\p{N}]+(?=[^\p{L}\p{N}]*$)/u)?.[0];
+    return Boolean(noun) && (String(text || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).includes(noun);
+};
+
+/** Clothes changed in the finished prompt: the photo of the former ones would contradict the text. */
+export function swapLooks(looks, areas, outfitOf = () => null) {
+    const people = list(areas?.people).filter(plain), swapped = people.filter(person => person.look !== undefined);
+    const all = [...list(looks).filter(look => !swapped.some(person => samePerson([look?.name, ...list(look?.names)], [person.name]))), ...swapped.map(person => person.look).filter(plain)];
+    return all.map(look => {
+        // The words were changed by hand: a garment that is not there any more is not worn on the photo either.
+        const same = people.filter(person => samePerson([look?.name, ...list(look?.names)], [person.name])), [person] = same, outfit = same.length === 1 && person.was ? outfitOf(look.outfit) : null;
+        if (!outfit) return look;
+        const off = new Set(list(look.off)), notes = plain(look.notes) ? look.notes : {}, pieces = outfit.pieces.filter(piece => !off.has(piece.id)).map(piece => notes[piece.id] ? { ...piece, note: notes[piece.id] } : piece);
+        const read = text => closetLooks({ dressed: [{ person: { name: look.name, aliases: look.names }, outfit, pieces }], records: [[person.name, text]] })[0];
+        if (read(person.was)) return read(person.wear);
+        // The words were not the ones of the wardrobe: cut by the framing, or named so by the director. Then the garments themselves are compared.
+        const named = pieces.filter(piece => names(person.was, piece)), gone = named.filter(piece => !names(person.wear, piece));
+        if (!gone.length) return look;
+        return gone.length === named.length ? null : { ...look, off: [...off, ...gone.map(piece => piece.id)] };
+    }).filter(Boolean);
+}
+
 /**
  * The list of pictures to load, clothes first: with a small limit they matter more than a portrait.
  * `looks` come from the picture settings, so a repeat uses the clothes the picture was made with.

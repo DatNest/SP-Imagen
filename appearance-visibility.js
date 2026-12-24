@@ -175,7 +175,8 @@ export function createFinalAppearanceVisibility(records){
  return finalRecords;
 }
 
-export function insertVisibleAppearance(prompt,records,{headOnly=false}={}){
+/** `report` receives what was inserted for whom: the prompt editor shows it as separate areas. */
+export function insertVisibleAppearance(prompt,records,{headOnly=false,report=null}={}){
  const missingPreset=new Set();
  // The director sometimes emits [[NESS_VIS:known_id]] without its view.
  // Recover only this unambiguous omission. Never guess that a full-body,
@@ -197,6 +198,7 @@ export function insertVisibleAppearance(prompt,records,{headOnly=false}={}){
    const head=visibleAppearanceRanges(ranges,'head',{...selections,[NESS_APPEARANCE_ALWAYS]:[]},true);
    if(!head.length)throw Error('Scrapbook: у персонажа «'+(records.get(id).name||id)+'» не настроен ракурс «Голова целиком». Отметь теги головы в библиотеке.');
    const parts=head.map(r=>r.text.trim()).filter(Boolean).map(x=>x.replace(/[,;]+$/,'')),text=appearanceFormat==='prose'?joinProse(parts):parts.join(', ');
+   if(text)report?.push({id,preset:'head',text});
    return text?(before||'')+text+';':after||'';
   }
   if(spec==='none')return after||'';
@@ -216,6 +218,7 @@ export function insertVisibleAppearance(prompt,records,{headOnly=false}={}){
    ? String(base||'').trim()
    : prose?joinProse(fragments):fragments.map(x=>x.replace(/[,;]+$/,'')).join(', '))
     .replace(prose?/[.,;!?\s]+$/:/[;,\s]+$/,'');
+  if(text)report?.push({id,preset:useBase||!configured?'':spec,text});
   return text?(before||'')+text+';':after||'';
  });
  if(result.includes('[[NESS_VIS:'))throw Error('В промпте осталась неподставленная [[NESS_VIS]] базовой внешности. Проверь ID, выбранный ракурс и закрывающие скобки; это НЕ маркер одежды. NovelAI не запускался.');

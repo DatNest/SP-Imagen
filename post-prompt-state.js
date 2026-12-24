@@ -30,6 +30,7 @@ export function collectPostPrompts(message,draft=null,saved=null) {
  return {
   parsedScene:stored?.parsedScene||draft?.parser?.parsedScene||'',
   directorRaw:stored?.directorRaw||draft?.directorRaw||'',
-  finalPrompt:stored?.finalPrompt||draft?.final?.config?.prompt||saved?.config?.prompt||'',
+  // The draft is the same prompt with the corrections of the player.
+  finalPrompt:draft?.final?.config?.prompt||stored?.finalPrompt||saved?.config?.prompt||'',
  };
 }

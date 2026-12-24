@@ -11,7 +11,7 @@ const TAG = Object.freeze({ face: 'close-up', head: 'portrait', upper_front: 'up
 
 const FOOT = 'boots?|booties|shoes?|sneakers?|trainers|loafers?|sandals?|slippers?|pumps|stilettos?|(?:high |kitten |block )?heels|moccasins?|clogs|brogues|oxfords|ballet flats|flats|espadrilles|flip[- ]?flops|footwear|cleats|galoshes|wellingtons|socks?|knee[- ]highs?|leg ?warmers?|anklets?|barefoot|bare feet';
 const LEGWEAR = 'stockings?|thigh[- ]highs?|pantyhose|tights|fishnets|garters?';
-const LOWER = 'trousers?|pants|jeans|shorts|skirts?|leggings|chinos|slacks|joggers|sweatpants|culottes|breeches|swim trunks|loincloth|kilt|panties|briefs|boxers?|underpants|underwear|thong';
+const LOWER = 'trousers?|pants|bottoms|jeans|shorts|skirts?|leggings|chinos|slacks|joggers|sweatpants|culottes|breeches|swim trunks|loincloth|kilt|panties|briefs|boxers?|underpants|underwear|thong';
 const LONG = 'dress(?:es)?|gowns?|robes?|jumpsuits?|overalls|dungarees|kimono|yukata|hanfu|cheongsam|qipao|sundress|nightgown|coats?|overcoat|trench ?coat|parka|cloaks?|capes?|mantle|cardigans?|tunics?|suits?|uniforms?|costumes?|outfits?|cassock|habit|catsuit|onesie|pajamas|pyjamas|towels?|sarong|pareo|toga|saree?|lehenga|abaya|kaftan|caftan|cassocks?|blankets?|chainmail|tabard';
 const UPPER = 'shirts?|t-shirts?|tees?|blouses?|sweaters?|jumpers?|pullovers?|hoodies?|jackets?|tops?|turtlenecks?|bras?|bralettes?|bustiers?|corsets?|vests?|waistcoats?|blazers?|undershirts?|bodysuits?|leotards?|swimsuits?|bikinis?|camisoles?|sweatshirts?|polos?|armou?r|breastplate|harness|shawls?|poncho|apron';
 const FACE = 'hats?|caps?|beanies?|berets?|hoods?|helmets?|crowns?|tiaras?|headbands?|headscarf|veils?|glasses|sunglasses|eyeglasses|spectacles|goggles|monocle|earrings?|necklaces?|chokers?|pendants?|hair ?(?:clips?|pins?|ties?|bows?|bands?)|scrunchies?|buns?';
@@ -329,7 +329,8 @@ function views({ text, opening = '', people, strict, frame = '', chosen = false 
     return marked.map((view, i) => view || (own[i] ? viewOf(own[i]) : viewOf(frame) || (NARROW.test(text) || OPENING_NARROW.test(opening) ? 'upper_front' : '')));
 }
 
-const tagged = (text, frame) => new RegExp('\\b' + frame.replace(' ', '[- ]') + '\\b', 'i').test(text.replace(new RegExp(QUOTED, 'g'), ' '));
+/** Whether the text still names this framing outside of printed words. */
+export const tagged = (text, frame) => new RegExp('\\b' + frame.replace(' ', '[- ]') + '\\b', 'i').test(text.replace(new RegExp(QUOTED, 'g'), ' '));
 
 const WIDTH = ['head', 'upper', 'thighs', ''];
 const widthOf = view => WIDTH.indexOf(Object.hasOwn(REACH, view) ? REACH[view] : '');

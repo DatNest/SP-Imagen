@@ -214,6 +214,7 @@ function noSyntax(value,field){
  check(!/(\|\s*(?:boy|girl|cat|dog|other)\s*,|\bSpeech bubble\s+\d+\s*:|\bText\s*:)/iu.test(value),'В поле '+field+' попали служебные маркеры промпта');
  check(!value.includes('|'),'В поле '+field+' недопустим разделитель |');
 }
+export {parseJSON as parseDirectorJson};
 function parseJSON(raw){
  let s=String(raw??'').trim();
  if(s.startsWith(String.fromCharCode(96,96,96))){
@@ -429,7 +430,7 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
  // Exact words are copied once, in the same panel reading order as the visual items.
  const printed=printedItems.map(x=>x.words);
  const prompt=[baseText,...sections].filter(Boolean).join(' ')+(printed.length?'\n\nText: '+printed.join('\n\n'):'');
- return {config:{prompt,aspect_ratio:data.aspect_ratio,image_size:'1K'},repaired:normalized.repaired,experimental:true};
+ return {config:{prompt,aspect_ratio:data.aspect_ratio,image_size:'1K'},repaired:normalized.repaired,experimental:true,slots:{opening,borders,characters,frame:framing&&base==='snapshot'?data.frame:''}};
 }
 
 export const SCRAPBOOK_PROFILE_MARKER='SCRAPBOOK COMPOSITION';

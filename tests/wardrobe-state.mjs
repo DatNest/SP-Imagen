@@ -77,7 +77,7 @@ test('Regional data still uses the established visibility replacement, never the
  const s=readFileSync(new URL('../runtime.js',import.meta.url),'utf8');
  assert.match(s,/regionTags:regional\.regions/);
  assert.match(s,/if\(regional\.legacy\[key\]\)lines\.push/);
- assert.match(s,/config\.prompt=insertSkinAppearance\(config\.prompt,visibility,baseMarkerPrompt,\{warnings\}\)/);
+ assert.match(s,/config\.prompt=insertSkinAppearance\(config\.prompt,visibility,baseMarkerPrompt,\{warnings,report:skins\}\)/);
 });
 
 test('Review changes filter only the structured garment field and preserve accessories',()=>{

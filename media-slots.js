@@ -7,6 +7,7 @@ import { getRequestHeaders } from '../../../../script.js';
 import { spImagenOwnedImagePath, isReferencedInCurrentChat, deleteSpImagenOwnedFile, chatPictures, forgetPicture } from './gallery-file-cleanup.js';
 import { createPostPictureCleanup, picturesInOtherChats } from './post-picture-cleanup.js';
 import { isLocalGalleryImage } from './security-network.js';
+import { mountPromptAreas } from './prompt-areas-view.js';
 import { savePicture } from './picture-save.js';
 import { followShape, formatGlyph, FORMAT_HINTS } from './studio-view.js';
 export async function installSpImagenMediaSlots(options) {
@@ -172,7 +173,7 @@ export async function installSpImagenMediaSlots(options) {
     .prompt-actions { display: flex; justify-content: flex-end; gap: 8px; margin-block-start: 9px; flex-wrap: wrap; }
     .prompt-actions button { border: 1px solid var(--ms-line); border-radius: 6px; padding: 7px 10px; }
     .prompt-inputs { display: grid; gap: 10px; margin-block-start: 10px; }
-    .prompt-field { display: grid; gap: 5px; }
+    .prompt-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-inline-size: 0; }
     .prompt-field label { font-weight: 600; white-space: normal; }
     .prompt-field small { opacity: .8; white-space: normal; }
     .prompt-field textarea, .prompt-field input {
@@ -594,6 +595,7 @@ export async function installSpImagenMediaSlots(options) {
 
   function closePromptPopup() {
     const previous = promptPopup;
+    previous?.areas?.destroy();
     previous?.node.remove();
     promptPopup = null;
     if (previous?.type === 'editor' && previous.anchor?.isConnected) {
@@ -798,11 +800,15 @@ export async function installSpImagenMediaSlots(options) {
       } catch (error) { host.toastr?.error?.(String(error?.message || error), 'SP Imagen'); }
     });
 
+    const areasMap = clone(config?.spImagenAreas) || {};
+    // In the guide nothing is asked from the library or the model.
+    const areas = mountPromptAreas(promptArea, { map: areasMap, kind, doc, isLocked: () => running || previewOnly && 'Это пример из гайда, здесь ничего не меняется.',
+      getTools: async () => previewOnly || guideDemo ? null : await extension?.promptTools?.() });
     let initialPrompt = promptArea.value;
     let initialStyleText = styleInput.value;
     let running = false, keptStyle = initialStyle;
     const lock = lockOf(index, kind);
-    const isDirty = () => !running && (promptArea.value !== initialPrompt || styleInput.value !== initialStyleText
+    const isDirty = () => !running && (areas.dirty || promptArea.value !== initialPrompt || styleInput.value !== initialStyleText
       || String(chosenStyle.id || '') !== String(keptStyle.id || '')
       || String(chosenStyle.name || '') !== String(keptStyle.name || ''));
     const setRunning = value => {
@@ -822,9 +828,12 @@ export async function installSpImagenMediaSlots(options) {
         return;
       }
       if (running) { pressStop(lock); return; }
+      const wait = areas.settle();
+      if (wait) { note.textContent = wait; promptArea.addEventListener('input', () => { if (note.textContent === wait) note.textContent = ''; }, { once: true }); return; }
       try {
         const next = clone(config) || {};
         next.prompt = promptArea.value.trim();
+        next.spImagenAreas = clone(areasMap);
         if (!next.prompt) throw new Error('Промпт не может быть пустым.');
         next.spImagenDirect ||= {version:1, provider:'novelai', settings:{}};
         next.spImagenDirect.style = {...clone(chosenStyle), value:styleInput.value.trim()};
@@ -843,7 +852,7 @@ export async function installSpImagenMediaSlots(options) {
       }
     });
     positionEditorModal(node);
-    promptPopup = {node, anchor, text:promptArea, type:'editor', isDirty, closeStyleNaming};
+    promptPopup = {node, anchor, text:promptArea, type:'editor', isDirty, closeStyleNaming, areas};
     closeX.focus({preventScroll:true});
     return promptArea;
   }

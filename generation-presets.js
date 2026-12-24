@@ -23,6 +23,22 @@ export function normalizeStylePresets(state){
  });
  return state;
 }
+/**
+ * One model for every style of the current connection, and for drawing without a style. Everything else in the styles stays.
+ * Returns how many styles changed.
+ */
+export function setModelForAllStyles(state,model){
+ const provider=providerOf(state.imageProvider);
+ if(provider==='universal'||!model)return 0;
+ let changed=0;
+ state[provider]={...state[provider],model};
+ state.novelai.styles=state.novelai.styles.map(style=>{
+  if(!style.preset||providerOf(style.preset.provider)!==provider||style.preset.settings?.model===model)return style;
+  changed++;
+  return {...style,preset:{...style.preset,settings:{...style.preset.settings,model}}};
+ });
+ return changed;
+}
 export function resolveGenerationPreset(state,config,{reuseSnapshot=false,useActiveStyle=false}={}){
  const snapshot=reuseSnapshot&&!useActiveStyle?config?.spImagenDirect:null;
  const style=activeGenerationStyle(state);

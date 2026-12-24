@@ -63,7 +63,7 @@
 .spi-style-library, .spi-style-editor { min-width: 0; padding: 7px; border: 1px solid var(--SmartThemeBorderColor, #666); border-radius: 10px; background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #222) 80%, #fff 4%); }
 .spi-style-library { display:flex; flex-direction:column; gap:5px; max-height:62dvh; min-height:0; }
 .spi-style-header { display:flex; align-items:center; gap:5px; flex:none; }
-.spi-style-header h3 { flex:1; min-width:0; margin:0; font-size:14px; line-height:1.2; }
+.spi-style-header h3 { flex:1; min-width:0; margin:0; font-size:14px; line-height:1.2; align-self:stretch; display:flex; align-items:center; touch-action:manipulation; -webkit-user-select:none; user-select:none; }
 .spi-style-controls { display:flex; flex:none; gap:3px; align-items:center; }
 .spi-style-rows { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:4px; min-height:0; overflow:auto; overscroll-behavior:auto; scrollbar-width:thin; }
 .spi-style-row { display:grid; grid-template-columns: 34px minmax(0, 1fr) 34px 34px; gap:3px; align-items:center; padding:3px; border:1px solid var(--SmartThemeBorderColor, #666); border-radius:8px; }
@@ -3611,6 +3611,8 @@ button.spw-send { cursor:pointer; }
 @media(max-width:1000px) {
   .spi-overlay.spi-collapsed, #sp-imagen-review-overlay[data-minimized="true"] { padding-block-end:calc(var(--spi-chat-input, 0px) + 10px)!important; }
 }
+/* The windows that wait for the player need no clock: on a narrow screen it covered their buttons. */
+@media(max-width:1000px) { :root:has(#sp-imagen-review-overlay:not([data-minimized="true"]) #sp-imagen-review-panel:is([data-dialog=prompt],[data-dialog=review])) .spi-generation-progress:not([data-finished="true"]) { visibility:hidden; } }
 /* The clock of the running work shares the corner with a folded window: it moves above it. */
 :root:has(.spi-overlay.spi-collapsed, #sp-imagen-review-overlay[data-minimized="true"]) .spi-generation-progress { bottom:88px; }
 @media(max-width:1000px) {
