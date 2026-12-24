@@ -94,7 +94,7 @@ function libraryRecords(master,scene,enabled){
  return {records,lines};
 }
 function abortCheck(signal){if(signal?.aborted)throw signal.reason||new DOMException('Отменено','AbortError');}
-export function createPhoneConnect({getState,getContext,readLibrary,generateText,generateImage,persistImage,readWardrobe,closetLooks=()=>[],createProgress=null}){
+export function createPhoneConnect({getState,getContext,readLibrary,generateText,generateImage,persistImage,readWardrobe,closetLooks=()=>[],closetPaint=()=>null,createProgress=null}){
  let tail=Promise.resolve();
  async function previewWardrobe({scene='',subjects=[]}={}){
   const origin=getContext(),chat=origin.chat,chatId=origin.chatId,endIndex=chat.length-1;
@@ -157,13 +157,13 @@ export function createPhoneConnect({getState,getContext,readLibrary,generateText
     onStatus?.('SP Imagen · режиссёр составляет промпт…');
     const raw=await generateText(profile.id,[{role:'system',content:sys},{role:'user',content:'PHONE IMAGE DESCRIPTION:\n'+scene+(style?'\n\nADDITIONAL VISUAL DIRECTION FROM PHONE:\n'+String(style):'')+'\n\nLIBRARY IDENTITY CANDIDATES (only if pictured):\n'+lines.join('\n')+(wardrobe.length?'\n\nCURRENT RP WARDROBE (only for pictured subjects):\n'+JSON.stringify(wardrobeData):'')}],signal);
     ensure();
-    const parsed=structured?parseExperimentalDirector(raw,{kind:profile.kind,includeText:!scrapbook,fitClothes:fitsClothesToFrame(state),framing:namesFrame(state,profile.kind!=='snapshot'),resolveSubject:(actor,index)=>resolvePhoneSubject(actor,index,records),...(wardrobe.length?{transformWardrobe:(name,wear)=>resolvePhoneWardrobe(wardrobe,name,wear,wardrobeMode)}:{}),...(scrapbook?{resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,records)}:{})}):parseImageHtml(raw);
+    const parsed=structured?parseExperimentalDirector(raw,{kind:profile.kind,includeText:!scrapbook,fitClothes:fitsClothesToFrame(state),paintWords:closetPaint(),framing:namesFrame(state,profile.kind!=='snapshot'),resolveSubject:(actor,index)=>resolvePhoneSubject(actor,index,records),...(wardrobe.length?{transformWardrobe:(name,wear)=>resolvePhoneWardrobe(wardrobe,name,wear,wardrobeMode)}:{}),...(scrapbook?{resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,records)}:{})}):parseImageHtml(raw);
     const config={...parsed.config,aspect_ratio:ratio,kind:profile.id,structuredDirector:structured,spImagenDirect:snapshot};
     const looks=wardrobe.length?closetLooks(wardrobe.map(row=>[row.name,row.outfit])):[];
     if(looks.length)config.spImagenLooks=looks;
     validateImagePromptLayout(config.prompt,profile.kind);
     if(!structured)config.prompt=normalizeImagePrompt(config.prompt);
-    if(!structured&&fitsClothesToFrame(state))config.prompt=framePrompt(config.prompt,{wardrobe:wardrobe.map(row=>row.outfit),single:profile.kind==='snapshot'});
+    if(!structured&&fitsClothesToFrame(state))config.prompt=framePrompt(config.prompt,{wardrobe:wardrobe.map(row=>row.outfit),single:profile.kind==='snapshot',words:closetPaint()});
     const markerPrompt=config.prompt;
     if(records.size){if(!scrapbook)config.prompt=insertSkinAppearance(config.prompt,records,markerPrompt);config.prompt=insertVisibleAppearance(config.prompt,records,{headOnly:!!scrapbook});}
     if(/\[\[PHONE_OUTFIT:/iu.test(config.prompt))throw Error('Режиссёр оставил нераспознанную ссылку на гардероб. Картинка не отправлена.');

@@ -45,7 +45,7 @@ export function chatPictures(chat) {
     const here = [];
     const add = (src, kind, swipe, item, slot) => {
       if (typeof src !== 'string' || !src || found.has(src)) return;
-      const picture = { src, kind, index, swipe, at: Number(item?.at) || Date.parse(item?.generated_at) || 0, name: slot?.label || item?.config?.profileName || '', aspect: item?.config?.aspect_ratio || '' };
+      const picture = { src, kind, index, swipe, at: Number(item?.at) || Date.parse(item?.generated_at) || 0, name: slot?.label || item?.config?.profileName || '', aspect: item?.config?.aspect_ratio || '', style: item?.config?.spImagenDirect?.style?.id || '' };
       found.set(src, picture);
       here.push(picture);
     };

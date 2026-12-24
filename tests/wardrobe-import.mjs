@@ -81,13 +81,22 @@ test('The jacket goes, the blouse stays', () => {
     assert.equal(looksPartial('casual', roughPieces('A denim jacket over a grey hoodie with blue jeans.')), false);
 });
 
+test('Outfits hung there after the move are news, those left there are not', () => {
+    const view = readFileSync(new URL('../wardrobe-window.js', import.meta.url), 'utf8'), start = view.indexOf('function foreignNews'), body = view.slice(start, view.indexOf('const movingText', start));
+    const make = (closet, ids) => new Function('closet', 'foreignRails', 'movedAlready', body + ';return foreignNews;')(() => closet, () => [{ items: ids.map(from => ({ from, twin: from === 'twin' })) }], () => new Set(closet.outfits.map(item => item.from).filter(Boolean)));
+    const old = { outfits: [{ from: 'a' }], moveHidden: true }, news = make(old, ['a', 'b', 'twin']);
+    assert.equal(news(), 1, 'hidden by the move of the earlier version'); old.moveHidden = true; assert.equal(news(), 0, 'hidden by the cross');
+    assert.equal(make({ outfits: [{}], moveHidden: true }, ['a'])(), 0, 'crossed before any move');
+    assert.equal(make({ outfits: [{ from: 'a' }], moveSeen: ['a', 'b', 'gone'] }, ['a', 'b', 'new', 'gone'])(), 1);
+});
+
 test('Moving copies: nothing is spent or deleted without a click', () => {
     const view = read('wardrobe-window.js'), move = view.slice(view.indexOf('async function moveIn'), view.indexOf('async function replacePhoto'));
     assert.doesNotMatch(move, /describe\(|lookLater|sortByPhoto|dropImage/);
     assert.doesNotMatch(view, /extensionSettings\?*\.?\[SILLY_KEY\]\s*=/);
     assert.match(view, /'move-sort'/);
     assert.match(move, /partial: item\.single === true \|\| pieces\.length > 0 && looksPartial\(item\.type, pieces\)/);
-    assert.equal(view.split('edited();').length - 1, 5, 'every edit of the list by hand');
+    assert.equal(view.split('edited();').length - 1, 6, 'every edit of the list by hand');
     // A button redrawn on every step loses the click.
     assert.match(move, /view\?\.moved\(\)/); assert.doesNotMatch(move, /move\?\.render/);
     assert.doesNotMatch(read('wardrobe-import.js'), /\(\?<[=!]/, 'older Safari cannot read lookbehind');

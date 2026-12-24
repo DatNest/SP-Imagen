@@ -1,3 +1,4 @@
+import { paintKind } from './wardrobe-paint.js';
 // An existing, complete wardrobe record and a missing record have different meanings.
 // Keep the original user-authored garment text; classification is metadata only.
 const emptyRecord=/^(?:none|no clothes|no clothing|nothing|naked|nude|unclothed|без одежды|нет одежды|ничего|нет|голый|голая|обнаж[её]н(?:а)?)$/iu;
@@ -20,6 +21,8 @@ function garmentPart(source){
  const part=source.replace(notGarment,' ').trim()||source;
  if(emptyRecord.test(part))return 'empty';
  if(/\b(?:no|not|without|removed|except|or|maybe|unknown)\b|(?:снят|без\s|неизвест|или\s|не\s+надет)/iu.test(part))return 'unknown';
+ // Lipstick and nail polish cover nothing and say nothing about the clothes.
+ if(paintKind(part.replace(/\([^()]*\)\s*$/u,'')))return 'paint';
  if(both.test(part))return 'both';
  const a=upper.test(part),b=lower.test(part);
  if(a&&b)return 'both';
@@ -52,7 +55,7 @@ export function wardrobeCoverage(value){
  if(normalized===null)return {upper:'unknown',lower:'unknown'};
  if(normalized==='no clothing')return {upper:'uncovered',lower:'uncovered'};
  let u=false,l=false,uncertain=false;
- const parts=pieces(normalized).filter((_,i)=>i%2===0).map(x=>x.trim()).filter(Boolean);
+ const parts=pieces(normalized).filter((_,i)=>i%2===0).map(x=>x.trim()).filter(x=>x&&garmentPart(x)!=='paint');
  for(const part of parts){
   const k=garmentPart(part);
   u||=k==='upper'||k==='both';l||=k==='lower'||k==='both';

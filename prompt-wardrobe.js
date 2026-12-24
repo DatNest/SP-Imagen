@@ -3,6 +3,7 @@
 import { CLOSET_TYPES, englishPieces, outfitPicture, ownsOutfit, untranslated, wornText } from './wardrobe-closet.js';
 import { closetLooks, samePerson } from './image-references.js';
 import { FRAMES, frameSlots, tagged } from './frame-clothing.js';
+import { hasClothes, paintKind, paintOutfit, paintWords } from './wardrobe-paint.js';
 import { normalizeCharacterName } from './character-identity.js';
 import { knownPerson, personPieces, scenePieces, splitPrompt } from './prompt-areas.js';
 
@@ -23,7 +24,7 @@ export function outfitChoices({ closet, people, name, id = '' }) {
     const person = personOf(people, name, id), owners = new Map();
     // Hundreds of outfits belong to a few people: each owner is looked for once.
     const ownerOf = outfit => { if (!owners.has(outfit.owner)) owners.set(outfit.owner, people.find(item => ownsOutfit(item, outfit)) || null); return owners.get(outfit.owner); };
-    return closet.outfits.filter(outfit => outfit.pieces.length).map(outfit => {
+    return closet.outfits.filter(outfit => outfit.pieces.length).map(outfit => paintOutfit(outfit, null, closet.looks)).map(outfit => {
         const mine = Boolean(person && ownsOutfit(person, outfit)), owner = mine ? person : outfit.owner ? ownerOf(outfit) : null;
         const whose = mine ? '' : outfit.owner ? owner?.name || outfit.ownerName || 'другой персонаж' : 'общий';
         const wears = outfit.pieces.map(piece => piece.label || piece.text);
@@ -44,7 +45,11 @@ const plainWords = text => text.replace(/-?\d*\.?\d+::|::|[{}[\]]/gu, ' ').repla
 const whole = text => [['{', '}'], ['[', ']']].every(([open, close]) => text.split(open).length === text.split(close).length) && text.split('::').length % 2 === 1;
 /** The outfit together with what it leaves on. Emphasis, {{…}} or 1.2::…::, is dropped when a garment inside of it goes. */
 function dressOver(outfit, pieces, now) {
-    if (!outfit.partial) return wornText(outfit, pieces);
+    if (!outfit.partial && hasClothes(pieces)) {
+        // Another dress, the same face: the make-up of the picture stays when the outfit brings none of its own.
+        const kept = plainWords(now).split(',').map(part => part.trim()).filter(part => { const kind = paintKind(part); return kind && !pieces.some(piece => piece.slot === kind); });
+        return [wornText(outfit, pieces), ...kept].join(', ');
+    }
     const before = NOTHING_ON.test(now.trim()) ? 'no clothing' : now, text = wornText(outfit, pieces, before), bare = wornText(outfit, pieces, plainWords(before));
     return whole(text) && plainWords(text) === plainWords(bare) ? text : bare;
 }
@@ -56,7 +61,7 @@ function dressOver(outfit, pieces, now) {
  * Returns { text, look, cut }: `look` tells which photo belongs to these clothes.
  */
 export function clothesFor({ closet, people = [], outfitId, prompt, map = {}, index, now = '', fit = false, single = true }) {
-    const outfit = closet.outfits.find(item => item.id === outfitId), drawn = splitPrompt(prompt), who = drawn.people[index];
+    const outfit = paintOutfit(closet.outfits.find(item => item.id === outfitId), null, closet.looks), drawn = splitPrompt(prompt), who = drawn.people[index];
     if (!outfit?.pieces.length) throw Error('Этого наряда уже нет в гардеробе. Одежда не изменена.');
     if (!who) throw Error('Этого персонажа уже нет в промпте.');
     const pieces = englishPieces(outfit.pieces, closet.words).map(piece => ({ ...piece, text: harmless(piece.text) }));
@@ -71,7 +76,7 @@ export function clothesFor({ closet, people = [], outfitId, prompt, map = {}, in
         const scene = scenePieces(text0, map).filter(piece => ['opening', 'scene'].includes(piece.kind)).map(piece => text0.slice(piece.from, piece.to)).join('; ');
         // The choice of the player counts while the prompt still says it: the scene may have been rewritten by hand.
         const chosen = single && Object.hasOwn(FRAMES, map.chosen || '') && tagged(scene, map.chosen) ? map.chosen : '';
-        const framed = words => frameSlots({ opening: map.opening || '', scene, chosen, frame: single ? map.frame : '', characters: characters.map((item, i) => i === index ? { ...item, wardrobe: words } : item), single }).characters[index].wardrobe.trim();
+        const framed = words => frameSlots({ opening: map.opening || '', scene, chosen, frame: single ? map.frame : '', characters: characters.map((item, i) => i === index ? { ...item, wardrobe: words } : item), single, words: paintWords(pieces) }).characters[index].wardrobe.trim();
         text = framed(full);
         // Only shoes, and the picture ends at the waist: there is nothing to change.
         if (!text || !framed(pieces.map(piece => piece.text).join(', '))) throw Error('В этом кадре из наряда ничего не видно, поэтому одежда не изменена.');

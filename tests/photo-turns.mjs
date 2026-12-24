@@ -63,7 +63,7 @@ test('The wardrobe opens by itself when photos are being described, and everythi
     assert.match(move, /if \(toWardrobe\) await wardrobe\.queue\(/);
     assert.ok(move.indexOf('opened = false; offered = null') < move.indexOf('if (toWardrobe) await wardrobe.queue('), 'the move window can be opened again from the wardrobe');
     assert.match(move, /wardrobe\.turns\.take\(look/); assert.equal(move.split('photos.describe(').length - 1, 1);
-    assert.match(view, /photoPause: seconds \}/, 'the settings window keeps the pause');
+    assert.match(view, /photoPause: seconds, coverHeat: /, 'the settings window keeps the pause');
     assert.doesNotMatch(read('photo-turns.js'), /Math\.min\([^)]*(?:pause|seconds)/, 'no ceiling');
 });
 

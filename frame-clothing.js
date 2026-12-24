@@ -1,6 +1,8 @@
 // Clothes that fit the framing. An image model tries to show everything it is told about:
 // boots in the description of a waist-up picture push the camera back until they are visible.
 // Pure text rules: no model calls, nothing is ever added to the clothes, only left out.
+// Make-up and nails have two descriptions, and the distance decides which of them is used.
+import { framePaint } from './wardrobe-paint.js';
 
 const VIEW = /\[\[[a-z][a-z0-9]*_VIS:[^\]:|\r\n]*:([a-z_]+)\]\]/i;
 /** How far down the picture reaches. Views that are not listed here show the whole figure. */
@@ -186,15 +188,19 @@ const NOT_FEET = /\b(?:(?:\d+|a few|few|several|two|three|four|five|six|seven|ei
 /**
  * Clothes of one person for one framing. `action`: what happens in the picture.
  * A garment the action needs stays whole: somebody who laces a boot must have the boot.
+ * `paint`: what is known about the distance to the face and the hands, see framePaint.
  */
-export function frameWardrobe(wear, view, action = '', known = null) {
+export function frameWardrobe(wear, view, action = '', known = null, paint = null) {
     const reach = Object.hasOwn(REACH, view) ? REACH[view] : '';
-    if (!reach || !String(wear || '').trim()) return String(wear || '');
+    if (!reach && !paint || !String(wear || '').trim()) return String(wear || '');
     const doing = String(action || '').replace(NOT_FEET, ' ');
     let gone = '';
     return edit(wear, token => {
         const text = token.trim();
         if (known && !known.has(fold(text))) return token;
+        const painted = paint && framePaint(text, { ...paint, view: view || '' });
+        if (typeof painted === 'string') return painted === text ? token : painted;
+        if (!reach) return token;
         const { kind } = kindOf(text.split(/\s(?:with|and)\s/i)[0]);
         if (reach !== 'legs') {
             if (FEET_IN_ACTION.test(doing) && (FEET.includes(kind) || FOOT_RU.test(text))) return token;
@@ -403,8 +409,9 @@ function missingTag(text, shown, frame = '', people = []) {
  * `strict`: the scrapbook, which never shows anybody below the waist.
  * `frame`: the framing the director has named. `chosen`: the framing of the player, it wins over everything.
  * `fit`: whether clothes are fitted at all, a chosen framing works without it too.
+ * `words`: the short descriptions of make-up and nails, see paintWords.
  */
-export function frameSlots({ opening = '', scene = '', characters = [], single = true, strict = false, frame = '', chosen = '', fit = true }) {
+export function frameSlots({ opening = '', scene = '', characters = [], single = true, strict = false, frame = '', chosen = '', fit = true, words = null }) {
     const mine = single && !strict && Object.hasOwn(FRAMES, chosen) ? chosen : '';
     const named = mine || (single && !strict ? frameName(frame) : '');
     if (mine) {
@@ -420,7 +427,10 @@ export function frameSlots({ opening = '', scene = '', characters = [], single =
         scene,
         characters: characters.map((person, index) => {
             if (!fit) return person;
-            const wardrobe = frameWardrobe(person.wardrobe, shown[index], doing);
+            const wardrobe = frameWardrobe(person.wardrobe, shown[index], doing, null, {
+                words, own: String(person.action || ''), detail: named === 'detail' ? text + '. ' + (person.action || '') : '',
+                sure: single && !strict && (named === 'full body' || /:full_/i.test(person.appearance) || shown[index] === 'thighs' || isWide(text)),
+            });
             return wardrobe === person.wardrobe ? person : { ...person, wardrobe };
         }),
     };
@@ -430,7 +440,7 @@ export function frameSlots({ opening = '', scene = '', characters = [], single =
  * The finished prompt of a director without slots. Clothes and actions stand there side by side,
  * so only phrases copied from the wardrobe records are touched.
  */
-export function framePrompt(prompt, { wardrobe = [], single = true, chosen = '', fit = true } = {}) {
+export function framePrompt(prompt, { wardrobe = [], single = true, chosen = '', fit = true, words: paints = null } = {}) {
     const source = String(prompt || ''), end = source.search(/\r?\n[ \t]*\r?\nText:/), visual = end < 0 ? source : source.slice(0, end);
     const starts = [...visual.matchAll(/\|[ \t]*(?:boy|girl|cat|dog|other)[ \t]*,/gi)].map(match => match.index);
     const mine = single && Object.hasOwn(FRAMES, chosen) ? chosen : '';
@@ -444,10 +454,13 @@ export function framePrompt(prompt, { wardrobe = [], single = true, chosen = '',
     const words = trimEnd(base);
     const framed = tag && words ? words + (/[.!?]$/.test(words) ? ' ' : ', ') + tag + (base.slice(words.length).match(/\s+$/)?.[0] || (sections.length ? ' ' : '')) : base;
     // Without sections the clothes stand in the common text.
-    const common = sections.length || !fit ? framed : frameWardrobe(framed, viewOf(mine), edit(base, token => known.has(fold(token)) ? '' : token), known);
+    const common = sections.length || !fit ? framed : frameWardrobe(framed, viewOf(mine), edit(base, token => known.has(fold(token)) ? '' : token), known, { words: paints, own: base, sure: Boolean(mine) });
     return common + sections.map((section, i) => {
         const body = section.trimEnd();
         if (!fit) return section;
-        return frameWardrobe(body, shown[i], doing, known) + section.slice(body.length);
+        return frameWardrobe(body, shown[i], doing, known, {
+            words: paints, own: edit(section, token => known.has(fold(token)) ? '' : token),
+            sure: single && (mine === 'full body' || shown[i] === 'thighs' || /:full_/i.test(section) || isWide(base)),
+        }) + section.slice(body.length);
     }).join('') + (end < 0 ? '' : source.slice(end));
 }

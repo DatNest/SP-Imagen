@@ -313,7 +313,7 @@ export function normalizeExperimentalDirectorSlots(source){
  return {data,repaired};
 }
 
-export function parseExperimentalDirector(raw,{kind='comic',includeText=true,maxLines=null,maxWords=null,resolveAppearance=null,transformWardrobe=null,resolveSubject=null,fitClothes=false,chosenFrame='',framing=true}={}){
+export function parseExperimentalDirector(raw,{kind='comic',includeText=true,maxLines=null,maxWords=null,resolveAppearance=null,transformWardrobe=null,resolveSubject=null,fitClothes=false,chosenFrame='',framing=true,paintWords=null}={}){
  const base=EXPERIMENTAL_DIRECTOR_IDS[kind]||kind;
  check(['snapshot','comic','story_page'].includes(base),'Неизвестный профиль');
  const parsed=parseJSON(raw);
@@ -355,7 +355,7 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
  });
  // The director is asked to leave out what the framing hides, but nothing guarantees it.
  const {opening,scene,characters}=!fitClothes&&!chosenFrame?{opening:directorOpening,scene:directorScene,characters:directed}
-  :frameSlots({opening:directorOpening,scene:directorScene,characters:directed,single:base==='snapshot',strict:Boolean(resolveAppearance),frame:framing?data.frame:'',chosen:chosenFrame,fit:fitClothes});
+  :frameSlots({opening:directorOpening,scene:directorScene,characters:directed,single:base==='snapshot',strict:Boolean(resolveAppearance),frame:framing?data.frame:'',chosen:chosenFrame,fit:fitClothes,words:paintWords});
  check(new Set(characters.map(x=>x.subject+':'+x.name.toLocaleLowerCase())).size===characters.length,'Один персонаж продублирован');
  const readPrinted=(item,i,field)=>{
   check(item&&typeof item==='object'&&!Array.isArray(item),'Некорректный '+field+' #'+(i+1));

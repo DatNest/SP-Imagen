@@ -122,7 +122,7 @@ test('The cover prompt of the author, the technical half around it, no limits of
     assert.match(base, /grand, dynamic, bold/); assert.match(base, /BANNED: generic pose/);
     for (const [key, text] of Object.entries(CODE_PROMPT_DEFAULTS)) if (key.startsWith('wardrobe_')) assert.doesNotMatch(text, /\d\s*[-–]\s*\d+\s+words/, key);
     const said = ideaMessages({ prompt: 'My own words.', name: 'Winter', outfits: [gown], outfit: gown })[0].content;
-    assert.match(said, /^My own words\.\n\nHOW TO ANSWER\nReturn one JSON object/); assert.match(said, /ON THE COVER: Gown: red gown/); assert.doesNotMatch(said, /\d+ words/);
+    assert.match(said, /^My own words\.\n\nHOW TO WORK\nFirst sketch/); assert.match(said, /ON THE COVER: Gown: red gown/); assert.doesNotMatch(said, /\d+ words/);
 
     const scene = 'from below, full body, 1.2::dramatic light::, reaching for a white stag, ' + 'gilded frame, '.repeat(300) + 'baroque';
     assert.equal(sceneOf('Here it is:\n```json\n' + JSON.stringify({ idea: 'Queen of {snow}', scene }) + '\n```'), scene);

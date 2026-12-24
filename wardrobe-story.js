@@ -5,6 +5,7 @@
 // Pure rules only: no DOM, no network, no SillyTavern globals.
 import { characterNameKeys, normalizeCharacterName } from './character-identity.js';
 import { wardrobeCoverage } from './wardrobe-state.js';
+import { isPaint, paintKind } from './wardrobe-paint.js';
 
 export const OUTER = /(?:jacket|coat|parka|blazer|cloak|пальто|куртк|пиджак|плащ|шуб|пухов)/iu;
 export const SHOES = /(?:shoe|boot|sneaker|sandal|slipper|loafer|heels|туфл|ботин|кроссов|сапог|сандал|тапо)/iu;
@@ -32,6 +33,8 @@ export function cleanNote(value) {
     return trimOf(String(value ?? '').replace(/[()[\]{}|<>:\r\n\t]+/g, ' ').replace(/\s+/g, ' '), ' ,;.-');
 }
 export function guessSlot(text) {
+    const paint = paintKind(text);
+    if (paint) return paint;
     if (/(?:p[ay]jama|\btowel|kimono|пижам|полотенц|кимоно)/iu.test(text)) return 'full';
     if (SHOES.test(text)) return 'shoes';
     if (UNDER.test(text)) return 'under';
@@ -213,7 +216,7 @@ function sameKind(name, item, strict) {
     const a = headOf(name), b = headOf(item), theirs = stems(b), own = a.split(' ').filter(word => theirs.includes(stems(word)[0]));
     if (!own.length) return false;
     const kind = guessSlot(a), other = guessSlot(b);
-    if (kind === 'acc' && other === 'acc') return theirs.includes(stems(a).at(-1)) || stems(a).includes(theirs.at(-1));
+    if (kind === other && ['acc', 'makeup', 'nails'].includes(kind)) return theirs.includes(stems(a).at(-1)) || stems(a).includes(theirs.at(-1));
     return (kind === other && !strict) || own.some(word => guessSlot(word) !== 'acc');
 }
 /** strict: the garment itself must be named, not only something of the same sort. */
@@ -279,13 +282,14 @@ export function readStory({ outfit, entry, names, chat, follow = true, until = I
             if (!since(index, event.row)) continue;
             if (!characterNameKeys(event.name).some(key => wanted.has(key))) continue;
             if (event.kind === 'bare') {
-                change = null; extras = [];
-                for (const piece of outfit.pieces) set(piece, { ...event, kind: 'off' }, index);
+                change = null; extras = extras.filter(isPaint);
+                // Undressed is not washed: the lipstick stays.
+                for (const piece of outfit.pieces) if (!isPaint(piece)) set(piece, { ...event, kind: 'off' }, index);
                 continue;
             }
             if (event.all) {
                 const state = change ? changeState : { off, notes };
-                for (const piece of change ? change.pieces : outfit.pieces) if (event.kind === 'on' || !state.off.has(piece.id)) set(piece, event, index);
+                for (const piece of change ? change.pieces : outfit.pieces) if (!isPaint(piece) && (event.kind === 'on' || !state.off.has(piece.id))) set(piece, event, index);
                 if (event.kind !== 'on') extras = extras.map(piece => open(piece.id, index, event) ? { ...piece, note: event.note } : piece);
                 continue;
             }
@@ -295,14 +299,19 @@ export function readStory({ outfit, entry, names, chat, follow = true, until = I
                 if (refused.length) continue;
                 const back = event.garments.map(garment => matchGarment(garment, outfit.pieces, true));
                 extras = [];
-                if (outfit.pieces.length && back.every(Boolean) && new Set(back).size === back.length) {
+                if (back.some(piece => piece && !isPaint(piece)) && back.every(Boolean) && new Set(back).size === back.length) {
                     // Dressed in the same clothes again, for example after a shower.
                     change = null;
-                    for (const piece of outfit.pieces) set(piece, { ...event, kind: back.includes(piece) ? 'on' : 'off' }, index);
+                    for (const piece of outfit.pieces) if (!isPaint(piece) || back.includes(piece)) set(piece, { ...event, kind: back.includes(piece) ? 'on' : 'off' }, index);
                     continue;
                 }
                 change = { index, text: event.garments.join(', '), pieces: event.garments.map((text, order) => storyPiece('s' + order, text)) };
                 changeState.off.clear(); changeState.notes.clear();
+                // Another dress, the same face. New make-up named with the clothes replaces the old one of its kind.
+                for (const piece of outfit.pieces) if (isPaint(piece) && !off.has(piece.id) && !change.pieces.some(item => item.slot === piece.slot && item.id.startsWith('s'))) {
+                    change.pieces.push(piece);
+                    if (notes.has(piece.id)) changeState.notes.set(piece.id, notes.get(piece.id));
+                }
                 continue;
             }
             const known = matchGarment(event.garment, change ? change.pieces : outfit.pieces);

@@ -3,7 +3,8 @@
 import { generateTextCompletion } from './text-api.js';
 import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { jsonCandidates, visionReady, visionSettings } from './wardrobe-vision.js';
-import { backdropLine, needsEnglish, wornText } from './wardrobe-closet.js';
+import { backdropLine, farPieces, needsEnglish, wornText } from './wardrobe-closet.js';
+import { hasClothes, isPaint } from './wardrobe-paint.js';
 
 const list = value => Array.isArray(value) ? value : [];
 const oneLine = value => String(value ?? '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -28,7 +29,7 @@ export const COLOURS = Object.freeze({
 const DENIM = /\b(?:denim|jeans)\b|джинс/;
 /** Colours of the large garments. Buttons and trims come after "with" and do not make a dress golden. */
 export function outfitColours(outfit) {
-    const pieces = list(outfit?.pieces), large = pieces.filter(piece => ['full', 'outer', 'top', 'bottom'].includes(piece.slot));
+    const all = list(outfit?.pieces), pieces = hasClothes(all) ? all.filter(piece => !isPaint(piece)) : all, large = pieces.filter(piece => ['full', 'outer', 'top', 'bottom'].includes(piece.slot));
     const found = new Set();
     for (const piece of large.length ? large : pieces) {
         const text = String(piece.text || '').toLowerCase().split(/ with | trimmed /)[0], label = String(piece.label || '').toLowerCase().replace(/ё/g, 'е').split(/ с(?:о)? /)[0];
@@ -78,6 +79,7 @@ export const normalizeMannequin = raw => Object.fromEntries(Object.entries(MANNE
 const GROWN = /\b(?:lingerie|under(?:wear|pants|garments?)|bras?|bralettes?|briefs|boxers|knickers|pant(?:y|ies)|thong|g-string|bikinis?|monokini|tankini|swim\w*|bodysuits?|teddy(?! (?:bear|coat|jacket|fleece))|night(?:gown|dress|shirt)s?|chemise|camisoles?|slip dress|nude|naked|corsets?|bustier|garters?|suspenders|fishnet|stockings?|negligee|nightie|babydoll|sheer|see-through|transparent|latex|harness|bodystocking|micro|topless|cleavage)\b/i;
 const GROWN_RU = /бель[её]|лифчик|бюстгальт|трус(?:ы|ик|ов|ах|ам)|плавк|боди(?![а-яё])|стринг|монокини|танкини|бикини|ночн[а-яё]+ (?:сорочк|рубаш)|комбинаци|пеньюар|обнаж[её]н|корсет|бюстье|подвязк|чул(?:ки|ок)|прозрачн|просвечива|латекс|портупе|купальн|декольте/i;
 export const grownOnly = outfit => outfit?.type === 'beach' || list(outfit?.pieces).some(piece => {
+    if (isPaint(piece)) return false;
     const words = piece.text + ' ' + piece.label;
     return GROWN.test(words) || GROWN_RU.test(words) || (piece.slot === 'under' && !/\b(?:socks?|tights)\b|носк|гольф|колгот/i.test(words));
 });
@@ -87,13 +89,17 @@ export function mannequinWords(raw) {
     const look = normalizeMannequin(raw), word = key => MANNEQUIN[key][look[key]][1];
     return 'one elegant ' + word('figure') + ' ' + word('age') + ' display mannequin in ' + word('colour') + ', ' + word('material') + ', smooth faceless sculpted head';
 }
-const clothesOf = outfit => wornText({ ...outfit, partial: false }, outfit.pieces);
+const clothesOf = (outfit, painted = true) => wornText({ ...outfit, partial: false }, farPieces(outfit.pieces.filter(piece => painted || !isPaint(piece))));
 
+/** Light named in the backdrop. "Light blue" and "light snow" are not light. */
+const OWN_LIGHT = /\b(?:(?:side|back|rim|moon|sun|candle|lamp|spot|flood|street|torch|under)[ -]?light\w*|lighting|lights|lit|\w+ light(?=$|[,.;]| (?:from|on|at|behind|through|of|and)\b)|glow\w*|neon|sunset|sunrise|dusk|dawn|twilight|golden hour|night\w*|shadows?|low[ -]key|chiaroscuro)\b/i;
 /** The user may edit the text. What the picture cannot do without is added even if the slot is gone. */
 export function mannequinPrompt({ template = '', mannequin, outfit, backdrop = '' }) {
-    const body = mannequinWords(mannequinFor(mannequin, outfit)), clothes = clothesOf(outfit);
+    const body = mannequinWords(mannequinFor(mannequin, outfit)), clothes = clothesOf(outfit, false); // a faceless head wears no make-up
     let text = String(template || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_mannequin;
     const behind = backdropLine(backdrop);
+    // Our boutique light would argue with the light of the backdrop. A text edited by the user stays as it is.
+    if (text === CODE_PROMPT_DEFAULTS.wardrobe_mannequin && OWN_LIGHT.test(behind)) text = text.replace('soft boutique light, ', '').replace('soft shadow on the floor, ', '');
     if (behind && !text.includes('{{backdrop}}')) text = text.includes('|') ? text.replace(/\s*\|/, ', {{backdrop}} |') : text + ', {{backdrop}}';
     if (!text.includes('{{mannequin}}')) text = '{{mannequin}}, ' + text;
     if (!text.includes('{{clothes}}')) text += (text.includes('|') ? ', ' : ' | other, mannequin, ') + '{{clothes}}';
@@ -104,14 +110,30 @@ export function mannequinPrompt({ template = '', mannequin, outfit, backdrop = '
 
 const IDEA_FORM = 'Answer with the description only, in English, in one line of comma-separated phrases. Do not use the | character.';
 // The technical half of the cover request. It is added to any text of the prompt, also to an edited one.
-const COVER_FORM = [
+// A model asked for "the best cover" gives the same first thought every time: a low camera, an arch above and a raised arm.
+// So it sketches several unlike covers, and which of them is drawn is decided here, by chance.
+const SKETCHES = 6;
+const coverForm = number => [
+    'HOW TO WORK',
+    'First sketch ' + SKETCHES + ' covers for this collection that share nothing with each other. Each has its own place, its own camera angle, its own pose with its own position of BOTH arms and legs, and its own main object or none at all. Sitting, lying, walking, turning away, leaning, crouching, jumping are as good as standing.',
+    'What the brief only allows (a frame, animals, things to touch or hold) is an option and not a checklist. Each of these may appear in one or two of the sketches. A raised arm that holds on to something overhead may appear in one of them at most.',
+    'Then finish sketch number ' + number + ' and only it. Take nothing from the others.',
+    '',
     'HOW TO ANSWER',
-    'Return one JSON object and nothing else: {"idea":"the uniting idea in one sentence","scene":"the finished prompt for the artist"}',
+    'Return one JSON object and nothing else: {"sketches":["place, camera, pose and arms, main object in a few words", "... ' + SKETCHES + ' of them"],"idea":"the uniting idea in one sentence","scene":"the finished prompt for the artist"}',
     '"scene" goes straight into an image model such as NovelAI. Write it in English, in one line, as comma-separated danbooru tags and short precise phrases: a tag where a fitting one exists, a phrase for everything else.',
-    'Order of "scene": camera angle and framing (full body, cowboy shot, upper body, from below); the pose, the gesture and what the model interacts with; the place, the backdrop and the frame; objects and animals; light; colour palette; mood; artistic movement and compositional technique.',
+    'Order of "scene": camera angle and framing; the pose with the position of both arms; the place and the backdrop; light; colour palette; mood; artistic movement and compositional technique. A frame, objects and animals are named only if this very cover has them.',
     'The model is the only person in the picture, and the pose is never sexual. Leave the names of magazines out of "scene": they turn into lettering. Do not use the | character or double quotes inside it.',
     'Make it as long as the image needs.',
 ].join('\n');
+/** Scenes that have been drawn, the newest last. Without them every collection gets the favourite cover of the model again. */
+export const MAX_PAST = 6;
+export const keepPast = (past, scene) => { const text = oneLine(scene); return text ? [...list(past).filter(item => item !== text), text].slice(-MAX_PAST) : list(past); };
+export function pastScenes(collections, id) {
+    const all = list(collections), own = all.find(item => item.id === id);
+    const others = all.filter(item => item.id !== id).sort((a, b) => a.createdAt - b.createdAt).map(item => item.idea || list(item.past).at(-1));
+    return [...new Set([...others.filter(Boolean).slice(-MAX_PAST), ...list(own?.past), own?.idea].filter(Boolean))];
+}
 
 function paletteOf(outfits) {
     const count = new Map();
@@ -119,19 +141,31 @@ function paletteOf(outfits) {
     return [...count].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id]) => ({ gold: 'gold', brown: 'warm beige' })[id] || id);
 }
 /** Without a text model: the name of the collection and its colours still say something about it. */
-export function plainIdea({ name, outfits }) {
-    const palette = paletteOf(outfits);
+export function plainIdea({ name, wish = '', outfits }) {
+    const palette = paletteOf(outfits), wanted = oneLine(wish);
+    if (needsEnglish(wanted)) throw new Error('Пожелание записано по-русски, а художник понимает английский. Подключи текстовую модель в настройках SP Imagen или впиши пожелание по-английски. Картинка не рисовалась.');
+    if (wanted) return [wanted, palette.length ? palette.join(' and ') + ' clothes' : ''].filter(Boolean).join(', ');
     const theme = needsEnglish(name) ? '' : oneLine(name);
     return [theme && 'theme of ' + theme, palette.length ? palette.join(' and ') + ' colour palette' : '', 'sculptural set with draped fabric', 'dramatic studio light', 'confident calm pose'].filter(Boolean).join(', ');
 }
 
-export function ideaMessages({ prompt = '', name, wish = '', outfits, outfit }) {
+// Only with a wish, and the last thing the model reads: six unlike sketches would otherwise carry the cover away from it.
+const COVER_WISH = [
+    'THE WISH OF THE CLIENT DECIDES. It is stronger than every rule above.',
+    'Everything the client names is in ALL the sketches and in the finished "scene", in English and in plain sight: the place, buildings, objects, light, time of day, colours, style, mood. Do not soften it and do not replace it with something grander.',
+    'The sketches differ only in what the wish leaves open: the corner of that place, the camera, the pose, the other objects.',
+].join('\n');
+export function ideaMessages({ prompt = '', name, wish = '', outfits, outfit, past = [], number = 1 + Math.floor(Math.random() * SKETCHES) }) {
     const say = item => oneLine(item.name) + ': ' + item.pieces.map(piece => oneLine(piece.text)).join('; ');
-    const described = list(outfits).filter(item => item.pieces.length);
+    const described = list(outfits).filter(item => item.pieces.length), drawn = list(past).map(oneLine).filter(Boolean);
     return [{ role: 'user', content: [
-        String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_cover, '', COVER_FORM, '',
+        String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_cover, '', coverForm(number), '',
         'COLLECTION NAME: ' + oneLine(name), ...(oneLine(wish) ? ['WISH OF THE CLIENT: ' + oneLine(wish)] : []),
         'ON THE COVER: ' + say(outfit), 'ALL OUTFITS OF THE COLLECTION:', ...described.map(item => '- ' + say(item)),
+        ...(drawn.length ? ['', 'COVERS THAT ALREADY EXIST, of this collection and of others:', ...drawn.map(item => '- ' + item),
+            'None of the sketches may look like any of them. Take another place, another camera angle, another pose and position of the arms, another main object. Whatever hangs, arches or flies in them does not come back.'
+            + (oneLine(wish) ? ' Only what the client names in the wish stays, however often it has been drawn.' : '')] : []),
+        ...(oneLine(wish) ? ['', COVER_WISH] : []),
     ].join('\n') }];
 }
 export function cleanIdea(answer) {
@@ -149,6 +183,8 @@ export function sceneOf(answer) {
     }
     const text = String(answer ?? '').replace(/<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?\s*>/gi, ' ');
     const cut = text.match(/"scene"\s*:\s*"((?:[^"\\]|\\.)*)/);
+    // Cut off before the scene: the sketches alone are not a prompt.
+    if (!cut && /"(?:sketches|idea)"\s*:/.test(text)) return '';
     return cut ? cut[1].replace(/\\[nrt]/g, ' ').replace(/\\(.)/g, '$1') : answer;
 }
 /** "Sorry, I cannot..." instead of a scene. Only for plain words: a scene in the asked form is not guessed about. */
@@ -159,11 +195,13 @@ export function promptStamp(text) {
     for (const char of String(text || '')) hash = (hash * 33 ^ char.codePointAt(0)) >>> 0;
     return hash.toString(36);
 }
-export async function coverIdea({ prompt, name, wish, outfits, outfit, textApi, context, signal, generate = generateTextCompletion }) {
-    const settings = visionSettings(null, textApi);
-    if (!visionReady(settings)) return plainIdea({ name, outfits });
+/** The director works at a low temperature to be exact. An invention needs its own one; null: as the director has it. */
+export const inventive = (settings, heat) => heat === null || heat === undefined ? settings : { ...settings, temperature: heat, stTemperature: heat };
+export async function coverIdea({ prompt, name, wish, outfits, outfit, past, heat, textApi, context, signal, generate = generateTextCompletion }) {
+    const settings = inventive(visionSettings(null, textApi), heat);
+    if (!visionReady(settings)) return plainIdea({ name, wish, outfits });
     let answer;
-    try { answer = await generate(settings, ideaMessages({ prompt, name, wish, outfits, outfit }), signal, context); }
+    try { answer = await generate(settings, ideaMessages({ prompt, name, wish, outfits, outfit, past }), signal, context); }
     catch (error) {
         if (signal?.aborted) throw error;
         throw new Error('Текстовая модель не придумала сцену: ' + String(error?.cause?.message || error?.message || error) + ' Картинка не рисовалась.', { cause: error });
@@ -175,35 +213,43 @@ export async function coverIdea({ prompt, name, wish, outfits, outfit, textApi, 
 
 // Backdrop: one simple background for every outfit of a collection --------------
 
-async function askBackdrop(content, { textApi, context, signal, generate }) {
+async function askBackdrop(content, { textApi, context, signal, generate, heat = null }) {
     let answer;
-    try { answer = await generate(visionSettings(null, textApi), [{ role: 'user', content }], signal, context); }
+    try { answer = await generate(inventive(visionSettings(null, textApi), heat), [{ role: 'user', content }], signal, context); }
     catch (error) {
         if (signal?.aborted) throw error;
-        throw new Error('Текстовая модель не ответила про фон: ' + String(error?.cause?.message || error?.message || error).slice(0, 220), { cause: error });
+        throw new Error('Текстовая модель не ответила про фон: ' + String(error?.cause?.message || error?.message || error), { cause: error });
     }
     const text = backdropLine(cleanIdea(answer).replace(/^backdrop\s*:\s*/i, ''));
     if (!/[a-z]{3}/i.test(text) || needsEnglish(text) || refused(answer)) throw new Error('Текстовая модель ответила не то. Попробуй ещё раз или впиши фон по-английски.');
     return text;
 }
+// Added to any text of the prompt, also to an edited one: what the user has described is not up for a vote.
+const WISH_RULES = [
+    'THE WISH OF THE CLIENT DECIDES. It is stronger than every rule above, also than the ones about a simple, calm or studio backdrop.',
+    'Keep everything the client names: the place, buildings, objects, the light with its colours and direction, the time of day, the blur, the mood. Do not soften it. Add no studio, no haze, no fog and no gradient unless the client asks for them.',
+    'Light that falls on the characters stays, described as light only. You may add what helps to draw the same picture: depth, colours, weather, texture. Leave out clothes, faces and poses.',
+].join('\n');
 /** One text request. `previous`: the last invented backdrop when the user asks for another one. */
-export async function backdropIdea({ prompt = '', name, wish = '', previous = '', idea = '', outfits, textApi, context, signal, generate = generateTextCompletion }) {
+export async function backdropIdea({ prompt = '', name, wish = '', previous = '', idea = '', outfits, heat = null, textApi, context, signal, generate = generateTextCompletion }) {
     if (!visionReady(visionSettings(null, textApi))) {
         if (oneLine(wish)) throw new Error('Чтобы придумать фон по пожеланию, подключи текстовую модель в настройках SP Imagen. Или впиши готовый фон по-английски.');
         const palette = paletteOf(outfits).slice(0, 2);
         return 'plain seamless ' + (palette.length ? 'backdrop in soft muted ' + palette.join(' and ') : 'pale grey backdrop') + ', soft studio light';
     }
-    const described = list(outfits).filter(item => item.pieces.length);
+    const described = list(outfits).filter(item => item.pieces.length), wanted = Boolean(oneLine(wish));
     return askBackdrop([
         String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_backdrop, IDEA_FORM, '',
         'COLLECTION NAME: ' + oneLine(name), ...(oneLine(wish) ? ['WISH OF THE CLIENT: ' + oneLine(wish)] : []),
-        ...(oneLine(idea) ? ['SCENE OF THE COVER: ' + oneLine(idea)] : []), ...(oneLine(previous) ? ['ALREADY OFFERED, INVENT A DIFFERENT ONE: ' + oneLine(previous)] : []),
+        ...(oneLine(idea) && !wanted ? ['SCENE OF THE COVER: ' + oneLine(idea)] : []),
+        ...(oneLine(previous) ? [(wanted ? 'ALREADY OFFERED, DRAW THE SAME WISH IN ANOTHER WAY: ' : 'ALREADY OFFERED, INVENT A DIFFERENT ONE: ') + oneLine(previous)] : []),
         ...(described.length ? ['OUTFITS:', ...described.map(item => '- ' + item.pieces.map(piece => oneLine(piece.text)).join('; '))] : []),
-    ].join('\n'), { textApi, context, signal, generate });
+        ...(wanted ? ['', WISH_RULES] : []),
+    ].join('\n'), { textApi, context, signal, generate, heat });
 }
 export async function backdropInEnglish({ text, textApi, context, signal, generate = generateTextCompletion }) {
     if (!visionReady(visionSettings(null, textApi))) throw new Error('Фон коллекции записан по-русски, а художник понимает английский. Подключи текстовую модель в настройках SP Imagen или впиши фон по-английски.');
-    return askBackdrop('Translate this description of a picture background into English for an illustrator. Keep every detail, add nothing. ' + IDEA_FORM + '\n\n' + oneLine(text), { textApi, context, signal, generate });
+    return askBackdrop('Translate this description of a picture background into English for an illustrator. Keep every detail, also the light on the characters, the time of day and the mood. Add nothing. ' + IDEA_FORM + '\n\n' + oneLine(text), { textApi, context, signal, generate });
 }
 
 /** The name is written by the wardrobe itself, so the picture must stay without letters. */
@@ -296,5 +342,5 @@ export function coverPrompt({ entry = null, mannequin = null, outfit, idea = '' 
     const framed = /\b(?:full[- ]body|upper[- ]body|cowboy shot|portrait|close[- ]?up|(?:long|wide|medium|low|high|dutch|bird'?s|worm'?s)[- ](?:eye[- ])?(?:full[- ])?(?:angle|shot|view)|from (?:above|below|behind|the side|side))\b/i.test(idea);
     return [mannequin ? 'no humans' : 'solo', !mannequin && subject && subject !== 'other' ? '1' + subject : '',
         'high-end fashion editorial composition', framed ? '' : mannequin ? 'three-quarter view' : 'cowboy shot', 'one strong focal point', 'clean image without any lettering', oneLine(idea)].filter(Boolean).join(', ')
-        + ' | ' + [...who, clothesOf(outfit)].filter(Boolean).join(', ');
+        + ' | ' + [...who, clothesOf(outfit, !mannequin)].filter(Boolean).join(', ');
 }

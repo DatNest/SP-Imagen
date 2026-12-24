@@ -12,9 +12,13 @@ export function resolveSwitchPosition(p,b){
  const pos=valid(p)?p:{x:1,y:.3};
  return {x:b.left+(b.right-b.left)*pos.x,y:b.top+(b.bottom-b.top)*pos.y};
 }
-export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=()=>{}}={}){
+/** place: a name of its own place for the button; start: where it stands until it is dragged for the first time.
+ *  lazy: the owner calls refresh() itself, once the page is laid out: asking for sizes earlier costs a layout of the whole chat. */
+export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=()=>{},place:own='',start=()=>null,lazy=false}={}){
+ const key=STORAGE_KEY+(own?'-'+own:'');
  let saved=null,drag=null,suppressClick=false;
- try{const p=JSON.parse(host.localStorage.getItem(STORAGE_KEY));if(valid(p))saved=p;}catch{}
+ // The same button may have been dragged in another window meanwhile.
+ const recall=()=>{try{const p=JSON.parse(host.localStorage.getItem(key));if(valid(p))saved=p;}catch{}};
  const viewport=()=>{
   const v=host.visualViewport;
   return {x:v?.offsetLeft||0,y:v?.offsetTop||0,width:v?.width||host.innerWidth,height:v?.height||host.innerHeight};
@@ -29,15 +33,23 @@ export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=
   root.dataset.menuAbove=String(above>below);
   root.dataset.menuLeft=String(x+rect.width/2>v.x+v.width/2);
   // Keep the entire dropdown in the visible viewport, independently of the button width.
-  const menuWidth=Math.min(230,Math.max(0,v.width-16));
+  // An editor in the panel needs more room than a list, and with a phone keyboard it may lie over the button itself.
+  const editing=root.dataset.editing!==undefined;
+  const menuWidth=Math.min(editing?360:264,Math.max(0,v.width-16));
   const menuX=clamp(root.dataset.menuLeft==='true'?x+rect.width-menuWidth:x,v.x+8,Math.max(v.x+8,v.x+v.width-8-menuWidth));
   list.style.width=menuWidth+'px';list.style.left=(menuX-x)+'px';
-  list.style.maxHeight=Math.max(0,Math.min(v.height*.42,Math.max(above,below)))+'px';
+  list.style.maxHeight=(editing?Math.max(0,v.height-16):Math.max(0,Math.min(v.height*.42,Math.max(above,below))))+'px';
+  root.toggleAttribute?.('data-short',v.height<480);
+  if(editing){
+   const height=list.offsetHeight||0,top=clamp(root.dataset.menuAbove==='true'?y-4-height:y+rect.height+4,v.y+8,Math.max(v.y+8,v.y+v.height-8-height));
+   list.style.top=(top-y)+'px';list.style.bottom='auto';
+  }else list.style.top=list.style.bottom='';
   return {x,y};
  };
  const refresh=()=>{
   if(drag)return;
-  const p=resolveSwitchPosition(saved,bounds());place(p.x,p.y);
+  recall();
+  const p=!saved&&start(trigger.getBoundingClientRect())||resolveSwitchPosition(saved,bounds());place(p.x,p.y);
  };
  const down=e=>{
   if(e.isPrimary===false||e.button!==0||drag)return;
@@ -59,7 +71,7 @@ export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=
   const current=drag;drag=null;delete root.dataset.dragging;
   if(current.moved&&!cancel&&current.last){
    saved=normalizeSwitchPosition(current.last.x,current.last.y,bounds());
-   try{host.localStorage.setItem(STORAGE_KEY,JSON.stringify(saved));}catch{}
+   try{host.localStorage.setItem(key,JSON.stringify(saved));}catch{}
   }
   try{if(trigger.hasPointerCapture?.(e.pointerId))trigger.releasePointerCapture(e.pointerId);}catch{}
   refresh();
@@ -75,7 +87,7 @@ export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=
  host.addEventListener('resize',refresh);
  host.visualViewport?.addEventListener('resize',refresh);
  host.visualViewport?.addEventListener('scroll',refresh);
- refresh();
+ if(!lazy)refresh();
  return {refresh,dispose(){
   if(drag)cancel({pointerId:drag.id});
   trigger.removeEventListener('pointerdown',down);trigger.removeEventListener('pointermove',move);

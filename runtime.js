@@ -3,6 +3,7 @@ import { createFramePicker } from './frame-picker.js';
 import { glyph } from './studio-view.js';
 import { activeLibraryForChat, readLibraryPins, chosenLibraryVersion, versionEntries, saveLibraryPin, validateLibraryVersions, libraryVersionSignature } from './library-versions.js';
 import { validateEntryData } from './library-entry-transfer.js';
+import { paintedNames } from './wardrobe-paint.js';
 import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe, partitionRegionalAppearance, normalizeCoverage, filterWardrobeForCoverage, deriveReviewMode, parseReviewAssessment } from './wardrobe-state.js';
 import { findCharacter, normalizeCharacterName, characterNameKeys } from './character-identity.js';
 import { stripWear } from './wardrobe-story.js';
@@ -1040,6 +1041,8 @@ function reopenAfter(chat,chatId,index,request=null,error=null){
  return request?.kind?{label:'Начать заново',title:'Собрать сцену ещё раз',note:'',run:run('sp_ness_generate_at',request.kind,{includeText:request.includeText})}:null;
 }
 // The progress card has already said that the player stopped it: no red error on top of that.
+// The work is seen at its post as well, where the picture will stand.
+const showAtPost=(progress,message,kind)=>{const slots=getMediaSlots?.();if(message&&slots?.showWork)progress.follow?.((step,stop)=>slots.showWork(message,kind,step,stop));};
 const stopTold=(progress,error)=>progress.signal.aborted?Object.assign(error instanceof Error?error:Error(String(error)),{told:true}):error;
 function parserDraftFromVariables(v) {
  return {
@@ -2621,6 +2624,7 @@ const lockedChat=st.chat;
 if(!spImagenExtension().directGenerationEnabled?.())throw Error('Художник не подключён. Открой SP Imagen → Художник.');
 if(generationLocks.has(lockedChat))throw Error('Генерация уже выполняется');
 const progress=providedProgress||createSpImagenProgress();
+if(!providedProgress)showAtPost(progress,nessGenerationTargets.get(lockedChat)?.message,kind);
 generationLocks.add(lockedChat);
 progress.set('Подготовка режиссёра', 'Собираю параметры и внешность для текстовой модели.');
 const originEvent=st.event_types?.CHAT_CHANGED;
@@ -2709,6 +2713,9 @@ else if(filteredSource['CURRENT WARDROBE'])filteredSource['CURRENT WARDROBE']=fi
 const chatRecords=(Array.isArray(v.sp_imagen_closet_used)?v.sp_imagen_closet_used:[]).filter(row=>row.record).map(row=>row.name+'_outfit: '+row.record).join('\n');
 const conditionRecords=filteredSource['CURRENT WARDROBE']?approvedCast.active&&!openCast?approvedWardrobeText(chatRecords,approvedCast,transformWardrobe):chatRecords:'';
 if(conditionRecords)filteredSource['CLOTHING CONDITION RECORDS']='Records from the posts, only for the condition of the clothes. CURRENT WARDROBE alone decides which garments are worn. If a record says that one of those garments is torn, wet, stained, open, displaced or taken off, add this condition in English right after the garment, or omit the garment that is taken off. Ignore garments that appear only here.\n'+conditionRecords;
+// Make-up from the dressing table, and not a word about the clothes: that is not an undressed person.
+const onlyPainted=paintedNames(readReviewedWardrobe(filteredSource['CURRENT WARDROBE'])).filter(name=>{const row=reviewForName(name);return !row||normalizeCoverage(row.coverage).upper!=='uncovered'&&normalizeCoverage(row.coverage).lower!=='uncovered';});
+if(onlyPainted.length)filteredSource['CLOTHES NOT RECORDED']='CURRENT WARDROBE holds only make-up and nails for: '+onlyPainted.join(', ')+'. Their clothes are simply not recorded, they are not undressed. Take the clothes from the RP posts; if the posts do not name them, choose clothes that suit the scene. Write the clothes first, then the listed make-up verbatim.';
 const structured=director.structured===true,oneRequest=v.sp_imagen_one_request===true,ratingChosen=v.sp_imagen_wardrobe_review?.modeManual===true?reviewMode:'';
 const catalog=oneRequest&&v.sp_imagen_pick_mood===true&&profile?.parser?.options?.includeComposition!==false?loadCompositionSettings().catalogs?.[baseKind]||{}:{},pickMood=Object.keys(catalog).length>0;
 if(pickMood)filteredSource['COMPOSITION CATALOGUE']=catalogueText(catalog);
@@ -2732,6 +2739,7 @@ const maxWords=baseKind==='comic'?runtimeSettings.dialogue.comicWords:runtimeSet
 const experimentalRules=sharedRules.filter(rule=>rule?.enabled!==false&&String(rule?.prompt||'').trim())
  .map(rule=>String(rule.prompt)).join('\n\n');
 const fitClothes=spImagenExtension().fitsClothesToFrame?.()===true;
+const paintWords=spImagenExtension().closetPaint?.()||null;
 const framing=!scrapbook&&spImagenExtension().namesFrame?.(baseKind!=='snapshot')===true;
 const chosenFrame=baseKind==='snapshot'&&framing&&Object.hasOwn(FRAMES,v.sp_imagen_frame)?v.sp_imagen_frame:'';
 const frameRule=framing&&(fitClothes||chosenFrame)?frameInstruction({chosen:chosenFrame,slots:experimental,markers:visibility.size>0,page:baseKind!=='snapshot'}):'';
@@ -2774,9 +2782,9 @@ if(oneRequest&&experimental){
 let parsedTransport,readable=false;
 try{
  parsedTransport=experimental&&scrapbook
-  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,fitClothes,transformWardrobe:transformWornNow,resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,visibility)})
+  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,fitClothes,paintWords,transformWardrobe:transformWornNow,resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,visibility)})
   :experimental
-  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,transformWardrobe:transformWornNow,fitClothes,chosenFrame,framing})
+  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,transformWardrobe:transformWornNow,fitClothes,chosenFrame,framing,paintWords})
   :parseImageHtml(raw);
  readable=true;
  verifyApprovedDirectorCast(parsedTransport.config.prompt,castGate);
@@ -2806,7 +2814,7 @@ verifyTextlessImagePrompt(config.prompt,baseKind,includeText);
 validateImagePromptLayout(config.prompt,baseKind);
 if(!experimental)config.prompt=normalizeImagePrompt(config.prompt,{parseLettering:includeText});
 // A structured director is already framed slot by slot, see parseExperimentalDirector.
-if((fitClothes||chosenFrame)&&!experimental)config.prompt=framePrompt(config.prompt,{wardrobe:readReviewedWardrobe(filteredSource['CURRENT WARDROBE']).values(),single:baseKind==='snapshot',chosen:chosenFrame,fit:fitClothes});
+if((fitClothes||chosenFrame)&&!experimental)config.prompt=framePrompt(config.prompt,{wardrobe:readReviewedWardrobe(filteredSource['CURRENT WARDROBE']).values(),single:baseKind==='snapshot',chosen:chosenFrame,fit:fitClothes,words:paintWords});
 if(npcLanguage&&!experimental){
  progress.set('Перевод NPC', 'Перевожу только нужные описания из подготовленного NPC-блока.');
  config.prompt=await repairNpcPromptLanguage(kind,config.prompt,imageController.signal);
@@ -2902,9 +2910,9 @@ const live = SillyTavern.getContext();
   const address=addressOf(live,target,swipeMark);
   paid=true;
   progress.submitted(); // The paid request might have reached the service; stopping never promises the money back.
-  const generated=await directExtension.generateImage(config,{reuseSnapshot:true,signal:imageController.signal});
+  const generated=await directExtension.generateImage(config,{reuseSnapshot:true,signal:imageController.signal,onStep:progress.step});
   if(imageController.signal.aborted)throw Error('Генерация остановлена или чат изменился.');
-  progress.set('Сохранение изображения', 'Добавляю результат в галерею и жду подтверждения сохранения.', {stoppable:false});
+  progress.set('Сохранение изображения', 'Добавляю результат в галерею и жду подтверждения сохранения.', {stoppable:false,step:'save'});
   const done=await putPicture(address,target,kind,generated);
   if(done.late){finished=true;tellLate(progress);return 'SP Imagen: картинка ждёт, когда откроется её чат.';}
   const {stored,index:savedAt,home}=done,persisted=home.extra?.ness_media_slots_v2?.[kind]?.versions;
@@ -2968,6 +2976,7 @@ async function resumePost(request=null) {
  requireNoAutoRun(originalChat);
  const progress=createSpImagenProgress();
  manualRuns.add(originalChat);
+ showAtPost(progress,post,kind);
  try{
   const finalConfig=draft.final?.config;
   if(finalConfig?.prompt?.trim()){
@@ -3002,8 +3011,8 @@ async function resumePost(request=null) {
     validateSavedCast?.(config.prompt);
     const address=addressOf(st,post,swipeMark);
     progress.submitted();
-    const output=await spImagenExtension().generateImage(config,{reuseSnapshot:true,signal:progress.signal});
-    progress.set('Сохранение изображения','Добавляю новую версию к исходному RP-посту.',{stoppable:false});
+    const output=await spImagenExtension().generateImage(config,{reuseSnapshot:true,signal:progress.signal,onStep:progress.step});
+    progress.set('Сохранение изображения','Добавляю новую версию к исходному RP-посту.',{stoppable:false,step:'save'});
     const manager=getMediaSlots();
     const done=await putPicture(address,post,kind,output);
     if(done.late){tellLate(progress);return 'SP Imagen: картинка ждёт, когда откроется её чат.';}
@@ -3064,6 +3073,7 @@ async function generateAt(request=null){
  const running=auto?autoRuns:manualRuns;running.add(st.chat);
  const progress=createSpImagenProgress({waiting:()=>auto?.waiting||0});
  const checkStopped=()=>{if(progress.signal.aborted)throw Error('Генерация остановлена пользователем.');};
+ showAtPost(progress,request.message,request.kind);
  try{
   progress.set('Сбор сцены и одежды', 'Читаю настроенное количество RP-постов и актуальный гардероб.');
   await prepareRp(request.kind,request.index,request.includeText,progress.signal);
@@ -3110,6 +3120,7 @@ const promptTools={
  },
  /** Outfits of the photo wardrobe for the clothes of one character. */
  get wardrobe(){return getExtension?.()?.promptWardrobe||null;},
+ viewImage:(...view)=>getMediaSlots?.()?.viewImage?.(...view),
  async rewriteScene(kind,prompt,{mood='',wish='',map={}},signal){
   const techniques=promptTools.catalog(kind)[mood]||'';
   return applyScene(prompt,await requestNessText(kind,sceneRequest(prompt,{mood,techniques,wish,map}),signal),map);

@@ -4,7 +4,7 @@ import { liftOverInput } from './dialog-shell.js';
 export function createSpImagenProgress({ waiting = () => 0 } = {}) {
     const controller = new AbortController();
     if (typeof document === 'undefined' || !document.body) {
-        return { signal: controller.signal, set() {}, submitted() {}, complete() {}, ready() {}, fail() {}, close() {} }; // no page, nothing to press
+        return { signal: controller.signal, set() {}, submitted() {}, step() {}, follow() {}, complete() {}, ready() {}, fail() {}, close() {} }; // no page, nothing to press
     }
     // A completed/error card from a previous run must not impersonate this run.
     document.querySelectorAll('.spi-generation-progress[data-finished="true"]').forEach(node => node.remove());
@@ -66,6 +66,10 @@ export function createSpImagenProgress({ waiting = () => 0 } = {}) {
     let dispatched = false;
     let timer = null, leaving = null;
     const leaveIn = ms => { clearTimeout(leaving); leaving = setTimeout(destroy, ms); };
+    // The same work shown at the post: the step it is on, and whether it can be stopped there. null: it is over.
+    let follower = null, place = 'prompt', stopHere = true;
+    const tell = () => follower?.(place, stopHere && !controller.signal.aborted ? () => cancel.onclick() : null);
+    const leave = () => { const gone = follower; follower = null; gone?.(null); };
     const updateTime = () => {
         if (ended) return;
         const seconds = Math.floor((Date.now() - start) / 1000);
@@ -76,16 +80,17 @@ export function createSpImagenProgress({ waiting = () => 0 } = {}) {
         compact.setAttribute('aria-label', `${compactStage.textContent}. Прошло ${time}. ${root.dataset.mobileExpanded === 'true' ? 'Скрыть подробности' : 'Показать подробности'}.`);
     };
     function destroy() {
-        ended = true;
+        ended = true; leave();
         if (timer !== null) clearInterval(timer);
         root.remove();
     }
-    const set = (stage, description = '', { stoppable = true } = {}) => {
+    const set = (stage, description = '', { stoppable = true, step = place } = {}) => {
         if (ended || root.dataset.finished === 'true') return;
         heading.textContent = stage;
         compactStage.textContent = stage;
         detail.textContent = description;
         cancel.hidden = !stoppable;
+        place = step; stopHere = stoppable; tell();
         updateTime();
     };
     cancel.onclick = () => {
@@ -104,7 +109,7 @@ export function createSpImagenProgress({ waiting = () => 0 } = {}) {
             root.dataset.mobileExpanded = 'true';
             compact.setAttribute('aria-expanded', 'true');
         }
-        updateTime();
+        updateTime(); leave();
         root.dataset.finished = 'true';
         root.classList.toggle('spi-generation-failed', failed);
         cancel.hidden = true;
@@ -121,7 +126,7 @@ export function createSpImagenProgress({ waiting = () => 0 } = {}) {
     const withPrice = text => dispatched || /не заказ/iu.test(text) ? text : text.trim().replace(/([^.!?…])$/u, '$1.') + ' Картинка не заказана.';
     const submitted = () => {
         dispatched = true;
-        set('Генерация изображения', 'Жду картинку от сервиса. Остановить можно, но этот запрос уже отправлен: сервис может списать за него оплату.');
+        set('Генерация изображения', 'Жду картинку от сервиса. Остановить можно, но этот запрос уже отправлен: сервис может списать за него оплату.', { step: 'draw' });
     };
     // Mount outside theme-transformed body containers, as other SP Imagen dialogs do.
     (document.documentElement || document.body).appendChild(root);
@@ -132,6 +137,10 @@ export function createSpImagenProgress({ waiting = () => 0 } = {}) {
         signal: controller.signal,
         set,
         submitted,
+        /** For generateImage: the service has answered, the picture is being taken out of the answer. */
+        step: id => { if (id === 'process') set('Обработка картинки', 'Сервис ответил, забираю картинку.', { step: 'process' }); },
+        /** listener(step, stop): called at once and at every change, and with null at the end. */
+        follow: listener => { if (ended || root.dataset.finished === 'true') return; leave(); follower = listener; tell(); },
         complete: (stage = 'Изображение готово', description = 'Картинка передана в галерею.', reopen = null) => { offer(reopen); finish(stage, description, false); },
         /** The prompt waits for the player, the picture is not ordered yet. The card stays until it is closed. */
         ready: (stage, description, reopen) => { offer(reopen); finish(stage, description, false, true); },

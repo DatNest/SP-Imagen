@@ -1,7 +1,8 @@
 // "Переезд в SP": outfits, people and styles of other picture extensions in one window.
 // Everything is copied. The other extensions are only read, nothing there changes.
-import { control, el, icon, plural } from './wardrobe-window.js';
-import { freshStyles, importedPeople, importedStyles, textFormat } from './people-import.js';
+import { waitingView } from './waiting-view.js';
+import { control, el, icon, pictureSet, plural, zoomButton } from './wardrobe-window.js';
+import { freshStyles, importedPeople, importedStyles, sameStyle, textFormat } from './people-import.js';
 import { cardsOf, newcomers, otherNames, putPeople, whoMark } from './move-people.js';
 import { cardPieces, newAliases } from './card-merge.js';
 import { createPiecePicker } from './card-merge-view.js';
@@ -22,12 +23,14 @@ const NOTHING = {
  * wardrobe: the part of the wardrobe that moves outfits; library: { peek, open, save, newId };
  * photos: { prepare, store, drop, describe, format }; styles: { list, compose, add }.
  */
-export function createMover({ shell, theme, getState, saveState, getContext, wardrobe, library, photos, styles, onMoved = () => {} }) {
+export function createMover({ shell, theme, getState, saveState, getContext, wardrobe, library, photos, styles, onMoved = () => {}, viewImage = () => {} }) {
     let opened = false, part = 'outfits', offered = null;
     const memory = () => {
         const state = getState(), saved = state.moveIn && typeof state.moveIn === 'object' && !Array.isArray(state.moveIn) ? state.moveIn : state.moveIn = {};
         for (const key of ['people', 'styles']) if (!Array.isArray(saved[key])) saved[key] = [];
         if (!saved.settled || typeof saved.settled !== 'object') saved.settled = {};
+        // Settled means the cross of the menu. Earlier the first move set it too, and whatever appeared later looked lost: that is undone once.
+        if (!Array.isArray(saved.seen)) { saved.seen = []; for (const key of ['people', 'styles']) if (saved[key].length) delete saved.settled[key]; }
         return saved;
     };
     const remember = (key, ids) => { const saved = memory(); saved[key] = [...new Set([...saved[key], ...ids])].slice(-MAX_MARKS); };
@@ -52,8 +55,8 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
         // A broken setting of a foreign extension must not break our menu.
         const count = (key, get) => { try { counts[key] = get(); } catch (error) { console.warn('SP Imagen: ' + key + ' of other extensions are unreadable', error); } };
         count('outfits', () => wardrobe.left());
-        if (!saved.settled.people) count('people', () => newcomers(foundPeople(), library.peek(), new Set(saved.people)).length);
-        if (!saved.settled.styles) count('styles', () => { const known = new Set(saved.styles); return freshOf(importedStyles(everything()).filter(style => !known.has(style.id))).length; });
+        if (!saved.settled.people) count('people', () => newcomers(foundPeople(), library.peek(), new Set([...saved.people, ...saved.seen])).length);
+        if (!saved.settled.styles) count('styles', () => { const known = new Set([...saved.styles, ...saved.seen]); return freshOf(importedStyles(everything()).filter(style => !style.piece && !known.has(style.id))).length; });
         const words = [counts.outfits && plural(counts.outfits, 'наряд', 'наряда', 'нарядов'), counts.people && plural(counts.people, 'персонаж', 'персонажа', 'персонажей'), counts.styles && plural(counts.styles, 'стиль', 'стиля', 'стилей')].filter(Boolean);
         return words.length ? { text: words.join(', '), part: PARTS.find(([key]) => counts[key])[0] } : null;
     }
@@ -100,8 +103,9 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
         box.append(icon(key === 'styles' ? 'brush' : 'eye'));
         el('strong', '', NOTHING[key][0], box); el('p', 'spw-hint', NOTHING[key][1], box);
     }
+    const shown = src => /^data:/.test(src) ? src : '/' + src;
     function thumb(parent, src) {
-        const image = el('img', '', '', parent); image.alt = ''; image.loading = 'lazy'; image.decoding = 'async'; image.src = /^data:/.test(src) ? src : '/' + src;
+        const image = el('img', '', '', parent); image.alt = ''; image.loading = 'lazy'; image.decoding = 'async'; image.src = shown(src);
         image.addEventListener('error', () => image.replaceWith(el('span', 'spw-lost', 'Файл фото не найден')), { once: true });
     }
 
@@ -125,8 +129,12 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
         const grid = (parent, list) => {
             const box = el('div', 'spw-move-grid', '', parent);
             for (const person of list) for (const look of person.looks) {
-                const node = el('button', 'spw-move-card', '', box); node.type = 'button'; node.title = look.text || person.name;
+                const cell = el('div', 'spw-move-cell', '', box), node = el('button', 'spw-move-card', '', cell); node.type = 'button'; node.title = look.text || person.name;
                 const photo = el('span', 'spw-photo', '', node);
+                if (look.image) zoomButton(cell, person.name, anchor => {
+                    const set = pictureSet(list.flatMap(other => other.looks.filter(one => one.image).map(one => ({ src: shown(one.image), label: other.name + (one.label ? ' · ' + one.label : '') }))), shown(look.image));
+                    viewImage(anchor, set.items[set.start].src, set.items[set.start].label, set);
+                }, { corner: true });
                 if (look.image) thumb(photo, look.image); else el('i', '', look.text.slice(0, 90), el('span', 'spw-tag', '', photo));
                 el('span', 'spw-mark', '', node).append(icon('check'));
                 el('strong', '', person.name, node);
@@ -218,7 +226,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
             const controller = new AbortController(), run = { failed: [], lost: 0, stopped: '', done: null }, uploaded = [], ready = [];
             stop = () => controller.abort();
             const box = clean(), label = el('strong', 'spw-move-count', '', box), bar = el('progress', '', '', box); bar.max = list.length; bar.value = 0; bar.setAttribute('aria-label', 'Перенос');
-            const rest = el('p', 'spw-hint spw-queue-rest', '', box);
+            const seeing = el('div', 'spw-move-look', '', box), rest = el('p', 'spw-hint spw-queue-rest', '', box);
             el('p', 'spw-hint', 'Карточки появятся в библиотеке все сразу, в конце. Если закрыть окно, сохранится то, что уже готово.', box);
             control(foot, 'Остановить', () => controller.abort(), { className: 'is-quiet', key: 'people-stop' });
             let silent = 0, broken = 0;
@@ -245,7 +253,12 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
                         // The model first: a photo of somebody who was not described must not stay on the disk.
                         try {
                             if (wardrobe.looking()) rest.textContent = 'Сначала закончится разбор фото в гардеробе.';
-                            const look = () => { rest.textContent = ''; return controller.signal.aborted ? false : photos.describe(image, { signal: controller.signal }); };
+                            const look = () => {
+                                rest.textContent = '';
+                                if (controller.signal.aborted) return false;
+                                seeing.replaceChildren(waitingView(document, { kind: 'look', text: 'Смотрю на фото', count: person.name, photo: image }).node);
+                                return photos.describe(image, { signal: controller.signal });
+                            };
                             const seen = await untilStopped(wardrobe.turns.take(look, {
                                 alive: () => !controller.signal.aborted, tick: seconds => { rest.textContent = seconds ? 'Следующий запрос через ' + seconds + ' с' : ''; },
                             }), controller.signal);
@@ -253,6 +266,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
                             if (!entry.base) throw Error('на фото не видно внешность');
                             silent = 0;
                         } catch (error) { if (!controller.signal.aborted) silent++; throw error; }
+                        finally { seeing.replaceChildren(); }
                     }
                     if (image) {
                         try { photo = await photos.store(image); uploaded.push(photo); broken = 0; }
@@ -273,7 +287,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
                     run.done = putPeople(fresh, ready, library.newId);
                     await library.save(fresh, raw);
                     remember('people', run.done.ids);
-                    if (!run.stopped && !run.failed.length) memory().settled.people = true;
+                    if (!run.stopped && !run.failed.length) remember('seen', found.map(whoMark)); // the rest was left there on purpose
                     saveState();
                 }
             } catch (error) {
@@ -320,16 +334,23 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
     // Styles -------------------------------------------------------------------
 
     function stylesPart(host) {
-        const { body, foot, close, say } = host, found = importedStyles(everything()), free = new Set(freshOf(found).map(style => style.id)), before = new Set(memory().styles), chosen = new Set([...free].filter(id => !before.has(id))), rows = new Map();
+        const { body, foot, close, say } = host, found = importedStyles(everything()), free = new Set(freshOf(found).map(style => style.id)), before = new Set(memory().styles), chosen = new Set(found.filter(style => free.has(style.id) && !before.has(style.id) && !style.piece).map(style => style.id)), rows = new Map();
+        // Under what name a style lives here already: otherwise it looks lost.
+        const here = style => { const name = sameStyle(styles.compose(style), styles.list())?.name; return 'уже здесь' + (name && name !== style.name ? ': «' + name + '»' : ''); };
         if (!found.length) { nothing(body, 'styles'); return { leave() {} }; }
         el('p', 'spw-hint', 'Скопирую название и текст стиля. Выбранный сейчас стиль не поменяется.', body);
-        const box = el('div', 'spw-move-styles', '', body);
-        for (const style of found) {
-            const node = el('button', 'spw-move-style', '', box), open = free.has(style.id); node.type = 'button'; node.disabled = !open;
+        let box = el('div', 'spw-move-styles', '', body), pieces = false;
+        for (const style of [...found.filter(item => !item.piece), ...found.filter(item => item.piece)]) {
+            if (style.piece && !pieces) {
+                pieces = true;
+                el('p', 'spw-hint spw-move-pieces', 'Префиксы, суффиксы и пресеты NovelAI. Здесь каждый станет отдельным стилем, поэтому отметь только нужные.', body);
+                box = el('div', 'spw-move-styles', '', body);
+            }
+            const node = el('button', 'spw-move-style', '', box), open = !style.same && free.has(style.id); node.type = 'button'; node.disabled = !open;
             el('span', 'spw-mark', '', node).append(icon('check'));
             const copy = el('span', 'spw-move-copy', '', node);
-            el('strong', '', style.name, copy); el('span', '', style.value, copy);
-            el('small', '', [style.source, !open ? 'уже здесь' : before.has(style.id) ? 'уже переносили' : '', style.active ? 'там включён сейчас' : '', style.negative ? 'с негативом' : ''].filter(Boolean).join(' · '), copy);
+            el('strong', '', style.name, copy); el('span', '', style.value || 'Только негатив: ' + style.negative, copy);
+            el('small', '', [style.source, style.piece.toLocaleLowerCase('ru').replace('novelai', 'NovelAI'), style.same ? 'тот же текст, что у «' + style.same + '»' : !open ? here(style) : before.has(style.id) ? 'уже переносили' : '', style.active ? 'там включён сейчас' : '', style.value && style.negative ? 'с негативом' : ''].filter(Boolean).join(' · '), copy);
             if (!open) continue;
             rows.set(style.id, node);
             node.addEventListener('click', () => { if (!chosen.delete(style.id)) chosen.add(style.id); paint(); });
@@ -340,7 +361,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
             const ready = freshOf(found.filter(style => chosen.has(style.id)));
             if (!ready.length) return;
             try { styles.add(ready); } catch (error) { say(String(error?.message || error), true); return; }
-            remember('styles', ready.map(style => style.id)); memory().settled.styles = true; saveState();
+            remember('styles', ready.map(style => style.id)); remember('seen', found.map(style => style.id)); saveState();
             body.replaceChildren(); foot.replaceChildren(); body.scrollTop = 0;
             const done = el('div', 'spw-move-now', '', body); done.append(icon('check'));
             el('strong', '', 'Теперь здесь ' + plural(ready.length, 'новый стиль', 'новых стиля', 'новых стилей'), done);

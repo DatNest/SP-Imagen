@@ -87,9 +87,9 @@ test('Gallery updates preserve existing controls and enforce preview source safe
  const build=new Function('element','galleryButton','safeUrl','remoteImage','KINDS','LABEL','generationProfiles','showImageViewer','openLegacyRemote','showPromptEditor','guideDemo','guideSampleConfig','followShape','drawing','lockOf','attemptOf',source.slice(start,end)+'\nreturn card;')(
  element,button,url=>url.startsWith('/user/'),url=>url.startsWith('https:'),['snapshot'],{snapshot:'Snapshot'},()=>[],(frame,url)=>opened.push(url),url=>external.push(url),(anchor,index,kind,config)=>prompts.push(config),null,()=>({}),()=>{},new Map(),(index,kind)=>index+kind,()=>null);
  const slot={selected:0,collapsed:true,versions:[{src:'/user/a.png',config:{prompt:'a'}},{src:'/user/b.png',config:{prompt:'b'}},{src:'https://external.example/c.png',config:{prompt:'c'}}]};
- const card=build(0,'snapshot',slot,false),[heading,frame,bar]=card.node.children,image=frame.children[0],nav=bar.children[0],editor=bar.children[1].children[0];
+ const card=build(0,'snapshot',slot,false),[heading,shelf,bar]=card.node.children,frame=shelf.children[0],image=frame.children[0],nav=bar.children[0],editor=bar.children[1].children[0];
  slot.selected=1;slot.collapsed=false;card.update(slot,false);
- assert.strictEqual(card.node.children[0],heading);assert.strictEqual(card.node.children[1],frame);assert.strictEqual(frame.children[0],image);assert.strictEqual(bar.children[0],nav);
+ assert.strictEqual(card.node.children[0],heading);assert.strictEqual(card.node.children[1],shelf);assert.strictEqual(shelf.children[0],frame);assert.equal(shelf.hidden,false);assert.strictEqual(frame.children[0],image);assert.strictEqual(bar.children[0],nav);
  assert.equal(image.src,'/user/b.png');assert.equal(frame.hidden,false);frame.events.click();editor.events.click();assert.deepEqual(opened,['/user/b.png']);assert.deepEqual(prompts,[{prompt:'b'}]);
  slot.selected=2;card.update(slot,true);assert.equal(frame.children[0].tagName,'SPAN');assert.equal(frame.children[0].src,undefined);frame.events.click();assert.deepEqual(external,['https://external.example/c.png']);assert.equal(editor.disabled,true);assert.equal(slot.versions.length,3);
 });

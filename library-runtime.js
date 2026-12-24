@@ -1377,16 +1377,12 @@ async function openLibraryEditor(){
    describe:()=>void describePhoto(''),
    stop:()=>{photoState()?.controller?.abort();},
    open:()=>openSeen(),
-   zoom:()=>{
-    const dialog=createNessChildDialog(document,panel,{title:'Фото · '+entry.name});
-    const image=el('img',undefined,dialog.body,'ness-photo-large');image.alt='Фото: '+entry.name;image.src='/'+libraryPhoto(entry);
-    button('Закрыть',dialog.actions,dialog.finish);
-   }
+   zoom:()=>getExtension?.()?.viewImage?.(document.activeElement,'/'+libraryPhoto(entry),'Фото: '+entry.name)
   }});
   async function describePhoto(hint){
    const path=libraryPhoto(findDraftRecord(id)&&resolveLibraryEntry(findDraftRecord(id),versionId));
    if(busy||done||!path||photoState()?.stage==='looking')return;
-   const controller=new AbortController(),job={stage:'looking',controller};photoJobs.set(photoKey,job);
+   const controller=new AbortController(),job={stage:'looking',controller,since:Date.now()};photoJobs.set(photoKey,job);
    const repaint=()=>{if(!done&&editor?.photoKey===photoKey)editor.photoStrip?.render();};
    repaint();
    try{
@@ -1922,6 +1918,6 @@ async function openLibraryEditor(){
 }
 
 // Module: library_exports
-return {bundleVersion: '2.9.106',openLibraryEditor,openFirstVisibleRecordForGuide:()=>guideOpenFirstRecord(),routeImages,utilities:{loadMasterLibrary,saveMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw,restoreLibraryBodyFields}};
+return {bundleVersion: '2.9.107',openLibraryEditor,openFirstVisibleRecordForGuide:()=>guideOpenFirstRecord(),routeImages,utilities:{loadMasterLibrary,saveMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw,restoreLibraryBodyFields}};
 
 }

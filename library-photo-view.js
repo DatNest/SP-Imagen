@@ -1,5 +1,6 @@
 // The photo strip of a library card and the list of what a model has seen on that photo.
 // Only the view: the library window decides what is stored and when.
+import { waitingView } from './waiting-view.js';
 import { libraryPhoto } from './library-photo.js';
 import { UNDER_CLOTHES, isKnown, knownLines, lineOf } from './appearance-photo.js';
 
@@ -60,6 +61,8 @@ export function createPhotoStrip({ ui, parent, state, act }) {
             const image = el('img', undefined, frame); image.alt = ''; image.decoding = 'async';
             image.onerror = () => { image.replaceWith(glyph('frame')); frame.disabled = true; if (note.isConnected) note.textContent = 'Файл фото пропал с диска. Выбери его заново.'; };
             image.src = '/' + photo;
+            // The magnifier walks over the thumbnail; the words and the stop button stand beside it.
+            if (looking) frame.append(waitingView(document, { kind: 'look', photo: '/' + photo, since: job.since }).node);
         } else frame.append(glyph('frame'));
         const copy = el('div', undefined, body, 'ness-photo-copy');
         el('strong', photo ? 'Фото этой версии' : 'Фото персонажа', copy);

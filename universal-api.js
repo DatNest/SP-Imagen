@@ -148,7 +148,7 @@ async function imageUrlToDataUrl(link, endpoint, signal) {
     if (!/^image\//i.test(blob.type)) throw new Error('Ссылка ответа не ведёт к изображению.');
     return await storable(asDataUrl(new Uint8Array(await blob.arrayBuffer()), blob.type));
 }
-export async function generateUniversalImage({settings: input,prompt,style='',aspectRatio='2:3',references=null,signal}) {
+export async function generateUniversalImage({settings: input,prompt,style='',aspectRatio='2:3',references=null,signal,onStep}) {
     const s=normalizeUniversalApiSettings(input);
     if (!s.endpoint.trim() || !s.apiKey.trim() || !s.model.trim()) throw new Error('Заполни адрес API, ключ и модель в настройках универсального подключения.');
     let endpoint;
@@ -172,6 +172,7 @@ export async function generateUniversalImage({settings: input,prompt,style='',as
     if (s.authHeader.trim()) headers[s.authHeader.trim()]=s.authPrefix+s.apiKey;
     const secrets={keys:[s.apiKey,...Object.values(extra)],prompt:words};
     let response;
+    onStep?.('draw');
     try {
         // A redirect would carry the key and the prompt to another server.
         response=await fetch(address,{method:'POST',headers,body:form?body:JSON.stringify(body),signal,cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
@@ -186,6 +187,7 @@ export async function generateUniversalImage({settings: input,prompt,style='',as
         const hint=images.length&&[400,404,405,413,415,422].includes(response.status)?' Вместе с запросом ушли фото-образцы ('+images.length+'). Если модель их не принимает, выключи их в настройках гардероба.':'';
         throw new Error('Сервис картинок ответил ошибкой HTTP '+response.status+(detail?': '+detail.replace(/[.\s]+$/,''):'')+'.'+(hint||httpHint(response.status)));
     }
+    onStep?.('process');
     const type=response.headers.get('content-type')||'';
     if (type.startsWith('image/')) return {src:await storable(asDataUrl(new Uint8Array(await response.arrayBuffer()),type.split(';')[0].trim())),seed:null,settings:s};
     if (/zip|octet-stream/i.test(type)) {

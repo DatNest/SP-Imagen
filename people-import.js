@@ -141,12 +141,24 @@ export function splitAvoid(value) {
     return found ? { value: trim(value.slice(0, found.index)), negative: trim(value.slice(found.index + found[0].length)).replace(/\)$/, '') } : { value, negative: '' };
 }
 
-/** [{ id, name, value, negative, source, active }]: `negative` is what the style asks to leave out. */
+/** Nya-Imagen keeps pieces of a style in lists of their own. The names are those its user sees. */
+const STYLE_PIECES = [['prefixes', 'activePrefixId', 'Префикс'], ['suffixes', 'activeSuffixId', 'Суффикс'], ['novelaiPresets', 'activeNovelaiPresetId', 'Пресет NovelAI']];
+
+/**
+ * [{ id, name, value, negative, source, active, piece, same }]: `negative` is what the style asks to leave out,
+ * `piece` names the list of a style that is not in the main one, `same` is the name of an earlier style with the very same text.
+ */
 export function importedStyles(all) {
-    const styles = [], add = (source, { id, name, value, negative = '', active = false }) => {
-        const split = splitAvoid(styleText(value)), text = split.value;
-        if (!text || styles.some(style => style.value === text)) return;
-        styles.push({ id: 'style:' + source + ':' + (line(id) || markOf(text)), name: line(name) || 'Стиль ' + (styles.length + 1), value: text, negative: [split.negative, styleText(negative)].filter(Boolean).join(', '), source: TITLES[source], active });
+    const styles = [], add = (source, { id, name, value, negative = '', active = false, piece = '' }) => {
+        const whole = styleText(value);
+        if (!whole) return;
+        // A style may be nothing but bans. Then its text stays empty: among the wishes the bans would be drawn.
+        const split = splitAvoid(whole), text = split.value, without = [split.negative, styleText(negative)].filter(Boolean).join(', ');
+        if (!text && !without) return;
+        const twin = styles.find(style => style.value === text && style.negative === without), mark = 'style:' + source + ':' + (piece ? piece + ':' : '') + (line(id) || markOf(text || without));
+        let own = mark;
+        for (let n = 2; styles.some(style => style.id === own); n++) own = mark + ':' + n;
+        styles.push({ id: own, name: line(name) || (piece || 'Стиль') + ' ' + (styles.filter(style => style.piece === piece).length + 1), value: text, negative: without, source: TITLES[source], active, piece, same: twin?.name || '' });
     };
     const imagen = all?.[IMAGEN_KEY];
     if (plain(imagen)) {
@@ -160,15 +172,21 @@ export function importedStyles(all) {
     const slay = all?.[SLAY_KEY];
     if (plain(slay)) {
         for (const style of list(slay.slayCustomStyles)) if (plain(style)) add('slay', { id: style.id, name: style.name, value: looksOnly(style.desc) || looksOnly(style.block), active: Boolean(style.id) && style.id === slay.slayStyleCustomId });
-        if (typeof slay.slayStyle === 'string') add('slay', { id: 'picked', name: slay.slayStyleName, value: looksOnly(slay.slayStyle), active: true });
+        // The picked style is usually one of those above.
+        if (typeof slay.slayStyle === 'string' && !styles.some(style => style.source === TITLES.slay && style.value === splitAvoid(looksOnly(slay.slayStyle)).value)) add('slay', { id: 'picked', name: slay.slayStyleName, value: looksOnly(slay.slayStyle), active: true });
     }
+    // The pieces come last: a real style must never be called a copy of a piece.
+    if (plain(imagen)) for (const [key, picked, piece] of STYLE_PIECES) for (const item of list(imagen[key]).filter(plain))
+        add(ownerOf(imagen, all), { id: item.id, name: item.name, value: item.value ?? (typeof item.tags === 'string' ? item.tags : ''), active: Boolean(item.id) && item.id === imagen[picked], piece });
     return styles;
 }
 
+/** The style of SP Imagen that is the same one. Styles without a text differ only in what they leave out. */
+export const sameStyle = (style, existing) => existing.find(item => item.value === style.value && (style.value || String(item.preset?.settings?.negativePrompt || '').includes(style.negative)));
 /** New styles for the list of SP Imagen: free names, nothing that is already there. */
 export function freshStyles(picked, existing) {
-    const taken = new Set(existing.map(style => style.name.toLocaleLowerCase())), known = new Set(existing.map(style => style.value));
-    return picked.filter(style => !known.has(style.value)).map(style => {
+    const taken = new Set(existing.map(style => style.name.toLocaleLowerCase()));
+    return picked.filter(style => !style.same && !sameStyle(style, existing)).map(style => {
         let name = style.name;
         for (let n = 2; taken.has(name.toLocaleLowerCase()); n++) name = style.name + ' ' + n;
         taken.add(name.toLocaleLowerCase());
