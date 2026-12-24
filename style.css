@@ -3342,6 +3342,7 @@ button.spw-send { cursor:pointer; }
 #sp-imagen-review-overlay #sp-imagen-review-panel[data-dialog=library] .ness-library-layout>.ness-button[aria-pressed=true] { background:var(--st-tint)!important; color:var(--st-text)!important; border-color:transparent!important; }
 
 #sp-imagen-review-overlay #sp-imagen-review-panel .ness-scene-context>.ness-field:has([data-moment-wishes]) { margin-top:16px!important; }
+#sp-imagen-review-overlay #sp-imagen-review-panel textarea[data-moment-wishes] { min-height:68px!important; height:auto; max-height:40vh; field-sizing:content; }
 .spi-dialog.spi-wardrobe { --spw-muted:var(--st-muted); }
 .spi-dialog.spi-wardrobe .spw-add .spw-photo small { color:color-mix(in srgb,var(--st-text) 92%,var(--st-bg))!important; opacity:1; }
 .spi-dialog.spi-wardrobe .spi-dialog-head .menu_button { border-color:transparent; background:none; }

@@ -25,6 +25,39 @@ let clock = 0;
 const post = mes => ({ mes, name: 'Mira', is_user: false, send_date: '2026-01-01T00:00:' + String(clock++).padStart(4, '0') });
 const mark = row => post('Text.\n<!--[wear: Mira | ' + row + ']-->');
 
+test('Sentences about the way the hair is worn leave no scraps behind', () => {
+    const up = hair('high messy bun with loose strands'), look = (text, pieces = up) => { const out = card(text, pieces, { appearanceFormat: 'prose' }); assert.equal(card(out, pieces, { appearanceFormat: 'prose' }), out, 'twice: ' + text); return out; };
+    for (const [text, left] of [
+        ['long brown hair, usually worn in a loose braid over her shoulder, green eyes', 'brown hair, green eyes'],
+        ['black hair, always pulled up into a messy bun, pale skin', 'black hair, pale skin'],
+        ['black hair, tied with a red ribbon into a ponytail, slim', 'black hair, slim'],
+        ['black hair, usually worn in a bun, sometimes in a braid, slim', 'black hair, slim'],
+        ['short black hair, worn loose, slim', 'black hair, slim'],
+        ['brown hair that she keeps in a neat bun, slim', 'brown hair, slim'],
+        ['Tall woman. Long black hair, usually worn in a bun. Pale skin.', 'Tall woman. black hair. Pale skin.'],
+        ['She usually wears her long hair in a braid. Her eyes are green.', 'Her eyes are green.'],
+        ['She often wears a high ponytail and small earrings.', 'She often wears small earrings.'],
+        ['a tall woman wearing a ponytail, blue eyes', 'a tall woman, blue eyes'],
+        ['wearing a black braid with a silver clip, blue eyes', 'black hair, blue eyes'],
+        ['a girl in twin braids and a red dress', 'a girl with a red dress'],
+        ['{{long brown hair, usually worn in a braid}}, slim', '{{brown hair}}, slim'],
+        ['brown hair, usually worn loose and green eyes', 'brown hair, green eyes'],
+        ['black hair that is always kept in two thin braids. Green eyes.', 'black hair. Green eyes.'],
+        ['black hair, which she likes to have braided, slim', 'black hair, slim'],
+        ['Her hair, usually worn in a braid, is brown. Green eyes.', 'Her hair is brown. Green eyes.'],
+        ['Blonde hair, cut in a sharp bob that frames her face; blue eyes', 'Blonde hair, blue eyes'],
+        ['He keeps his black hair tied back in a small knot on top. Grey eyes.', 'He keeps his black hair. Grey eyes.'],
+        ['black hair, which she lets fall loose at home and puts up in a bun for work, dark eyes', 'black hair, dark eyes'],
+    ]) assert.equal(look(text), left);
+    // The words "worn", "tied" and "loose" are not always about the hair.
+    for (const text of ['brown hair, leather boots worn over jeans', 'black hair, hands tied behind her back', 'dark hair, loose shirt, slim', 'black hair, pulled back shoulders', 'black hair, beard kept in a braid', 'brown hair. Loose, easy smile', 'silver hair, long tail, cat ears']) assert.equal(look(text), text);
+    // Clothes and poses told right after the hair, with "and" or with a comma, are not lost.
+    for (const other of ['worn leather jacket', 'loose shirt', 'flowing white robe', 'braided bracelet', 'worn face', 'bound in rope', 'often in a red coat', 'down jacket', 'swept up in thought', 'left arm in a cast'])
+        for (const between of [' and ', ', ', ', usually worn loose, ']) assert.ok(look('long brown hair' + between + other + ', slim').includes(other), between + other);
+    assert.equal(look('long brown hair down to her waist, usually worn loose, slim', hair('soft loose curls')), 'long brown hair down to her waist, slim', 'curls keep the length');
+    assert.equal(look('long brown hair, usually worn in a braid, slim', hair('blunt bangs')), 'long brown hair, usually worn in a braid, slim', 'only a fringe');
+});
+
 test('The styling of the card gives way, the colour of the hair stays', () => {
     const up = hair('high messy bun with loose strands');
     assert.equal(card('adult woman, long wavy chestnut hair, green eyes, freckles', up), 'adult woman, chestnut hair, green eyes, freckles');
