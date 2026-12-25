@@ -102,7 +102,9 @@ export const cleanPaint = text => String(text ?? '').replace(/\s*[,;]+\s*/g, ' a
  * The words for a picture where the face or the hand is small. `brief` is what the model or the player wrote
  * for it; an empty one means "nobody would notice it from there". Nothing written: the detailed words without details.
  */
-export const shortPaint = piece => piece.brief || paintHead(piece.text);
+export const shortPaint = piece => !hasFar(piece.slot) ? piece.text : piece.brief || paintHead(piece.text);
+/** A braid with its ribbon and the pattern on the nails are told in full in every picture that shows them: only make-up and own categories have short words. */
+export const hasFar = slot => slot !== 'hair' && slot !== 'nails';
 
 /** The key of a description in the map below. */
 export const paintKey = text => fold(text);
@@ -145,9 +147,9 @@ export function framePaint(phrase, { view = '', sure = false, own = '', detail =
     const [, body, note = ''] = String(phrase).trim().match(/^([\s\S]*?)(\s*\([^()]*\))?$/);
     const known = words?.get(fold(body)), kind = known?.slot || paintKind(body);
     if (!kind) return null;
-    const near = body + note, short = shortPaint({ text: body, brief: known?.brief }) + note;
+    const near = body + note, short = shortPaint({ slot: kind, text: body, brief: known?.brief }) + note;
     // What the story did to it is worth a few words even from afar.
-    const far = sure && known && known.brief === '' && !note ? '' : short;
+    const far = sure && hasFar(kind) && known && known.brief === '' && !note ? '' : short;
     const middle = view.startsWith('upper_'), close = view === 'head' || view === 'face';
     if (isOwnSlot(kind)) {
         const places = placesOf(body), seen = SHOWN[view];
@@ -160,7 +162,7 @@ export function framePaint(phrase, { view = '', sure = false, own = '', detail =
         // The hair is seen from behind as well, unlike the face.
         if (view === 'legs' || view === 'arms') return '';
         if (detail) return HEAD.test(detail) || FACE.test(detail) ? near : HANDS.test(detail) || FEET.test(detail) ? '' : short;
-        return close || middle ? near : far || body + note;
+        return near;
     }
     if (kind === 'nails') {
         if (TOES.test(body)) return view === 'legs' || detail && FEET.test(detail) ? near : close || middle || view === 'arms' || detail ? '' : far;
@@ -312,3 +314,29 @@ export function addThings(pieces, picked) {
     });
     return [...out, ...picked.filter(piece => !out.includes(piece))];
 }
+
+const UP = /\b(?:buns?|up-?dos?|chignons?|top[ -]?knots?|crown braids?|braided crown|french twist|pinned up|pixie|buzz ?cut|undercut|bob|short)\b/i;
+/** Half of the hair hangs down, or the details say that the rest of it does. */
+const DOWN = /\bhalf[ -]?(?:up|down|bun|pony)|\b(?:long|loose|flowing|remaining)\b[\w -]*\bhair\b|\bhair (?:is |worn |left |falling |flowing )*(?:down|loose)\b/i;
+const LONG = /\b(?:long|(?:waist|back|chest|elbow|shoulder|medium|collarbone)[ -]length|medium hair|braids?|braided|plaits?|pony ?tails?|pigtails?|twin ?tails?)\b/i;
+const WAIST = /\b(?:to|past|below|reach\w*|over) (?:just )?(?:past )?(?:(?:her|his|their|the) )?(?:waist|chest|shoulders?|back|elbows?)\b/i;
+const FLOOR = /\b(?:hip|thigh|knee|calf|ankle|floor|foot|ground)[ -]length\b|\b(?:very|extremely|absurdly|super|extra) long\b|\b(?:to|past|below|reach\w*) (?:(?:her|his|their|the) )?(?:hips?|thighs?|knees?|ankles?|feet|floor|ground)\b/i;
+/** "Long bangs" say nothing about the rest of the hair. */
+const FRINGE = /\b(?:(?!(?:and|with|hair|hairstyle|waves|curls|locks|braids?|\w*tails?|bob|cut|buns?)\b)[\w-]+ )*(?:bangs|fringe)\b/gi;
+/** "Long hair and blunt bangs" is more than a fringe. */
+export const beyondFringe = text => /\b(?:hair|hairstyle|waves|curls|locks|braids?|\w*tails?|bob|cut|buns?)\b/i.test(paintHead(String(text || '').replace(/_/g, ' ')).replace(FRINGE, ' '));
+export const onlyFringe = piece => cosmeticOf(piece) === 'bangs' && !beyondFringe(piece.text);
+/** Long, but not the hair. */
+const OTHER = /\blong (?:legs?|arms?|neck|nails|fingers|lashes|eyelashes|face|ears?|tail)\b/gi;
+/** How far down the hair goes: 'floor' far below the waist, 'long' to the shoulders and lower, '' above. The hairstyle says it first, then the card. */
+export function hairLength(pieces, card = '') {
+    const plain = text => String(text || '').replace(/_/g, ' '), said = pieces.map(piece => plain(piece.text).replace(FRINGE, ' '));
+    const heads = said.map(paintHead).join(', '), all = said.join(', '), down = DOWN.test(all);
+    if (UP.test(heads) && !down) return '';
+    if (FLOOR.test(all)) return 'floor';
+    const about = plain(card).replace(OTHER, ' ').split(/[,.;|\r\n]/).filter(part => /\b(?:hair|locks|curls|waves|braids?|\w*tails?)\b/i.test(part)).join(', ');
+    if (FLOOR.test(about)) return 'floor';
+    return LONG.test(heads) || down && /\blong\b/i.test(all) || WAIST.test(all) || LONG.test(about) || WAIST.test(about) ? 'long' : '';
+}
+/** What of the piece is asked from a model or shown to the artist: hair and nails have no short words, even if some are left from before. */
+export const spoken = piece => hasFar(piece.slot) ? [piece.text, piece.brief] : [piece.text];

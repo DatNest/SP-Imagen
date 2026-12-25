@@ -7,7 +7,7 @@ import { characterNameKeys, normalizeCharacterName } from './character-identity.
 import { filterWardrobeForCoverage, wardrobeCoverage } from './wardrobe-state.js';
 import { FACE_REQUEST, OUTER, SHOES, WEAR_END, WEAR_REQUEST, cleanNote, cleanPieceText, logName, readStory } from './wardrobe-story.js';
 import { restyleEntry } from './wardrobe-hair.js';
-import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, cosmeticOf, hasClothes, isOwnSlot, isPaint, isPaintSlot, knowOwn, paintOutfit, placesOf, shortPaint, wornKind } from './wardrobe-paint.js';
+import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, cosmeticOf, hairLength, hasClothes, isOwnSlot, isPaint, isPaintSlot, knowOwn, onlyFringe, paintOutfit, placesOf, shortPaint, spoken, wornKind } from './wardrobe-paint.js';
 export { cleanPieceText };
 
 export const CLOSET_FOLDER = 'sp-imagen-wardrobe';
@@ -124,7 +124,7 @@ export function normalizeLook(raw) {
         ...(typeof raw.ask === 'string' && raw.ask.trim() ? { ask: raw.ask } : {}),
         photo: ownedClosetPath(raw.photo) ? String(raw.photo) : '',
         tryOns: Object.fromEntries(Object.entries(plain(raw.tryOns) ? raw.tryOns : {}).filter(([, file]) => ownedClosetPath(file))),
-        ...(['portrait', 'tryon'].includes(raw.cover) ? { cover: raw.cover } : {}),
+        ...(['portrait', 'back', 'tryon'].includes(raw.cover) ? { cover: raw.cover } : {}),
         pieces: things,
         createdAt: Number(raw.createdAt) || 0,
         // The outfit whose photo it was read from, so that it is not offered twice.
@@ -214,11 +214,13 @@ export function outfitPicture(outfit, person) {
     return (outfit.cover === 'tryon' && fitted) || (outfit.cover === 'mannequin' && dummy) || outfit.photo || fitted || dummy || '';
 }
 
-/** The pictures of a look: its reference (its own photo or the one of the outfit it was read from), the portrait, the try-on of that outfit. `hung`: the one on the shelf. */
+/** The key of a hairstyle drawn from behind: it lies beside the portrait of the same person. */
+export const fromBehind = key => key + ' from behind';
+/** The pictures of a look: its reference (its own photo or the one of the outfit it was read from), the portrait, the hair from behind, the try-on of that outfit. `hung`: the one on the shelf. */
 export function lookPictures(look, person, outfits) {
     const from = look?.from && list(outfits).find(outfit => outfit.id === look.from), photo = look?.photo || from?.photo || '';
-    const portrait = person && look?.tryOns[person.key] || '', tryon = person && from?.tryOns?.[person.key] || '';
-    return { photo, portrait, tryon, hung: (look?.cover === 'portrait' && portrait) || (look?.cover === 'tryon' && tryon) || photo || portrait || tryon };
+    const portrait = person && look?.tryOns[person.key] || '', back = person && look?.tryOns[fromBehind(person.key)] || '', tryon = person && from?.tryOns?.[person.key] || '';
+    return { photo, portrait, back, tryon, hung: (look?.cover === 'portrait' && portrait) || (look?.cover === 'back' && back) || (look?.cover === 'tryon' && tryon) || photo || portrait || back || tryon };
 }
 
 export const goodHeat = value => typeof value === 'number' && value >= 0 && value <= 2;
@@ -320,7 +322,7 @@ export const englishPieces = (pieces, words = {}) => knowOwn(pieces.map(piece =>
 export function untranslated(dressed, words = {}) {
     const found = new Set();
     for (const { pieces } of dressed) for (const piece of englishPieces(pieces, words))
-        for (const text of [piece.text, piece.note, piece.brief]) if (needsEnglish(text)) found.add(text);
+        for (const text of [...spoken(piece), piece.note]) if (needsEnglish(text)) found.add(text);
     return [...found];
 }
 /** Garments of an outfit keep the translation themselves, everything else goes to the common list. */
@@ -638,9 +640,22 @@ export function ownedClosetPath(source) {
 
 // Try-on -------------------------------------------------------------------
 
+const EYES = /^(?!.*hair)[\s\w-]*[\s_]eyes\s*$/i;
+/** One hairstyle on a person, near enough to see it and far enough to see all of it. */
+function hairPrompt({ subject, appearance, pieces, backdrop, behind }) {
+    // From behind there is no fringe.
+    const seen = behind ? pieces.filter(piece => !onlyFringe(piece)) : pieces, hair = seen.length ? seen : pieces;
+    // The eyes in the words turn the head to the viewer. Only a tag of its own goes, a sentence stays as it is.
+    if (behind) appearance = appearance.split(',').filter(part => !EYES.test(part)).join(',').trim();
+    const length = hairLength(hair, appearance), view = { floor: 'full body, standing, ', long: 'upper body, ' }[length] || 'portrait, close-up, ';
+    return 'solo, ' + (subject && subject !== 'other' ? '1' + subject + ', ' : '') + view + (behind ? 'from behind, facing away, back of head, focus on hair, ' : 'looking at viewer, ')
+        + (backdropLine(backdrop) || 'simple background') + ' | '
+        + [subject || 'other', appearance, hair.map(pieceWords).join(', '), 'plain white t-shirt', length === 'floor' ? 'plain long trousers' : ''].filter(Boolean).join(', ');
+}
+
 /** The | divides the scene from the person, so it cannot stay inside a backdrop. */
 export const backdropLine = text => String(text || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,.]+|[\s,.]+$/g, '');
-export function tryOnPrompt({ entry: card, outfit, pieces: all, backdrop = '' }) {
+export function tryOnPrompt({ entry: card, outfit, pieces: all, backdrop = '', behind = false }) {
     // A face with raised hands shows no feet: painted toes in the words would only bend the picture.
     const hands = all.filter(piece => cosmeticOf(piece) !== 'toes'), pieces = hands.length && !hasClothes(all) ? hands : all;
     const entry = restyleEntry(card, pieces);
@@ -651,6 +666,8 @@ export function tryOnPrompt({ entry: card, outfit, pieces: all, backdrop = '' })
     // A tattoo on the ankle is not seen on a portrait: the framing follows the place of the thing.
     const mine = pieces.filter(piece => isOwnSlot(piece.slot)), places = mine.flatMap(piece => placesOf(piece.text)), at = name => places.includes(name);
     const shot = !mine.length || !face ? '' : at('legs') || at('feet') ? 'legs' : at('back') && !at('head') && !at('front') ? 'back' : places.length && places.every(place => place === 'head') ? '' : mine.length === pieces.length && places.length && places.every(place => place === 'hands') ? 'hands' : 'upper';
+    // A close view would cut long hair at the shoulders. `behind`: a hairstyle is looked at from the back.
+    if (face && pieces.every(piece => piece.slot === 'hair')) return hairPrompt({ subject, appearance, pieces, backdrop, behind });
     const wear = { legs: ', plain white tank top, plain knee-length shorts, barefoot', back: ', plain white open-back top', upper: ', plain white sleeveless top' }[shot] || ', plain white t-shirt';
     const near = { legs: 'full body, standing, ', back: 'upper body, from behind, looking back over the shoulder, ', upper: 'upper body, ', hands: 'portrait, close-up, hands raised near face, ' }[shot];
     const clothes = wornText({ ...outfit, partial: false }, face ? pieces : farPieces(pieces)) + (face ? wear : '');

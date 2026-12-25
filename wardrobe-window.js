@@ -7,7 +7,7 @@ import {
     englishPieces, markWorn, needsEnglish, outfitPicture, ownsOutfit, rememberEnglish, repairOutfits, setWorn, slotName, tryOnPrompt, visiblePieces, faceWorn, wornOutfit,
 } from './wardrobe-closet.js';
 import { anchorNow, cleanNote } from './wardrobe-story.js';
-import { cleanPaint, hasClothes, isOwnSlot, isPaint, paintHead, paintOutfit } from './wardrobe-paint.js';
+import { cleanPaint, hasClothes, hasFar, isOwnSlot, isPaint, paintHead, paintOutfit, spoken } from './wardrobe-paint.js';
 import { describeClothes, needsTranslation, translateWords, visionTokens } from './wardrobe-vision.js';
 import { importedOutfits, joinItems, nameOfPieces, nameless, roughPieces } from './wardrobe-import.js';
 import { normalizeCharacterName } from './character-identity.js';
@@ -353,7 +353,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         return after.map(piece => ids.has(piece) ? { ...piece, id: ids.get(piece) } : piece);
     }
     /** Every phrase of an outfit that is still in Russian. */
-    const russianWords = outfit => [...new Set((outfit?.pieces || []).flatMap(piece => [piece.text, piece.brief]).filter(needsEnglish))];
+    const russianWords = outfit => [...new Set((outfit?.pieces || []).flatMap(spoken).filter(needsEnglish))];
     /** Nobody has named it yet. Other extensions keep the number of the file instead of a name. */
     const unnamed = (outfit, first = true) => !outfit.name || ['Новый образ', 'Без названия'].includes(outfit.name) || first && Boolean(outfit.from) && nameless(outfit.name);
     /** Outfits described before the names were taken from the model: once, without a request, by their own clothes. */
@@ -1032,7 +1032,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         function drawArtistWords(row, piece) {
             const [ready] = englishPieces([piece], closet().words), text = ready.note ? ready.text + ' (' + ready.note + ')' : ready.text;
             const line = el('p', 'spw-said', text, row);
-            if (isPaint(piece)) line.append(document.createElement('br'), 'издалека: ' + (ready.brief === '' ? 'не рисуется' : ready.brief || paintHead(ready.text)));
+            if (isPaint(piece) && hasFar(piece.slot)) line.append(document.createElement('br'), 'издалека: ' + (ready.brief === '' ? 'не рисуется' : ready.brief || paintHead(ready.text)));
             if (needsEnglish(text)) { line.classList.add('is-raw'); el('small', '', 'Переведётся один раз, при первой картинке', line); }
             else line.lang = 'en';
         }
@@ -1498,7 +1498,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                     const next = normalizePiece({ ...item, label: label.value, text: label.value !== item.label && text.value === item.text ? label.value : text.value });
                     if (!next) { label.value = item.label; text.value = item.text; held = [label.value, text.value]; return; }
                     // Another lipstick now: the short words of the old one would paint the lips in its colour.
-                    if (next.text !== item.text && item.brief) { undo = structuredClone(find(id).pieces); drawUndo(); delete item.brief; delete next.brief; showBrief(); }
+                    if (next.text !== item.text && item.brief) { if (hasFar(item.slot)) { undo = structuredClone(find(id).pieces); drawUndo(); } delete item.brief; delete next.brief; showBrief(); }
                     if (next.label === item.label && next.text === item.text) return;
                     // The detailed description was dropped because of the new name: leave a way back.
                     if (label.value !== item.label && text.value === item.text && item.text !== item.label) { undo = structuredClone(find(id).pieces); drawUndo(); }
@@ -1506,7 +1506,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                     saveQuietly();
                 };
                 label.addEventListener('change', commit); text.addEventListener('change', commit);
-                if (isPaint(piece)) {
+                if (isPaint(piece) && hasFar(piece.slot)) {
                     const far = el('label', 'spw-far', '', words); el('span', '', 'Издалека', far);
                     const brief = far.appendChild(el('input')); brief.type = 'text'; brief.dataset.key = 'brief-' + piece.id; brief.title = 'Короткое описание для картинок, где лицо или руки мелкие. Очистишь поле, и издалека это не рисуется';
                     showBrief = () => {

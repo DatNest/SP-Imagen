@@ -24,20 +24,18 @@ const makeupFormat = nails => [
 const NAILS_FORMAT = [
     'ANSWER FORMAT',
     'Return one JSON object and nothing else:',
-    '{"name":"short name of the manicure in Russian","items":[{"slot":"nails","en":"long almond glossy cherry red nails with thin gold lines and a small gem on the ring fingers","short":"long cherry red nails","ru":"вишнёвый миндаль с золотом"}]}',
+    '{"name":"short name of the manicure in Russian","items":[{"slot":"nails","en":"long almond glossy cherry red nails with thin gold lines and a small gem on the ring fingers","ru":"вишнёвый миндаль с золотом"}]}',
     'The first item is the whole manicure. The second one is only for the toenails, leave it out when there are none: begin its details after the word toenails. No other items.',
     'en: one phrase in English: the length, the shape, the finish and the colour first, then the word nails, then "with" and the design. No commas, semicolons or brackets inside it: join details with "and". Do not use the words no, not, without, or.',
-    'short: the same in 2 to 4 words for a picture where the hand is small. Leave it empty when nobody would notice it from a few steps away.',
     'ru: a short name of the same thing in Russian.',
     'The colour in en is the exact shade in two or three words and stands before the word nails: brown-toned raspberry nails and so on, any shade there is. Never a bare red, pink, brown or purple. For a skin-like shade write which beige it is: rosy beige, peach beige, caramel beige and so on.',
 ].join('\n');
 const HAIR_FORMAT = [
     'ANSWER FORMAT',
     'Return one JSON object and nothing else:',
-    '{"name":"short name of the hairstyle in Russian","items":[{"slot":"hair","en":"high messy bun with loose strands around the face and a black velvet ribbon","short":"high messy bun","ru":"высокий небрежный пучок"},{"slot":"hair","en":"wispy curtain bangs","short":"curtain bangs","ru":"лёгкая чёлка-шторка"}]}',
+    '{"name":"short name of the hairstyle in Russian","items":[{"slot":"hair","en":"high messy bun with loose strands around the face and a black velvet ribbon","ru":"высокий небрежный пучок"},{"slot":"hair","en":"wispy curtain bangs","ru":"лёгкая чёлка-шторка"}]}',
     'The first item is the whole hairstyle. The second one is only for the fringe, leave it out when there is no fringe. No other items.',
     'en: one phrase in English: the hairstyle first (bun, ponytail, braid, long loose waves, bob cut), then "with" and its details: strands, ribbons, pins. No commas, semicolons or brackets inside it: join details with "and". Do not use the words no, not, without, or.',
-    'short: the same in 2 to 4 words for a picture where the head is small.',
     'ru: a short name of the same thing in Russian.',
 ].join('\n');
 const SHELF_FORMAT = [
