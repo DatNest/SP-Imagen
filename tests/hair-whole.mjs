@@ -167,7 +167,7 @@ test('a manicure has two hands: the number in the prompt, extra hands in the neg
     assert.match(hands, /close-up of two feminine hands of one person/);
     assert.match(NAILS_NEGATIVE, /extra hands/);
     assert.doesNotMatch(NAILS_NEGATIVE, /two hands/, 'the words of the prompt are not in the negative');
-    const vanity = readFileSync(new URL('../vanity-window.js', import.meta.url), 'utf8'), index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+    const vanity = readFileSync(new URL('../vanity-window.js', import.meta.url), 'utf8'), index = readFileSync(new URL('../index.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
     assert.match(vanity, /name: 'hands', names: \['hands'\], outfit: '', off: \[\], negative: NAILS_NEGATIVE/);
     // The negative is not a part of the look that goes to the references, and it is added to the style, never put in its place.
     assert.match(index, /drawImage:async\(prompt,signal,\{negative='',\.\.\.look\}/);
