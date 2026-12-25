@@ -16,6 +16,7 @@ import { isTokenLimit } from './text-api.js';
 import { FACES, randomOutfit } from './wardrobe-collections.js';
 import { createShow, growing } from './wardrobe-show.js';
 import { createVanity } from './vanity-window.js';
+import { swipeTabs } from './tab-swipe.js';
 import { waitingScene, waitingTime, waitingView } from './waiting-view.js';
 import { savePicture } from './picture-save.js';
 
@@ -40,6 +41,7 @@ const ICONS = {
     picture: '<rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="9" cy="9.5" r="1.5"/><path d="m5 18 5-5 3 3 2.500-2.500L19.500 17.500"/>',
     brush: '<path d="M14.5 4.5 19.5 9.5 11 18H6v-5z"/><path d="M4 21h16"/>',
     lipstick: '<path d="M9 11V6.800l6-3.300V11"/><path d="M7.500 11h9v4h-9zM6.500 15h11v6h-11z"/>',
+    polish: '<path d="M10 3.500h4V11h-4z"/><path d="M8.500 11h7v2.200l1.500 1.800v4a1.500 1.500 0 0 1-1.500 1.500h-7A1.500 1.500 0 0 1 7 19v-4l1.500-1.800z"/><path d="M7 16.500h10"/>',
     comb: '<path d="M4 6.500h16v4H4z"/><path d="M6 10.500V18M9 10.500V18M12 10.500V18M15 10.500V18M18 10.500V18"/>',
     drop: '<path d="M12 3.500c3.600 4.400 5.800 7.300 5.800 10.200a5.800 5.800 0 0 1-11.600 0C6.200 10.800 8.400 7.900 12 3.500z"/><path d="M9.300 14.200a2.800 2.800 0 0 0 2.400 2.700"/>',
 };
@@ -1029,13 +1031,33 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             const who = person(), group = el('div', 'spw-source-pick is-three'), looks = vanity.mine(who).length;
             group.setAttribute('role', 'group'); group.setAttribute('aria-label', 'Что показать');
             for (const [id, label, count] of [['outfits', 'Образы', (who ? outfitsFor(closet(), who) : closet().outfits).length], ['table', 'Столик', looks], ['collections', 'Коллекции', collectionsFor(closet(), who).length]]) {
-                const node = control(group, label, () => { if (tab === id && id === 'collections') show.reset(); tab = id; render(); }, { key: 'tab-' + id, title: id === 'table' ? 'Косметический столик: мейк, причёски и ногти' : '' });
+                const node = control(group, label, () => { if (tab === id && id === 'collections') show.reset(); tab = id; render(); }, { key: 'tab-' + id, title: id === 'table' ? 'Косметический столик: мейк, причёски и маникюр' : '' });
                 node.setAttribute('aria-pressed', String(tab === id));
                 if (count) el('small', '', String(count), node);
             }
             tabs.replaceChildren(group);
             control(tabs, 'Настройки гардероба', openOptions, { glyph: 'gear', iconOnly: true, className: 'is-quiet spw-gear', key: 'options' });
         }
+        /** The next tab or the one before it: outfits, the shelves of the table one by one, collections. */
+        function turn(way) {
+            // Inside a collection the way back is to all collections, as with its own arrow.
+            if (tab === 'collections' && show.opened()) { if (way < 0) { show.back(); slide(way); } return; }
+            const row = ['outfits', ...vanity.shelves, 'collections'], next = row[row.indexOf(tab === 'table' ? vanity.shelf() : tab) + way];
+            if (!next) return;
+            tab = vanity.shelves.includes(next) ? 'table' : next;
+            if (tab === 'table') vanity.toShelf(next);
+            render(); slide(way);
+        }
+        /** The new tab is shown from its beginning and comes from the side of the stroke. */
+        function slide(way) {
+            const node = tab === 'table' ? place : room;
+            for (const one of [node, ...node.querySelectorAll('.spv-room,.spv-side,.spv-table,.spw-mirror,.spw-rail')]) one.scrollTop = 0;
+            node.classList.remove('is-from-next', 'is-from-before'); void node.offsetWidth;
+            node.classList.add(way > 0 ? 'is-from-next' : 'is-from-before');
+        }
+        // Otherwise the tab would come from the side again every time it is shown.
+        for (const node of [room, place]) node.addEventListener('animationend', event => { if (event.target === node) node.classList.remove('is-from-next', 'is-from-before'); });
+        swipeTabs(dialog, { inside: '.spw-room,.spv-host,.spw-tabs', turn, ready: () => Boolean(view) && roster.length > 0 && !view.editor && !view.options && !view.child && !mover });
         function drawCloset() {
             side.replaceChildren();
             const who = person(), all = who ? outfitsFor(closet(), who) : closet().outfits;
@@ -1340,14 +1362,15 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             }
 
             const looks = vanity.mine(holder || roster.find(item => item.key === showing)).filter(look => look.pieces.length);
-            if (looks.length || vanity.takeable(outfit)) {
-                const box = el('div', 'spw-choice', '', right); el('span', '', 'Мейк и причёска со столика', box);
-                const group = el('div', 'spw-chips', '', box); group.setAttribute('role', 'group'); group.setAttribute('aria-label', 'Мейк и причёска со столика');
+            const loose = vanity.takeable(outfit);
+            if (looks.length || loose.length) {
+                const box = el('div', 'spw-choice', '', right); el('span', '', 'Мейк, причёска и маникюр со столика', box);
+                const group = el('div', 'spw-chips', '', box); group.setAttribute('role', 'group'); group.setAttribute('aria-label', 'Мейк, причёска и маникюр со столика');
                 for (const look of looks) {
                     const on = Object.values(outfit.paint || {}).includes(look.id);
                     control(group, look.name, () => { const live = find(id), now = vanity.get(look.id); if (!live || !now) return; vanity.pin(live, now, !on); save(); }, { key: 'paint-' + look.id }).setAttribute('aria-pressed', String(on));
                 }
-                if (vanity.takeable(outfit)) control(group, 'Отложить макияж на столик', () => { vanity.take(find(id)); }, { glyph: 'lipstick', key: 'to-table', title: 'Макияж с этого фото подойдёт к любой одежде' }).disabled = busy;
+                if (loose.length) control(group, 'Отложить ' + loose.map(kind => kind === 'nails' ? 'маникюр' : 'макияж').join(' и ') + ' на столик', () => { vanity.take(find(id)); }, { glyph: loose[0] === 'nails' ? 'polish' : 'lipstick', key: 'to-table', title: 'Потом это подойдёт к любой одежде' }).disabled = busy;
                 if (outfit.paint) el('p', 'spw-hint', 'Включается вместе с образом' + (outfit.pieces.some(isPaint) ? ' и заменяет то, что было на фото.' : '.'), box);
             }
 

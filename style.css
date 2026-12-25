@@ -2883,7 +2883,7 @@ button.spw-send { cursor:pointer; }
   .spw-said { padding-inline:6px 0; }
   .spi-wardrobe .spw-btn { min-height:44px; }
   .spi-wardrobe .spw-label .spw-btn[aria-label] { width:30px; min-height:44px; }
-  .spw-chips { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+  .spw-chips { flex-wrap:nowrap; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; }
   .spi-wardrobe .spw-chips .spw-btn { flex:none; min-height:40px; }
   .spi-wardrobe .spw-source-pick .spw-btn { min-height:44px; }
   .spi-wardrobe .spw-tabs .spw-source-pick { flex:1; grid-template-columns:repeat(3,minmax(0,1fr)); }
@@ -4095,7 +4095,7 @@ label.spi-import-move[hidden] { display:none; }
 @keyframes spi-wait-rouge { 0%,8% { transform:translateX(calc(var(--u) * -48)) rotate(200deg); } 55%,80% { transform:rotate(200deg); } 100% { transform:translateX(calc(var(--u) * -48)) rotate(200deg); } }
 @keyframes spi-wait-paint { 0%,8% { clip-path:inset(0 100% 0 0); opacity:1; } 55%,82% { clip-path:inset(0); opacity:1; } 96%,100% { clip-path:inset(0); opacity:0; } }
 .spv-acts:empty { display:none; }
-.spi-wardrobe .spv-parts { justify-self:start; }
+.spi-wardrobe .spv-parts { justify-self:start; max-width:100%; }
 .spv-parts small { font-size:12px; font-variant-numeric:tabular-nums; }
 /* "Was - will be" of the hair: the card on the left of the words, the result under it. */
 .spv-swapped { display:grid; gap:6px; padding:12px 14px; border-radius:12px; background:var(--spw-soft); }
@@ -4238,3 +4238,9 @@ label.spi-import-move[hidden] { display:none; }
 }
 @media (hover:hover) and (prefers-reduced-motion:no-preference) { :is(.spi-style-summary,.spi-quick-style-option,.spi-style-picture-frame):hover > .spi-style-face > img { scale:1.06; } }
 @keyframes spi-style-saving { to { opacity:.45; } }
+/* A tab turned by a stroke of the finger comes from the side it was pulled from. */
+@media (prefers-reduced-motion:no-preference) {
+  .spi-wardrobe .is-from-next { animation:spw-tab-turn .24s cubic-bezier(0.2,0,0,1); --from:32px; }
+  .spi-wardrobe .is-from-before { animation:spw-tab-turn .24s cubic-bezier(0.2,0,0,1); --from:-32px; }
+}
+@keyframes spw-tab-turn { from { opacity:.15; transform:translateX(var(--from)); } }

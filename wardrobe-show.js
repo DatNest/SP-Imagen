@@ -813,7 +813,7 @@ export function createShow(kit) {
 
     return {
         openMannequin, openCollection, homes, pills, backdropWords, drawBackdrop, sampleFace,
-        opened: () => inside,
+        opened: () => inside, back: leave,
         /** New photos hung while a collection is open belong to it. */
         adopt: (outfit, id) => { const item = id && get(id); if (item && !item.outfits.includes(outfit.id)) item.outfits.push(outfit.id); },
         reset: () => { inside = ''; picking = false; colour = ''; needle = ''; scrolled = 0; },

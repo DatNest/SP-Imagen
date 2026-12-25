@@ -7,7 +7,7 @@ import { characterNameKeys, normalizeCharacterName } from './character-identity.
 import { filterWardrobeForCoverage, wardrobeCoverage } from './wardrobe-state.js';
 import { FACE_REQUEST, OUTER, SHOES, WEAR_END, WEAR_REQUEST, cleanNote, cleanPieceText, logName, readStory } from './wardrobe-story.js';
 import { restyleEntry } from './wardrobe-hair.js';
-import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, hasClothes, isPaint, paintKind, paintOutfit, shortPaint } from './wardrobe-paint.js';
+import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, cosmeticOf, hasClothes, isPaint, paintKind, paintOutfit, shortPaint } from './wardrobe-paint.js';
 export { cleanPieceText };
 
 export const CLOSET_FOLDER = 'sp-imagen-wardrobe';
@@ -98,17 +98,22 @@ function pinsOf(raw) {
     const pins = Object.entries(plain(raw) ? raw : {}).filter(([slot, id]) => own(PAINT_SLOTS, slot) && typeof id === 'string' && id);
     return pins.length ? Object.fromEntries(pins) : null;
 }
-/** A look of the dressing table: make-up, nails or both, or a hairstyle. It hangs on nobody until it is put on or pinned. */
+/**
+ * A look of the dressing table: make-up, a manicure or a hairstyle. It hangs on nobody until it is put on or pinned.
+ * Older make-up may hold nails as well, it stays whole. A look of nails alone belongs to the shelf of manicures.
+ */
 export function normalizeLook(raw) {
     if (!plain(raw) || typeof raw.id !== 'string' || !raw.id) return null;
-    const hair = raw.kind === 'hair';
+    const hair = raw.kind === 'hair', things = list(raw.pieces).map(normalizePiece).filter(piece => isPaint(piece) && (piece.slot === 'hair') === hair);
+    // What lies in it decides, so that nothing is ever thrown out. The mark matters only while it is empty.
+    const nails = things.length ? !hair && things.every(piece => piece.slot === 'nails') : raw.kind === 'nails';
     return {
         id: raw.id,
         // A hairstyle lies on a shelf of its own and never holds make-up, and the other way round.
-        ...(hair ? { kind: 'hair' } : {}),
+        ...(hair ? { kind: 'hair' } : nails ? { kind: 'nails' } : {}),
         owner: typeof raw.owner === 'string' ? raw.owner : '',
         ownerName: String(raw.ownerName || ''),
-        name: String(raw.name || '').replace(/\s+/g, ' ').trim() || (hair ? NEW_HAIR : NEW_LOOK),
+        name: String(raw.name || '').replace(/\s+/g, ' ').trim() || (hair ? NEW_HAIR : nails ? NEW_NAILS : NEW_LOOK),
         // The words it was invented from: they are asked for again as they were.
         wish: typeof raw.wish === 'string' ? raw.wish : '',
         // What to take from its photo and what to leave there.
@@ -116,7 +121,7 @@ export function normalizeLook(raw) {
         photo: ownedClosetPath(raw.photo) ? String(raw.photo) : '',
         tryOns: Object.fromEntries(Object.entries(plain(raw.tryOns) ? raw.tryOns : {}).filter(([, file]) => ownedClosetPath(file))),
         ...(raw.cover === 'portrait' ? { cover: 'portrait' } : {}),
-        pieces: list(raw.pieces).map(normalizePiece).filter(piece => isPaint(piece) && (piece.slot === 'hair') === hair),
+        pieces: things,
         createdAt: Number(raw.createdAt) || 0,
         // The outfit whose photo it was read from, so that it is not offered twice.
         ...(typeof raw.from === 'string' && raw.from ? { from: raw.from.slice(0, 100) } : {}),
@@ -160,6 +165,7 @@ export function normalizeCollection(raw, known = null) {
 export const NEW_COLLECTION = 'Новая коллекция';
 export const NEW_LOOK = 'Новый мейк';
 export const NEW_HAIR = 'Новая причёска';
+export const NEW_NAILS = 'Новый маникюр';
 export const collectionsFor = (closet, person) => closet.collections.filter(item => !item.owner || (person && ownsOutfit(person, item)));
 /** What this person can wear of a collection, in the order of the rail. */
 export const collectionOutfits = (closet, person, collection) => { const ids = new Set(collection.outfits); return (person ? outfitsFor(closet, person) : closet.outfits).filter(outfit => ids.has(outfit.id)); };
@@ -191,6 +197,8 @@ export function defaultCloset() {
         lookWish: '',
         // The same for hairstyles.
         hairWish: '',
+        // And for manicures.
+        nailWish: '',
         // Russian words of the story ("порван рукав") with their one English translation.
         words: {},
     };
@@ -204,7 +212,7 @@ export function ensureCloset(state) {
     closet.version = 1;
     if (!Array.isArray(closet.outfits)) closet.outfits = [];
     if (!Array.isArray(closet.collections)) closet.collections = [];
-    for (const key of ['lookWish', 'hairWish']) if (typeof closet[key] !== 'string') closet[key] = '';
+    for (const key of ['lookWish', 'hairWish', 'nailWish']) if (typeof closet[key] !== 'string') closet[key] = '';
     if (!Array.isArray(closet.looks)) closet.looks = [];
     if (!plain(closet.favourites)) closet.favourites = {};
     closet.options = { ...base.options, ...(plain(closet.options) ? closet.options : {}) };
@@ -566,14 +574,16 @@ export function ownedClosetPath(source) {
 
 /** The | divides the scene from the person, so it cannot stay inside a backdrop. */
 export const backdropLine = text => String(text || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,.]+|[\s,.]+$/g, '');
-export function tryOnPrompt({ entry: card, outfit, pieces, backdrop = '' }) {
+export function tryOnPrompt({ entry: card, outfit, pieces: all, backdrop = '' }) {
+    // A face with raised hands shows no feet: painted toes in the words would only bend the picture.
+    const hands = all.filter(piece => cosmeticOf(piece) !== 'toes'), pieces = hands.length && !hasClothes(all) ? hands : all;
     const entry = restyleEntry(card, pieces);
     const subject = /^(?:girl|boy|cat|dog|other)$/i.test(String(entry?.subject || '').trim()) ? entry.subject.trim().toLowerCase() : '';
     const appearance = String(entry?.base || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/[\s,]+$/, '').trim();
     // Make-up alone is looked at from near, everything else shows the whole figure with short words for the face.
-    const face = pieces.length > 0 && !hasClothes(pieces), nails = pieces.some(piece => piece.slot === 'nails');
+    const face = pieces.length > 0 && !hasClothes(pieces), nails = pieces.some(piece => piece.slot === 'nails'), only = nails && pieces.every(piece => piece.slot === 'nails');
     const clothes = wornText({ ...outfit, partial: false }, face ? pieces : farPieces(pieces)) + (face ? ', plain white t-shirt' : '');
     return 'solo, ' + (subject && subject !== 'other' ? '1' + subject + ', ' : '')
-        + (face ? 'portrait, close-up, ' + (nails ? 'hand near face, ' : '') : 'full body, standing, ') + 'looking at viewer, ' + (backdropLine(backdrop) || 'simple background') + ' | '
+        + (face ? 'portrait, close-up, ' + (only ? 'hands raised near face, focus on fingernails, ' : nails ? 'hand near face, ' : '') : 'full body, standing, ') + 'looking at viewer, ' + (backdropLine(backdrop) || 'simple background') + ' | '
         + [subject || 'other', appearance, clothes].filter(Boolean).join(', ');
 }

@@ -24,7 +24,9 @@ export const CODE_PROMPT_LABELS = Object.freeze({
   "makeup_photo": "Косметический столик: макияж по фото",
   "makeup_words": "Косметический столик: макияж по словам",
   "hair_photo": "Косметический столик: причёска по фото",
-  "hair_words": "Косметический столик: причёска по словам"
+  "hair_words": "Косметический столик: причёска по словам",
+  "nails_photo": "Косметический столик: маникюр по фото",
+  "nails_words": "Косметический столик: маникюр по словам"
 });
 
 // Visual-only NPC descriptions for Comic/Story Page without printed lettering.
@@ -80,11 +82,11 @@ const WARDROBE_BACKDROP = [
 ].join('\n');
 // The dressing table. The answer format is added by vanity-model.js.
 const MAKEUP_PHOTO = [
-  'Describe the make-up and the nails in this image, so that a make-up artist could repeat them on another face without seeing the picture.',
+  'Describe the make-up in this image, so that a make-up artist could repeat it on another face without seeing the picture.',
   'The image is a photo, a drawing or a face chart. A face chart is a bare head template with the make-up on it, often with swatches, a legend or notes. It is not a person: say nothing about the bald head, the outline, the empty ears or the background.',
   'On a make-up map the patches of contour, bronzer, highlighter, concealer and blush only show where the product goes. Describe the finished blended make-up with its place, for example "soft brown contour under the cheekbones", and never spots, stripes or patches. Take the names from the legend and the shades from the swatches. Lettering is not make-up.',
   'If the image shows several looks, describe the largest one.',
-  'Go through the lips, the eyelids, the line of the lashes, the lashes, the brows, the cheeks, the highlights, everything glued or painted on the face (gems, drawn beauty marks, painted freckles), then the fingernails and the toenails.',
+  'Go through the lips, the eyelids, the line of the lashes, the lashes, the brows, the cheeks, the highlights, everything glued or painted on the face (gems, drawn beauty marks, painted freckles). The nails are described only when the answer format asks for them.',
   'Name the exact shade, the finish (matte, satin, glossy, metallic, shimmer), the shape and the place.',
   'Leave out clothes, jewellery, piercings, hair, the features of the face, the skin, the colour of the eyes and the age.',
   'Name only what is visible. Do not guess hidden parts.',
@@ -92,9 +94,25 @@ const MAKEUP_PHOTO = [
 const MAKEUP_WORDS = [
   'You are a make-up artist. Invent one complete make-up look from the wish of the client.',
   'Everything the client names stays exactly as they said it. Add only what the look needs to be whole: two to six things that go together in shade and finish, with one accent.',
-  'If the client speaks only about the face, leave the nails out. If they speak only about the nails, leave the face out. If they give just a mood or a theme, choose both.',
+  'Only the face. The nails are added when the client names them.',
   'For everything name the exact shade, the finish (matte, satin, glossy, metallic, shimmer), the shape and the place.',
   'Do not change the features of the face, the skin, the hair or the age. No clothes and no jewellery.',
+].join('\n');
+const NAILS_PHOTO = [
+  'Describe the nails in this image, so that a nail artist could repeat them on other hands without seeing the picture.',
+  'Say how long they are, their shape (round, oval, square, almond, stiletto, coffin), the exact shade, the finish (matte, glossy, metallic, pearl, chrome, glitter) and the design: French tips, patterns, drawings, gems, and on which nails.',
+  'If the nails differ from each other, describe the general idea first and then the nails that stand out.',
+  'The image may be a photo, a drawing, a palette of samples or a set of false tips. Take the largest set. Lettering is not a part of it.',
+  'Toenails are described separately, and only if they are visible and painted.',
+  'Leave out the skin, the shape of the hands, rings, bracelets, clothes, the face and the background.',
+  'Name only what is visible. Do not guess hidden parts.',
+].join('\n');
+const NAILS_WORDS = [
+  'You are a nail artist. Invent one manicure from the wish of the client.',
+  'Everything the client names stays exactly as they said it. Add only what the manicure needs to be clear: the length, the shape, the exact shade, the finish and one design.',
+  'If the client gives just a mood or a theme, choose one manicure that fits it.',
+  'Toenails only when the client names them.',
+  'No face, no make-up, no hair, no clothes, no rings.',
 ].join('\n');
 const HAIR_PHOTO = [
   'Describe the hairstyle in this image, so that a hairdresser could repeat it on another person without seeing the picture.',
@@ -130,7 +148,7 @@ const APPEARANCE_PHOTO = [
   'Name only what is visible. Do not guess hidden parts.',
   'Describe the body neutrally.',
 ].join('\n');
-const DEFAULT_PROMPTS = Object.freeze({ ...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP, makeup_photo: MAKEUP_PHOTO, makeup_words: MAKEUP_WORDS, hair_photo: HAIR_PHOTO, hair_words: HAIR_WORDS });
+const DEFAULT_PROMPTS = Object.freeze({ ...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP, makeup_photo: MAKEUP_PHOTO, makeup_words: MAKEUP_WORDS, hair_photo: HAIR_PHOTO, hair_words: HAIR_WORDS, nails_photo: NAILS_PHOTO, nails_words: NAILS_WORDS });
 export { DEFAULT_PROMPTS as CODE_PROMPT_DEFAULTS };
 
 export function resolveCodePrompt(overrides, key) {
