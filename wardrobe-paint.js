@@ -10,7 +10,7 @@ export const isPaint = piece => isPaintSlot(piece?.slot);
 export const hasClothes = pieces => (Array.isArray(pieces) ? pieces : []).some(piece => !isPaint(piece));
 
 const ALONG = '(?:past|beyond|outside|inside|towards?|into|onto|up|down|out|through|between|beneath|below|above|near|to|all|the)\\b';
-const NAILS = /\b(?:nail (?:polish|varnish|lacquer|art)|(?:finger|toe)?nails?|manicure|pedicure)$/i;
+const NAILS = /\b(?:nail (?:polish|varnish|lacquer|art)|(?:finger|toe)?nails?|(?:finger)?nail (?:beds?|tips?)|manicure|pedicure)$/i;
 const MAKEUP = /\b(?:lipsticks?|lip ?(?:gloss|liner|tint|stain|balm)|lips|eye ?liner|(?:cat|smok(?:e)?y) eyes?|eye ?shadows?|mascara|kohl|(?:eye ?)?lashes|blush(?:er)?|rouge|highlight(?:er)?|contour(?:ing)?|bronzer|foundation|concealer|beauty (?:marks?|spots?)|(?:faux|painted) freckles|(?:eye ?)?brows?|(?:face|war) ?paint|make-?up|(?:face|eye) (?:gems|pearls|rhinestones|glitter))$/i;
 const NAILS_RU = /(?:^|[^а-яё])(?:ногт|ноготк|маникюр|педикюр|лак(?:ом)? (?:для|на) ногт)/i;
 const MAKEUP_RU = /(?:^|[^а-яё])(?:помад|блеск(?:ом)? для губ|подводк|стрелк[аи] (?:на|для) (?:глаз|век)|тен(?:и|ями) (?:для|на) (?:век|глаз)|туш(?:ь|ью)(?![а-яё])|румян|хайлайтер|макияж|мейк|накладн[а-яё]+ ресниц)/i;
@@ -60,18 +60,29 @@ const SPREAD = new RegExp('(' + MAKEUP.source.replace(/\$$/, '') + ')\\s+(?:(?:[
 
 /** Whether the player speaks about nails at all: "без ногтей" counts, the model reads the wish itself. */
 export const aboutNails = text => /\b(?:finger|toe)?nails?\b|manicure|pedicure|(?:^|[^а-яё])(?:ногт|ногот|когт|маникюр|педикюр|лак(?:а|у|ом|е|и|ов|ам|ами|ах)?(?![а-яё])(?!\s+(?:для|на)\s+(?:губ|волос|бров|ресниц)))/i.test(String(text ?? ''));
+/** "A snake on the ring finger" is drawn on the skin: a design lies on the nail of that finger. "Past the end of the finger" is only a place. */
+export const onNails = text => String(text ?? '')
+    .replace(/\b(thumb|index|pointer|middle|ring|little|pinky|pinkie) finger(s?)(?![\w-]| ?nail|'s)/gi, (all, name, many) => name + (/^thumb$/i.test(name) ? ' nail' : ' fingernail') + many)
+    .replace(/\b(on|across|around|over|along) ((?:(?:the|each|every|both|all|one|two|three|four|of|her|his|their|some|other|a|few) )+)(thumb|pinky|pinkie|finger)(s?)(?![\w-]| ?nail|'s| (?:side|tip|pad|joint))/gi, (all, place, which, name, many) => place + ' ' + which + (/^finger$/i.test(name) ? 'fingernail' : name + ' nail') + many);
 /** "Cherry red with a gold line" says nothing to the artist without the word itself. */
 export function nailWords(text) {
-    const words = String(text ?? '').trim(), head = paintHead(words);
-    return !head || paintKind(words) === 'nails' || aboutNails(head) ? words : head + (/[а-яё]/i.test(head) ? ' маникюр' : ' nails') + words.slice(head.length);
+    const words = onNails(String(text ?? '').trim()), head = paintHead(words);
+    return !head || paintKind(words) === 'nails' || aboutNails(head) ? words : head.replace(/\b(claw|talon)s$/i, '$1') + (/[а-яё]/i.test(head) ? ' маникюр' : ' nails') + words.slice(head.length);
 }
 
+/** "A bun of small tight curls": the end of a phrase that only tells what the hair is like. */
+const OF_CURLS = /\sof\s(?=[\w -]*\b(?:hair|curls|waves|ringlets|coils|braids?|locks|twists)$)[\w -]*$/i;
+/** Where the hair is put. "Thick twisted curls" is not such a place: a direction or the end of the phrase has to follow. */
+const PLACED = /\s(?:(?:behind|beside|between|near)\s|(?:brought|pulled|swept|thrown|draped|wrapped|wound|coiled|twisted|tied|pinned|gathered|joined|laid|worn|falling|hanging|running|resting|lying|starting)(?=$|\s(?:in|into|on|onto|over|around|round|behind|between|beside|under|across|along|against|through|from|to|at|near|forward|back|up|down|out|together|away|high|low|flat|tightly|loosely|neatly)\b))/i;
 /** 'makeup', 'hair', 'nails' or '': what these words name. "White top with a lipstick print" is a top. */
 export function paintKind(text) {
     const words = String(text ?? '').trim(), head = paintHead(words), russian = words.split(DETAILS_RU)[0];
     if (NAILS.test(head) || NAILS_RU.test(russian)) return 'nails';
     if (MAKEUP.test(head) || MAKEUP_RU.test(russian)) return 'makeup';
-    if (HAIR.test(head)) return NOT_HAIR.test(head) ? '' : 'hair';
+    // "A high bun of small tight curls" is a bun.
+    // "A thick braid brought forward", "a bun behind the left ear": the hairstyle is named before these words.
+    const worn = head.split(PLACED)[0];
+    if ([head, worn, head.replace(OF_CURLS, ''), worn.replace(OF_CURLS, '')].some(words => HAIR.test(words))) return NOT_HAIR.test(head) ? '' : 'hair';
     const named = HAIR_RU.exec(russian), thing = named && NOT_HAIR_RU.exec(russian);
     return named && !(thing && thing.index <= named.index) ? 'hair' : '';
 }
@@ -108,10 +119,55 @@ export const hasFar = slot => slot !== 'hair' && slot !== 'nails';
 
 /** The key of a description in the map below. */
 export const paintKey = text => fold(text);
-/** The short words for every description that may turn up in a wardrobe record. */
+/**
+ * The short words for every description that may turn up in a wardrobe record.
+ * `backs` on it: the same descriptions and how these things look from behind, clothes too. '' stands for what is not seen from there.
+ */
 export function paintWords(pieces) {
-    return new Map(pieces.filter(isPaint).map(piece => [fold(piece.text), { slot: piece.slot, brief: piece.brief }]));
+    const words = new Map(pieces.filter(isPaint).map(piece => [fold(piece.text), { slot: piece.slot, brief: piece.brief, ...(piece.back ? { back: piece.back } : {}) }]));
+    words.backs = new Map(); words.rest = new Set();
+    for (const piece of pieces.filter(hasBack)) {
+        if (typeof piece.text !== 'string') continue;
+        // A comma typed by hand cuts one garment into several phrases of the record: the first of them stands for all.
+        const [first, ...rest] = piece.text.split(/[,;]/).map(fold).filter(Boolean);
+        if (!first) continue;
+        // The later ones are the clothes of this chat: what is not described there must not come from another outfit.
+        if (typeof piece.back !== 'string') { for (const part of [first, ...rest]) { words.backs.delete(part); words.rest.delete(part); } continue; }
+        words.backs.set(first, piece.back); words.rest.delete(first);
+        for (const part of rest) if (!words.backs.has(part)) { words.backs.set(part, ''); words.rest.add(part); }
+    }
+    return words;
 }
+
+// From behind -------------------------------------------------------------------
+
+/** Clothes and hairstyles have a back side. Make-up is not seen from there, a fringe neither. */
+export const hasBack = piece => !isPaint(piece) || piece.slot === 'hair' && !onlyFringe(piece);
+/** One phrase of the record as it looks from behind. undefined: nobody has described that side, '': it is not seen from there. */
+export function backWords(phrase, words) {
+    // "Black dress (velvet)": the brackets may belong to the name itself and not to its condition.
+    const whole = fold(phrase);
+    if (words?.backs?.has(whole)) return words.backs.get(whole);
+    const [, body, note = ''] = String(phrase).trim().match(/^([\s\S]*?)(\s*\([^()]*\))?$/), back = words?.backs?.get(fold(body));
+    // The condition of a garment with a comma in its words stands after the last part of it.
+    if (back === '' && note && words.rest?.has(fold(body))) return note.trim().slice(1, -1).trim();
+    return back ? back + note : back;
+}
+/** The things a picture from behind shows, in the words for that side. What has none keeps its usual ones. */
+export const backPieces = pieces => pieces.flatMap(piece => {
+    if (isOwnSlot(piece.slot)) { const places = placesOf(piece.text); return places.length && !places.some(place => place !== 'front') ? [] : [piece]; }
+    return !hasBack(piece) || piece.back === '' ? [] : [piece.back ? { ...piece, text: piece.back } : piece];
+});
+const AWAY = /\b(?:(?:seen|shown|viewed|view|shot|pictured|drawn|framed|filmed|visible|figure|angle|perspective)(?: \w+){0,2} from (?:directly |right |slightly )?(?:behind(?! (?:glass|bars|trees|bushes|branches|curtains|doors|fences|windows|closed|an?|the|h[ei][rsm]|their|them|its|some|one|another|\w+['’]s)\b)|the (?:back|rear)\b(?! (?:of|rows?|seats?|doors?|windows?|rooms?|benche?s?)\b))|(?:back|rear)[- ]view\b(?! mirror)|facing away(?= *(?:$|[,.;:)]|and\b|from (?:the |us\b)?(?:viewer|camera|us\b)))|(?:h[ei][rs]|their|its|with|the|\w+['’]s)(?: (?!look|glanc|turn|peek|star|lean|step|walk|smil)\w+)? back (?:is )?(?:turned )?(?:to|towards?|facing) (?:the )?(?:viewer|camera|us\b)|back (?:is )?turned (?:to|towards?) (?:the )?(?:viewer|camera|us\b)|(?:turned|(?:walk|run|step|strid|rid|drift)\w*) away from (?:the )?(?:viewer|camera|us\b))|(?:^|[,.;:(])\s*(?:(?:shot |view )?from (?:directly )?behind\s*(?=$|[,.;:)])|(?:bare )?back (?:to|towards?|facing) (?:the )?(?:viewer|camera|us\b))/i;
+/** Whether these words show somebody's back to the viewer. "Hugs him from behind" and "from behind the counter" do not. */
+export const facesAway = text => AWAY.test(String(text || ''));
+/** What a person does, without the words about somebody else: "looks at Mark, who is seen from behind". */
+export const aboutSelf = text => String(text || '').replace(/\bwho(?:se|m|'s|’s)?\b[^,.;|]*/gi, ' ')
+    .replace(/\b(?:[Ww]atch|[Ll]ook|[Ss]tar|[Gg]az|[Gg]lanc|[Ss]ee)\w*(?: at| after)? (?:him|her|them|\p{Lu}\p{L}+) (?:facing|turned|seen|shown|walk\w*)(?!\p{L})[^,.;|]*/gu, ' ');
+/** Words about the camera among the words about the scene: they are true for everybody, "Alice is seen from behind" only for Alice. */
+export const awayForAll = text => String(text || '').split(/[,.;:()]/).some(part => /^\s*(?:(?:both|all|everyone|they|we|are|is|the|camera|shot|view|viewed|seen|shown|drawn|framed)\s+)*from (?:directly )?behind\s*$|^\s*(?:back|rear)[- ]view\s*$/i.test(part)) ? 'from behind' : '';
+/** Whether they say the opposite. */
+export const facesUs = text => /\b(?:facing (?:the )?(?:viewer|camera|us\b)|front view|(?:seen|shown|view) from the front)\b/i.test(String(text || ''));
 
 const HANDS = /\b(?:hands?|fingers?|fingertips?|palms?|fists?|nails?|manicure|knuckles|holding|holds|clutch\w*|clasp\w*|grip\w*|cupping|pinch\w*)\b/i;
 const FEET = /\b(?:barefoot|bare feet|foot|feet|toes?)\b/i;
@@ -143,7 +199,7 @@ const LOOKS_BACK = /\b(?:look\w*|glanc\w*|turn\w*|peek\w*) (?:back|behind|over (
  * `view`: which part of the person is shown. `sure`: the figure is certainly small, not just "nothing is known".
  * `own`: what this person does. `detail`: the words of a picture that shows a part of somebody.
  */
-export function framePaint(phrase, { view = '', sure = false, own = '', detail = '', words = null } = {}) {
+export function framePaint(phrase, { view = '', sure = false, own = '', detail = '', behind = false, words = null } = {}) {
     const [, body, note = ''] = String(phrase).trim().match(/^([\s\S]*?)(\s*\([^()]*\))?$/);
     const known = words?.get(fold(body)), kind = known?.slot || paintKind(body);
     if (!kind) return null;
@@ -160,7 +216,7 @@ export function framePaint(phrase, { view = '', sure = false, own = '', detail =
     }
     if (kind === 'hair') {
         // The hair is seen from behind as well, unlike the face.
-        if (view === 'legs' || view === 'arms') return '';
+        if (view === 'legs' || view === 'arms' || behind && onlyFringe({ slot: kind, text: body })) return '';
         if (detail) return HEAD.test(detail) || FACE.test(detail) ? near : HANDS.test(detail) || FEET.test(detail) ? '' : short;
         return near;
     }
@@ -171,8 +227,9 @@ export function framePaint(phrase, { view = '', sure = false, own = '', detail =
         if (detail) return HANDS.test(detail) ? near : FACE.test(detail) || FEET.test(detail) ? '' : short;
         return close ? HANDS.test(own) ? near : '' : middle ? short : far;
     }
+    if ((behind || view.endsWith('_back')) && !LOOKS_BACK.test(own)) return '';
     if (close) return near;
-    if (view === 'legs' || view === 'arms' || view.endsWith('_back') && !LOOKS_BACK.test(own)) return '';
+    if (view === 'legs' || view === 'arms') return '';
     if (detail) return FACE.test(detail) ? near : HANDS.test(detail) || FEET.test(detail) ? '' : short;
     return middle ? short : far;
 }
@@ -315,12 +372,12 @@ export function addThings(pieces, picked) {
     return [...out, ...picked.filter(piece => !out.includes(piece))];
 }
 
-const UP = /\b(?:buns?|up-?dos?|chignons?|top[ -]?knots?|crown braids?|braided crown|french twist|pinned up|pixie|buzz ?cut|undercut|bob|short)\b/i;
+const UP = /\b(?:buns?|up-?dos?|chignons?|top[ -]?knots?|crown braids?|braided crown|french twist|pinned up|pixie|buzz ?cut|undercut|bob|short|crown of (?:[\w-]+ ){0,4}braids)\b/i;
 /** Half of the hair hangs down, or the details say that the rest of it does. */
-const DOWN = /\bhalf[ -]?(?:up|down|bun|pony)|\b(?:long|loose|flowing|remaining)\b[\w -]*\bhair\b|\bhair (?:is |worn |left |falling |flowing )*(?:down|loose)\b/i;
+export const DOWN = /\bhalf[ -]?(?:up|down|bun|pony)|\b(?:long|loose|flowing|remaining)\b(?:(?! (?:buns?|knots?|up-?dos?|chignons?|twists?|crown|braids?|strands?|wisps?|tendrils?|locks?|pieces?)\b)[\w -])*\bhair\b|\bhair (?:is |worn |left |falling |flowing )*(?:down|loose)\b|\b(?:rest|remainder|half|ends?|lengths?) of (?:(?:the|her|his|their) )?hair (?:[\w-]+ ){0,3}?(?:loose|down|free|falling|hanging|flowing|cascading|spilling)\b/i;
 const LONG = /\b(?:long|(?:waist|back|chest|elbow|shoulder|medium|collarbone)[ -]length|medium hair|braids?|braided|plaits?|pony ?tails?|pigtails?|twin ?tails?)\b/i;
-const WAIST = /\b(?:to|past|below|reach\w*|over) (?:just )?(?:past )?(?:(?:her|his|their|the) )?(?:waist|chest|shoulders?|back|elbows?)\b/i;
-const FLOOR = /\b(?:hip|thigh|knee|calf|ankle|floor|foot|ground)[ -]length\b|\b(?:very|extremely|absurdly|super|extra) long\b|\b(?:to|past|below|reach\w*) (?:(?:her|his|their|the) )?(?:hips?|thighs?|knees?|ankles?|feet|floor|ground)\b/i;
+export const WAIST = /\b(?:to|past|below|reach\w*|over) (?:just )?(?:past )?(?:(?:her|his|their|the) )?(?:(?:left|right) )?(?:waist|chest|shoulders?|shoulder blades|back(?! of\b)|elbows?)\b/i;
+export const FLOOR = /\b(?:hip|thigh|knee|calf|ankle|floor|foot|ground)[ -]length\b|\b(?:very|extremely|absurdly|super|extra) long\b|\b(?:to|past|below|reach\w*) (?:(?:her|his|their|the) )?(?:hips?|thighs?|knees?|ankles?|feet|floor|ground)\b/i;
 /** "Long bangs" say nothing about the rest of the hair. */
 const FRINGE = /\b(?:(?!(?:and|with|hair|hairstyle|waves|curls|locks|braids?|\w*tails?|bob|cut|buns?)\b)[\w-]+ )*(?:bangs|fringe)\b/gi;
 /** "Long hair and blunt bangs" is more than a fringe. */
@@ -332,11 +389,12 @@ const OTHER = /\blong (?:legs?|arms?|neck|nails|fingers|lashes|eyelashes|face|ea
 export function hairLength(pieces, card = '') {
     const plain = text => String(text || '').replace(/_/g, ' '), said = pieces.map(piece => plain(piece.text).replace(FRINGE, ' '));
     const heads = said.map(paintHead).join(', '), all = said.join(', '), down = DOWN.test(all);
-    if (UP.test(heads) && !down) return '';
+    // A tail that falls out of a bun is long, whatever the bun is.
+    if (UP.test(heads) && !down) return FLOOR.test(all) ? 'floor' : WAIST.test(all) ? 'long' : '';
     if (FLOOR.test(all)) return 'floor';
     const about = plain(card).replace(OTHER, ' ').split(/[,.;|\r\n]/).filter(part => /\b(?:hair|locks|curls|waves|braids?|\w*tails?)\b/i.test(part)).join(', ');
     if (FLOOR.test(about)) return 'floor';
     return LONG.test(heads) || down && /\blong\b/i.test(all) || WAIST.test(all) || LONG.test(about) || WAIST.test(about) ? 'long' : '';
 }
 /** What of the piece is asked from a model or shown to the artist: hair and nails have no short words, even if some are left from before. */
-export const spoken = piece => hasFar(piece.slot) ? [piece.text, piece.brief] : [piece.text];
+export const spoken = piece => [piece.text, ...(hasFar(piece.slot) ? [piece.brief] : []), ...(piece.back ? [piece.back] : [])];

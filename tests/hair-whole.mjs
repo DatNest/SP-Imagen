@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { farPieces, fromBehind, lookPictures, normalizeLook, tryOnPrompt } from '../wardrobe-closet.js';
-import { framePaint, hairLength, hasFar, onlyFringe, paintWords } from '../wardrobe-paint.js';
+import { farPieces, fromBehind, lookPictures, normalizeLook, skinOf, tryOnPrompt } from '../wardrobe-closet.js';
+import { framePaint, hairLength, hasFar, onlyFringe, onNails, paintKind, paintWords } from '../wardrobe-paint.js';
 import { restyleEntry } from '../wardrobe-hair.js';
 import { needsTranslation } from '../wardrobe-vision.js';
+import { parseLook } from '../vanity-model.js';
+import { resolveCodePrompt } from '../code-prompts.js';
 
 const hair = text => ({ id: text, slot: 'hair', text, label: text });
 const BRAID = { ...hair('long fishtail braid with a black velvet ribbon and small white flowers'), brief: 'long braid' };
@@ -38,7 +40,7 @@ test('the frame of the portrait is as tall as the hair is long', () => {
 test('from behind: the back of the head, no fringe, and nothing else is turned', () => {
     const back = draw([BRAID, hair('wispy curtain bangs')], true);
     assert.match(back, /upper body, from behind, facing away/); assert.doesNotMatch(back, /looking at viewer|bangs/); assert.ok(back.includes(BRAID.text));
-    assert.match(draw([NAILS], true), /focus on fingernails, looking at viewer/); assert.doesNotMatch(draw([LIPS], true), /behind/);
+    assert.match(draw([NAILS], true), /^hand focus/); assert.doesNotMatch(draw([LIPS], true), /behind/);
 });
 
 test('the view from behind lies beside the portrait and can hang on the shelf', () => {
@@ -76,4 +78,85 @@ test('from behind the colour of the eyes is not told, everything else is', () =>
 test('short words left from before are not sent to be translated', () => {
     assert.equal(needsTranslation([{ slot: 'hair', text: 'long braid', brief: 'коса' }, { slot: 'nails', text: 'red nails', brief: 'красные' }]), false);
     assert.equal(needsTranslation([{ slot: 'makeup', text: 'red lipstick', brief: 'алая' }]), true);
+});
+
+test('a manicure is drawn as hands alone: no face, no hair, no eyes, only the skin of the card', () => {
+    const say = (base, subject = 'girl') => tryOnPrompt({ entry: { name: 'M', base, subject }, outfit: { partial: false }, pieces: [NAILS] });
+    const hands = say('long black hair, green eyes, fair skin, freckles, slim');
+    assert.match(hands, /^hand focus, close-up of feminine hands/); assert.ok(hands.includes('fair skin, ' + NAILS.text));
+    assert.doesNotMatch(hands, /hair|eyes|freckles|face|viewer|1girl|solo|portrait|t-shirt|\|/);
+    assert.match(say('tan, short hair', 'boy'), /masculine hands[\s\S]*tan skin/); assert.doesNotMatch(say('brown hair', ''), /skin|undefined|, ,/);
+    // Together with a lipstick the face is needed.
+    assert.match(draw([NAILS, LIPS]), /portrait, close-up, hand near face/);
+});
+
+test('the skin of a card in different words', () => {
+    for (const [card, want] of [['She has pale porcelain skin and green eyes.', 'pale porcelain skin'], ['dark-skinned_male, tall', 'dark skin'], ['warm olive skin tone', 'warm olive skin'], ['{{fair skin}}, slim', 'fair skin'], ['a scar on his skin, tight skin suit', ''], ['', '']]) assert.equal(skinOf(card), want, card);
+});
+
+test('an exact description of a hairstyle is kept whole and understood', () => {
+    const bun = 'high voluminous bun of small tight curls with a smooth centre-parted top and two long thin spiral ringlets that hang in front of the ears down to the collarbones';
+    const loose = 'long loose hair in big soft curls with one half brought forward over the left shoulder down to the waist and the rest falling behind the back';
+    const got = parseLook(JSON.stringify({ name: 'x', items: [{ slot: 'hair', en: bun, ru: 'пучок' }, { slot: 'hair', en: loose, ru: 'кудри' }] }), 'nothing', 'hair').pieces;
+    assert.deepEqual(got.map(piece => piece.text), [bun, loose]);
+    for (const text of [bun, loose]) { assert.equal(paintKind(text), 'hair'); assert.equal(framePaint(text, { view: 'full_front', sure: true }), text); }
+    assert.equal(paintKind('grey skirt of heavy waves'), ''); assert.equal(hairLength([hair(bun)]), ''); assert.equal(hairLength([hair(loose)]), 'long');
+    assert.equal(hairLength([hair('loose hair brought forward over the right shoulder')]), 'long');
+    // The straight hair of the card does not argue with the curls.
+    assert.equal(restyleEntry({ base: 'long straight black hair, green eyes' }, [hair(loose)]).base, 'black hair, green eyes');
+});
+
+test('the model is asked about the curl and about where the hair lies, from a photo and from words', () => {
+    for (const part of ['hair_photo', 'hair_words']) { const text = resolveCodePrompt({}, part); assert.match(text, /ringlets/); assert.match(text, /over which shoulder/); assert.match(text, /not a menu/); }
+    assert.equal(resolveCodePrompt({ hair_photo: 'my own' }, 'hair_photo'), 'my own');
+});
+
+test('a hairstyle of several parts: recognised, whole, and the tail out of a bun is not cut off by the frame', () => {
+    const card = 'long straight black hair in a braid, green eyes';
+    for (const [text, length, left] of [
+        ['low loose side bun of thick twisted curls behind the left ear with a long curly tail that falls out of the bun and lies in front over the right shoulder down to the chest and a black hair stick', 'long', 'black hair, green eyes'],
+        ['messy low bun with the ends of the hair left hanging from it like a loose curly ponytail down to the waist', 'long', 'black hair, green eyes'],
+        ['crown of two thick braids wrapped around the head with the rest of the hair combed sleek under it and baby hairs laid in flat waves against the temples', '', 'black hair, green eyes'],
+        ['single thick loose braid brought forward over the left shoulder down to the waist with a tousled crown', 'long', 'long black hair, green eyes'],
+        ['tight sleek high bun with baby hairs laid in small swirls at the temples', '', 'black hair, green eyes'],
+        // Nothing says how long the rest is: the card does.
+        ['low bun with the rest of the hair falling loose', 'long', 'long black hair, green eyes'],
+        ['high bun with loose strands of hair around the face and curls pinned to the back of the head', '', 'black hair, green eyes'],
+    ]) {
+        assert.equal(paintKind(text), 'hair', text); assert.equal(framePaint(text, { view: 'full_front', sure: true }), text);
+        assert.equal(hairLength([hair(text)], card), length, text); assert.equal(restyleEntry({ base: card }, [hair(text)]).base, left, text);
+    }
+    for (const text of ['braid woven belt', 'black hair ribbon tied in a bow', 'veil pinned over the hair', 'dress of long loose waves', 'hairpin behind the ear', 'black hat worn over a bun']) assert.notEqual(paintKind(text), 'hair', text);
+});
+
+test('the model is asked about every part, the number of braids, the rest of the hair and the small hairs', () => {
+    for (const part of ['hair_photo', 'hair_words']) { const text = resolveCodePrompt({}, part); for (const word of [/every part/i, /exact number/, /sleek/, /tousled/, /baby hairs/]) assert.match(text, word); }
+});
+
+test('a manicure told by zones is kept whole, and an underside is turned to the viewer', () => {
+    const nude = 'long almond natural sheer rosy pink nails with a pink nail bed that ends in a soft curve exactly at the end of the finger and a translucent milky beige free edge past it';
+    const below = 'very long stiletto opaque glossy jet black nails with a deep blood red underside and a thin blood red rim around the edge';
+    const got = text => parseLook(JSON.stringify({ name: 'x', items: [{ slot: 'nails', en: text, ru: 'ногти' }] }), 'nothing', 'nails').pieces;
+    for (const text of [nude, below]) {
+        const [piece] = got(text); assert.equal(piece.text, text); assert.ok(draw([piece]).includes(text));
+        for (const view of ['arms', 'full_front']) assert.equal(framePaint(text, { view, sure: view !== 'arms' }), text);
+    }
+    assert.match(draw(got(below)), /undersides of the nails are seen/); assert.doesNotMatch(draw(got(nude)), /underside/);
+    assert.equal(got('long stiletto claws that curve down')[0].text, 'long stiletto claw nails that curve down');
+    assert.equal(paintKind('glossy natural nail bed in sheer pink'), 'nails');
+    for (const part of ['nails_photo', 'nails_words']) { const text = resolveCodePrompt({}, part); for (const word of [/nail bed/, /free edge/, /sheer/, /back side/, /natural/, /not a menu/]) assert.match(text, word); }
+});
+
+test('a design lies on the nail and not on the finger, a gradient has an order, the back side is told outright', () => {
+    for (const [text, want] of [
+        ['dark cherry nails with a raised snake on the ring fingers', 'dark cherry nails with a raised snake on the ring fingernails'],
+        ['cherry nails with sheer milky ring fingers', 'cherry nails with sheer milky ring fingernails'],
+        ['black nails with a gem on each finger and a star on both thumbs', 'black nails with a gem on each fingernail and a star on both thumb nails'],
+        ['pink nails with a milky edge past the end of the finger', 'pink nails with a milky edge past the end of the finger'],
+        ['pink nails with a moon on the ring fingernails and on the ring finger nail', 'pink nails with a moon on the ring fingernails and on the ring finger nail'],
+    ]) assert.equal(onNails(text), want);
+    const nails = text => ({ ...NAILS, text }), snake = draw([nails('dark cherry nails with a raised snake on the ring finger')]);
+    assert.match(snake, /only on the nail plates/); assert.match(snake, /snake on the ring fingernail$/); for (const plain of ['glossy black nails', 'matte dusty rose nails', 'pearl white nails']) assert.doesNotMatch(draw([nails(plain)]), /nail art|plates/);
+    assert.match(draw([nails('glossy black nails with a back side of the nails in a different colour which is blood red')]), /undersides of the nails are seen/);
+    for (const part of ['nails_photo', 'nails_words']) { const text = resolveCodePrompt({}, part); for (const word of [/from the cuticle to the tip: which colour comes first/, /different colour from the front/, /never "on the ring finger"/]) assert.match(text, word); }
 });

@@ -2,8 +2,8 @@
 // its cover, and the mannequin. The rules are in wardrobe-collections.js; the window itself,
 // the jobs and the hangers come from wardrobe-window.js through `kit`.
 import { untilStopped } from './operation-timeout.js';
-import { MAX_COLLECTIONS, NEW_COLLECTION, ON_MANNEQUIN, backdropFor, backdropsFor, closetId, collectionOutfits, collectionsFor, needsEnglish, normalizeCollection, outfitPicture, outfitsFor, ownsOutfit } from './wardrobe-closet.js';
-import { hasClothes } from './wardrobe-paint.js';
+import { MAX_COLLECTIONS, NEW_COLLECTION, ON_MANNEQUIN, backdropFor, backdropsFor, closetId, collectionOutfits, collectionsFor, fromBehind, needsEnglish, normalizeCollection, outfitPicture, outfitsFor, ownsOutfit } from './wardrobe-closet.js';
+import { backPieces, hasClothes, isPaint } from './wardrobe-paint.js';
 import { repeatCover, COLOURS, FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, keepPast, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, pastScenes, personAt, promptStamp, randomOutfit, ribbons, slitSlide, turnCover } from './wardrobe-collections.js';
 
 // wall, hair, dress, skin
@@ -258,22 +258,23 @@ export function createShow(kit) {
         tell('Обложка готова. На ней «' + outfit.name + '».');
         } finally { painting.delete(id); }
     }, { kind: 'covers', count: 'шаг 1 из 4', pictures: coversOf(id, who) }); };
-    const drawMannequin = (id, who, open = inside) => kit.job(id, 'Готовлю промпт', async signal => {
+    const drawMannequin = (id, who, open = inside, back = false) => kit.job(id, 'Готовлю промпт', async signal => {
         if (!find(id)?.pieces.length) throw new Error('Сначала опиши вещи: рисовать пока нечего.');
         if (!hasClothes(find(id).pieces)) throw new Error('Здесь только макияж, а у манекена нет лица. Попробуй «Примерить» на персонаже.');
         let outfit = await kit.inEnglish(id, signal);
         if (!outfit) return;
+        if (back && !backPieces(outfit.pieces).some(piece => !isPaint(piece))) throw new Error('Сзади из этого ничего не видно, рисовать нечего.');
         const backdrop = await backdropWords(outfit, who, signal, open);
-        const onStep = kit.drawingSteps(id, 'Рисую на манекене');
-        const source = await kit.drawImage(mannequinPrompt({ template: kit.prompt('wardrobe_mannequin'), mannequin: look(), outfit, backdrop }), signal, { name: 'mannequin', names: ['mannequin'], outfit: id, off: [] }, onStep);
+        const onStep = kit.drawingSteps(id, back ? 'Рисую манекен сзади' : 'Рисую на манекене');
+        const source = await kit.drawImage(mannequinPrompt({ template: kit.prompt('wardrobe_mannequin'), mannequin: look(), outfit, backdrop, back }), signal, { ...(back ? { behind: true } : {}), name: 'mannequin', names: ['mannequin'], outfit: id, off: [] }, onStep);
         onStep('save');
         const path = await kit.keepDrawn(source);
         outfit = find(id);
         if (!outfit) { await kit.dropImage(path).catch(() => {}); return; }
-        const old = outfit.tryOns[ON_MANNEQUIN];
-        outfit.tryOns[ON_MANNEQUIN] = path; kit.save();
+        const key = back ? fromBehind(ON_MANNEQUIN) : ON_MANNEQUIN, old = outfit.tryOns[key];
+        outfit.tryOns[key] = path; kit.save();
         if (old) await kit.dropImage(old).catch(() => {});
-        say('Готово: «' + outfit.name + '» на манекене.');
+        say('Готово: «' + outfit.name + '» на манекене' + (back ? ', вид сзади.' : '.'));
     }, { count: 'шаг 1 из 4' });
 
     // Covers on the rail --------------------------------------------------------
@@ -804,33 +805,37 @@ export function createShow(kit) {
 
     // The window of the mannequin -----------------------------------------------------
 
-    function openMannequin(id, backKey) {
+    function openMannequin(id, backKey, back = false) {
         if (!find(id) || !kit.view() || kit.view().child) return;
         const { dialog, body, close, child } = childWindow('На манекене', 'spi-wardrobe-editor', backKey), who = kit.person();
         body.classList.add('spw-dummy-room');
-        let figure = !find(id).tryOns[ON_MANNEQUIN]; // the drawing is shown until something is changed
-        let had = find(id).tryOns[ON_MANNEQUIN];
+        const drawn = outfit => outfit.tryOns[back ? fromBehind(ON_MANNEQUIN) : ON_MANNEQUIN];
+        let figure = !drawn(find(id)); // the drawing is shown until something is changed
+        let had = drawn(find(id));
         function paint() {
             const outfit = find(id);
             if (!outfit) { close(); return; }
-            const ready = outfit.tryOns[ON_MANNEQUIN], busy = jobs.has(id);
+            const ready = drawn(outfit), busy = jobs.has(id), cover = back ? 'mannequin-back' : 'mannequin', title = outfit.name + ' на манекене' + (back ? ', сзади' : '');
             if (ready !== had) { had = ready; figure = !ready; }
             body.replaceChildren();
-            const left = el('div', 'spw-edit-photo', '', body), stage = el('div', 'spw-stage' + (ready && !figure ? ' is-drawn' : ''), '', left);
-            if (ready && !figure) { picture(stage, ready, outfit.name + ' на манекене'); zoomable(stage, outfit.name + ' на манекене', () => picturesOf(outfit), ready, { key: 'dummy-zoom' }); } else stage.append(mannequinFigure(mannequinFor(look(), outfit)));
+            const left = el('div', 'spw-edit-photo', '', body);
+            if (hasClothes(outfit.pieces)) kit.sideSwitch(left, back, value => { back = value; had = drawn(find(id)); figure = !had; repaint(); }, 'dummy-side');
+            const stage = el('div', 'spw-stage' + (ready && !figure ? ' is-drawn' : ''), '', left);
+            if (ready && !figure) { picture(stage, ready, title); zoomable(stage, title, () => picturesOf(outfit), ready, { key: 'dummy-zoom' }); } else stage.append(mannequinFigure(mannequinFor(look(), outfit)));
             busyNote(stage, id);
             // Right under the figure: on a phone nobody scrolls past all the settings to draw once more.
             const go = el('div', 'spw-draw-go is-near', '', left);
             if (!outfit.pieces.length) el('p', 'spw-hint is-warn', 'Вещи не описаны, рисовать пока нечего. Открой образ карандашом и опиши их.', go);
             else {
-                askTwice(control(go, ready ? 'Нарисовать заново' : 'Нарисовать на манекене', () => {}, { glyph: 'brush', className: 'is-main', key: 'dummy-draw' }), 'Нарисовать 1 картинку?', () => void drawMannequin(id, who)).disabled = busy;
+                askTwice(control(go, back ? ready ? 'Вид сзади заново' : 'Нарисовать сзади' : ready ? 'Нарисовать заново' : 'Нарисовать на манекене', () => {}, { glyph: 'brush', className: 'is-main', key: 'dummy-draw' }), 'Нарисовать 1 картинку?', () => void drawMannequin(id, who, undefined, back)).disabled = busy;
                 el('p', 'spw-hint', 'Тратит одну генерацию. Выбранный манекен запомнится для следующих нарядов.', go);
+                if (back) kit.backTools(left, outfit, 'dummy-back');
             }
             if (ready) {
                 const swap = el('div', 'spw-source-pick is-two', '', left); swap.setAttribute('role', 'group'); swap.setAttribute('aria-label', 'Что показать');
                 for (const [value, text] of [[false, 'Картинка'], [true, 'Манекен']]) control(swap, text, () => { figure = value; repaint(); }, { key: 'dummy-show-' + value }).setAttribute('aria-pressed', String(figure === value));
-                const on = outfit.cover === 'mannequin' || !outfit.photo && outfitPicture(outfit) === ready;
-                if (outfit.photo) control(left, on ? 'Вернуть фото на вешалку' : 'Повесить на вешалку', () => { const live = find(id); live.cover = on ? 'photo' : 'mannequin'; kit.save(); say(on ? 'На вешалке снова фото.' : 'На вешалке теперь манекен. Само фото одежды осталось.'); }, { glyph: 'hanger', key: 'dummy-hang' });
+                const on = outfit.cover === cover || !outfit.photo && outfitPicture(outfit) === ready;
+                if (outfit.photo) control(left, on ? 'Вернуть фото на вешалку' : 'Повесить на вешалку', () => { const live = find(id); live.cover = on ? 'photo' : cover; kit.save(); say(on ? 'На вешалке снова фото.' : 'На вешалке теперь манекен. Само фото одежды осталось.'); }, { glyph: 'hanger', key: 'dummy-hang' });
             }
             const right = el('div', 'spw-edit-form', '', body);
             const intro = el('div', 'spw-dummy-head', '', right); el('h3', '', outfit.name, intro);

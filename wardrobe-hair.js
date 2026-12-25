@@ -1,7 +1,7 @@
 // A hairstyle from the dressing table against the hair written in a library card.
 // The new styling replaces the old one, the colour of the hair stays. The card itself is never changed.
 // Pure text rules: no DOM, no network, no model calls.
-import { beyondFringe, hairOnly, isPaint, paintHead, paintKey, paintKind, recordParts } from './wardrobe-paint.js';
+import { beyondFringe, DOWN, FLOOR, hairOnly, isPaint, paintHead, paintKey, paintKind, recordParts, WAIST } from './wardrobe-paint.js';
 
 const HAIR = /\b(?:hair|locks|tresses)\b(?![ -]*(?:ornaments?|ribbons?|clips?|pins?|bands?|ties?|bows?|flowers?|accessor\w+|sticks?|nets?|lines?|buns?|cuts?|dos?|styles?)\b)/i;
 const STYLES = /\b(?:(?:hair[ -]*)?(?:buns?|top[ -]?knots?)|chignons?|up-?dos?|pony ?tails?|pig ?tails?|(?:twin|side)[ -]?tails?|braids?|plaits?|cornrows|dreadlocks|dreads|french twist|half[- ]up(?:[ -]+half[- ]down)?|(?:bob|pixie|hime|wolf|crew|buzz|bowl)[ -]?(?:hair ?)?cuts?|bob|pixie|undercut|mohawk|mullet|pompadour|hair[ -]?(?:cuts?|styles?|dos?)|ringlets|(?:waves|curls)(?!\s+(?:of|on)\b)|afro|twin drills|drill curls)\b/gi;
@@ -27,7 +27,7 @@ const TEXTURE = '(?:(?:very|slightly|loosely|softly|naturally|neatly|messily|per
 const OF_STYLE = '(?:high|low|side|half|double|twin|single|two|french|dutch|fishtail|crown|space|messy|big|small|thick|thin|beach|soft|loose|hollywood|tight|elegant|simple|classic|pulled|tied)';
 const COLOUR = /\b(?:black|raven|jet|brown|brunette|chestnut|chocolate|caramel|blonde?|golden|gold|honey|platinum|red|redhead|auburn|ginger|copper|crimson|scarlet|pink|rose|purple|violet|lilac|lavender|blue|navy|teal|turquoise|green|emerald|silver|white|gr[ae]y|ash(?:en|y)?|orange|yellow|ombr[eé]|rainbow|two-tone|multicolou?red)\b/i;
 /** The hair is off the shoulders or cut short: words about its old length would fight with the picture. */
-const NO_LENGTH = /\b(?:buns?|top[ -]?knots?|chignons?|up-?dos?|french twist|crown braids?|braided crown|(?:bob|pixie|crew|buzz|bowl)\b|undercut|mohawk|shaved|pinned up|pulled up|put up|hair up)/i;
+const NO_LENGTH = /\b(?:buns?|top[ -]?knots?|chignons?|up-?dos?|french twist|crown braids?|braided crown|crown of (?:[\w-]+ ){0,4}braids|(?:bob|pixie|crew|buzz|bowl)\b|undercut|mohawk|shaved|pinned up|pulled up|put up|hair up)/i;
 const LONGWAY = /\b(?:down to|reach\w*|to (?:her|his|their|the) (?:\w+ )?(?:waist|shoulders?|hips?|back|knees?|chest|neck|chin|elbows?|ankles?)|past|below)\b/i;
 /** What is told about the styling after the word "hair". */
 const WORN = /^\s*(?:(?:is|are|was|were|always|usually|often|that|which|it|loosely|neatly|messily|half)\s+)*(?:down|up|tied|untied|pulled|gathered|worn|styled|swept|slicked|braided|plaited|done|put|pinned|combed|brushed|let|left|loose|over|parted|falling|flowing|cascading|fall|falls|flows|cascades|curled)\b/i;
@@ -60,10 +60,12 @@ export function hairNeeds(pieces) {
     const words = (Array.isArray(pieces) ? pieces : []).filter(piece => piece?.slot === 'hair' && isPaint(piece)).map(piece => String(piece.text || '')).filter(text => hairOnly(text));
     if (!words.length) return null;
     const heads = words.map(text => hairOnly(paintHead(text)) || hairOnly(text)), all = words.join(', '), styles = heads.filter(text => !BANGS.test(text) || STYLED.test(text) || beyondFringe(text));
+    // The rest of the hair hangs down and nothing says how far: the length of the card is still needed.
+    const card = DOWN.test(all) && !WAIST.test(all) && !FLOOR.test(all);
     return {
         // Only a fringe was chosen: the rest of the hair stays as it is.
         onlyBangs: !styles.length, bangs: words.some(text => BANGS.test(text)),
-        length: styles.some(text => NO_LENGTH.test(text) && !/\bhalf[ -]?(?:up|down|bun|pony)/i.test(text) || word(LENGTH, 'i').test(text) || LONGWAY.test(text)) || /\bpinned up\b|\bpulled up\b/i.test(all),
+        length: styles.some(text => NO_LENGTH.test(text) && !card && !/\bhalf[ -]?(?:up|down|bun|pony)/i.test(text) || word(LENGTH, 'i').test(text) || LONGWAY.test(text)) || /\bpinned up\b|\bpulled up\b/i.test(all),
         // "Pink high bun": the player has named the colour, so it wins too. A ribbon in the details does not count.
         colour: styles.some(text => COLOUR.test(text)),
     };

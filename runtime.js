@@ -3012,7 +3012,7 @@ const promptTools={
   if(!masterLibraryRaw())return null;
   const data=loadMasterLibrary(),found=findCharacter(new Map(Object.entries({...data.personas,...data.characters})),{id,name});
   if(!found)return null;
-  const said=words===null?null:String(words).toLowerCase(),hair=said===null?getExtension?.()?.hairOf?.(found.id)||[]:[...(getExtension?.()?.closetPaint?.()||[])].filter(([text,one])=>one.slot==='hair'&&text&&said.includes(text)).map(([text])=>({slot:'hair',text}));
+  const said=words===null?null:String(words).toLowerCase(),hair=said===null?getExtension?.()?.hairOf?.(found.id)||[]:[...(getExtension?.()?.closetPaint?.()||[])].filter(([text,one])=>one.slot==='hair'&&text&&(said.includes(text)||one.back&&said.includes(one.back.toLowerCase()))).map(([text])=>({slot:'hair',text}));
   const e=restyleEntry(prepareBodyAppearance(found.record),hair),views={};
   if(hasConfiguredAppearanceViews(e)){
    const records=createFinalAppearanceVisibility(new Map([['person',{base:e.base,name:e.name,ranges:e.appearanceRanges||[],selections:e.appearanceSelections||{},appearanceFormat:e.appearanceFormat||'tags'}]]));

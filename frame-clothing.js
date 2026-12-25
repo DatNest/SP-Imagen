@@ -2,7 +2,8 @@
 // boots in the description of a waist-up picture push the camera back until they are visible.
 // Pure text rules: no model calls, nothing is ever added to the clothes, only left out.
 // Make-up and nails have two descriptions, and the distance decides which of them is used.
-import { framePaint } from './wardrobe-paint.js';
+// Clothes and hair have words for the other side as well: they are used when the person is seen from behind.
+import { awayForAll, backWords, facesAway, facesUs, framePaint, aboutSelf } from './wardrobe-paint.js';
 
 const VIEW = /\[\[[a-z][a-z0-9]*_VIS:[^\]:|\r\n]*:([a-z_]+)\]\]/i;
 /** How far down the picture reaches. Views that are not listed here show the whole figure. */
@@ -188,7 +189,7 @@ const NOT_FEET = /\b(?:(?:\d+|a few|few|several|two|three|four|five|six|seven|ei
 /**
  * Clothes of one person for one framing. `action`: what happens in the picture.
  * A garment the action needs stays whole: somebody who laces a boot must have the boot.
- * `paint`: what is known about the distance to the face and the hands, see framePaint.
+ * `paint`: what is known about the distance to the face and the hands, see framePaint. `behind` in it: the person shows the back.
  */
 export function frameWardrobe(wear, view, action = '', known = null, paint = null) {
     const reach = Object.hasOwn(REACH, view) ? REACH[view] : '';
@@ -198,21 +199,23 @@ export function frameWardrobe(wear, view, action = '', known = null, paint = nul
     return edit(wear, token => {
         const text = token.trim();
         if (known && !known.has(fold(text))) return token;
-        const painted = paint && framePaint(text, { ...paint, view: view || '' });
-        if (typeof painted === 'string') return painted === text ? token : painted;
-        if (!reach) return token;
+        const painted = paint && framePaint(text, { ...paint, view: view || '' }), back = paint?.behind ? backWords(text, paint.words) : undefined;
+        if (typeof painted === 'string') return painted && back !== undefined ? back : painted === text ? token : painted;
+        if (back === '') return '';
+        const now = back || text, whole = back ? token.replace(text, () => back) : token;
+        if (!reach) return whole;
         const { kind } = kindOf(text.split(/\s(?:with|and)\s/i)[0]);
         if (reach !== 'legs') {
-            if (FEET_IN_ACTION.test(doing) && (FEET.includes(kind) || FOOT_RU.test(text))) return token;
-            if (kind === 'lower' && LOWER_IN_ACTION.test(doing)) return token;
-            if (kind === 'long' && LONG_IN_ACTION.test(doing)) return token;
+            if (FEET_IN_ACTION.test(doing) && (FEET.includes(kind) || FOOT_RU.test(text))) return whole;
+            if (kind === 'lower' && LOWER_IN_ACTION.test(doing)) return whole;
+            if (kind === 'long' && LONG_IN_ACTION.test(doing)) return whole;
             // "black boots, worn soles": a separate detail leaves together with its shoes.
             if (FEET.includes(gone) && !kind && SHOE_DETAIL.test(text)) return '';
             if (!gone && !kind && SHOE_DETAIL.test(text)) return token;
         }
-        const words = framePiece(text, reach);
+        const words = framePiece(now, reach);
         if (kind) gone = words ? '' : kind;
-        return words === text ? token : words;
+        return words === now ? whole : words;
     });
 }
 
@@ -335,6 +338,19 @@ function views({ text, opening = '', people, strict, frame = '', chosen = false 
     return marked.map((view, i) => view || (own[i] ? viewOf(own[i]) : viewOf(frame) || (NARROW.test(text) || OPENING_NARROW.test(opening) ? 'upper_front' : '')));
 }
 
+/**
+ * Whether a person shows the back. The marker of the library knows it for certain, on a page only it counts: one record of clothes serves all the panels.
+ * `camera`: the words about the whole picture, `scene`: the rest of it, which speaks of this person only when nobody else is there.
+ */
+function turned({ appearance = '', action = '' }, { camera = '', scene = '', alone = false, single = true }) {
+    const marker = appearance.match(VIEW)?.[1].toLowerCase() || '';
+    if (/_(?:back|front)$|^face$/.test(marker)) return marker.endsWith('_back');
+    if (!single) return false;
+    const unsaid = text => String(text).replace(new RegExp(QUOTED, 'g'), ' ');
+    const does = aboutSelf(unsaid(action));
+    return facesAway(does) || !facesUs(does) && (facesAway(unsaid(camera)) || alone && facesAway(unsaid(scene)));
+}
+
 /** Whether the text still names this framing outside of printed words. */
 export const tagged = (text, frame) => new RegExp('\\b' + frame.replace(' ', '[- ]') + '\\b', 'i').test(text.replace(new RegExp(QUOTED, 'g'), ' '));
 
@@ -428,7 +444,7 @@ export function frameSlots({ opening = '', scene = '', characters = [], single =
         characters: characters.map((person, index) => {
             if (!fit) return person;
             const wardrobe = frameWardrobe(person.wardrobe, shown[index], doing, null, {
-                words, own: String(person.action || ''), detail: named === 'detail' ? text + '. ' + (person.action || '') : '',
+                words, behind: turned(person, { camera: opening, scene, alone: characters.length === 1, single: single && !strict }), own: String(person.action || ''), detail: named === 'detail' ? text + '. ' + (person.action || '') : '',
                 sure: single && !strict && (named === 'full body' || /:full_/i.test(person.appearance) || shown[index] === 'thighs' || isWide(text)),
             });
             return wardrobe === person.wardrobe ? person : { ...person, wardrobe };
@@ -454,12 +470,13 @@ export function framePrompt(prompt, { wardrobe = [], single = true, chosen = '',
     const words = trimEnd(base);
     const framed = tag && words ? words + (/[.!?]$/.test(words) ? ' ' : ', ') + tag + (base.slice(words.length).match(/\s+$/)?.[0] || (sections.length ? ' ' : '')) : base;
     // Without sections the clothes stand in the common text.
-    const common = sections.length || !fit ? framed : frameWardrobe(framed, viewOf(mine), edit(base, token => known.has(fold(token)) ? '' : token), known, { words: paints, own: base, sure: Boolean(mine) });
+    const common = sections.length || !fit ? framed : frameWardrobe(framed, viewOf(mine), edit(base, token => known.has(fold(token)) ? '' : token), known, { words: paints, behind: turned({}, { camera: base, single }), own: base, sure: Boolean(mine) });
     return common + sections.map((section, i) => {
         const body = section.trimEnd();
         if (!fit) return section;
+        const own = edit(section, token => known.has(fold(token)) ? '' : token);
         return frameWardrobe(body, shown[i], doing, known, {
-            words: paints, own: edit(section, token => known.has(fold(token)) ? '' : token),
+            words: paints, own, behind: turned({ appearance: section, action: own }, { camera: sections.length === 1 ? base : awayForAll(base), single }),
             sure: single && (mine === 'full body' || shown[i] === 'thighs' || /:full_/i.test(section) || isWide(base)),
         }) + section.slice(body.length);
     }).join('') + (end < 0 ? '' : source.slice(end));
