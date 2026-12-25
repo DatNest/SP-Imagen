@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { farPieces, fromBehind, lookPictures, normalizeLook, skinOf, tryOnPrompt } from '../wardrobe-closet.js';
+import { NAILS_NEGATIVE, farPieces, fromBehind, lookPictures, normalizeLook, skinOf, tryOnPrompt } from '../wardrobe-closet.js';
+import { readFileSync } from 'node:fs';
 import { framePaint, hairLength, hasFar, onlyFringe, onNails, paintKind, paintWords } from '../wardrobe-paint.js';
 import { restyleEntry } from '../wardrobe-hair.js';
 import { needsTranslation } from '../wardrobe-vision.js';
@@ -83,7 +84,7 @@ test('short words left from before are not sent to be translated', () => {
 test('a manicure is drawn as hands alone: no face, no hair, no eyes, only the skin of the card', () => {
     const say = (base, subject = 'girl') => tryOnPrompt({ entry: { name: 'M', base, subject }, outfit: { partial: false }, pieces: [NAILS] });
     const hands = say('long black hair, green eyes, fair skin, freckles, slim');
-    assert.match(hands, /^hand focus, close-up of feminine hands/); assert.ok(hands.includes('fair skin, ' + NAILS.text));
+    assert.match(hands, /^hand focus, close-up of two feminine hands of one person, only the two hands/); assert.ok(hands.includes('fair skin, ' + NAILS.text));
     assert.doesNotMatch(hands, /hair|eyes|freckles|face|viewer|1girl|solo|portrait|t-shirt|\|/);
     assert.match(say('tan, short hair', 'boy'), /masculine hands[\s\S]*tan skin/); assert.doesNotMatch(say('brown hair', ''), /skin|undefined|, ,/);
     // Together with a lipstick the face is needed.
@@ -159,4 +160,26 @@ test('a design lies on the nail and not on the finger, a gradient has an order, 
     assert.match(snake, /only on the nail plates/); assert.match(snake, /snake on the ring fingernail$/); for (const plain of ['glossy black nails', 'matte dusty rose nails', 'pearl white nails']) assert.doesNotMatch(draw([nails(plain)]), /nail art|plates/);
     assert.match(draw([nails('glossy black nails with a back side of the nails in a different colour which is blood red')]), /undersides of the nails are seen/);
     for (const part of ['nails_photo', 'nails_words']) { const text = resolveCodePrompt({}, part); for (const word of [/from the cuticle to the tip: which colour comes first/, /different colour from the front/, /never "on the ring finger"/]) assert.match(text, word); }
+});
+
+test('a manicure has two hands: the number in the prompt, extra hands in the negative of that picture alone', () => {
+    const hands = tryOnPrompt({ entry: { name: 'M', base: 'fair skin', subject: 'girl' }, outfit: { partial: false }, pieces: [NAILS] });
+    assert.match(hands, /close-up of two feminine hands of one person/);
+    assert.match(NAILS_NEGATIVE, /extra hands/);
+    assert.doesNotMatch(NAILS_NEGATIVE, /two hands/, 'the words of the prompt are not in the negative');
+    const vanity = readFileSync(new URL('../vanity-window.js', import.meta.url), 'utf8'), index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(vanity, /name: 'hands', names: \['hands'\], outfit: '', off: \[\], negative: NAILS_NEGATIVE/);
+    // The negative is not a part of the look that goes to the references, and it is added to the style, never put in its place.
+    assert.match(index, /drawImage:async\(prompt,signal,\{negative='',\.\.\.look\}/);
+    const from = index.indexOf("if(config.spImagenNegative&&provider!=='universal'){"), to = index.indexOf('\n    }\n', from);
+    assert.ok(from > 0 && to > from);
+    const add = new Function('config', 'provider', 'requestSettings', index.slice(from, to + 6) + 'return requestSettings.negativePrompt;');
+    const config = { spImagenNegative: NAILS_NEGATIVE };
+    assert.equal(add(config, 'novelai', { negativePrompt: 'lowres, blurry' }), 'lowres, blurry, ' + NAILS_NEGATIVE);
+    assert.equal(add(config, 'novelai', { negativePrompt: '' }), NAILS_NEGATIVE);
+    // The parts after «|» are the negatives of the characters: the hands join the common part.
+    assert.equal(add(config, 'novelai', { negativePrompt: 'lowres | bad face' }), 'lowres, ' + NAILS_NEGATIVE + ' | bad face');
+    assert.equal(add(config, 'naistera', { negativePrompt: ' \\| bad face' }), NAILS_NEGATIVE + ' \\| bad face');
+    assert.equal(add(config, 'universal', { negativePrompt: 'lowres' }), 'lowres');
+    assert.equal(add({}, 'novelai', { negativePrompt: 'lowres' }), 'lowres');
 });

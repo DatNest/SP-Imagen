@@ -9,6 +9,8 @@ import { dropNothingInPrompt } from './nothing-on.js';
 import { hairInRecord, restyleEntry } from './wardrobe-hair.js';
 import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe, partitionRegionalAppearance, normalizeCoverage, filterWardrobeForCoverage, deriveReviewMode, parseReviewAssessment } from './wardrobe-state.js';
 import { findCharacter, normalizeCharacterName, characterNameKeys } from './character-identity.js';
+import { nameFinder, sameName, samePerson, namePair, ownNameWords, wordFinder } from './name-forms.js';
+import { findNpcNames } from './npc-finder.js';
 import { stripWear } from './wardrobe-story.js';
 import { shortenHudScene } from './hud-summary.js';
 import { loadNessTheme, applyNessTheme, normalizeNessTheme, activeNessThemeForEditor, themeSettingsLocation, NESS_THEME_MODE_KEY, NESS_CUSTOM_THEME_KEY } from './theme-runtime.js';
@@ -1451,8 +1453,9 @@ function normalizePhoneMessages(text) {
 }
 
 // Module: npc_cards
-// Read explicit appearance records from the cleaned RP parser, not arbitrary name mentions.
-function parserNpcCards(scene,directory){
+// Explicit appearance records of the cleaned RP parser first, then the people the prose shows acting,
+// speaking or listed by the HUD (npc-finder.js). A bare mention of a name is not enough.
+function parserNpcCards(scene,directory,chatNames=[]){
  const known=new Set([...directory].flatMap(([id,entry])=>[id,entry?.name,entry?.promptName,...(Array.isArray(entry?.aliases)?entry.aliases:[])].flatMap(characterNameKeys)));
  const candidates=[];
  let insideAppearance=false;
@@ -1472,13 +1475,25 @@ function parserNpcCards(scene,directory){
   if(!keys.length||keys.some(key=>known.has(key)))continue;
   candidates.push({name,appearance,keys});
  }
+ // Every person found is offered, however many: the player removes the extra ones.
  const seen=new Set(),rows=[];
- for(let i=candidates.length-1;i>=0&&rows.length<8;i--){
+ for(let i=candidates.length-1;i>=0;i--){
   const row=candidates[i];if(row.keys.some(key=>seen.has(key)))continue;
   for(const key of row.keys)seen.add(key);
   rows.unshift(row);
  }
- return {count:rows.length,text:rows.map(row=>'NPC: '+row.name+'\nAppearance: '+row.appearance).join('\n\n')};
+ // The people of the prose itself, without a request to a model. Their looks are in the posts the director reads.
+ const libraryNames=[...directory].flatMap(([id,entry])=>[id,entry?.name,entry?.promptName,...(Array.isArray(entry?.aliases)?entry.aliases:[])]).filter(name=>typeof name==='string'&&name.trim());
+ // The persona and the card of the chat are never guessed as NPCs, even outside the library.
+ const acting=findNpcNames(scene,[...libraryNames,...chatNames.filter(name=>typeof name==='string'&&name.trim())]);
+ for(const name of acting){
+  const keys=characterNameKeys(name);
+  if(keys.some(key=>known.has(key)||seen.has(key))||rows.some(row=>samePerson(row.name,name)))continue;
+  for(const key of keys)seen.add(key);
+  rows.push({name,appearance:'',keys});
+ }
+ // acting: everyone the prose shows acting who is not in the library, so «Евгения» does not tick the library's «Евгений».
+ return {count:rows.length,text:rows.map(row=>'NPC: '+row.name+(row.appearance?'\nAppearance: '+row.appearance:'')).join('\n\n'),acting};
 }
 // Per-review NPC decisions: candidates are not permissions; an empty selection is authoritative.
 function npcCardRecords(text){
@@ -2045,12 +2060,13 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
 
 
   const castEntries=Object.entries({...master.personas,...master.characters});
-  const sourceText=normalize(scene);
-  const mentioned=castEntries.filter(([,e])=>!manualMode&&[e.name,...(e.aliases||[])].some(name=>{
-    const token=normalize(name);if(!token)return false;
-    let at=sourceText.indexOf(token);
-    while(at>=0){if(!/[\p{L}\p{N}_]/u.test(sourceText[at-1]||'')&&!/[\p{L}\p{N}_]/u.test(sourceText[at+token.length]||''))return true;at=sourceText.indexOf(token,at+1);}return false;
-  })).map(([id])=>id);
+  // A name counts in any case: «Марка», «Аду», «с Глебом». «Марк Грей» is also found as «Марк» or «Грей»,
+  // unless another person of the library has that word too. Somebody the posts show acting is not a form of a library name:
+  // «Евгения улыбнулась» does not tick «Евгений».
+  const detectedNpcs=manualMode?{count:0,text:'',acting:[]}:parserNpcCards(scene,new Map(castEntries),[st.name1,st.name2]);
+  const inScene=nameFinder(scene,detectedNpcs.acting),wordInScene=wordFinder(scene,detectedNpcs.acting);
+  const ownWords=ownNameWords(castEntries.map(([id,e])=>[id,[e.name,...(e.aliases||[])]]));
+  const mentioned=castEntries.filter(([id,e])=>!manualMode&&([e.name,...(e.aliases||[])].some(inScene)||(ownWords.get(id)||[]).some(wordInScene))).map(([id])=>id);
   const initialRoster=Array.isArray(resumeReview?.castIds)?resumeReview.castIds:Array.isArray(v.sp_imagen_chat_cast_ids)?v.sp_imagen_chat_cast_ids:[...new Set([...(Array.isArray(v.sp_imagen_present_ids)?v.sp_imagen_present_ids:[]),...mentioned])];
   const persistRoster=async ids=>{
     const now=SillyTavern.getContext();if(now.chat!==startChat||now.chatId!==startId)throw Error('Чат изменился');
@@ -2069,13 +2085,16 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
   const castChecks=castManager.checks;
   view.castSlot.appendChild(castManager.element);
 
-  const detectedNpcs=manualMode?{count:0,text:''}:parserNpcCards(scene,new Map(castEntries));
   const storedNpcDraft=String(v.sp_imagen_npc_draft||'');
   const savedChoice=v.sp_imagen_npc_review_choice;
   const savedNpc=resumeReview?.npc??savedChoice?.npc;
   const useParserNpcs=savedNpc===undefined&&detectedNpcs.count>0&&!storedNpcDraft.trim();
-  const initialNpc=savedNpc??(manualMode?'':useParserNpcs?detectedNpcs.text:storedNpcDraft);
-  let npcSeen=mergeNpcNames(resumeReview?.npcSeen||[],savedChoice?.seen||[],npcCardRecords(detectedNpcs.text).map(row=>row.name),npcCardRecords(initialNpc).map(row=>row.name));
+  const keptNpc=savedNpc??(manualMode?'':useParserNpcs?detectedNpcs.text:storedNpcDraft);
+  // People of new posts join the list kept from the last picture or from the model, unless the player removed them there.
+  // A reopened review stays as the player left it. Only the people shown count as seen: a removed one is excluded
+  // from the picture, and nobody is excluded unseen.
+  const initialNpc=!manualMode&&!resumeReview&&!useParserNpcs&&detectedNpcs.count>0?mergeNpcSuggestions(keptNpc,detectedNpcs.text,savedNpc!==undefined?savedChoice?.seen||[]:[]):keptNpc;
+  let npcSeen=mergeNpcNames(resumeReview?.npcSeen||[],savedChoice?.seen||[],npcCardRecords(initialNpc).map(row=>row.name));
   const npcInfo=ui.note(view.npcSlot,'Список NPC — твой выбор. Режиссёр включает подходящих сцене NPC из списка и полностью исключает удалённых.'+(useParserNpcs?' Из парсера: '+detectedNpcs.count+'.':''));
   const npcEl=createNpcCards(document,()=>refreshWardrobe(),name=>{npcSeen=mergeNpcNames(npcSeen,[name]);});npcEl.value=initialNpc;view.npcSlot.appendChild(npcEl.element);
   const npcActions=ui.row(view.npcSlot);
@@ -2483,11 +2502,17 @@ async function runNpcRequest(st,scene,isActive,signal){
  const current=()=>SillyTavern.getContext().chat===chat&&SillyTavern.getContext().chatId===chatId&&isActive();
  try{
   const master=loadMasterLibrary();
-  const known=Object.values({...master.personas,...master.characters}).map(e=>({name:e.name,aliases:e.aliases||[]}));
+  const libraryPeople=Object.entries({...master.personas,...master.characters});
+  const known=libraryPeople.map(([,e])=>({name:e.name,aliases:e.aliases||[]}));
+  // Somebody the posts show acting is not a form of a library name: «Евгения улыбнулась» is not «Евгений».
+  const acting=findNpcNames(scene,known.flatMap(e=>[e.name,...e.aliases]));
+  const ownWords=ownNameWords(libraryPeople.map(([id,e])=>[id,[e.name,...(e.aliases||[])]])),wordInScene=wordFinder(scene,acting);
   const normalize=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ').trim();
   const escapeRegex=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
   const inText=(text,name)=>Boolean(name)&&new RegExp('(?:^|[^\\p{L}\\p{N}_])'+escapeRegex(name)+'(?=$|[^\\p{L}\\p{N}_])','iu').test(text);
-  const knownMatches=known.filter(e=>[e.name,...e.aliases].some(n=>inText(normalize(scene),normalize(n))));
+  // Library people are known to the model in any case of their name: «Марка», «с Адой».
+  const inScene=nameFinder(scene,acting);
+  const knownMatches=known.filter((e,index)=>[e.name,...e.aliases].some(inScene)||(ownWords.get(libraryPeople[index][0])||[]).some(wordInScene));
   const kind=v.sp_imagen_active_kind||'snapshot';
   const instruction=codePrompt('npc_presence');
   async function generate(system,data){
@@ -2513,7 +2538,7 @@ async function runNpcRequest(st,scene,isActive,signal){
     }else if(!inText(name,source)&&!inText(source,name))return false;
     if(names.has(name)||names.has(source)||names.has(norm(r.english_name))||seen.has(source))return false;
     // A short source name may also be part of a known full name.
-    if(known.some(e=>[e.name,...e.aliases].some(n=>{const k=norm(n);return source.length>=3&&(inText(k,source)||inText(source,k));})))return false;
+    if(known.some(e=>[e.name,...e.aliases].some(n=>{const k=norm(n);return source.length>=3&&(inText(k,source)||inText(source,k)||samePerson(k,name)||(sameName(k,source)&&!namePair(k,name)));})))return false;
     seen.add(source);return true;
    });
   }
