@@ -55,10 +55,28 @@ export function picturedNames(prompt) {
     return [...visual.matchAll(/\|\s*(?:boy|girl|cat|dog|other)\s*,\s*([^,;|\r\n]+)/giu)].map(match => match[1].trim());
 }
 /**
- * Whether the finished prompt shows this person from behind: words for that side stand among the clothes, or the picture says so itself.
- * `pieces`: what is worn, with the words for both sides. `single`: one picture, not a page with panels. `marker`: the view of the library, it knows the side for certain.
+ * Which view of every person the director has chosen, read before the markers give way to the words of the library.
+ * A card without marked traits leaves no trace of it in the prompt.
  */
-export function shownFromBehind(prompt, names, pieces = [], single = true, marker = '') {
+export function chosenViews(prompt) {
+    return String(prompt || '').split(/\|(?=\s*(?:boy|girl|cat|dog|other)\s*,)/iu).slice(1).flatMap(section => {
+        const preset = section.match(/\[\[NESS_VIS:[a-z][a-z0-9_]*:([a-z_]+)\]\]/i)?.[1].toLowerCase(), name = (section.split(/[,;]/u)[1] || '').trim();
+        return preset && name ? [{ name, preset }] : [];
+    });
+}
+/**
+ * What is known about the view of this person in a finished picture. `marker`: its traits stand in the prompt, so it is certain.
+ * `hint`: only the choice of the director. The prompt may have been rewritten since then, its own words are stronger.
+ */
+export function viewOfPerson(areas, names) {
+    const of = rows => list(rows).find(row => plain(row) && samePerson(names, [row.name]))?.preset || '';
+    return { marker: of(areas?.people), hint: of(areas?.views) };
+}
+/**
+ * Whether the finished prompt shows this person from behind: words for that side stand among the clothes, or the picture says so itself.
+ * `pieces`: what is worn, with the words for both sides. `single`: one picture, not a page with panels. `marker`: the view of the library, it knows the side for certain. `hint`: see viewOfPerson.
+ */
+export function shownFromBehind(prompt, names, pieces = [], single = true, { marker = '', hint = '' } = {}) {
     const visual = String(prompt || '').split(/\r?\n[ \t]*\r?\nText:\s*/u)[0], [camera, ...people] = visual.split(/\|(?=\s*(?:boy|girl|cat|dog|other)\s*,)/iu);
     const mine = people.find(section => samePerson(names, [section.split(/[,;]/u)[1] || '']));
     if (mine === undefined) return false;
@@ -66,8 +84,9 @@ export function shownFromBehind(prompt, names, pieces = [], single = true, marke
     const text = fold(mine), fronts = pieces.map(piece => fold(piece.text));
     if (pieces.some(({ back }) => back && !fronts.some(front => front.includes(fold(back))) && text.includes(fold(back)))) return true;
     if (/_(?:back|front)$|^face$/.test(marker)) return marker.endsWith('_back');
-    const does = aboutSelf(mine);
-    return single && (facesAway(does) || !facesUs(does) && facesAway(people.length === 1 ? camera : awayForAll(camera)));
+    const does = aboutSelf(mine), alone = people.length === 1, chosen = hint.endsWith('_back');
+    if (!single) return chosen;
+    return facesAway(does) || !facesUs(does) && (facesAway(alone ? camera : awayForAll(camera)) || chosen && !(alone && facesUs(camera)));
 }
 export function samePerson(names, other) {
     const wanted = new Set(list(other).flatMap(characterNameKeys));

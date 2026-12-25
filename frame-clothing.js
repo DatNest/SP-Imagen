@@ -341,14 +341,16 @@ function views({ text, opening = '', people, strict, frame = '', chosen = false 
 /**
  * Whether a person shows the back. The marker of the library knows it for certain, on a page only it counts: one record of clothes serves all the panels.
  * `camera`: the words about the whole picture, `scene`: the rest of it, which speaks of this person only when nobody else is there.
+ * `hint`: the view the director once chose for a card without traits for it. The words of the picture are stronger.
  */
-function turned({ appearance = '', action = '' }, { camera = '', scene = '', alone = false, single = true }) {
+function turned({ appearance = '', action = '', hint = '' }, { camera = '', scene = '', alone = false, single = true }) {
     const marker = appearance.match(VIEW)?.[1].toLowerCase() || '';
     if (/_(?:back|front)$|^face$/.test(marker)) return marker.endsWith('_back');
-    if (!single) return false;
+    const chosen = String(hint).endsWith('_back');
+    if (!single) return chosen;
     const unsaid = text => String(text).replace(new RegExp(QUOTED, 'g'), ' ');
     const does = aboutSelf(unsaid(action));
-    return facesAway(does) || !facesUs(does) && (facesAway(unsaid(camera)) || alone && facesAway(unsaid(scene)));
+    return facesAway(does) || !facesUs(does) && (facesAway(unsaid(camera)) || alone && facesAway(unsaid(scene)) || chosen && !(alone && facesUs(unsaid(camera + '. ' + scene))));
 }
 
 /** Whether the text still names this framing outside of printed words. */

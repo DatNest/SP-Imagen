@@ -40,7 +40,7 @@ import { NOVELAI_MODELS, NOVELAI_MODEL_CHOICES, QUALITY_PRESETS, UC_PRESETS, ASP
 import { TEXT_SAMPLING_FIELDS, answerWasCut, defaultTextApiSettings, generateTextCompletion, isTokenLimit, isWait, listSillyTavernProfiles, onCutAnswer, normalizeTextApiSettings, reasoningRequestOptions, testSillyTavernProfile, testTextApi } from './text-api.js';
 import { OFFICIAL_NOVELAI_ORIGIN, directTextOrigin, officialNovelAIEndpoint, isHomeHost, isLocalGalleryImage } from './security-network.js';
 import { normalizeUniversalApiSettings, generateUniversalImage, universalReferences, universalEndpoint, universalProblem, UNIVERSAL_PRESETS } from './universal-api.js';
-import { closetLooks, picturedNames, planReferences, referenceInstruction, samePerson, shownFromBehind, swapLooks } from './image-references.js';
+import { closetLooks, picturedNames, planReferences, referenceInstruction, shownFromBehind, swapLooks, viewOfPerson } from './image-references.js';
 import { clothesFor, outfitChoices } from './prompt-wardrobe.js';
 import { chatDates, settleAnchors, stripWear } from './wardrobe-story.js';
 import { paintChanges } from './wardrobe-post.js';
@@ -61,7 +61,7 @@ onCutAnswer(text=>globalThis.toastr?.warning(text,'SP Imagen',{timeOut:20000,ext
 const EXTENSION_KEY = 'spImagen';
 const SP_IMAGEN_FOLDER = new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
 // Change with every extension build. Including packaged hashes also detects changed shipped instructions.
-const SP_IMAGEN_BUNDLE_VERSION = '2.9.112';
+const SP_IMAGEN_BUNDLE_VERSION = '2.9.113';
 const PROFILE_LABELS = {
     sp_ness_snapshot_director: 'Snapshot',
     sp_ness_comic_director: 'Comic',
@@ -2104,7 +2104,7 @@ async function loadReferences(config,pictured,signal){
     const people=faces?closetPeople({library:resolveLibraryForChat(library,readLibraryPins(context())).data,present:presentPeople(),outfits:closet.outfits}).map(withPortrait):[];
     const english=id=>{const outfit=closet.outfits.find(item=>item.id===id);return outfit?{...outfit,pieces:englishPieces(paintOutfit(outfit,null,closet.looks).pieces,closet.words)}:null;};
     // Somebody seen from behind needs the photo of that side.
-    const looks=swapLooks(config.spImagenLooks,config.spImagenAreas,english).map(look=>look.behind||shownFromBehind(config.prompt,[look.name,...(look.names||[])],english(look.outfit)?.pieces||[],baseKindFor(settings(),config.kind)==='snapshot',(config.spImagenAreas?.people||[]).find(person=>samePerson([look.name,...(look.names||[])],[person?.name]))?.preset||'')?{...look,behind:true}:look);
+    const looks=swapLooks(config.spImagenLooks,config.spImagenAreas,english).map(look=>look.behind||shownFromBehind(config.prompt,[look.name,...(look.names||[])],english(look.outfit)?.pieces||[],baseKindFor(settings(),config.kind)==='snapshot',viewOfPerson(config.spImagenAreas,[look.name,...(look.names||[])]))?{...look,behind:true}:look);
     const plan=planReferences({looks,outfits:closet.outfits,people,pictured:names,options:closet.options,limit:target.limit});
     const ready=[],lost=[];
     for(const item of plan){

@@ -4007,6 +4007,148 @@ label.spi-import-move[hidden] { display:none; }
 .spi-wait-lips .is-paint { fill:currentColor; }
 .spi-wait-lipstick { position:absolute; top:calc(var(--u) * 2); left:calc(50% + var(--u) * 14); width:calc(var(--u) * 21); height:calc(var(--u) * 35); transform:rotate(200deg); }
 
+/* The scenes of waiting-scenes.js: one sheet of 74 by 70, its groups move in the units of that sheet. Standing still, each one shows the finished thing. */
+.spi-wait-box { --sheet:var(--panel,var(--spw-bg,var(--SmartThemeBlurTintColor,#22222a))); position:absolute; top:0; left:calc(50% - var(--u) * 37); width:calc(var(--u) * 74); height:calc(var(--u) * 70); }
+.spi-wait-scene.is-sheet { width:calc(var(--u) * 74); }
+@container (max-width:112px) or (max-height:132px) { .spi-wait-scene.is-sheet { --u:.84px; } }
+@container (max-width:90px) { .spi-wait-scene.is-sheet { --u:.66px; } }
+/* The line at the bottom has no panel of its own: covers and tags take the colour of the window. */
+:is(.spw-work,.spw-strip) > .spi-wait-scene { --panel:var(--spw-bg); }
+.spi-wait-box > span { position:absolute; inset:0; }
+.spi-wait-box svg { display:block; width:100%; height:100%; overflow:visible; }
+.spi-wait-box .is-cloth { fill:color-mix(in srgb,currentColor 24%,transparent); }
+.spi-wait-box .is-panel { fill:var(--sheet); }
+.spi-wait-box .is-full { fill:currentColor; }
+.spi-wait-box .is-bow { transform-origin:37px 63px; }
+.spi-wait-box .is-brush { transform:translate(63px,30px); }
+.spi-wait-box .is-lid { transform:translateY(-3px) rotate(-14deg); transform-origin:18px 44px; }
+.spi-wait-box .is-next { opacity:0; }
+.spi-wait-box .is-curtain { transform:scaleX(.3); transform-origin:9px 0; }
+.spi-wait-box .is-right { transform-origin:65px 0; }
+.spi-wait-box .is-clap { transform:rotate(-16deg); transform-origin:13px 28px; }
+.spi-wait-box .is-said { transform-origin:20px 0; }
+.spi-wait-box .is-cut { transform-origin:37px 34px; }
+.spi-wait-box .is-scissors { transform:translate(24px,8px); }
+.spi-wait-box .is-blade { transform:rotate(-14deg); transform-origin:-6px 0; }
+.spi-wait-box .is-lower { transform:rotate(14deg); }
+.spi-wait-box .is-dropper { transform:translate(37px,45px); }
+.spi-wait-box .is-drop { transform-box:fill-box; transform-origin:50% 50%; }
+.spi-wait-box .is-drop:nth-of-type(2) { fill-opacity:.65; }
+.spi-wait-box .is-drop:nth-of-type(3) { fill-opacity:.35; }
+.spi-wait-box .is-comb { transform:translateY(24px); }
+.spi-wait-box .is-tip { transform:rotate(var(--to,0deg)); transform-origin:37px 62px; }
+.spi-wait-box .is-tip:nth-child(1) { --to:-56deg; }
+.spi-wait-box .is-tip:nth-child(2) { --to:-28deg; }
+.spi-wait-box .is-tip:nth-child(4) { --to:28deg; }
+.spi-wait-box .is-tip:nth-child(5) { --to:56deg; }
+.spi-wait-box .is-finder { transform:translate(35px,34px) scale(1.5); }
+.spi-wait-box .is-beam { transform:translateY(30px); }
+.spi-wait-box .is-pencil { transform:translate(50px,54px); }
+.spi-wait-scene[data-kind=back] > .spi-wait-box { transform-style:preserve-3d; }
+.spi-wait-scene[data-kind=back] > .spi-wait-box > span { -webkit-backface-visibility:hidden; backface-visibility:hidden; }
+.spi-wait-scene[data-kind=back] .is-front { transform:rotateY(180deg); }
+/* Over a real photo: the same tool, larger, with a dark edge that keeps it in sight. */
+.spi-wait-photo > .spi-wait-box { --u:min(1.05cqw,.9cqh,2.3px); top:40%; margin-top:calc(var(--u) * -35); color:var(--hue); }
+.spi-wait-photo[data-kind=see-nails] > .spi-wait-box { --u:min(.78cqw,.62cqh,1.6px); top:46%; }
+.spi-wait-box > .is-under { color:rgb(0 0 0 / .5); }
+.spi-wait-box > .is-under svg * { stroke-width:5; }
+.spi-wait-drop { z-index:1; box-sizing:border-box; border:max(1.5px,calc(var(--u) * 1.4)) solid var(--hue); border-radius:50%; background:var(--photo) 40% 24% / 650% auto; box-shadow:0 0 0 1px rgb(0 0 0 / .4); }
+.spi-wait-box > .spi-wait-drop { inset:calc(var(--u) * 52) auto auto calc(var(--u) * 7); width:calc(var(--u) * 17); height:calc(var(--u) * 17); }
+.spi-wait-box > .spi-wait-drop:nth-child(2) { left:calc(var(--u) * 28.5); background-position:58% 31%; }
+.spi-wait-box > .spi-wait-drop:nth-child(3) { left:calc(var(--u) * 50); background-position:50% 38%; }
+/* The second mirror: a strip of the photo seen the other way round. */
+.spi-wait-photo .is-mirrored { transform:scaleX(-1); clip-path:inset(12% 33% 30% 33%); }
+.spi-wait-mirror { position:absolute; inset:12% 33% 30%; box-sizing:border-box; border:max(2px,min(1cqw,4px)) solid var(--hue); border-radius:3px; background:linear-gradient(115deg,transparent 35%,rgb(255 255 255 / .28) 46%,transparent 56%); box-shadow:0 0 0 1px rgb(0 0 0 / .4),inset 0 0 0 1px rgb(0 0 0 / .3); }
+
+@media (prefers-reduced-motion:no-preference) {
+  .spi-wait-box { --t:5s; }
+  .spi-wait-box :is(.is-lock,.is-coat,.is-brush,.is-star,.is-lid,.is-worn,.is-curtain,.is-sun,.is-clap,.is-said,.is-cut,.is-scissors,.is-dropper,.is-drop,.is-comb,.is-tip,.is-finder,.is-beam,.is-pencil,.is-glint),.spi-wait-box > :is(.is-drawn,.spi-wait-drop),.spi-wait-photo :is(.is-mirrored,.spi-wait-mirror) { animation:var(--t,5s) ease-in-out calc(var(--since,0ms) + var(--late,0s)) infinite both; }
+  .spi-wait-box .is-lock { animation-name:spi-wait-lock-1; }
+  .spi-wait-box .is-lock:nth-child(2) { animation-name:spi-wait-lock-2; }
+  .spi-wait-box .is-lock:nth-child(3) { animation-name:spi-wait-lock-3; }
+  .spi-wait-box .is-bow { animation-name:spi-wait-pop; }
+  .spi-wait-box .is-coat { animation-name:spi-wait-coat; }
+  .spi-wait-box .is-coat:nth-child(2) { --late:.9s; }
+  .spi-wait-box .is-coat:nth-child(3) { --late:1.8s; }
+  .spi-wait-box .is-coat:nth-child(4) { --late:2.7s; }
+  .spi-wait-box .is-brush { animation-name:spi-wait-brush; }
+  .spi-wait-box .is-star { --t:3s; animation-name:spi-wait-star; }
+  .spi-wait-box .is-star:nth-child(2) { --late:1s; }
+  .spi-wait-box .is-star:nth-child(3) { --late:2s; }
+  .spi-wait-box .is-lid { --t:3s; animation-name:spi-wait-lid; }
+  .spi-wait-box .is-worn { --t:6s; animation-name:spi-wait-worn; }
+  .spi-wait-box .is-next { --late:3s; }
+  .spi-wait-box .is-curtain { --t:6s; animation-name:spi-wait-curtain; }
+  .spi-wait-box .is-sun { --t:6s; animation-name:spi-wait-sun; }
+  .spi-wait-box .is-clap { --t:4s; animation-name:spi-wait-clap; }
+  .spi-wait-box .is-said { --t:4s; animation-name:spi-wait-said; }
+  .spi-wait-box .is-said:nth-child(2) { --late:.45s; }
+  .spi-wait-box .is-said:nth-child(3) { --late:.9s; }
+  .spi-wait-box .is-cut { --t:6s; animation-name:spi-wait-cut; }
+  .spi-wait-box .is-scissors { --t:6s; animation-name:spi-wait-scissors; animation-timing-function:linear; }
+  .spi-wait-box .is-blade { animation:spi-wait-blade .3s ease-in-out infinite alternate; }
+  .spi-wait-box .is-lower { animation-name:spi-wait-blade-lower; }
+  .spi-wait-box .is-dropper { --t:6s; animation-name:spi-wait-dropper; }
+  .spi-wait-box :is(.is-drop,.spi-wait-drop),.spi-wait-box > .spi-wait-drop { --t:6s; animation-name:spi-wait-drop; }
+  .spi-wait-box .is-drop:nth-of-type(2),.spi-wait-box > .spi-wait-drop:nth-child(2) { --late:1.8s; }
+  .spi-wait-box .is-drop:nth-of-type(3),.spi-wait-box > .spi-wait-drop:nth-child(3) { --late:3.6s; }
+  .spi-wait-box .is-comb { --t:3.6s; animation-name:spi-wait-comb; }
+  .spi-wait-box .is-tip { animation-name:spi-wait-tip; }
+  .spi-wait-box .is-finder { --t:6s; animation-name:spi-wait-finder; }
+  .spi-wait-box .is-beam { --t:4s; animation-name:spi-wait-beam; }
+  .spi-wait-box .is-glint { --t:3.2s; animation-name:spi-wait-glint; }
+  .spi-wait-box .is-pencil { animation-name:spi-wait-pencil; }
+  .spi-wait-box > .is-drawn { animation-name:spi-wait-drawn; animation-timing-function:linear; }
+  .spi-wait-scene[data-kind=back] > .spi-wait-box { animation:spi-wait-flip 4.4s ease-in-out var(--since,0ms) infinite; }
+  .spi-wait-photo .is-mirrored { --t:7s; animation-name:spi-wait-mirrored; }
+  .spi-wait-photo .spi-wait-mirror { --t:7s; animation-name:spi-wait-mirror; }
+}
+@keyframes spi-wait-lock-1 { 0%,2% { opacity:0; transform:translate(9px,-7px); } 14%,90% { opacity:1; transform:none; } 98%,100% { opacity:0; transform:none; } }
+@keyframes spi-wait-lock-2 { 0%,14% { opacity:0; transform:translate(-9px,-7px); } 28%,90% { opacity:1; transform:none; } 98%,100% { opacity:0; transform:none; } }
+@keyframes spi-wait-lock-3 { 0%,28% { opacity:0; transform:translate(9px,-7px); } 42%,90% { opacity:1; transform:none; } 98%,100% { opacity:0; transform:none; } }
+@keyframes spi-wait-pop { 0%,44% { opacity:0; transform:scale(.2); } 52% { opacity:1; transform:scale(1.25); } 56%,90% { opacity:1; transform:none; } 98%,100% { opacity:0; transform:none; } }
+@keyframes spi-wait-coat { 0%,2% { opacity:0; } 10%,90% { opacity:1; } 98%,100% { opacity:0; } }
+@keyframes spi-wait-brush {
+  0% { transform:translate(14.5px,42px); } 9% { transform:translate(14.5px,34px); } 18% { transform:translate(29.5px,34px); } 27% { transform:translate(29.5px,26px); }
+  36% { transform:translate(44.5px,31px); } 45% { transform:translate(44.5px,23px); } 54% { transform:translate(59.5px,37px); } 63% { transform:translate(59.5px,29px); }
+  74%,86% { transform:translate(66px,24px); } 100% { transform:translate(14.5px,42px); }
+}
+@keyframes spi-wait-star { 0%,8% { opacity:0; transform:translateY(24px) scale(1); } 34%,60% { opacity:1; transform:none; } 100% { opacity:0; transform:translateY(-10px); } }
+@keyframes spi-wait-lid { 0%,100% { transform:translateY(-3px) rotate(-14deg); } 50% { transform:translateY(-5px) rotate(-22deg); } }
+@keyframes spi-wait-worn { 0% { opacity:0; transform:translateY(-26px); } 9% { opacity:1; transform:translateY(2px); } 13%,46% { opacity:1; transform:none; } 56%,100% { opacity:0; transform:translateX(30px) rotate(8deg); } }
+@keyframes spi-wait-curtain { 0%,8% { transform:none; } 34%,76% { transform:scaleX(.3); } 100% { transform:none; } }
+@keyframes spi-wait-sun { 0%,24% { transform:translateY(28px); } 62%,82% { transform:none; } 100% { transform:translateY(28px); } }
+@keyframes spi-wait-clap { 0%,12% { transform:rotate(-24deg); } 18% { transform:none; } 22% { transform:rotate(-4deg); } 26%,72% { transform:none; } 90%,100% { transform:rotate(-24deg); } }
+@keyframes spi-wait-said { 0%,20% { transform:scaleX(0); opacity:1; } 34%,68% { transform:none; opacity:1; } 76%,100% { transform:none; opacity:0; } }
+@keyframes spi-wait-cut { 0%,78% { transform:none; } 86%,94% { transform:translateY(-3px) scale(1.12); } 100% { transform:none; } }
+@keyframes spi-wait-scissors {
+  0% { transform:translate(11px,8px); } 22% { transform:translate(60px,8px); } 25% { transform:translate(63px,12px) rotate(90deg); } 41% { transform:translate(63px,58px) rotate(90deg); }
+  44% { transform:translate(59px,62px) rotate(180deg); } 63% { transform:translate(15px,62px) rotate(180deg); } 66% { transform:translate(11px,58px) rotate(270deg); }
+  82% { transform:translate(11px,12px) rotate(270deg); } 85%,100% { transform:translate(11px,8px) rotate(360deg); }
+}
+@keyframes spi-wait-blade { from { transform:rotate(-22deg); } to { transform:rotate(-2deg); } }
+@keyframes spi-wait-blade-lower { from { transform:rotate(22deg); } to { transform:rotate(2deg); } }
+@keyframes spi-wait-dropper {
+  0%,6% { transform:translate(21px,20px); } 14%,20% { transform:translate(21px,52px); } 32%,38% { transform:translate(53px,20px); } 46%,52% { transform:translate(37px,52px); }
+  63%,69% { transform:translate(37px,38px); } 76%,82% { transform:translate(53px,52px); } 100% { transform:translate(21px,20px); }
+}
+@keyframes spi-wait-drop { 0%,14% { opacity:0; transform:scale(.2); } 20% { opacity:1; transform:scale(1.15); } 24%,88% { opacity:1; transform:none; } 97%,100% { opacity:0; transform:none; } }
+@keyframes spi-wait-comb { 0%,6% { transform:none; opacity:1; } 62% { transform:translateY(46px); opacity:1; } 72% { transform:translate(12px,46px); opacity:0; } 73% { transform:translate(12px,0); opacity:0; } 88%,100% { transform:none; opacity:1; } }
+@keyframes spi-wait-tip { 0%,8% { transform:none; } 30%,76% { transform:rotate(var(--to,0deg)); } 96%,100% { transform:none; } }
+@keyframes spi-wait-finder {
+  0%,100% { transform:translate(35px,34px) scale(1.7); } 8%,22% { transform:translate(35px,34px) scale(1.2); } 32% { transform:translate(59px,15px) scale(1); } 38%,52% { transform:translate(59px,15px) scale(.65); }
+  62% { transform:translate(24px,50px) scale(1.1); } 68%,84% { transform:translate(24px,50px) scale(.8); }
+}
+@keyframes spi-wait-beam { 0%,100% { transform:translateY(8px); } 50% { transform:translateY(62px); } }
+@keyframes spi-wait-glint { 0%,20% { opacity:0; transform:translate(-4px,14px); } 45% { opacity:1; } 75%,100% { opacity:0; transform:translate(5px,-10px); } }
+@keyframes spi-wait-pencil {
+  0%,4% { transform:translate(21px,42px); } 12% { transform:translate(26px,20px); } 20% { transform:translate(31px,54px); } 28% { transform:translate(36px,18px); } 36% { transform:translate(41px,54px); }
+  44% { transform:translate(46px,20px); } 52% { transform:translate(52px,44px); } 62%,84% { transform:translate(54px,58px); } 100% { transform:translate(21px,42px); }
+}
+@keyframes spi-wait-drawn { 0%,4% { clip-path:inset(0 75% 0 0); opacity:1; } 52%,86% { clip-path:inset(0); opacity:1; } 94% { clip-path:inset(0); opacity:0; } 95%,100% { clip-path:inset(0 75% 0 0); opacity:0; } }
+@keyframes spi-wait-mirrored { 0%,100% { clip-path:inset(12% 60% 30% 6%); } 50% { clip-path:inset(12% 6% 30% 60%); } }
+@keyframes spi-wait-mirror { 0%,100% { inset:12% 6% 30% 60%; } 50% { inset:12% 60% 30% 6%; } }
+
 /* ==== The dressing table ==== */
 .spv-host { display:flex; flex:1; flex-direction:column; min-height:0; }
 .spv-host[hidden] { display:none; }

@@ -421,7 +421,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         if (unnamed(outfit, first)) outfit.name = seen.name || outfit.name;
         save();
         say(fresh.length ? 'Добавлено: ' + fresh.map(piece => piece.label).join(', ') + '.' : 'Новых вещей на этом фото нет.');
-    }, { kind: 'look' });
+    }, { kind: 'see-thing' });
 
     /** An outfit without a photo. `bag`: the collection it belongs to from the start. */
     function addWords(person, bag = '') {
@@ -731,7 +731,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const told = '«' + live.name + '»: спина описана.' + (left.length ? (byPhoto ? ' На фото не нашлось: ' : ' Без описания остались: ') + left.map(piece => piece.label).join(', ') + '.' : '');
         say(told);
         if (!view) toast({ title: 'Всё готово!', lines: [told], key: 'wardrobe' });
-    }, byPhoto ? { kind: 'look', photo: ownerOf(id)?.photoBack || '' } : { kind: 'words' });
+    }, byPhoto ? { kind: 'see-back', photo: ownerOf(id)?.photoBack || '' } : { kind: 'back' });
     async function putBackPhoto(id, file) {
         if (!file || jobs.has(id)) return;
         try {

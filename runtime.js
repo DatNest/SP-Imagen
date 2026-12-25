@@ -3,6 +3,7 @@ import { createFramePicker } from './frame-picker.js';
 import { glyph } from './studio-view.js';
 import { activeLibraryForChat, readLibraryPins, chosenLibraryVersion, versionEntries, saveLibraryPin, validateLibraryVersions, libraryVersionSignature } from './library-versions.js';
 import { validateEntryData } from './library-entry-transfer.js';
+import { chosenViews } from './image-references.js';
 import { paintedNames } from './wardrobe-paint.js';
 import { hairInRecord, restyleEntry } from './wardrobe-hair.js';
 import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe, partitionRegionalAppearance, normalizeCoverage, filterWardrobeForCoverage, deriveReviewMode, parseReviewAssessment } from './wardrobe-state.js';
@@ -2743,7 +2744,7 @@ if(npcLanguage&&!experimental){
  config.prompt=await repairNpcPromptLanguage(kind,config.prompt,imageController.signal);
  requireOrigin();
 }
-const views=[],skins=[];
+const views=[],skins=[],chosenSides=chosenViews(config.prompt);
 if(visibility.size && profile?.parser?.options?.includeCharacters!==false){
  const baseMarkerPrompt=config.prompt;
  // Keep the full library records for skin deduplication and director context.
@@ -2763,7 +2764,8 @@ if(scrapbook&&/\[\[NESS_(?:VIS|SKIN)\b/i.test(config.prompt))throw Error('Scrapb
 // Never prepend their raw text to the NAI5 image prompt.
 if(useDialogueSettings&&!experimental)config.prompt=limitComicDialogue(config.prompt,baseKind,runtimeSettings);
 // Which piece came from where: the editor shows the prompt by areas.
-config.spImagenAreas={mood:String(v.sp_imagen_composition_wishes||'').match(/^Mood: (.+)$/m)?.[1]?.trim()||'',opening:parsedTransport.slots?.opening||'',borders:parsedTransport.slots?.borders||'',chosen:chosenFrame,frame:parsedTransport.slots?.frame||'',
+// `views`: the photo of the clothes needs the side, even when the card has no traits for that view.
+config.spImagenAreas={views:chosenSides,mood:String(v.sp_imagen_composition_wishes||'').match(/^Mood: (.+)$/m)?.[1]?.trim()||'',opening:parsedTransport.slots?.opening||'',borders:parsedTransport.slots?.borders||'',chosen:chosenFrame,frame:parsedTransport.slots?.frame||'',
  people:(parsedTransport.slots?.characters||[]).map(actor=>{
   const id=actor.appearance.match(/\[\[NESS_(?:VIS|SKIN):([a-z][a-z0-9_]*)/)?.[1]||'',view=views.find(item=>item.id===id),skin=skins.find(item=>item.id===id);
   return {name:actor.name,id,preset:view?.preset||'',view:view?.text||'',skin:skin?.text||'',wear:actor.wardrobe||'',frame:actor.frame||''};

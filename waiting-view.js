@@ -1,11 +1,13 @@
-// What is shown while a model works outside the chat: hangers for the wardrobe, covers for a collection, a magnifier over a photo,
-// a tag for a translation, a pencil for a scene that is written anew and a lipstick for a portrait of the dressing table.
+// What is shown while a model works outside the chat. Every job has a scene of its own, so that one sees at a glance what is going on:
+// hangers for a fitting, covers for a collection, a magnifier over a photo, a tag for a translation, a pencil for a scene that is written
+// anew, a lipstick for a make-up. The rest of them (hair, nails, a dummy, what the model with eyes looks at) are drawn in waiting-scenes.js.
 // The frame, the plate and the time are the same as at a picture in the chat (drawing-steps.js); the looks are in style.css, .spi-wait.
 //
 // The flowing frame is adapted to the colours of the theme:
 // From Uiverse.io by pravusagar - https://uiverse.io/pravusagar/tidy-zebra-16
 // MIT License, Copyright (c) pravusagar (Prabhusagar Mohapatra)
 import { clock } from './drawing-steps.js';
+import { SCENES, TOOLS } from './waiting-scenes.js';
 
 const HOOK = '<path d="M19 6a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.2-1.5 2.4v1"/>';
 const CLOTHES = [
@@ -23,8 +25,9 @@ const POSTERS = [
 const PENCIL = '<path class="is-cloth" d="m2 22 1.500-6L17 2.500a2.100 2.100 0 0 1 3 0l1.500 1.500a2.100 2.100 0 0 1 0 3L8 20.500z"/><path d="m14.500 5 4.500 4.500"/>';
 const LIPS = '<path class="is-cloth" d="M4 16Q18 3 25 5q5 2 10 0 7-2 21 11-12 15-26 15T4 16z"/><path class="is-paint" stroke="none" d="M4 16Q18 3 25 5q5 2 10 0 7-2 21 11-12 15-26 15T4 16z"/><path d="M4 16q13 3 26 1t26-1"/>';
 const LIPSTICK = '<path class="is-cloth" d="M8 16V6l8-4v14z"/><path class="is-cloth" d="M6 16h12v6H6zM4 22h16v16H4z"/>';
-export const WAIT_KINDS = Object.freeze(['hangers', 'covers', 'look', 'words', 'pen', 'makeup']);
+export const WAIT_KINDS = Object.freeze(['hangers', 'covers', 'look', 'words', 'pen', 'makeup', ...Object.keys(SCENES)]);
 
+const SHEET = '0 0 74 70';
 const svg = (doc, box, inside) => {
     const root = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
     root.setAttribute('viewBox', box); root.setAttribute('fill', 'none'); root.setAttribute('stroke', 'currentColor');
@@ -60,6 +63,10 @@ export function waitingScene(doc, kind, { since = Date.now(), pictures = [] } = 
     } else if (scene.dataset.kind === 'makeup') {
         make(doc, 'spi-wait-lips', scene).append(svg(doc, '0 0 60 34', LIPS));
         make(doc, 'spi-wait-lipstick', scene).append(svg(doc, '0 0 24 40', LIPSTICK));
+    } else if (SCENES[scene.dataset.kind]) {
+        scene.className += ' is-sheet';
+        const box = make(doc, 'spi-wait-box', scene);
+        for (const { inside, className = '' } of SCENES[scene.dataset.kind]) make(doc, className, box).append(svg(doc, SHEET, inside));
     } else { const tag = make(doc, 'spi-wait-tag', scene); make(doc, 'is-front', tag, 'Я'); make(doc, 'is-back', tag, 'A'); }
     return scene;
 }
@@ -73,18 +80,30 @@ export function waitingTime(doc, since) {
     return time;
 }
 
-/** The whole square: it lies over the picture it is about. With `photo` the magnifier walks over that very photo.
+/** The model looks at a real photo: the tool of this kind goes over that very photo. */
+function overPhoto(doc, sheet, kind, photo) {
+    const image = className => { const node = doc.createElement('img'); node.alt = ''; node.className = className; node.src = photo; sheet.append(node); return node; };
+    const first = image('');
+    if (kind === 'look') { image('is-near'); make(doc, 'spi-wait-lens', sheet); return first; }
+    if (kind === 'see-back') { image('is-mirrored'); make(doc, 'spi-wait-mirror', sheet); return first; }
+    const box = make(doc, 'spi-wait-box', sheet);
+    // The drops of a dropper are pieces of the photo itself.
+    if (kind === 'see-makeup') for (let at = 0; at < 3; at++) make(doc, 'spi-wait-drop', box).style.setProperty('--photo', 'url(' + JSON.stringify(first.src) + ')');
+    // The same lines twice: the lower ones, wide and dark, keep the tool in sight on any photo.
+    for (const className of ['is-under', '']) make(doc, className, box).append(svg(doc, SHEET, TOOLS[kind]));
+    return first;
+}
+
+/** The whole square: it lies over the picture it is about. With `photo` the magnifier (or another tool) walks over that very photo.
  *  Returns { node, inside, set(text, count) }: the caller puts its own stop button into `inside`. */
 export function waitingView(doc, { kind, text = '', count = '', since = Date.now(), photo = '', pictures = [] }) {
-    const node = make(doc, 'spi-wait'), inside = make(doc, 'spi-wait-in', node), real = kind === 'look' && Boolean(photo);
+    const node = make(doc, 'spi-wait'), inside = make(doc, 'spi-wait-in', node), real = Boolean(photo) && (kind === 'look' || kind in TOOLS);
     node.dataset.kind = kind; goOn(node, since);
     if (real) {
         node.classList.add('is-photo');
-        const sheet = make(doc, 'spi-wait-photo', inside); sheet.setAttribute('aria-hidden', 'true');
-        for (const near of [false, true]) { const image = doc.createElement('img'); image.alt = ''; image.className = near ? 'is-near' : ''; image.src = photo; sheet.append(image); }
-        make(doc, 'spi-wait-lens', sheet);
+        const sheet = make(doc, 'spi-wait-photo', inside); sheet.setAttribute('aria-hidden', 'true'); sheet.dataset.kind = kind;
         // The file is gone from the disk: the job will say so itself, the broken picture is not needed here.
-        sheet.firstChild.onerror = () => { sheet.replaceWith(waitingScene(doc, 'look', { since })); node.classList.remove('is-photo'); };
+        overPhoto(doc, sheet, kind, photo).onerror = () => { sheet.replaceWith(waitingScene(doc, kind, { since })); node.classList.remove('is-photo'); };
     } else inside.append(waitingScene(doc, kind, { since, pictures }));
     inside.append(waitingTime(doc, since));
     const plate = make(doc, 'spi-wait-plate', inside), now = make(doc, 'spi-wait-now', plate), small = make(doc, 'spi-wait-count', plate);

@@ -5,8 +5,9 @@ import { aboutSelf, awayForAll, backWords, backPieces, facesAway, hasBack, paint
 import { ON_MANNEQUIN, englishPieces, fromBehind, lookPictures, normalizeLook, normalizeOutfit, normalizePiece, outfitFiles, outfitPicture, rememberEnglish, sideOfKey, tryOnPrompt, untranslated } from '../wardrobe-closet.js';
 import { backMessages, describeBacks, keepBacks, parseBacks, staleBack, withBack, withLiveBacks, withoutWords } from '../wardrobe-sides.js';
 import { mannequinPrompt } from '../wardrobe-collections.js';
+import { clothesFor } from '../prompt-wardrobe.js';
 import { framePrompt, frameSlots, frameWardrobe } from '../frame-clothing.js';
-import { swapLooks, planReferences, referenceInstruction, shownFromBehind } from '../image-references.js';
+import { swapLooks, planReferences, referenceInstruction, shownFromBehind, chosenViews, viewOfPerson } from '../image-references.js';
 
 const file = name => 'user/images/sp-imagen-wardrobe/wear_' + name + '.jpeg';
 const DRESS = 'long black satin dress with a deep neckline', DRESS_BACK = 'long black satin dress with a back open down to the waist and thin crossed straps';
@@ -155,7 +156,32 @@ test('with several people "Alice is seen from behind" turns only Alice', () => {
 
 test('the marker of the library decides the side of the photo', () => {
     const plain = 'a hall | girl, A, red dress, smiles', words = 'a hall | girl, A, red dress, seen from behind';
-    assert.ok(shownFromBehind(plain, ['A'], [], true, 'upper_back')); assert.ok(!shownFromBehind(words, ['A'], [], true, 'full_front')); assert.ok(shownFromBehind(words, ['A'], [], true, 'none'));
+    assert.ok(shownFromBehind(plain, ['A'], [], true, { marker: 'upper_back' })); assert.ok(!shownFromBehind(words, ['A'], [], true, { marker: 'full_front' })); assert.ok(shownFromBehind(words, ['A'], [], true, { marker: 'none' }));
+});
+
+test('the view the director chose is remembered even when the card has no traits for it', () => {
+    const asked = 'a hall | girl, Alice, [[NESS_VIS:alice:full_back]]; red dress; walks | boy, Boris, [[NESS_VIS:boris]]; blue coat | girl, Vera, grey hair; coat';
+    assert.deepEqual(chosenViews(asked), [{ name: 'Alice', preset: 'full_back' }]);
+    assert.deepEqual(chosenViews('[[NESS_VIS:alice:full_back]]'), []); assert.deepEqual(chosenViews(null), []);
+    const areas = { views: chosenViews(asked), people: [{ name: 'Alice', preset: '' }] }, two = ' | boy, Boris; blue coat';
+    const behind = (prompt, map = areas, name = 'Alice', single = true) => shownFromBehind(prompt, [name], [], single, viewOfPerson(map, [name]));
+    assert.ok(behind('a hall | girl, Alice; red dress; walks' + two)); assert.ok(!behind('a hall | girl, Alice; red dress' + two, areas, 'Boris'));
+    assert.ok(behind('a page | girl, Alice; red dress' + two, areas, 'Alice', false));
+    // The view is chosen in the editor: it has words in the prompt and is certain.
+    assert.ok(!behind('a hall | girl, Alice; red dress; walks', { ...areas, people: [{ name: 'Alice', preset: 'full_front' }] }));
+    // The prompt is rewritten by hand: its words are stronger than the former choice.
+    assert.ok(!behind('a hall | girl, Alice; red dress; facing viewer' + two)); assert.ok(!behind('a hall, front view | girl, Alice; red dress'));
+    const front = { views: [{ name: 'Alice', preset: 'full_front' }], people: [] };
+    assert.ok(behind('a hall | girl, Alice; red dress; seen from behind', front)); assert.ok(behind('a hall, from behind | girl, Alice; red dress', front)); assert.ok(!behind('a hall | girl, Alice; red dress', front));
+    assert.deepEqual(viewOfPerson(undefined, ['Alice']), { marker: '', hint: '' }); assert.deepEqual(viewOfPerson({ people: [null], views: 'x' }, ['Alice']), { marker: '', hint: '' });
+});
+
+test('clothes changed in a finished picture from behind are told from behind, whatever the card has', () => {
+    const closet = { outfits: [{ id: 'd', owner: 'a', pieces: [dress, tie] }], looks: [], words: {} }, prompt = 'full body, a hall | girl, Alice; blue coat; walks';
+    const put = (prompt, preset) => clothesFor({ closet, outfitId: 'd', prompt, map: { frame: 'full body', people: [{ name: 'Alice', preset: '', view: '', wear: 'blue coat' }], views: [{ name: 'Alice', preset }] }, index: 0, now: 'blue coat', fit: true }).text;
+    assert.equal(put(prompt, 'full_back'), DRESS_BACK); assert.equal(put(prompt, 'full_front'), DRESS + ', thin red tie');
+    assert.equal(put(prompt.replace('walks', 'facing viewer'), 'full_back'), DRESS + ', thin red tie');
+    assert.equal(put(prompt.replace('walks', 'seen from behind'), 'full_front'), DRESS_BACK);
 });
 
 test('a scarf added by hand to a picture from behind does not take the dress off', () => {
