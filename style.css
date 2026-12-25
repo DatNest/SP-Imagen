@@ -308,8 +308,9 @@ label.spi-import-block { cursor:pointer; }
   border-radius: 12px; background: var(--SmartThemeBlurTintColor, #29252c);
   color: var(--SmartThemeBodyColor, #f5edf1); line-height: 1.5;
 }
+/* data-spi-windows is written by window-marks.js. A rule with :root:has() or body:has() would make every new message restyle the whole chat. */
 /* The clock of the running work floats over the window: it must not cover the answers. */
-:root:has(.ness-save-confirm) .spi-generation-progress { visibility:hidden!important; }
+:root[data-spi-windows~=asking] .spi-generation-progress { visibility:hidden!important; }
 .ness-save-confirm strong { font-size: 14px; overflow-wrap: anywhere; }
 .ness-save-confirm p { margin: 0; font-size: 12px; opacity: .88; overflow-wrap: anywhere; }
 .ness-save-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
@@ -2079,7 +2080,6 @@ label.spi-import-block { cursor:pointer; }
 .spi-quick-style .spi-quick-style-option{display:grid;gap:2px;text-align:left;width:100%;min-width:0;padding:7px 8px;white-space:normal;overflow-wrap:anywhere;border-radius:6px;color:inherit}
 .spi-quick-style-option small{font-size:10px;opacity:.75}
 .spi-quick-style-option[aria-pressed=true]{border-color:var(--SmartThemeQuoteColor,#9b8cb6);outline:1px solid var(--SmartThemeQuoteColor,#9b8cb6)}
-body:has(.spi-overlay:not(.spi-collapsed),#sp-imagen-review-overlay:not([data-minimized=true]),.spi-onboarding) .spi-quick-style{visibility:hidden}
 @media(max-width:670px){.spi-quick-style{top:26%;right:max(5px,env(safe-area-inset-right))}.spi-quick-style .spi-quick-style-trigger{max-width:125px;font-size:11px}}
 
 .spi-novelai-tabbar{display:flex;gap:4px;flex:none;border-bottom:1px solid var(--SmartThemeBorderColor,#666);padding:0 3px}
@@ -2601,6 +2601,7 @@ button.spw-home:focus-visible { outline:2px solid var(--spw-accent); outline-off
 .spw-look .spw-art[data-face=fan] > .spw-haze { filter:blur(6px) brightness(.6) saturate(1.2); }
 .spw-look:has(input:checked) { box-shadow:0 0 0 2px var(--spw-accent); font-weight:700; }
 .spw-look:has(input:focus-visible) { outline:2px solid var(--spw-text); outline-offset:2px; }
+.spw-checks { display:grid; gap:12px; }
 .spw-check { display:flex; align-items:flex-start; gap:11px; min-height:44px; cursor:pointer; }
 .spi-wardrobe .spw-check input { flex:none; width:20px; height:20px; margin:1px 0 0; accent-color:var(--spw-accent); }
 .spw-wire { justify-self:start; }
@@ -2711,6 +2712,9 @@ button.spw-home:focus-visible { outline:2px solid var(--spw-accent); outline-off
 .spi-wardrobe .spw-wall textarea { field-sizing:content; min-height:76px; max-height:40vh; line-height:1.45; resize:vertical; }
 .spw-behind { display:flex; align-items:center; gap:10px; min-width:0; font-size:13px; font-weight:600; }
 .spw-behind select { flex:1; min-width:0; max-width:340px; text-overflow:ellipsis; }
+.spw-behind-own { display:grid; gap:6px; min-width:0; }
+.spi-wardrobe .spw-behind-own textarea { box-sizing:border-box; width:100%; field-sizing:content; min-height:44px; max-height:40vh; overflow:auto; line-height:1.45; resize:none; font-size:16px; }
+.spw-behind-own small { font-size:12px; line-height:1.45; color:var(--spw-muted); }
 .spw-draw-set { display:grid; gap:16px; min-width:0; }
 .spw-draw-go { display:grid; justify-items:start; gap:8px; }
 .spw-draw-go.is-near { justify-items:stretch; }
@@ -2915,10 +2919,10 @@ button.spw-send { cursor:pointer; }
   .spi-overlay:has(> .spi-wardrobe):not(.spi-collapsed) { padding:0; }
   .spi-dialog.spi-wardrobe { width:100%; height:100%; padding:12px 12px max(12px,env(safe-area-inset-bottom,0px)); gap:12px; border:0; border-radius:0; }
   .spi-dialog.spi-wardrobe-options { height:auto; align-self:end; border-radius:20px 20px 0 0; }
+  /* No message: no empty line under the window. It stays in the page, or its next words would not be read aloud. */
+  .spi-wardrobe .spw-status:empty { min-height:0; margin-block-start:-12px; }
   /* Scrolled to the end, the last buttons stand above the floating preset button. */
   .has-style-switch :is(.spw-edit,.spw-room) { padding-block-end:70px; }
-  /* And so does the line of a job: its stop button must not lie under the preset button. */
-  .has-style-switch .spw-work:not(:empty) { margin-block-end:64px; }
 }
 .spi-overlay.spi-collapsed > .spi-dialog.spi-wardrobe { height:auto; padding:10px 12px; }
 
@@ -3413,6 +3417,8 @@ button.spw-send { cursor:pointer; }
 .spi-quick-style[hidden], .spi-overlay.spi-collapsed > .spi-quick-style { display:none; }
 /* In the wardrobe it lies over pictures, so it is solid and lifted; it gives way to the window above and to the typing on a phone. */
 .spi-overlay > .spi-quick-style { z-index:3; color:var(--st-text); }
+/* What lies in layers inside the window, such as a cover, stays under the button. */
+.has-style-switch > .spi-dialog { isolation:isolate; }
 .spi-quick-style-trigger > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .spi-overlay > .spi-quick-style :is(.spi-quick-style-trigger, .spi-quick-style-list) { background:var(--st-lift)!important; border-color:var(--st-edge); box-shadow:0 6px 20px #0007; }
 .spi-overlay > .spi-quick-style .spi-quick-style-trigger { min-height:40px; margin:0; }
@@ -3715,11 +3721,11 @@ button.spw-send { cursor:pointer; }
   .spi-overlay.spi-collapsed, #sp-imagen-review-overlay[data-minimized="true"] { padding-block-end:calc(var(--spi-chat-input, 0px) + 10px)!important; }
 }
 /* The windows that wait for the player need no clock: on a narrow screen it covered their buttons. */
-@media(max-width:1000px) { :root:has(#sp-imagen-review-overlay:not([data-minimized="true"]) #sp-imagen-review-panel:is([data-dialog=prompt],[data-dialog=review])) .spi-generation-progress:not([data-finished="true"]) { visibility:hidden; } }
+@media(max-width:1000px) { :root[data-spi-windows~=waiting] .spi-generation-progress:not([data-finished="true"]) { visibility:hidden; } }
 /* The clock of the running work shares the corner with a folded window: it moves above it. */
-:root:has(.spi-overlay.spi-collapsed, #sp-imagen-review-overlay[data-minimized="true"]) .spi-generation-progress { bottom:88px; }
+:root[data-spi-windows~=folded] .spi-generation-progress { bottom:88px; }
 @media(max-width:1000px) {
-  :root:has(.spi-overlay.spi-collapsed, #sp-imagen-review-overlay[data-minimized="true"]) .spi-generation-progress { bottom:auto; top:calc(100dvh - var(--spi-chat-input, 0px) - 88px); }
+  :root[data-spi-windows~=folded] .spi-generation-progress { bottom:auto; top:calc(100dvh - var(--spi-chat-input, 0px) - 88px); }
 }
 
 /* The library card on a small screen: the name stays, the version, the photo and the tags scroll together.

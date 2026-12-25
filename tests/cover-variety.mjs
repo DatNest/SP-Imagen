@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_PAST, coverIdea, ideaMessages, keepPast, pastScenes, sceneOf, repeatCover, turnCover } from '../wardrobe-collections.js';
+import { sceneCut, coverIdea, ideaMessages, keepPast, pastScenes, sceneOf, repeatCover, turnCover } from '../wardrobe-collections.js';
 import { ensureCloset, normalizeCollection, normalizeOutfit } from '../wardrobe-closet.js';
 import { joinItems } from '../wardrobe-import.js';
 import { NEW_PICTURE, REPEATED, clock, stepNow } from '../drawing-steps.js';
@@ -23,7 +23,15 @@ test('A new cover is sketched several times and is unlike the covers drawn befor
 
 test('Scenes of all collections are remembered, the newest are kept', () => {
     assert.deepEqual(keepPast(['a', 'b'], 'a'), ['b', 'a']); assert.deepEqual(keepPast(undefined, ' '), []);
-    assert.equal(keepPast(Array.from({ length: MAX_PAST }, (_, n) => 's' + n), 'new').length, MAX_PAST);
+    // Nothing is cut: not the number of the scenes, not their length, not the words of the player.
+    const long = n => ('scene ' + n + ' ' + 'wet pier in soft light, '.repeat(300) + 'end ' + n).trim(), many = Array.from({ length: 40 }, (_, n) => long(n));
+    const kept = many.reduce(keepPast, []); assert.deepEqual(kept, many);
+    const given = pastScenes([...many.map((idea, n) => ({ id: 'x' + n, createdAt: n, idea: 'other ' + idea })), { id: 'mine', createdAt: 99, past: kept, idea: '' }], 'mine');
+    assert.equal(given.length, 80);
+    const dress = { name: long('name'), pieces: [{ text: long('dress') }] };
+    const sent = ideaMessages({ name: long('title'), wish: long('wish'), backdrop: long('backdrop'), outfits: Array.from({ length: 70 }, () => dress), outfit: dress, past: given, number: 1 })[0].content;
+    for (const text of [...given, long('title'), long('wish'), long('backdrop'), long('dress')]) assert.ok(sent.includes(text));
+    assert.equal(sent.split(long('dress')).length - 1, 71, 'every outfit of the collection is told');
     const all = [{ id: 'one', createdAt: 1, idea: 'arch', past: [] }, { id: 'two', createdAt: 2, idea: '', past: ['old', 'chandelier'] }, { id: 'own', createdAt: 3, idea: 'bell', past: ['arch', 'rope'] }];
     assert.deepEqual(pastScenes(all, 'own'), ['arch', 'chandelier', 'rope', 'bell']);
     assert.deepEqual(pastScenes([{ id: 'own' }], 'own'), []);
@@ -37,9 +45,13 @@ test('Scenes of all collections are remembered, the newest are kept', () => {
 
 test('A cover is invented at its own temperature, an answer without a scene costs no picture', async () => {
     const textApi = { mode: 'direct', endpoint: 'https://example.com/v1', approvedOrigin: 'https://example.com', apiKey: 'k', model: 'm', temperature: 0.2 };
+    const whole = '{"sketches":["a","b"],"scene":"from behind, walking on a \\"frozen\\" lake"}';
+    assert.deepEqual([whole, whole.slice(0, -1), whole.slice(0, -2), whole.slice(0, -20), '```json\n' + whole + '\n```', 'from behind, walking on a frozen lake'].map(sceneCut), [false, false, true, true, false, false]);
     const heats = [], ask = (heat, answer = '{"sketches":["a","b"],"scene":"from behind, walking on a frozen lake"}') => coverIdea({ name: 'W', outfits: [gown], outfit: gown, textApi, heat, generate: async settings => { heats.push([settings.temperature, settings.stTemperature]); return answer; } });
     assert.equal(await ask(1), 'from behind, walking on a frozen lake'); await ask(null); await ask(0);
     assert.deepEqual(heats, [[1, 1], [0.2, null], [0, 0]]);
+    assert.equal(sceneCut('{"sketches":["a"],"scene":"from behind, walking on a lake}'), false, 'a forgotten quote is not a cut answer');
+    await assert.rejects(ask(1, whole.slice(0, -20)), /оборвался на середине сцены/);
     assert.equal(sceneOf('{"sketches":["bell tower, low angle","market'), '');
     await assert.rejects(ask(1, '{"sketches":["bell tower, low angle, arm raised","market'), /Картинка не рисовалась/);
     const heat = value => ensureCloset({ closet: { options: { coverHeat: value } } }).options.coverHeat;
@@ -115,18 +127,20 @@ test('Only the picture: the same person and outfit, unless something was chosen 
     const outfit = (id, pieces = [{}]) => ({ id, name: id.toUpperCase(), pieces }), closets = { mira: [outfit('coat'), outfit('gown')], noah: [outfit('coat'), outfit('suit'), outfit('bare', [])], guest: [outfit('coat')] };
     const shot = { idea: 'lake', outfit: 'gown', who: 'mira' };
     const ask = (over = {}, cover = shot) => { const it = repeatCover(cover, { who: mira, onMannequin: false, outfitId: '', picked: false, roster: [mira, noah, guest], wearable: person => closets[person.key], ...over }); return [it.onMannequin ? 'dummy' : it.who.key, it.outfitId, it.note]; };
-    assert.deepEqual(ask(), ['mira', 'gown', 'та же сцена, образ «GOWN»']);
+    // «Случайный» is chosen in the window: the outfit of the cover is not repeated.
+    assert.deepEqual(ask(), ['mira', '', 'та же сцена, случайный образ. Нужен определённый — выбери его в «В каком образе»']);
+    assert.deepEqual(ask({ outfitId: 'gown' }), ['mira', 'gown', 'та же сцена, образ «GOWN»']);
     // A common collection opened from another person still repeats the one on the cover, and says so.
-    assert.deepEqual(ask({ who: noah }), ['mira', 'gown', 'та же сцена, образ «GOWN», герой: Mira']);
+    assert.deepEqual(ask({ who: noah, outfitId: 'gown' }), ['mira', 'gown', 'та же сцена, образ «GOWN», герой: Mira']);
     assert.deepEqual(ask({ who: noah, outfitId: 'coat' }).slice(0, 2), ['mira', 'coat']);
     assert.deepEqual(ask({ who: noah, outfitId: 'suit' }).slice(0, 2), ['noah', 'suit'], 'his own outfit is never lost silently');
     assert.deepEqual(ask({ who: noah, picked: true }).slice(0, 2), ['noah', '']);
-    assert.deepEqual(ask({ picked: true, onMannequin: true }).slice(0, 2), ['dummy', 'gown']);
-    assert.deepEqual(ask({}, { ...shot, who: '' }), ['dummy', 'gown', 'та же сцена, образ «GOWN», на манекене']);
+    assert.deepEqual(ask({ picked: true, onMannequin: true }).slice(0, 2), ['dummy', '']);
+    assert.deepEqual(ask({ outfitId: 'gown' }, { ...shot, who: '' }), ['dummy', 'gown', 'та же сцена, образ «GOWN», на манекене']);
     // The person has left the library: a mannequin or the open person instead of an error.
     const gone = ask({ who: guest, onMannequin: true }, { ...shot, outfit: 'coat', who: 'guest' }); assert.equal(gone[0], 'dummy'); assert.match(gone[2], /больше нет в библиотеке/);
     assert.equal(ask({ who: guest, onMannequin: true, roster: [guest] })[0], 'dummy');
     const other = ask({ who: noah, roster: [noah] }); assert.equal(other[0], 'noah'); assert.match(other[2], /герой: Noah.*больше нет/);
-    assert.match(ask({ who: noah }, { idea: 'x', outfit: '', who: null })[2], /не записан/);
+    assert.match(ask({ who: noah }, { idea: 'x', outfit: '', who: null })[2], /случайный образ/);
     assert.equal(ask({ who: noah, outfitId: 'bare' }, { idea: 'x', outfit: 'bare', who: null })[1], '');
 });

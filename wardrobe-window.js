@@ -334,7 +334,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         return shrinkPhoto(await response.blob(), limit);
     }
     const ask = (imageDataUrl, hint, signal) => describeClothes({
-        imageDataUrl, hint, signal, makeup: closet().options.readMakeup, prompt: resolveCodePrompt(getState().codePrompts, 'wardrobe_photo'), vision: closet().vision, textApi: getState().textApi, context: getContext(),
+        imageDataUrl, hint, signal, makeup: closet().options.readMakeup, tags: closet().options.tagWords, prompt: resolveCodePrompt(getState().codePrompts, 'wardrobe_photo'), vision: closet().vision, textApi: getState().textApi, context: getContext(),
     });
     /** A garment with the same id keeps its on/off state, so ids survive a new look at the photo. */
     function keepIds(before, after) {
@@ -389,7 +389,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
     const photoCount = () => run.total > 1 ? 'фото ' + Math.min(run.done + 1, run.total) + ' из ' + run.total : '';
     /** Only what is still in Russian goes to the model, and only once. */
     async function translate(texts, signal) {
-        const english = await translateWords({ texts, signal, prompt: resolveCodePrompt(getState().codePrompts, 'wardrobe_translate'), textApi: getState().textApi, context: getContext() });
+        const english = await translateWords({ texts, signal, tags: closet().options.tagWords, prompt: resolveCodePrompt(getState().codePrompts, 'wardrobe_translate'), textApi: getState().textApi, context: getContext() });
         if (signal?.aborted) throw new Error('Остановлено');
         rememberEnglish(closet(), texts.map((text, index) => [text, english[index]]));
         save();
@@ -757,8 +757,25 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         for (const piece of outfit.pieces.slice(0, 5)) el('i', '', piece.label, note);
         if (outfit.pieces.length > 5) el('i', '', 'и ещё ' + (outfit.pieces.length - 5), note);
     }
+    const watched = new WeakMap();
+    /** The line of a job is needed only while the stop button on its own picture is out of sight. */
+    function watchStops(line, id) {
+        watched.get(line)?.disconnect(); watched.delete(line);
+        const stops = id && typeof IntersectionObserver === 'function' ? [...line.parentElement?.querySelectorAll('[data-key="' + CSS.escape('stop-' + id) + '"]') || []] : [];
+        line.classList.toggle('is-doubled', stops.length > 0);
+        if (!stops.length) return;
+        const near = new Set(), watch = new IntersectionObserver(seen => {
+            if (!line.isConnected) { watch.disconnect(); return; }
+            for (const { target, intersectionRatio } of seen) if (intersectionRatio > .9) near.add(target); else near.delete(target);
+            line.classList.toggle('is-doubled', near.size > 0);
+        }, { threshold: [0, .9, 1] });
+        for (const stop of stops) watch.observe(stop);
+        watched.set(line, watch);
+    }
     function workLine(line, id = [...jobs.keys()][0]) {
         line.replaceChildren();
+        // The pictures of the window may be drawn after the line.
+        queueMicrotask(() => watchStops(line, jobs.has(id) ? id : ''));
         const current = jobs.get(id);
         if (!current) return;
         line.append(waitingScene(document, current.kind, current)); line.firstChild.classList.add('is-mini');
@@ -791,7 +808,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         prompt: key => resolveCodePrompt(getState().codePrompts, key), textApi: () => getState().textApi, context: getContext,
     });
     const show = createShow({
-        el, control, icon, askTwice, plural, picture, picturesOf, zoomable, enlarge, tag, busyNote, workLine, shell, theme, closet, find, say, save, saveState, refresh, job, jobs, step, drawingSteps, pickFiles, addPhotos, wearRandom, wordsOf, searchField,
+        el, control, icon, askTwice, plural, picture, picturesOf, zoomable, enlarge, tag, busyNote, workLine, watchStops, shell, theme, closet, find, say, save, saveState, refresh, job, jobs, step, drawingSteps, pickFiles, addPhotos, wearRandom, wordsOf, searchField,
         readLibrary, drawImage, storeImage, dropImage, shrinkPhoto, keepDrawn, inEnglish: outfitInEnglish, addWords,
         prompt: key => resolveCodePrompt(getState().codePrompts, key), textApi: () => getState().textApi, context: getContext,
         person: () => view?.roster?.find(item => item.key === showing) || view?.roster?.[0],
@@ -832,22 +849,25 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         // The pressed control stays under the finger. (Safari does not focus pressed buttons.)
         let pressed = '';
         dialog.addEventListener('click', event => { pressed = event.target.closest?.('[data-key]')?.dataset.key || ''; }, true);
-        const byKey = key => key ? dialog.querySelector('[data-key="' + CSS.escape(key) + '"]') : null;
+        const there = key => dialog.querySelector('[data-key="' + CSS.escape(key) + '"]');
+        const byKey = key => key ? there(key) || (moreCards(key) ? there(key) : null) : null;
         const remember = draw => {
             const place = byKey(pressed)?.getBoundingClientRect().top;
             const key = dialog.contains(document.activeElement) ? document.activeElement.dataset.key : '';
             const caret = document.activeElement?.selectionStart;
-            const top = side.querySelector('.spw-rail')?.scrollTop || 0;
+            const top = side.querySelector('.spw-rail')?.scrollTop || 0, shelf = depth.at;
             draw();
+            // A label pressed on a card opens another shelf: nothing to look for there, and a big collection would be hung whole.
+            const kept = depth.at === shelf ? byKey : name => name ? there(name) : null;
             const rail = side.querySelector('.spw-rail');
             if (rail && top) rail.scrollTop = top; // even zero makes the browser lay everything out
-            const moved = byKey(pressed);
+            const moved = kept(pressed);
             if (moved && place !== undefined && rail?.contains(moved)) room.scrollTop += moved.getBoundingClientRect().top - place;
             pressed = '';
             if (!key) return;
-            const node = byKey(key);
+            const node = kept(key);
             node?.focus({ preventScroll: true });
-            if (node?.type === 'search') node.setSelectionRange(caret, caret);
+            if (node?.type === 'search' || node?.type === 'textarea') node.setSelectionRange(caret, caret);
         };
 
         function drawPeople() {
@@ -1126,7 +1146,33 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             drawCards(rail, who, visible);
             if (!visible.length && all.length) el('p', 'spw-hint spw-nothing', 'Ничего не нашлось.', rail);
         }
-        function drawCards(rail, who, outfits) {
+        // A big wardrobe is hung in portions: a hundred cards at once take a second on a phone, and with every letter of the search again.
+        // `depth` remembers how many were on the screen: a redrawn list keeps its place.
+        const PORTION = 24;
+        let depth = { at: '', count: 0 }, moreCards = () => false, nearEnd = null;
+        function drawCards(rail, who, outfits, shelf = '') {
+            nearEnd?.disconnect(); nearEnd = null;
+            const at = JSON.stringify([tab, shelf, who?.key || '', filter, search]);
+            if (depth.at !== at) depth = { at, count: 0 };
+            let done = 0;
+            const hang = until => {
+                const from = done;
+                done = Math.min(outfits.length, until); hangCards(rail, who, outfits.slice(from, done)); depth.count = done;
+                nearEnd?.disconnect();
+                // Several of the last cards are watched: a quick stroke may fly past one of them.
+                if (done < outfits.length) for (const card of [...rail.children].slice(-12)) nearEnd.observe(card);
+            };
+            const watch = typeof IntersectionObserver === 'function';
+            if (watch) nearEnd = new IntersectionObserver(seen => { if (rail.isConnected && seen.some(entry => entry.isIntersecting)) hang(done + PORTION); });
+            // Asked for a card that is not hung yet: everything up to it is hung.
+            moreCards = key => {
+                const index = rail.isConnected ? outfits.findIndex((outfit, place) => place >= done && key.includes(outfit.id)) : -1;
+                if (index < 0) return false;
+                hang(index + PORTION); return true;
+            };
+            hang(watch ? Math.max(PORTION, depth.count) : outfits.length);
+        }
+        function hangCards(rail, who, outfits) {
             const favourite = who && closet().favourites[who.key], now = who && wearing(who);
             for (const outfit of outfits) {
                 const on = now?.outfit.id === outfit.id && !now.change;
@@ -1541,13 +1587,14 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const showPrompt = () => { badge.textContent = ownPrompt() ? 'свой' : 'исходный'; restore.disabled = !ownPrompt(); };
         prompt.addEventListener('input', showPrompt); showPrompt();
 
-        const makeupPlace = el('div', '', '', wording);
+        const makeupPlace = el('div', 'spw-checks', '', wording);
         const rules = el('fieldset'); el('legend', '', 'Как это работает', rules);
         const toggle = (label, note, value, parent = rules) => {
             const holder = el('label', 'spw-check', '', parent), node = el('input', '', '', holder); node.type = 'checkbox'; node.checked = value;
             const copy = el('span', '', '', holder); el('strong', '', label, copy); el('small', '', note, copy); return node;
         };
         const makeup = toggle('Читать макияж и ногти', 'Помада, стрелки, тени и маникюр с фото запишутся рядом с вещами. Отдельного запроса нет. Выключи, если нужна только одежда.', closet().options.readMakeup, makeupPlace);
+        const tagWords = toggle('Описывать одежду тегами Данбору', 'Точный тег там, где он есть, остальное обычными словами. Для NovelAI. Действует на новые фото и на новые переводы вещей с русского. Старый образ можно описать заново: карандаш, потом «Посмотреть на фото заново».', closet().options.tagWords, makeupPlace);
         const draws = el('fieldset', '', '', body); el('legend', '', 'Что увидит генератор картинок', draws);
         const routeNote = el('p', 'spw-hint', '', draws);
         const showRoute = () => { const route = photoRoute(); routeNote.textContent = route.able ? route.can : route.why; };
@@ -1615,7 +1662,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             const prompts = getState().codePrompts ??= {}, before = prompts.wardrobe_photo || '';
             if (ownPrompt()) prompts.wardrobe_photo = ownPrompt(); else delete prompts.wardrobe_photo;
             if ((prompts.wardrobe_photo || '') !== before) say('Промпт сохранён. Он действует на новые фото. Старый образ можно описать заново: карандаш, потом «Посмотреть на фото заново».');
-            closet().options = { autoDescribe: auto.checked, readMakeup: makeup.checked, tellModel: tell.checked, priority, trackFace: followFace.checked, sendPhotos: photos.checked, sendPortraits: portraits.checked, tryNew: closet().options.tryNew, track: track.value, face, photoPause: seconds, coverHeat: heat.value.trim() ? Number(heat.value) : null };
+            closet().options = { autoDescribe: auto.checked, readMakeup: makeup.checked, tagWords: tagWords.checked, tellModel: tell.checked, priority, trackFace: followFace.checked, sendPhotos: photos.checked, sendPortraits: portraits.checked, tryNew: closet().options.tryNew, track: track.value, face, photoPause: seconds, coverHeat: heat.value.trim() ? Number(heat.value) : null };
             saveState(); onWornChange(); close();
         }, { className: 'is-main' });
     }

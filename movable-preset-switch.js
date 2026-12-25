@@ -13,8 +13,9 @@ export function resolveSwitchPosition(p,b){
  return {x:b.left+(b.right-b.left)*pos.x,y:b.top+(b.bottom-b.top)*pos.y};
 }
 /** place: a name of its own place for the button; start: where it stands until it is dragged for the first time.
- *  lazy: the owner calls refresh() itself, once the page is laid out: asking for sizes earlier costs a layout of the whole chat. */
-export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=()=>{},place:own='',start=()=>null,lazy=false}={}){
+ *  lazy: the owner calls refresh() itself, once the page is laid out: asking for sizes earlier costs a layout of the whole chat.
+ *  avoid: a rectangle the button must not stand on; it steps over it and returns when the rectangle is gone. */
+export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=()=>{},place:own='',start=()=>null,avoid=()=>null,lazy=false}={}){
  const key=STORAGE_KEY+(own?'-'+own:'');
  let saved=null,drag=null,suppressClick=false;
  // The same button may have been dragged in another window meanwhile.
@@ -49,7 +50,10 @@ export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=
  const refresh=()=>{
   if(drag)return;
   recall();
-  const p=!saved&&start(trigger.getBoundingClientRect())||resolveSwitchPosition(saved,bounds());place(p.x,p.y);
+  const p=!saved&&start(trigger.getBoundingClientRect())||resolveSwitchPosition(saved,bounds()),at=place(p.x,p.y),block=avoid();
+  if(!block?.height)return;
+  const size=trigger.getBoundingClientRect();
+  if(at.x<block.right&&at.x+size.width>block.left&&at.y<block.bottom&&at.y+size.height>block.top)place(at.x,block.top-8-size.height);
  };
  const down=e=>{
   if(e.isPrimary===false||e.button!==0||drag)return;

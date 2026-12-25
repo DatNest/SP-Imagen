@@ -20,6 +20,7 @@ import { versionEntries } from './library-versions.js';
 import { CODE_PROMPT_LABELS, CODE_PROMPT_DEFAULTS, resolveCodePrompt, userCodePrompts } from './code-prompts.js';
 import { mountViewportOverlay } from './viewport-overlay.js';
 import { liftOverInput, windowsChanged } from './dialog-shell.js';
+import { watchWindows } from './window-marks.js';
 import { applyNessTheme, loadNessTheme, activeNessThemeForEditor } from './theme-runtime.js';
 import { createSpImagenProgress } from './progress-ui.js';
 import { eventSource, event_types, getRequestHeaders } from '../../../../script.js';
@@ -80,6 +81,16 @@ let activeHub = null;
 // Capture the original state once and restore only when the final modal is dismissed.
 const expandedDialogs = new Set();
 const originalBackgroundInert = new Map();
+/** An unfolded window comes over the windows opened after it: otherwise it stays under the menu it was called from. */
+function raiseWindow(overlay) {
+    let last = null;
+    for (let node = overlay.nextElementSibling; node; node = node.nextElementSibling) if (node.matches('.spi-overlay:not(.spi-collapsed)')) last = node;
+    if (!last) return;
+    // A node that is moved forgets how far it was scrolled.
+    const scrolled = [...overlay.querySelectorAll('*')].filter(node => node.scrollTop || node.scrollLeft).map(node => [node, node.scrollTop, node.scrollLeft]);
+    last.after(overlay);
+    for (const [node, top, left] of scrolled) { node.scrollTop = top; node.scrollLeft = left; }
+}
 function syncModalBackground() {
     if (!expandedDialogs.size) {
         for (const [node, wasInert] of originalBackgroundInert) if (node.isConnected) node.inert = wasInert;
@@ -386,16 +397,25 @@ function shell(title, className = '', options = {}) {
         const box = dialog.getBoundingClientRect();
         // On a phone the messages of the window take the whole lower line.
         return { x: box.right - size.width - 14, y: box.bottom - size.height - (box.width <= 620 ? 64 : 14) };
-    } }) : null;
+    }, avoid: () => dialog.querySelector(':scope > .spw-work')?.getBoundingClientRect() }) : null;
     if (styles) {
         applyNessTheme(styles.root, loadNessTheme() || activeNessThemeForEditor());
         // Called when the window is laid out, and after a turn of the phone or its keyboard.
+        // While something is typed, the keyboard leaves too little room for a button over the field.
+        // The window is compared with itself: with two apps on the screen it is low all the time, and that is not a keyboard.
+        let tall = 0, wide = 0;
+        const typing = () => styles.root.toggleAttribute('data-typing', !styles.root.contains(document.activeElement) && Boolean(document.activeElement?.matches('textarea,input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file])')) && dialog.clientHeight < tall * .75);
         const seen = new ResizeObserver(() => {
-            styles.settle();
-            // While something is typed, the keyboard leaves too little room for a button over the field.
-            styles.root.toggleAttribute('data-typing', !styles.root.contains(document.activeElement) && dialog.clientHeight < screen.height * .62 && Boolean(document.activeElement?.matches('textarea,input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file])')));
+            if (wide !== dialog.clientWidth) { wide = dialog.clientWidth; tall = 0; }
+            tall = Math.max(tall, dialog.clientHeight);
+            styles.settle(); typing();
         });
         seen.observe(dialog);
+        // The line of a job comes and goes: the button makes room for it.
+        queueMicrotask(() => { const line = dialog.querySelector(':scope > .spw-work'); if (line) seen.observe(line); });
+        // The field may be left without any change of the size: the button has to come back then too.
+        dialog.addEventListener('focusin', typing);
+        dialog.addEventListener('focusout', typing);
         styles.forget = () => seen.disconnect();
     }
     layerStyleSwitches();
@@ -409,7 +429,7 @@ function shell(title, className = '', options = {}) {
         minimizeButton.setAttribute('aria-label', minimizeButton.title);
         minimizeButton.setAttribute('aria-expanded', String(!value));
         if (value) { expandedDialogs.delete(overlay); liftOverInput(); }
-        else expandedDialogs.add(overlay);
+        else { expandedDialogs.add(overlay); raiseWindow(overlay); }
         syncModalBackground();
         minimizeButton.focus();
         styles?.close(); layerStyleSwitches();
@@ -2463,6 +2483,7 @@ function openHub(page = 'home') {
         if (value) expandedDialogs.delete(overlay);
         else if (overlay.isConnected && !overlay.classList.contains('spi-collapsed')) expandedDialogs.add(overlay);
         syncModalBackground();
+        layerStyleSwitches();
     };
     function stepAside() {
         if (!overlay.isConnected) return;
@@ -2992,6 +3013,7 @@ async function initialize() {
     initializing = true;
     try {
         settings(); // Expose the read-only compatibility projection before async startup.
+        watchWindows();
         try{await libraryStore.refresh();}catch(error){console.warn('[SP Imagen] library storage:',error);toastr.warning('Хранилище библиотеки недоступно. Данные не перезаписаны.');}
         await synchronizePrompts();
         mediaSlots = await installSpImagenMediaSlots({ getExtension: () => extensionApi });

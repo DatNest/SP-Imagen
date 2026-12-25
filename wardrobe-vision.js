@@ -30,12 +30,22 @@ const PAINT_FORMAT = [
     '"complete" and "type" are still decided by the clothes alone. If the image shows only make-up or only nails, return only them and "complete": false.',
 ].join('\n');
 
-export function visionMessages(imageDataUrl, hint = '', prompt = '', makeup = true) {
+/** Asked for by the player: NovelAI knows the exact tags best. The plain words stay for everything that has no tag. */
+const TAG_FORMAT = [
+    '',
+    'DANBOORU TAGS',
+    'Build "en" of every garment, shoe and accessory from the words of exact Danbooru clothing tags wherever such a tag exists: turtleneck sweater, off-shoulder dress, high-waist skirt, puffy sleeves, frilled collar, thighhighs. Write them with spaces, without underscores.',
+    'Order: the colour together with the tag of the garment, then "with", then the tags of its cut, sleeves, neckline, pattern and trims joined by "and".',
+    'What no tag says stays in plain words in the same phrase: the side, the place, the number, an uneven hem, a rare material. Never drop a detail because it has no tag, and never invent a tag.',
+    'It is still one phrase for one garment, without commas. Example of the form: black ribbed turtleneck sweater with long sleeves and sleeves past wrists and a hem slanting from the left ribs down to the right hip',
+].join('\n');
+
+export function visionMessages(imageDataUrl, hint = '', prompt = '', makeup = true, tags = false) {
     const note = String(hint || '').trim();
     return [{
         role: 'user',
         content: [
-            { type: 'text', text: (String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_photo) + '\n\n' + ANSWER_FORMAT + (makeup ? '\n' + PAINT_FORMAT : '') + (note ? '\nThe user adds: ' + note : '') },
+            { type: 'text', text: (String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_photo) + '\n\n' + ANSWER_FORMAT + (makeup ? '\n' + PAINT_FORMAT : '') + (tags ? '\n' + TAG_FORMAT : '') + (note ? '\nThe user adds: ' + note : '') },
             { type: 'image_url', image_url: { url: imageDataUrl } },
         ],
     }];
@@ -58,8 +68,13 @@ export function jsonCandidates(raw) {
     return out.sort((a, b) => b.length - a.length);
 }
 
-/** Returns {name,type,partial,pieces} or throws a message that is safe to show. `makeup`: whether it was asked for. */
-export function parseVisionOutfit(raw, makeup = true) {
+/** A model that thinks in tags writes them as a list all the same: "black_dress, long_sleeves" → "black dress with long sleeves". */
+const tagPhrase = text => {
+    const [first = '', ...rest] = String(text || '').replace(/(\w)_(?=\w)/g, '$1 ').split(/\s*[,;]+\s*/).filter(Boolean);
+    return first + (rest.length ? (/\swith\s/i.test(first) ? ' and ' : ' with ') + rest.map(part => part.replace(/^(?:with|and)\s+/i, '')).join(' and ') : '');
+};
+/** Returns {name,type,partial,pieces} or throws a message that is safe to show. `makeup`: whether it was asked for, `tags`: whether tags were. */
+export function parseVisionOutfit(raw, makeup = true, tags = false) {
     for (const candidate of jsonCandidates(raw)) {
         let data;
         try { data = JSON.parse(candidate.replace(/,\s*([}\]])/g, '$1')); } catch { continue; }
@@ -67,7 +82,7 @@ export function parseVisionOutfit(raw, makeup = true) {
         const seen = new Set(), pieces = [];
         for (const item of data.items) {
             const asked = String(item?.slot || '').trim().toLowerCase();
-            const english = text => cleanPieceText(String(text || '').replace(/[,;]+/g, ' ')), text = english(item?.en);
+            const english = text => cleanPieceText(String(text || '').replace(/[,;]+/g, ' ')), text = english(tags ? tagPhrase(item?.en) : item?.en);
             // "acc" is the shelf for everything else: a lipstick there is still a lipstick.
             const slot = asked === 'acc' || !Object.hasOwn(CLOSET_SLOTS, asked) ? paintKind(text) || asked : asked;
             const piece = normalizePiece({ slot, text, label: item?.ru, ...(typeof item?.short === 'string' ? { brief: english(item.short) } : {}) });
@@ -129,19 +144,20 @@ export async function askVision({ messages, vision, textApi, context, signal, ge
         throw new Error('Модель не посмотрела фото: ' + reason + blind, { cause: error });
     }
 }
-export async function describeClothes({ imageDataUrl, hint = '', prompt = '', makeup = true, ...ask }) {
-    return parseVisionOutfit(await askVision({ messages: visionMessages(imageDataUrl, hint, prompt, makeup), ...ask }), makeup);
+export async function describeClothes({ imageDataUrl, hint = '', prompt = '', makeup = true, tags = false, ...ask }) {
+    return parseVisionOutfit(await askVision({ messages: visionMessages(imageDataUrl, hint, prompt, makeup, tags), ...ask }), makeup, tags);
 }
 
 export const needsTranslation = pieces => pieces.some(piece => needsEnglish(piece.text) || needsEnglish(piece.brief));
 
 /** One request for everything that is still in Russian. The result is stored, so the wording never changes again. */
-export async function translateWords({ texts, prompt = '', textApi, context, signal, generate = generateTextCompletion }) {
+export async function translateWords({ texts, prompt = '', tags = false, textApi, context, signal, generate = generateTextCompletion }) {
     const settings = visionSettings(null, textApi);
     if (!visionReady(settings)) throw new Error('Вещи записаны по-русски, а художник понимает английский. Подключи текстовую модель в настройках SP Imagen или впиши перевод вручную.');
     const answer = String(await generate(settings, [{
         role: 'user',
         content: (String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_translate)
+            + (tags ? '\nWhere an exact Danbooru tag names a garment or its detail, use the words of that tag, with spaces and without underscores. Everything else stays in plain words.' : '')
             + '\nNo commas, semicolons or brackets inside a phrase. Return only a JSON array of strings, one for each input, in the same order.\n' + JSON.stringify(texts),
     }], signal, context)).replace(/<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?\s*>/gi, ' ');
     let list = null;

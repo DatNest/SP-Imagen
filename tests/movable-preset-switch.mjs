@@ -76,3 +76,14 @@ test('A switch with its own place starts at its corner, keeps its own memory and
  assert.equal(store.get('sp-imagen-quick-style-position-v1'),'{"x":0,"y":0}');
  control.dispose();
 });
+test('A switch steps over the line of a job and returns to its place afterwards',()=>{
+ const f=fixture();let line=null;
+ const control=f.drag({start:()=>({x:100,y:500}),avoid:()=>line});
+ assert.equal(f.root.style.top,'500px');
+ line={left:0,right:360,top:510,bottom:560,height:50};control.refresh();
+ assert.equal(f.root.style.top,510-8-f.trigger.getBoundingClientRect().height+'px');assert.equal(f.root.style.left,'100px');
+ // Hidden, the line has no size: nothing to step over.
+ line={left:0,right:0,top:0,bottom:0,height:0};control.refresh();assert.equal(f.root.style.top,'500px');
+ line={left:0,right:360,top:100,bottom:150,height:50};control.refresh();assert.equal(f.root.style.top,'500px');
+ control.dispose();
+});
