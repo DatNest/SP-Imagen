@@ -18,6 +18,7 @@ export const CODE_PROMPT_LABELS = Object.freeze({
   "settings_export_assistant": "Инструкция помощнику: настройка импорта и экспорта",
   "appearance_photo": "Библиотека: описание внешности по фото",
   "wardrobe_photo": "Гардероб: описание одежды по фото",
+  "wardrobe_back": "Гардероб: вид сзади",
   "wardrobe_translate": "Гардероб: перевод вещей на английский",
   "wardrobe_cover": "Гардероб: сцена для обложки коллекции",
   "wardrobe_mannequin": "Гардероб: картинка на манекене",
@@ -116,10 +117,17 @@ const MAKEUP_WORDS = [
   'Do not change the features of the face, the skin, the hair or the age. No clothes and no jewellery.',
 ].join('\n');
 const NAILS_PHOTO = [
-  'Describe the nails in this image, so that a nail artist could repeat them on other hands without seeing the picture.',
-  'Say how long they are, their shape (round, oval, square, almond, stiletto, coffin and so on), the exact shade, the finish (matte, glossy, metallic, pearl, chrome, glitter and so on) and the design: French tips, patterns, drawings, gems and anything else, and on which nails.',
+  'Describe the nails in this image so exactly that a nail artist could repeat them on other hands without seeing the picture. "Glossy pink nails" is never enough. Look at one nail closely, from the cuticle to the tip, and then compare it with the others. Tell everything that can be seen:',
+  '1. The length and the shape: how far the nail goes past the end of the finger, round, oval, square, almond, stiletto, coffin and so on, how sharp or blunt the tip is, straight or curved down like a claw.',
+  '2. The zones of the nail, each with its own colour: the nail bed (the part that lies on the finger), the free edge (the part past the end of the finger) and the very tip. Say where one colour ends and the next one begins: exactly at the end of the finger, in the middle, only at the tip; and how: a crisp line, a curved French line, a slow fade. If the whole nail has one colour, say so.',
+  'A gradient is always told in order, from the cuticle to the tip: which colour comes first at the cuticle, where exactly the fade begins (right at the cuticle, a third of the way up, in the middle, at the end of the finger), which colour comes next, and which one is at the very tip. "Black and pink gradient" is not enough: it does not say which one is at the root.',
+  '3. How much shows through: opaque, milky, sheer, clear, like jelly or coloured glass. Bare natural nails or nails that only look natural are a manicure too: say that they are natural, name the pink of the nail bed and how far it goes, and the white, milky or beige of the free edge past it.',
+  '4. The finish: matte, glossy, metallic, pearl, chrome, glitter, a magnetic cat-eye glow and so on. If something glows or shimmers, say in what colour and where on the nail.',
+  '5. The back side and the edges: if the back side (the underside) of the nails is visible and differs, say outright that the back side of the nail has a different colour from the front, and which one. If a thin line runs around the nail, tell its colour and place.',
+  '6. The design: French tips, patterns, drawings, gems, raised figures and anything else. Tell what it is, its colour, flat or raised, how many, and on which NAIL it lies and where on it: at the cuticle, along the middle, at the tip. Always say "on the ring fingernail" and never "on the ring finger": otherwise it is drawn on the skin. The design stays inside the outline of the nail.',
   'The colour is always the exact shade and never a bare red, pink, brown or purple. Look at how light it is, how muted and which way it leans, and build the name from that: dusty greyish mauve, brown-toned raspberry, cold blue-based cherry, burnt terracotta, muddy olive gold and so on. Any colour may be mixed with any other one, also a rare or an ugly one, if that is what is there.',
   'If the nails differ from each other, describe the general idea first and then the nails that stand out.',
+  'The kinds named here are only examples and not a menu to choose from. A spot of light on the gloss is not a design. Do not add a part that the image does not show.',
   'The image may be a photo, a drawing, a palette of samples or a set of false tips. Take the largest set. Lettering is not a part of it.',
   'Toenails are described separately, and only if they are visible and painted.',
   'Leave out the skin, the shape of the hands, rings, bracelets, clothes, the face and the background.',
@@ -127,26 +135,42 @@ const NAILS_PHOTO = [
 ].join('\n');
 const NAILS_WORDS = [
   'You are a nail artist. Invent one manicure from the wish of the client.',
-  'Everything the client names stays exactly as they said it. Add only what the manicure needs to be clear: the length, the shape, the exact shade, the finish and one design.',
+  'Everything the client names stays exactly as they said it. Then settle everything that is left open, so that an illustrator has nothing to guess: the length, the shape, the exact shade, the finish, how much shows through (opaque, milky, sheer, like jelly) and one design.',
+  'If the nail has more than one colour, settle its zones: the nail bed on the finger, the free edge past the end of the finger and the very tip, where one colour ends and the next one begins, and whether it is a crisp line or a slow fade. A gradient is told in order from the cuticle to the tip: which colour comes first at the cuticle, where the fade begins, which colour comes next and which one is at the tip. For a natural or a nude manicure always name the pink of the nail bed up to the end of the finger and the milky, white or beige free edge past it.',
+  'A back side of another colour, a thin line around the nail or a few nails that differ are welcome where they suit the wish: tell their colour and place. Say outright that the back side of the nail has a different colour from the front, and which one.',
+  'A drawing, a gem or a raised figure always lies on a NAIL: name it so, "on the ring fingernail" and never "on the ring finger", and tell where on the nail it is.',
   'The colour is always an exact shade and never a bare red or pink: dusty greyish mauve, brown-toned raspberry, cold blue-based cherry and so on. But a colour the client has named is not changed, only made more precise.',
   'If the client gives just a mood or a theme, choose one manicure that fits it.',
+  'The kinds named here are only examples and not a menu to choose from. Invent freely.',
   'Toenails only when the client names them.',
   'No face, no make-up, no hair, no clothes, no rings.',
 ].join('\n');
 const HAIR_PHOTO = [
-  'Describe the hairstyle in this image, so that a hairdresser could repeat it on another person without seeing the picture.',
-  'The hairstyle is how the hair is worn: loose, a bun, a ponytail, braids, half up, a cut. Say how high and how tight it is, the texture (straight, wavy, curly, sleek, messy), the parting, the loose strands, what is braided and where.',
-  'If the hair is loose or in a tail or a braid, say how long it is. If it is gathered up, leave the length out.',
+  'Describe the hairstyle in this image so exactly that an illustrator could draw the very same one on another person without seeing the picture. "A messy bun", "loose hair" or "a braid around the head" alone is never enough: there are hundreds of them. Tell what makes this one different.',
+  'First find all the parts. A hairstyle is often several things at once: a bun with a tail of loose curls falling out of it, a crown braid over loose hair, two braids that join into a knot. Name every part, and how one goes over into the other. Then go through all of this and tell everything that can be seen:',
+  '1. Every bun, tail, knot and braid: how many there are, how high, how big, how tight, and where on the head it sits. For a bun: is it smooth, twisted, braided or made of curls, and does any hair hang out of it. For braids: the exact number (count them, say "about" if there are too many), thick or thin, tight or loose, flat to the head or standing out, where they start, which way they run and where they end.',
+  '2. All the other hair, the part that is not in the bun or the braid: is it sleek and slicked to the head, or loose and lifted; neatly combed, or tousled; tell the top, the sides and the nape apart if they differ.',
+  '3. The shape of the strands. Always name it: pin-straight, slightly bent at the ends, loose waves, big soft curls, tight spiral ringlets, small coils, frizzy and so on. Say how large the curls are and where they begin: from the roots, from the middle, only at the ends. If the parts differ, tell each one: a smooth top and a bun of small curls.',
+  '4. Where everything that hangs lies. Which part comes forward over which shoulder, which part goes behind the shoulders or down the back, how it is shared between the sides: half and half, nearly all on one side, a few locks in front and the rest behind. Say how far down each part reaches: the chin, the collarbones, the chest, the waist. Left and right are those of the person in the image.',
+  '5. The parting, the volume, and the loose strands: how many, where they start, how long they are, straight or curled.',
+  '6. The small things: baby hairs laid in little waves or swirls against the skin of the forehead or the temples, flyaways, wisps at the nape, shaved sides, single thin braids, wrapped locks. Tell their place and shape.',
+  'Tell the length of everything that hangs: loose hair, a tail, a braid, single locks, the hair that falls out of a bun. Leave out the length of the hair that is gathered up.',
   'Describe the fringe separately, if there is one.',
-  'Ribbons, pins, flowers and other things in the hair belong to the hairstyle: tell their colour and place.',
+  'Ribbons, pins, sticks, beads, flowers and other things in the hair belong to the hairstyle: tell their number, colour, shape and place.',
+  'Before you answer, look at the image once more, from the top of the head down to the end of the longest strand: is there any hair that you have not told about?',
+  'The kinds named here are only examples and not a menu to choose from. Do not add a part that the image does not show.',
   'Never name the colour of the hair: the other person keeps their own.',
   'Leave out the face, the skin, the make-up, the clothes, hats, earrings and the background.',
   'If the image shows several hairstyles, describe the largest one. Name only what is visible.',
 ].join('\n');
 const HAIR_WORDS = [
   'You are a hairdresser. Invent one hairstyle from the wish of the client.',
-  'Everything the client names stays exactly as they said it. Add only what the hairstyle needs to be clear: how high and how tight it is, the texture, the parting, the loose strands.',
+  'Everything the client names stays exactly as they said it. Then settle everything that is left open, so that an illustrator has nothing to guess. "A messy bun", "loose hair" or "a braid around the head" alone is never enough.',
+  'Always settle: every part of the hairstyle and how one goes over into the other; how high, how tight and how big it is; the shape of the strands (pin-straight, loose waves, big soft curls, tight spiral ringlets and so on), how large the curls are and where they begin; which part of the hair comes forward over which shoulder, which part goes down the back, and how far each part reaches; the parting, the volume and the loose strands.',
+  'For braids settle their exact number, how thick and how tight they are, where they start, which way they run and where they end. For the hair that is not in the bun or the braid settle whether it is sleek and slicked to the head or loose and lifted, combed or tousled.',
+  'Small things such as baby hairs laid in little waves at the temples, flyaways or wisps at the nape are welcome where they suit the hairstyle: tell their place and shape.',
   'If the client gives just a mood or a theme, choose one hairstyle that fits it. Add ribbons, pins or flowers only if the wish asks for them or the theme needs them.',
+  'The kinds named here are only examples and not a menu to choose from. Invent freely.',
   'Do not name the colour of the hair, unless the client names one.',
   'No face, no make-up, no clothes, no hats.',
 ].join('\n');
@@ -182,7 +206,18 @@ const APPEARANCE_PHOTO = [
   'Name only what is visible. Do not guess hidden parts.',
   'Describe the body neutrally.',
 ].join('\n');
-const DEFAULT_PROMPTS = Object.freeze({ ...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP, makeup_photo: MAKEUP_PHOTO, makeup_words: MAKEUP_WORDS, hair_photo: HAIR_PHOTO, hair_words: HAIR_WORDS, nails_photo: NAILS_PHOTO, nails_words: NAILS_WORDS, shelf_photo: SHELF_PHOTO, shelf_words: SHELF_WORDS });
+// How the same clothes and hairstyles look from behind. The list of things and the answer format are added by wardrobe-sides.js.
+const WARDROBE_BACK = [
+  'You get a numbered list of things one person wears: garments, shoes, accessories, perhaps a hairstyle. Each is described from the front. Describe how each of them looks from behind, so exactly that an artist who has never seen it could draw a person who stands with the back to the viewer.',
+  'Keep the name, the colour, the material and the length of the thing from the list, so that both sides are clearly one thing. Then say what is there on the back:',
+  '- garments: the neckline and the straps on the back, how much of the back is open and how deep, the fastening and where exactly it is (zip, lacing, buttons, hooks, ties, a bow), seams, vents, pleats and folds, pockets, a hood, a belt, how the cut follows the shoulders, waist and hips, where the hem ends and whether it is longer than in front, a train',
+  '- pattern, print, lace and trims: whether they go on over the back, change there or leave it plain',
+  '- shoes: the heel, its height and shape, the counter, straps or lacing around the ankle, the shaft',
+  '- hairstyle: how the hair lies on the back of the head, the parting there, where the bun, tail or braid sits and how it is made, what hangs down the back and how far it reaches, loose strands at the nape, pins and ribbons',
+  'Leave out what is only in front: buttons of the front, a brooch, a tie, a deep neckline, a fringe.',
+  'A thing that cannot be seen from behind at all, a tie or a pendant for example, gets an empty text.',
+].join('\n');
+const DEFAULT_PROMPTS = Object.freeze({ ...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_back: WARDROBE_BACK, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP, makeup_photo: MAKEUP_PHOTO, makeup_words: MAKEUP_WORDS, hair_photo: HAIR_PHOTO, hair_words: HAIR_WORDS, nails_photo: NAILS_PHOTO, nails_words: NAILS_WORDS, shelf_photo: SHELF_PHOTO, shelf_words: SHELF_WORDS });
 export { DEFAULT_PROMPTS as CODE_PROMPT_DEFAULTS };
 
 export function resolveCodePrompt(overrides, key) {

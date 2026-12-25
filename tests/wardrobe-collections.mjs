@@ -235,7 +235,7 @@ test('The player chooses how a collection without a cover looks', () => {
 test('Collections cost nothing without a second click and never delete clothes', () => {
     const show = read('wardrobe-show.js'), view = read('wardrobe-window.js');
     assert.equal(show.match(/kit\.drawImage\(/g).length, 2);
-    assert.match(show, /'Нарисовать 1 картинку\?', \(\) => draw\(\)\)/); assert.match(show, /'Нарисовать 1 картинку\?', \(\) => void drawMannequin\(id, who\)\)/);
+    assert.match(show, /'Нарисовать 1 картинку\?', \(\) => draw\(\)\)/); assert.match(show, /'Нарисовать 1 картинку\?', \(\) => void drawMannequin\(id, who, undefined, back\)\)/);
     const remove = show.slice(show.indexOf('async function remove('), show.indexOf('async function setCover('));
     assert.doesNotMatch(remove, /outfits\s*=|removeOutfit/);
     assert.match(view, /for \(const item of closet\(\)\.collections\) item\.outfits = item\.outfits\.filter/);
@@ -250,7 +250,7 @@ test('What arrives late stays with the collection it was meant for', () => {
     assert.ok(photos.indexOf('show.opened()') > 0 && photos.indexOf('show.opened()') < photos.indexOf('for (const'), 'the collection is remembered before the first upload');
     assert.match(photos, /show\.adopt\(outfit, bag\)/);
     // The backdrop on the screen is the one that is drawn, whatever is opened meanwhile.
-    assert.match(view, /tryOn = \(person, id, open = show\.opened\(\)\)/); assert.match(show, /drawMannequin = \(id, who, open = inside\)/);
+    assert.match(view, /tryOn = \(person, id, open = show\.opened\(\), back = false\)/); assert.match(show, /drawMannequin = \(id, who, open = inside, back = false\)/);
     // Typed words are kept before the rail is drawn again.
     assert.ok(show.indexOf('child.leave?.()') > 0 && show.indexOf('child.leave?.()') < show.indexOf('kit.render(); if (!kit.view().editor)'));
 });

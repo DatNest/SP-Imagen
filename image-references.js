@@ -1,7 +1,7 @@
 // Reference pictures for image models that can look at a photo: clothes from the wardrobe and portraits.
 // Pure rules only: no DOM, no network, no SillyTavern globals.
 import { characterNameKeys, normalizeCharacterName } from './character-identity.js';
-import { hasClothes, isPaint } from './wardrobe-paint.js';
+import { awayForAll, facesAway, facesUs, hasClothes, isPaint, aboutSelf } from './wardrobe-paint.js';
 
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const list = value => Array.isArray(value) ? value : [];
@@ -54,6 +54,21 @@ export function picturedNames(prompt) {
     const visual = String(prompt || '').split(/\r?\n[ \t]*\r?\nText:\s*/u)[0];
     return [...visual.matchAll(/\|\s*(?:boy|girl|cat|dog|other)\s*,\s*([^,;|\r\n]+)/giu)].map(match => match[1].trim());
 }
+/**
+ * Whether the finished prompt shows this person from behind: words for that side stand among the clothes, or the picture says so itself.
+ * `pieces`: what is worn, with the words for both sides. `single`: one picture, not a page with panels. `marker`: the view of the library, it knows the side for certain.
+ */
+export function shownFromBehind(prompt, names, pieces = [], single = true, marker = '') {
+    const visual = String(prompt || '').split(/\r?\n[ \t]*\r?\nText:\s*/u)[0], [camera, ...people] = visual.split(/\|(?=\s*(?:boy|girl|cat|dog|other)\s*,)/iu);
+    const mine = people.find(section => samePerson(names, [section.split(/[,;]/u)[1] || '']));
+    if (mine === undefined) return false;
+    // A plain belt is told in the same words from both sides: they prove nothing.
+    const text = fold(mine), fronts = pieces.map(piece => fold(piece.text));
+    if (pieces.some(({ back }) => back && !fronts.some(front => front.includes(fold(back))) && text.includes(fold(back)))) return true;
+    if (/_(?:back|front)$|^face$/.test(marker)) return marker.endsWith('_back');
+    const does = aboutSelf(mine);
+    return single && (facesAway(does) || !facesUs(does) && facesAway(people.length === 1 ? camera : awayForAll(camera)));
+}
 export function samePerson(names, other) {
     const wanted = new Set(list(other).flatMap(characterNameKeys));
     return list(names).flatMap(characterNameKeys).some(key => wanted.has(key));
@@ -72,7 +87,7 @@ export function closetLooks({ dressed, records }) {
         const names = [person.name, ...list(person.aliases)];
         const record = [...records].find(([name]) => samePerson(names, [name]));
         if (!record) continue;
-        const text = fold(record[1]), worn = pieces.filter(piece => text.includes(fold(piece.text)));
+        const text = fold(record[1]), worn = pieces.filter(piece => [piece.text, piece.back].some(words => words && text.includes(fold(words)))); // seen from behind it has other words
         if (!hasClothes(worn)) continue; // the clothes are off: a photo of them would put them on again
         const kept = new Set(worn.map(piece => piece.id));
         const notes = Object.fromEntries(worn.filter(piece => piece.note && text.includes(fold(piece.note))).map(piece => [piece.id, piece.note]));
@@ -114,21 +129,24 @@ export function planReferences({ looks, outfits, people, pictured, options, limi
     if (options.sendPhotos) for (const look of list(looks)) {
         const outfit = list(outfits).find(item => item.id === look?.outfit);
         const name = list(pictured).find(item => samePerson([look?.name, ...list(look?.names)], [item]));
-        if (!outfit?.photo || !name || plan.some(item => item.name === name)) continue;
+        // Seen from behind: the photo of that side, or the usual one with a word about it.
+        const behind = look?.behind === true, source = behind && outfit?.photoBack || outfit?.photo, say = piece => behind && piece.back || piece.text;
+        if (!source || !name || plan.some(item => item.name === name)) continue;
         const off = new Set(list(look.off)), notes = plain(look.notes) ? look.notes : {};
         // The photo is a sample of the clothes, the face on it is somebody else's. Make-up goes in words.
-        const clothes = outfit.pieces.filter(piece => !isPaint(piece)), worn = clothes.filter(piece => !off.has(piece.id));
+        const clothes = outfit.pieces.filter(piece => !isPaint(piece)), worn = clothes.filter(piece => !off.has(piece.id) && !(behind && piece.back === ''));
         plan.push({
-            kind: 'clothes', name, source: outfit.photo, partial: outfit.partial,
-            worn: worn.map(piece => piece.text),
-            changed: worn.filter(piece => notes[piece.id]).map(piece => piece.text + ': ' + notes[piece.id]),
-            off: clothes.filter(piece => off.has(piece.id)).map(piece => piece.text),
+            kind: 'clothes', name, source, partial: outfit.partial, ...(behind ? { side: source === outfit.photoBack ? 'back' : 'front' } : {}),
+            worn: worn.map(say),
+            changed: worn.filter(piece => notes[piece.id]).map(piece => say(piece) + ': ' + notes[piece.id]),
+            off: clothes.filter(piece => off.has(piece.id)).map(say),
         });
     }
     // A photo ticked on the library card goes even when portraits in general are off.
     for (const name of new Set(list(pictured))) {
         const found = list(people).filter(person => person.portrait && (options.sendPortraits || person.shown) && samePerson([person.name, ...list(person.aliases)], [name]));
-        if (found.length === 1) plan.push({ kind: 'portrait', name, source: found[0].portrait });
+        const behind = list(looks).some(look => look?.behind === true && samePerson([look.name, ...list(look.names)], [name]));
+        if (found.length === 1) plan.push({ kind: 'portrait', name, source: found[0].portrait, ...(behind ? { side: 'back' } : {}) });
     }
     return plan.slice(0, Math.max(0, limit || 0));
 }
@@ -140,9 +158,12 @@ export function referenceInstruction(plan) {
     if (!plan.length) return '';
     const lines = plan.map((item, index) => {
         const start = 'Reference image ' + (index + 1) + ': ', name = oneLine(item.name);
+        if (item.kind === 'portrait' && item.side) return start + 'portrait of ' + name + ', who is seen from behind in the new picture: the face stays hidden. Keep the hair and build recognisable. Ignore the clothes, pose and background of this image.';
         if (item.kind === 'portrait') return start + 'portrait of ' + name + '. Keep the face, hair and build recognisable. Ignore the clothes, pose and background of this image.';
         return start + 'clothes that ' + name + ' wears' + (item.worn?.length ? ' (' + oneLine(item.worn.join('; ')) + ')' : '')
-            + '. Reproduce the exact cut, colours, fabric, pattern and details. Ignore the person, face, pose and background of this image.'
+            + (item.side === 'back' ? ', photographed from behind, the way ' + name + ' is seen in the new picture' : '')
+            + (item.side === 'front' ? '. This image shows the front, but in the new picture ' + name + ' is seen from behind: take the colours, fabric and cut from it and draw the back side as it is described. Ignore' : '. Reproduce the exact cut, colours, fabric, pattern and details. Ignore')
+            + ' the person, face, pose and background of this image.'
             + (item.off?.length ? ' Not worn now, do not draw: ' + oneLine(item.off.join('; ')) + '.' : '')
             + (item.changed?.length ? ' Changed since the photo, draw it so: ' + oneLine(item.changed.join('; ')) + '.' : '')
             + (item.partial ? ' The other clothes come from the description.' : '');

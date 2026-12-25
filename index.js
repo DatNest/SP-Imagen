@@ -43,7 +43,7 @@ import { NOVELAI_MODELS, NOVELAI_MODEL_CHOICES, QUALITY_PRESETS, UC_PRESETS, ASP
 import { TEXT_SAMPLING_FIELDS, answerWasCut, defaultTextApiSettings, generateTextCompletion, isTokenLimit, isWait, listSillyTavernProfiles, onCutAnswer, normalizeTextApiSettings, reasoningRequestOptions, testSillyTavernProfile, testTextApi } from './text-api.js';
 import { OFFICIAL_NOVELAI_ORIGIN, directTextOrigin, officialNovelAIEndpoint, isHomeHost, isLocalGalleryImage } from './security-network.js';
 import { normalizeUniversalApiSettings, generateUniversalImage, universalReferences, universalEndpoint, universalProblem, UNIVERSAL_PRESETS } from './universal-api.js';
-import { closetLooks, picturedNames, planReferences, referenceInstruction, swapLooks } from './image-references.js';
+import { closetLooks, picturedNames, planReferences, referenceInstruction, samePerson, shownFromBehind, swapLooks } from './image-references.js';
 import { clothesFor, outfitChoices } from './prompt-wardrobe.js';
 import { chatDates, settleAnchors, stripWear } from './wardrobe-story.js';
 import { paintChanges } from './wardrobe-post.js';
@@ -64,7 +64,7 @@ onCutAnswer(text=>globalThis.toastr?.warning(text,'SP Imagen',{timeOut:20000,ext
 const EXTENSION_KEY = 'spImagen';
 const SP_IMAGEN_FOLDER = new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
 // Change with every extension build. Including packaged hashes also detects changed shipped instructions.
-const SP_IMAGEN_BUNDLE_VERSION = '2.9.111';
+const SP_IMAGEN_BUNDLE_VERSION = '2.9.112';
 const PROFILE_LABELS = {
     sp_ness_snapshot_director: 'Snapshot',
     sp_ness_comic_director: 'Comic',
@@ -1669,7 +1669,7 @@ function renderNovelAIConnection({dialog,close,onSaved}) {
     formField(grid,'Ни в коем случае не тратить Anlas',neverSpend,'Глобальная защита NovelAI, не зависит от пресета.');
     const proxyToken=tokenField('Токен NAISTERA',state.naistera.apiKey,'Отдельное подключение; расходует квоту NAISTERA.');
     const fitClothes=input('','checkbox');fitClothes.checked=state.novelai.fitClothes;
-    formField(grid,'Одежда по кадру',fitClothes,'Убирает из промпта одежду, которой не видно в кадре: например, ботинки в портрете по пояс. Для NovelAI и NAISTERA.');
+    formField(grid,'Одежда по кадру',fitClothes,'Убирает из промпта одежду, которой не видно в кадре: например, ботинки в портрете по пояс. Если героя видно со спины, берёт описание вещей и причёски сзади. Для NovelAI и NAISTERA.');
     const check=async(event,proxy)=>{
         const control=event.currentTarget;control.disabled=true;status.textContent='Проверяю подключение…';
         try{
@@ -2000,8 +2000,12 @@ function dressedNow({library=closetLibrary(),scene='',everyone=false,bare=false,
 }
 /** The same people with the words the artist gets: every Russian phrase has one stored translation. */
 const inEnglish=dressed=>dressed.map(row=>({...row,pieces:englishPieces(row.pieces,settings().closet.words)}));
-/** The short words for make-up and nails: the director copies the detailed ones, the framing decides which are used. */
-const closetPaint=()=>paintWords([...settings().closet.outfits,...settings().closet.looks,...dressedNow({everyone:true})].flatMap(outfit=>englishPieces(outfit.pieces.filter(isPaint),settings().closet.words)));
+/** The short words for make-up and nails and the words for the back of clothes and hair: the director copies the detailed ones, the framing decides which are used. */
+const closetPaint=()=>{
+    const told=rows=>rows.flatMap(row=>englishPieces(row.pieces,settings().closet.words)),{closet}=settings();
+    // Two people in the same dress: the one whose back is described comes last and wins.
+    return paintWords([...told([...closet.outfits,...closet.looks]),...told(dressedNow({everyone:true})).sort((a,b)=>(typeof a.back==='string')-(typeof b.back==='string'))]);
+};
 /** The hairstyle a person of the library has on in this chat. */
 const hairOf=id=>inEnglish(dressedNow({everyone:true}).filter(row=>row.person.key===id)).flatMap(row=>row.pieces.filter(piece=>piece.slot==='hair'));
 /** Before a picture: translate what has no translation yet. Usually there is nothing to do and no request. */
@@ -2102,7 +2106,10 @@ async function loadReferences(config,pictured,signal){
     const library=closetLibrary(),faces=closet.options.sendPortraits||JSON.stringify(library).includes('"libraryPhotoShown":true');
     if(!closet.options.sendPhotos&&!faces)return null;
     const people=faces?closetPeople({library:resolveLibraryForChat(library,readLibraryPins(context())).data,present:presentPeople(),outfits:closet.outfits}).map(withPortrait):[];
-    const plan=planReferences({looks:swapLooks(config.spImagenLooks,config.spImagenAreas,id=>{const outfit=closet.outfits.find(item=>item.id===id);return outfit?{...outfit,pieces:englishPieces(paintOutfit(outfit,null,closet.looks).pieces,closet.words)}:null;}),outfits:closet.outfits,people,pictured:names,options:closet.options,limit:target.limit});
+    const english=id=>{const outfit=closet.outfits.find(item=>item.id===id);return outfit?{...outfit,pieces:englishPieces(paintOutfit(outfit,null,closet.looks).pieces,closet.words)}:null;};
+    // Somebody seen from behind needs the photo of that side.
+    const looks=swapLooks(config.spImagenLooks,config.spImagenAreas,english).map(look=>look.behind||shownFromBehind(config.prompt,[look.name,...(look.names||[])],english(look.outfit)?.pieces||[],baseKindFor(settings(),config.kind)==='snapshot',(config.spImagenAreas?.people||[]).find(person=>samePerson([look.name,...(look.names||[])],[person?.name]))?.preset||'')?{...look,behind:true}:look);
+    const plan=planReferences({looks,outfits:closet.outfits,people,pictured:names,options:closet.options,limit:target.limit});
     const ready=[],lost=[];
     for(const item of plan){
         try{

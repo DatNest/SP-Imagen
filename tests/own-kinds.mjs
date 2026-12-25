@@ -52,6 +52,6 @@ test('A photo stays in the category it was hung in, and make-up keeps the ids of
     const source = readFileSync(new URL('../wardrobe-window.js', import.meta.url), 'utf8'), add = source.slice(source.indexOf('async function addPhotos('), source.indexOf('function foreignRails('));
     // The category is remembered before the first photo is on its way.
     assert.ok(add.indexOf("const type = tab === 'outfits' ? filter") > 0 && add.indexOf("const type = tab === 'outfits' ? filter") < add.indexOf('for (const [index, file]'));
-    assert.match(readFileSync(new URL('../vanity-window.js', import.meta.url), 'utf8'), /look\.pieces = kit\.keepIds\(look\.pieces, seen\.pieces\)/);
+    assert.match(readFileSync(new URL('../vanity-window.js', import.meta.url), 'utf8'), /const same = kit\.keepIds\(look\.pieces, seen\.pieces\);\n +look\.pieces = /);
     assert.deepEqual(outfitTypes({ types: [null, 5, { id: 'kind_goth1', name: 'Готика' }] }).at(-2), ['kind_goth1', 'Готика']);
 });
