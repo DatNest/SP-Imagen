@@ -71,13 +71,13 @@ export function describeAuto(auto, { group = false } = {}) {
         + (group ? ' Сейчас открыта группа: ответ каждого персонажа считается отдельно.' : '');
 }
 
-const FORMAT = 'ANSWER FORMAT ADDITION (required, not an example): put one more top-level field first in the same JSON object, before "schema": "review":{"mood":"MOOD","rating":"sfw or nsfw","coverage":[{"name":"exact character name","upper":"covered, uncovered or unknown","lower":"covered, uncovered or unknown"}]}. Return one JSON object only.';
+const FORMAT = 'ANSWER FORMAT ADDITION (required, not an example; the only field allowed besides those of SAMPLE): put one more top-level field first in the same JSON object, before "schema": "review":{"mood":"MOOD","rating":"sfw or nsfw","coverage":[{"name":"exact character name","upper":"covered, uncovered or unknown","lower":"covered, uncovered or unknown"}]}. Return one JSON object only.';
 
 /** What is added to the director's instructions when no separate request chooses the composition. */
 export function oneRequestRule({ guidance, structured, pickMood, rating }) {
-    if (!structured) return pickMood ? '\n\nCOMPOSITION CHOICE: silently choose the ONE category of COMPOSITION CATALOGUE that fits the depicted moment and use its techniques in the prompt. User wishes in COMPOSITION WISHES have priority. Never write the category name or this choice in the answer.' : '';
+    if (!structured) return pickMood ? '\n\nCOMPOSITION CHOICE: silently choose the ONE category of COMPOSITION CATALOGUE that fits the depicted moment and use only its techniques in the prompt, nothing from the other categories. User wishes in COMPOSITION WISHES have priority. Never write the category name or this choice in the answer.' : '';
     return '\n\n' + String(guidance || '').trim() + '\n'
-        + (pickMood ? 'MOOD: the exact name of the ONE category of COMPOSITION CATALOGUE that fits the depicted moment, or NONE. Apply its techniques in opening and scene. User wishes in COMPOSITION WISHES have priority over the catalogue.'
+        + (pickMood ? 'MOOD: the exact name of the ONE category of COMPOSITION CATALOGUE that fits the depicted moment, or NONE. Choose it before you write. Apply the techniques of this one category in opening and scene, and take no framing, angle or light from the other categories. User wishes in COMPOSITION WISHES have priority over the catalogue.'
             : 'MOOD: "NONE". The composition is already chosen in COMPOSITION WISHES.')
         + (rating ? ' The user has already decided the rating: ' + rating + '. Repeat it.' : '') + '\n' + FORMAT;
 }
@@ -114,4 +114,4 @@ export function settleZones(zones, coverage, mode) {
     return Object.fromEntries(Object.entries(zones || {}).filter(([part]) => (part.startsWith('upper_') ? coverage.upper : coverage.lower) !== 'covered'));
 }
 
-export const OPEN_CAST_RULE = '\n\nCAST OF THIS PICTURE\nLIBRARY CAST lists library characters whose names occur in the posts. It is not a list of who is present: show only those physically present at the depicted moment, using exactly the supplied names. Other people may be shown only if the posts establish them as physically present at that moment: give them their name from the posts or a short English role label, and describe only established looks in appearance. Do not invent participants. Never add a person who is only mentioned, remembered, written to or heard.';
+export const OPEN_CAST_RULE = '\n\nCAST OF THIS PICTURE\nLIBRARY CAST lists library characters whose names occur in the posts. It is not a list of who is present: show only those physically present at the depicted moment, using exactly the supplied names. Other people may be shown only if the posts establish them as physically present at that moment: give them their name from the posts or a short English role label, and describe only established looks in appearance. Do not invent participants. Never add a person who is only mentioned, remembered, written to or heard, and do not add lettering with their names. Spoken lines stay as they are. A person who is present but not drawn is not the viewer.';

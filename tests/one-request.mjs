@@ -2,9 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { AUTO_MARK, markPicture, normalizeQuickMode, wantsPicture, repliesSincePicture, describeAuto, oneRequestRule, readDirectorReview, settleCoverage, settleZones, catalogueText } from '../quick-mode.js';
+import { AUTO_MARK, markPicture, normalizeQuickMode, wantsPicture, repliesSincePicture, describeAuto, OPEN_CAST_RULE, oneRequestRule, readDirectorReview, settleCoverage, settleZones, catalogueText } from '../quick-mode.js';
 import { parseExperimentalDirector } from '../experimental-director.js';
 import { createAutoDraw } from '../auto-draw.js';
+import { CODE_PROMPT_DEFAULTS } from '../code-prompts.js';
 import { insertSkinAppearance } from '../appearance-board.js';
 import { homeOf, noteVariant } from '../reply-variant.js';
 import { moveOldPictures } from '../late-picture.js';
@@ -84,6 +85,13 @@ test('The instruction asks only for what is still open', () => {
     assert.match(chosen, /MOOD: "NONE"/); assert.match(chosen, /already decided the rating: sfw/);
     assert.doesNotMatch(oneRequestRule({ guidance: 'GUIDE', structured: false, pickMood: true }), /"review"/); assert.equal(oneRequestRule({ structured: false, pickMood: false }), '');
     assert.equal(catalogueText(catalog), 'Peace / Serenity: soft light\nJoy: open composition');
+});
+
+test('Nobody is told to look at the viewer, and one category decides the camera', () => {
+    const rule = oneRequestRule({ guidance: CODE_PROMPT_DEFAULTS.director_choice, structured: true, pickMood: true, rating: '' });
+    assert.match(rule, /nobody looks at the viewer or into the camera/); assert.match(rule, /or for each panel of a page/, 'a comic keeps a camera of its own in every panel');
+    assert.match(rule, /no framing, angle or light from the other categories/); assert.match(rule, /the only field allowed besides those of SAMPLE/);
+    assert.match(OPEN_CAST_RULE, /present but not drawn is not the viewer/); assert.match(oneRequestRule({ structured: false, pickMood: true }), /nothing from the other categories/);
 });
 
 const wait = ms => new Promise(done => setTimeout(done, ms));
