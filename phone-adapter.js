@@ -1,3 +1,4 @@
+import { dropNothingInPrompt } from './nothing-on.js';
 import { untilStopped } from './operation-timeout.js';
 import { frameInstruction, framePrompt } from './frame-clothing.js';
 import { generationFormats, profileById, normalizeProfileStore, isStructuredDirectorPrompt } from './profiles.js';
@@ -162,12 +163,12 @@ export function createPhoneConnect({getState,getContext,readLibrary,generateText
     onStatus?.('SP Imagen · режиссёр составляет промпт…');
     const raw=await generateText(profile.id,[{role:'system',content:sys},{role:'user',content:'PHONE IMAGE DESCRIPTION:\n'+scene+(style?'\n\nADDITIONAL VISUAL DIRECTION FROM PHONE:\n'+String(style):'')+'\n\nLIBRARY IDENTITY CANDIDATES (only if pictured):\n'+lines.join('\n')+(wardrobe.length?'\n\nCURRENT RP WARDROBE (only for pictured subjects):\n'+JSON.stringify(wardrobeData):'')}],signal);
     ensure();
-    const parsed=structured?parseExperimentalDirector(raw,{kind:profile.kind,includeText:!scrapbook,fitClothes:fitsClothesToFrame(state),paintWords:closetPaint(),framing:namesFrame(state,profile.kind!=='snapshot'),resolveSubject:(actor,index)=>resolvePhoneSubject(actor,index,records),...(wardrobe.length?{transformWardrobe:(name,wear)=>resolvePhoneWardrobe(wardrobe,name,wear,wardrobeMode)}:{}),...(scrapbook?{resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,records)}:{})}):parseImageHtml(raw);
+    const parsed=structured?parseExperimentalDirector(raw,{kind:profile.kind,includeText:!scrapbook,fitClothes:fitsClothesToFrame(state),paintWords:closetPaint(),ownWords:lines.join('\n'),framing:namesFrame(state,profile.kind!=='snapshot'),resolveSubject:(actor,index)=>resolvePhoneSubject(actor,index,records),...(wardrobe.length?{transformWardrobe:(name,wear)=>resolvePhoneWardrobe(wardrobe,name,wear,wardrobeMode)}:{}),...(scrapbook?{resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,records)}:{})}):parseImageHtml(raw);
     const config={...parsed.config,aspect_ratio:ratio,kind:profile.id,structuredDirector:structured,spImagenDirect:snapshot};
     const looks=wardrobe.length?closetLooks(wardrobe.map(row=>[row.name,row.outfit])):[];
     if(looks.length)config.spImagenLooks=looks;
     validateImagePromptLayout(config.prompt,profile.kind);
-    if(!structured)config.prompt=normalizeImagePrompt(config.prompt);
+    if(!structured)config.prompt=dropNothingInPrompt(normalizeImagePrompt(config.prompt),{own:lines.join('\n')});
     if(!structured&&fitsClothesToFrame(state))config.prompt=framePrompt(config.prompt,{wardrobe:wardrobe.map(row=>row.outfit),single:profile.kind==='snapshot',words:closetPaint()});
     const markerPrompt=config.prompt,views=chosenViews(markerPrompt);
     if(views.length)config.spImagenAreas={views};

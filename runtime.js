@@ -5,6 +5,7 @@ import { activeLibraryForChat, readLibraryPins, chosenLibraryVersion, versionEnt
 import { validateEntryData } from './library-entry-transfer.js';
 import { chosenViews } from './image-references.js';
 import { paintedNames } from './wardrobe-paint.js';
+import { dropNothingInPrompt } from './nothing-on.js';
 import { hairInRecord, restyleEntry } from './wardrobe-hair.js';
 import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe, partitionRegionalAppearance, normalizeCoverage, filterWardrobeForCoverage, deriveReviewMode, parseReviewAssessment } from './wardrobe-state.js';
 import { findCharacter, normalizeCharacterName, characterNameKeys } from './character-identity.js';
@@ -2709,11 +2710,13 @@ if(directorPostIndex>=0){
  savePostDraft(st,directorPostIndex,{kind,stage:'director',directorRaw:raw});
 }
 let parsedTransport;
+// What the player has written: "no makeup" stays only when it is the player's own word.
+const playerWords=[filteredSource['COMPOSITION WISHES'],momentWishes,filteredSource['FIXED CHARACTER APPEARANCE']].filter(Boolean).join('\n');
 try{
  parsedTransport=experimental&&scrapbook
-  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,fitClothes,paintWords,transformWardrobe,resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,visibility)})
+  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,fitClothes,paintWords,ownWords:playerWords,transformWardrobe,resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,visibility)})
   :experimental
-  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,transformWardrobe,fitClothes,chosenFrame,framing,paintWords})
+  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,transformWardrobe,fitClothes,chosenFrame,framing,paintWords,ownWords:playerWords})
   :parseImageHtml(raw);
  verifyApprovedDirectorCast(parsedTransport.config.prompt,approvedCast);
  verifyRejectedNpcNames(parsedTransport.config.prompt,rejectedNpcs,approvedCast);
@@ -2737,6 +2740,7 @@ verifyTextlessImagePrompt(config.prompt,baseKind,includeText);
 // misplaced character sections as terminal printed Text.
 validateImagePromptLayout(config.prompt,baseKind);
 if(!experimental)config.prompt=normalizeImagePrompt(config.prompt,{parseLettering:includeText});
+if(!experimental)config.prompt=dropNothingInPrompt(config.prompt,{own:playerWords});
 // A structured director is already framed slot by slot, see parseExperimentalDirector.
 if((fitClothes||chosenFrame)&&!experimental)config.prompt=framePrompt(config.prompt,{wardrobe:readReviewedWardrobe(filteredSource['CURRENT WARDROBE']).values(),single:baseKind==='snapshot',chosen:chosenFrame,fit:fitClothes,words:paintWords});
 if(npcLanguage&&!experimental){

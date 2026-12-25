@@ -1,3 +1,4 @@
+import { dropNothing } from './nothing-on.js';
 import { frameSlots } from './frame-clothing.js';
 import { SP_IMAGEN_PROMPTS } from './official-prompts.js';
 /** Built-in one-call JSON director. JS assembles all final NovelAI section separators. */
@@ -313,7 +314,7 @@ export function normalizeExperimentalDirectorSlots(source){
  return {data,repaired};
 }
 
-export function parseExperimentalDirector(raw,{kind='comic',includeText=true,maxLines=null,maxWords=null,resolveAppearance=null,transformWardrobe=null,resolveSubject=null,fitClothes=false,chosenFrame='',framing=true,paintWords=null}={}){
+export function parseExperimentalDirector(raw,{kind='comic',includeText=true,maxLines=null,maxWords=null,resolveAppearance=null,transformWardrobe=null,resolveSubject=null,fitClothes=false,chosenFrame='',framing=true,paintWords=null,ownWords=''}={}){
  const base=EXPERIMENTAL_DIRECTOR_IDS[kind]||kind;
  check(['snapshot','comic','story_page'].includes(base),'Неизвестный профиль');
  const parsed=parseJSON(raw);
@@ -322,9 +323,9 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
  const {data}=normalized;
  check(data&&typeof data==='object'&&!Array.isArray(data)&&data.schema==='sp-imagen-slots-v1','Требуется JSON со schema sp-imagen-slots-v1');
  check(RATIOS.has(data.aspect_ratio),'Неверный aspect_ratio');
- const rawOpening=stringField(data,'opening');
+ const rawOpening=dropNothing(stringField(data,'opening'),{own:ownWords,tails:true})||stringField(data,'opening');
  // Subject counts come only from the actual character entries.
- const directorOpening=rawOpening.split(/([,;])/u).filter((part,i,all)=>!/^\s*\d+\s*(?:boys?|girls?|cats?|dogs?|others?)\s*$/iu.test(part)&&!(i>0&&i%2===1&&/^\s*\d+\s*(?:boys?|girls?|cats?|dogs?|others?)\s*$/iu.test(all[i-1]))).join('').replace(/^[\s,;]+|[\s,;]+$/gu,'').trim()||'illustration',directorScene=normalizeExperimentalSceneLabels(stringField(data,'scene')),borders=stringField(data,'borders',{empty:true});
+ const directorOpening=rawOpening.split(/([,;])/u).filter((part,i,all)=>!/^\s*\d+\s*(?:boys?|girls?|cats?|dogs?|others?)\s*$/iu.test(part)&&!(i>0&&i%2===1&&/^\s*\d+\s*(?:boys?|girls?|cats?|dogs?|others?)\s*$/iu.test(all[i-1]))).join('').replace(/^[\s,;]+|[\s,;]+$/gu,'').trim()||'illustration',directorScene=normalizeExperimentalSceneLabels(dropNothing(stringField(data,'scene'),{own:ownWords,tails:true})||stringField(data,'scene')),borders=stringField(data,'borders',{empty:true});
  // Page framing is part of the director contract, not an optional decoration.
  // Never silently compile a frameless Comic or Story Page, or invent missing artwork.
  check(base==='snapshot'||Boolean(boundary(borders)),'В поле borders отсутствует описание рамок и фона страницы');
@@ -346,9 +347,10 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
   const subject=resolveSubject?resolveSubject(actor,i):actor.subject;
   check(SUBJECTS.includes(subject),'Неизвестный subject у персонажа #'+(i+1));
   if(subject!==actor.subject)normalized.repaired=true;
-  const name=stringField(actor,'name'),appearance=stringField(actor,'appearance',{empty:true});
-  const originalWardrobe=stringField(actor,'wardrobe',{empty:true}),action=stringField(actor,'action',{empty:true});
-  const wardrobe=transformWardrobe?String(transformWardrobe(name,originalWardrobe)??''):originalWardrobe;
+  const name=stringField(actor,'name'),appearance=dropNothing(stringField(actor,'appearance',{empty:true}),{own:ownWords,tails:true});
+  const originalWardrobe=stringField(actor,'wardrobe',{empty:true}),action=dropNothing(stringField(actor,'action',{empty:true}),{own:ownWords,tails:true});
+  // "No clothing" of the wardrobe record tells the director a fact, the artist would read it as clothing.
+  const wardrobe=dropNothing(transformWardrobe?String(transformWardrobe(name,originalWardrobe)??''):originalWardrobe,{own:ownWords,none:true});
   for(const [field,value] of [['name',name],['appearance',appearance],['wardrobe',originalWardrobe],['wardrobe',wardrobe],['action',action]])noSyntax(value,field);
   check(!/[,;]/u.test(name),'Имя персонажа содержит разделитель');
   return {subject,name,frame:framing?actor.frame:'',appearance:resolveAppearance?resolveAppearance(name,appearance):appearance,wardrobe,action};

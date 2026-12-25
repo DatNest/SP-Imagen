@@ -1,5 +1,6 @@
 // Turning a clothing photo into separate garments with a vision-capable text model.
 // The photo goes only to the connection the user picked; nothing is retried automatically.
+import { realThing } from './nothing-on.js';
 import { normalizeTextApiSettings, generateTextCompletion, isTokenLimit } from './text-api.js';
 import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { CLOSET_SLOTS, CLOSET_TYPES, cleanPieceText, needsEnglish, normalizePiece, looksPartial } from './wardrobe-closet.js';
@@ -99,7 +100,8 @@ export function parseVisionOutfit(raw, makeup = true, tags = false, types = []) 
         const seen = new Set(), pieces = [];
         for (const item of data.items) {
             const asked = String(item?.slot || '').trim().toLowerCase();
-            const english = text => cleanPieceText(String(text || '').replace(/[,;]+/g, ' ')), text = english(tags ? tagPhrase(item?.en) : item?.en);
+            const english = text => cleanPieceText(String(text || '').replace(/[,;]+/g, ' ')), named = english(tags ? tagPhrase(item?.en) : item?.en), text = realThing(named);
+            if (named && !text) continue; // "no shoes" is not a thing
             // "acc" is the shelf for everything else: a lipstick there is still a lipstick.
             const listed = Object.hasOwn(CLOSET_SLOTS, asked), slot = listed && asked !== 'acc' ? asked : paintKind(text) || (listed ? asked : shelfOf(asked, text));
             const piece = normalizePiece({ slot, text, label: item?.ru, ...(typeof item?.short === 'string' ? { brief: english(item.short) } : {}) });

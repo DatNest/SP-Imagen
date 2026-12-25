@@ -1,5 +1,6 @@
 // The dressing table asks a model: make-up, a manicure or a hairstyle read from a photo or invented from words.
 // The answer is a list of separate things, the same ones that hang in the wardrobe as "makeup", "nails" and "hair".
+import { realThing } from './nothing-on.js';
 import { generateTextCompletion } from './text-api.js';
 import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { cleanPieceText, normalizePiece } from './wardrobe-closet.js';
@@ -89,7 +90,7 @@ export function parseLook(raw, nothing, part = 'makeup', nails = true) {
         if (!data || !Array.isArray(data.items)) continue;
         const seen = new Set(), pieces = [], spare = [];
         for (const item of data.items) {
-            const english = text => cleanPieceText(String(text || '').replace(/[,;]+/g, ' ')), text = english(item?.en);
+            const english = text => cleanPieceText(String(text || '').replace(/[,;]+/g, ' ')), text = realThing(english(item?.en));
             let asked = String(item?.slot || '').trim().toLowerCase();
             // "fingernails", "manicure", or no word at all on the shelf where everything is nails.
             if (/nail|manicure|pedicure/.test(asked) || !asked && part === 'nails') asked = 'nails';
@@ -99,7 +100,7 @@ export function parseLook(raw, nothing, part = 'makeup', nails = true) {
             const slot = isOwnSlot(part) ? part : part === 'nails' ? kind === 'nails' || asked === 'nails' ? 'nails' : '' : (kind === 'hair') === (part === 'hair') ? kind : '';
             const list = part === 'makeup' && slot === 'nails' && nails !== true ? spare : pieces;
             const said = part === 'nails' ? nailWords : words => words;
-            const piece = slot && text ? normalizePiece({ slot, text: said(text), label: item?.ru, ...(typeof item?.short === 'string' ? { brief: said(english(item.short)) } : {}) }) : null;
+            const piece = slot && text ? normalizePiece({ slot, text: said(text), label: item?.ru, ...(typeof item?.short === 'string' ? { brief: said(realThing(english(item.short))) } : {}) }) : null;
             const key = piece?.text.toLowerCase();
             if (!piece || seen.has(key)) continue;
             seen.add(key); list.push(piece);

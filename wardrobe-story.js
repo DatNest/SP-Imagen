@@ -5,6 +5,7 @@
 // Pure rules only: no DOM, no network, no SillyTavern globals.
 import { characterNameKeys, normalizeCharacterName } from './character-identity.js';
 import { wardrobeCoverage } from './wardrobe-state.js';
+import { absent, isBare, isFaint, isNothing, nothingOf } from './nothing-on.js';
 import { cosmeticOf, isOwnSlot, isPaint, isPaintSlot, paintKind, placeOf } from './wardrobe-paint.js';
 
 export const OUTER = /(?:jacket|coat|parka|blazer|cloak|пальто|куртк|пиджак|плащ|шуб|пухов)/iu;
@@ -104,7 +105,7 @@ const WORDS = [
     ['ok', /^(?:ok|okay|fine|normal|back to normal|repaired|clean|dry|как новая|в порядке|цел(?:ая|ый|ое|ые))$/i],
 ];
 const NEW = /^(?:new|new (?:outfit|clothes)|changed|нов(?:ое|ый|ая|ые)|новый (?:образ|наряд)|новая одежда)$/i;
-const BARE = /^(?:nothing|none|naked|nude|no clothes|no clothing|ничего|без одежды|обнаж[её]н[аоы]?|раздет[аоы]?|гол(?:ая|ый))$/i;
+const BARE = /^(?:(?:completely|fully|totally|entirely|stark|полностью|совсем|совершенно|абсолютно)\s+)?(?:nothing|none|naked|nude|undressed|unclothed|no clothes|no clothing|ничего|без одежды|обнаж[её]н[аоы]?|раздет[аоы]?|гол(?:ая|ый))$/i;
 const EVERYTHING = /^(?:everything|all|all (?:the )?clothes|вс[её]|вся одежда)$/i;
 
 function splitGarments(text) {
@@ -129,14 +130,41 @@ const SMUDGES = [[/lip|помад|губ/i, /\blip|помад|губ/i], [/masca
 const ANEW = /^(?:new|нов(?:ое|ый|ая|ые))\s*[:—–-]?\s+(?=\S)|^(?:new|now|теперь|нов(?:ое|ый|ая|ые))\s*[:—–-]\s*(?=\S)/i;
 const WASHED = /^(?!.*(?:part(?:ly|ially)|half|almost|nearly|slightly|a (?:little|bit)|on one side|in places|наполовину|частично|немного|почти|слегка|местами|чуть|с одной стороны))(?:(?:(?:washed|wiped)(?: (?:off|away))?|undone|let down|taken down|down|смыт[аоы]?|смыл[аи]?(?:сь)?|смылся|ст[её]р(?:т[аоы]?|ла|ли|лась|лись|ся)?|распущ[а-яё]*|распустил[а-яё]*)(?:[\s,.;(—–-].*)?|(?:gone|none|nothing|нет)(?:\s*[,.;(].*)?)$/i;
 const LOOSE = /^(?:let down|taken down|down|распу)/i;
+/** Nothing on somebody is not a condition: "wet, no makeup" is wet. */
+const noteOf = value => { const parts = splitGarments(value), kept = parts.filter(text => !isNothing(text) && !isFaint(text)); return cleanNote(kept.length === parts.length ? value : kept.join(', ')); };
+/** The make-up or the polish itself has gone: "removed", "отсутствует". */
+const GONE = /^(?:(?:completely |fully |entirely |полностью |совсем )?(?:removed|absent|missing|taken off|снят[аоы]?|отсутству[а-яё]*))$/i;
+/** "Nothing but a towel" is a towel. */
+const ONLY = /^(?:(?:wearing )?nothing|naked|nude) (?:but|except(?: for)?)\s+(?:(?:an?|the|her|his) )?(?=\S)/i;
+/** Said of the whole person and not of the face. */
+const NOBODY = /^(?:bare|none|nothing|нет|ничего)$/i;
+/** "No makeup" in a list of new clothes: the event it stands for, null when it says nothing about the face. */
+function missingRow(name, text) {
+    const found = absent(text) || (nothingOf('nails', text) || nothingOf('makeup', text)) && { kind: /nail|ногт/i.test(text) ? 'nails' : 'makeup', whole: true };
+    if (!found || found.kind === 'clothes' || NOBODY.test(text)) return null;
+    return found.whole ? { name, kind: 'off', slot: found.kind, note: '' } : { name, kind: 'off', garment: found.thing };
+}
 function faceRow(name, garment, value) {
     const slot = FACE_WORDS.find(([, test]) => test.test(garment))?.[0];
     if (!slot) return null;
     if (ANEW.test(value)) {
-        const things = splitGarments(value.replace(ANEW, ''));
-        return things.length ? { name, kind: 'face', slot, garments: things } : null;
+        const said = splitGarments(value.replace(ANEW, '')), things = said.filter(text => !nothingOf(slot, text));
+        // "New: no makeup" is a washed face and not a thing with such a name.
+        return things.length ? { name, kind: 'face', slot, garments: things } : said.length ? { name, kind: 'off', slot, note: '' } : null;
     }
-    const word = WASHED.test(value) ? 'off' : WORDS.find(([, test]) => test.test(value))?.[0], note = word ? '' : cleanNote(value);
+    const parts = splitGarments(value);
+    if (!parts.length) return null;
+    // Every word is looked at on its own: "no lipstick" is about the lipstick alone, "hair: no makeup" is about the face.
+    const gone = parts.map(text => absent(text) || !NOBODY.test(text) && nothingOf(slot, text) && { kind: slot, whole: true }).filter(Boolean);
+    const rest = parts.filter(text => !isNothing(text) && !nothingOf(slot, text) && !isFaint(text) && !/^(?:no(?! longer)|without|без)\s/i.test(text));
+    const own = gone.some(one => one.whole && one.kind === slot);
+    if (gone.length && !(own && !rest.length)) {
+        const others = gone.filter(one => one.kind !== 'clothes' && !(one.whole && one.kind === slot)).map(one => one.whole ? { name, kind: 'off', slot: one.kind, note: '' } : { name, kind: 'off', garment: one.thing });
+        // Wet hair without a hairstyle is wet, a wet face without make-up has none.
+        const self = own && slot !== 'hair' ? { name, kind: 'off', slot, note: '' } : rest.length ? faceRow(name, garment, rest.join(', ')) : null;
+        return [self, ...others].flat().filter(Boolean);
+    }
+    const word = WASHED.test(value) || GONE.test(value) || parts.every(text => nothingOf(slot, text)) ? 'off' : WORDS.find(([, test]) => test.test(value))?.[0], note = word ? '' : cleanNote(rest.length === parts.length ? value : rest.join(', '));
     return word || note ? { name, kind: word || 'note', slot, note, ...(word === 'off' && LOOSE.test(value) ? { down: true } : {}) } : null;
 }
 function parseRow(row) {
@@ -145,19 +173,24 @@ function parseRow(row) {
     if (!name || !garment || !value) return null;
     if (NEW.test(garment)) {
         if (BARE.test(value)) return { name, kind: 'bare' };
-        const garments = splitGarments(value);
-        return garments.length ? { name, kind: 'change', garments } : null;
+        const all = splitGarments(value).map(text => text.replace(ONLY, '')), gone = all.map(text => missingRow(name, text)).filter(Boolean), garments = all.filter(text => !isNothing(text) && !missingRow(name, text));
+        const bare = garments.length ? garments.every(text => BARE.test(text)) : all.some(isBare);
+        return [bare ? { name, kind: 'bare' } : garments.length ? { name, kind: 'change', garments } : null, ...gone].filter(Boolean);
     }
+    if (isNothing(garment)) return missingRow(name, garment);
     const face = faceRow(name, garment, value);
     if (face) return face;
-    const word = (paintKind(garment) && WASHED.test(value) ? 'off' : '') || WORDS.find(([, test]) => test.test(value))?.[0];
+    // "Heels: no makeup" says nothing about the heels.
+    const missing = absent(value);
+    if (missing && !isBare(value)) return missingRow(name, value);
+    const word = (paintKind(garment) && (WASHED.test(value) || GONE.test(value)) || isBare(value) ? 'off' : '') || WORDS.find(([, test]) => test.test(value))?.[0];
     if (EVERYTHING.test(garment)) {
         if (word === 'off') return { name, kind: 'bare' };
-        const note = word ? '' : cleanNote(value);
+        const note = word ? '' : noteOf(value);
         return word || note ? { name, kind: word || 'note', all: true, note } : null;
     }
     if (word) return { name, kind: word, garment: cleanPieceText(garment) };
-    const note = cleanNote(value);
+    const note = noteOf(value);
     return note ? { name, kind: 'note', garment: cleanPieceText(garment), note } : null;
 }
 
@@ -176,7 +209,7 @@ export function wearIn(message) {
     const spoken = text.replace(/<(think|thinking|reasoning|analysis|reflection)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
     const rows = findMarks(spoken).flatMap(mark => mark.rows);
     // Every event remembers its own line: that is how a line the user has already answered is told from a new one.
-    const result = { text, sign: rows.map(hashOf).join('.'), events: rows.map(row => { const event = parseRow(row); return event && { ...event, row: hashOf(row) }; }).filter(Boolean) };
+    const result = { text, sign: rows.map(hashOf).join('.'), events: rows.flatMap(row => [parseRow(row)].flat().filter(Boolean).map(event => ({ ...event, row: hashOf(row) }))) };
     read.set(message, result);
     return result;
 }
@@ -457,6 +490,7 @@ export const WEAR_REQUEST = 'Clothes log. If this reply changes the clothes list
 export const FACE_REQUEST = 'The hairstyle, make-up and nails in the list are followed in the same way: smeared, running, washed off, chipped, dishevelled, wet, let down. For them GARMENT is one of these words: hair, makeup, nails.\n'
     + '<!--[wear: NAME | makeup | CONDITION]-->\n'
     + 'CONDITION: as above; off means washed off, or for the hair: let down as it naturally is.\n'
+    + 'When the make-up or the polish is gone, write off, never words such as "no makeup" or "bare".\n'
     + 'If someone on the list gets another hairstyle, make-up or manicure, describe the new one after "new:":\n'
     + '<!--[wear: NAME | hair | new: HAIRSTYLE]-->\n';
 export const WEAR_END = 'If nothing of this changed, add nothing. Never mention this log in the story.';

@@ -1,5 +1,6 @@
 // The back side of clothes and hairstyles: how it is asked for and how the answer is read.
 // The names of the things are known already, so the model only tells how the same things look from behind.
+import { isNothing } from './nothing-on.js';
 import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { generateTextCompletion } from './text-api.js';
 import { cleanPieceText } from './wardrobe-closet.js';
@@ -44,7 +45,8 @@ export function parseBacks(raw, pieces, byPhoto = true) {
             const piece = pieces[Number(item?.n) - 1];
             if (!piece || typeof item.back !== 'string' || Object.hasOwn(found, piece.id)) continue;
             const words = cleanPieceText(item.back.replace(/[,;]+/g, ' ').replace(/(?:\s+(?:as )?seen)?\s+from (?:behind|the back)\s*$/i, ''));
-            found[piece.id] = isPaint(piece) ? cleanPaint(words) : words;
+            // "None", "no lipstick visible": from behind there is nothing to see.
+            found[piece.id] = isNothing(words) ? '' : isPaint(piece) ? cleanPaint(words) : words;
         }
         if (Object.keys(found).length) return found;
         throw new Error((byPhoto ? 'Модель не узнала на фото вещей из списка. Попробуй другой кадр' : 'Модель не описала ни одной вещи. Попробуй ещё раз') + ' или опиши спину словами.');

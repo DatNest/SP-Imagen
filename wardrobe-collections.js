@@ -1,5 +1,6 @@
 // Collections of the photo wardrobe: colours, a random outfit, the cover and the mannequin.
 // Pure rules and one text request: no DOM, no SillyTavern globals.
+import { dropNothing } from './nothing-on.js';
 import { generateTextCompletion } from './text-api.js';
 import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { jsonCandidates, visionReady, visionSettings } from './wardrobe-vision.js';
@@ -245,7 +246,7 @@ export async function coverIdea({ prompt, name, wish, backdrop, outfits, outfit,
         throw new Error('Текстовая модель не придумала сцену: ' + String(error?.cause?.message || error?.message || error) + ' Картинка не рисовалась.', { cause: error });
     }
     if (sceneCut(answer)) throw new Error('Ответ модели оборвался на середине сцены. Картинка не рисовалась. Попробуй ещё раз, а если повторится, увеличь «Токенов на ответ» у режиссёра.');
-    const idea = cleanIdea(sceneOf(answer));
+    const idea = dropNothing(cleanIdea(sceneOf(answer)), { own: [wish, backdrop].join('\n'), tails: true });
     if (idea.length < 12 || needsEnglish(idea) || refused(answer)) throw new Error('Текстовая модель ответила не то. Картинка не рисовалась, попробуй ещё раз.');
     return idea;
 }
