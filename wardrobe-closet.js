@@ -88,8 +88,9 @@ export function normalizeOutfit(raw) {
         ...(Number.isInteger(raw.sheet) && raw.sheet > 1 ? { sheet: raw.sheet } : {}),
         // Garments cut out of a ready description. The mark goes when a model looks at the photo or the user edits the list.
         ...(raw.rough === true ? { rough: true } : {}),
-        // Which collection gives the backdrop: its id, or 'none'. Without it the choice is made by the place of the outfit.
+        // Which collection gives the backdrop: its id, 'none', or 'own' for the words of the outfit itself. Without it the choice is made by the place of the outfit.
         ...(typeof raw.backdrop === 'string' && raw.backdrop ? { backdrop: raw.backdrop.slice(0, 100) } : {}),
+        ...(typeof raw.behind === 'string' && raw.behind.trim() ? { behind: raw.behind.trim(), behindEnglish: typeof raw.behindEnglish === 'string' ? raw.behindEnglish : '' } : {}),
         // Looks of the dressing table that belong to this outfit, by slot.
         ...(pinsOf(raw.paint) ? { paint: pinsOf(raw.paint) } : {}),
     };
@@ -159,6 +160,8 @@ export function normalizeCollection(raw, known = null) {
         past: list(raw.past).filter(text => typeof text === 'string').map(line).filter(Boolean),
         // One simple backdrop for all pictures of these outfits, as typed and in English for the artist.
         backdrop: line(raw.backdrop), backdropEnglish: line(raw.backdropEnglish),
+        // Whether the scene of the cover is invented by the words of this backdrop too.
+        coverBackdrop: raw.coverBackdrop === true,
         createdAt: Number(raw.createdAt) || 0,
     };
 }
@@ -169,12 +172,17 @@ export const NEW_NAILS = 'Новый маникюр';
 export const collectionsFor = (closet, person) => closet.collections.filter(item => !item.owner || (person && ownsOutfit(person, item)));
 /** What this person can wear of a collection, in the order of the rail. */
 export const collectionOutfits = (closet, person, collection) => { const ids = new Set(collection.outfits); return (person ? outfitsFor(closet, person) : closet.outfits).filter(outfit => ids.has(outfit.id)); };
-/** Collections that can give this outfit their backdrop, and the one that does. `open`: the collection on the screen. */
-export const backdropsFor = (closet, person, outfit) => collectionsFor(closet, person).filter(item => item.backdrop && item.outfits.includes(outfit.id));
+/** Collections whose backdrop this outfit can take: first its own ones, then all the others. */
+export const backdropsFor = (closet, person, outfit) => {
+    const all = collectionsFor(closet, person).filter(item => item.backdrop), holds = item => item.outfits.includes(outfit.id);
+    return [...all.filter(holds), ...all.filter(item => !holds(item))];
+};
+/** The backdrop that is drawn. A chosen one may be of any collection, by itself only a collection with this outfit gives it. `open`: the collection on the screen. */
 export function backdropFor(closet, person, outfit, open = '') {
     if (outfit.backdrop === 'none') return null;
-    const all = backdropsFor(closet, person, outfit), by = id => all.find(item => item.id === id);
-    return by(outfit.backdrop) || by(open) || all[0] || null;
+    if (outfit.backdrop === 'own') return outfit.behind?.trim() ? { id: outfit.id, own: true, backdrop: outfit.behind, backdropEnglish: outfit.behindEnglish || '' } : null;
+    const all = backdropsFor(closet, person, outfit), mine = all.filter(item => item.outfits.includes(outfit.id));
+    return all.find(item => item.id === outfit.backdrop) || mine.find(item => item.id === open) || mine[0] || null;
 }
 /** What hangs on the hanger: the chosen picture, or whatever there is. */
 export function outfitPicture(outfit, person) {
@@ -191,7 +199,7 @@ export function defaultCloset() {
         looks: [],
         favourites: {},
         // Pictures for the image service are opt-in: they cost input tokens and leave the computer.
-        options: { autoDescribe: true, readMakeup: true, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, tryNew: false, track: 'marker', trackFace: true, face: 'strips', photoPause: PHOTO_PAUSE, coverHeat: 1 },
+        options: { autoDescribe: true, readMakeup: true, tagWords: false, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, tryNew: false, track: 'marker', trackFace: true, face: 'strips', photoPause: PHOTO_PAUSE, coverHeat: 1 },
         vision: { mode: 'director', profileId: '', endpoint: '', approvedOrigin: '', apiKey: '', model: '', maxTokens: null },
         // What to take or to leave out when make-up is read from any new photo.
         lookWish: '',
@@ -226,7 +234,7 @@ export function ensureCloset(state) {
     // The temperature for scenes of the covers. null: the same as the director has.
     if (closet.options.coverHeat !== null && !goodHeat(closet.options.coverHeat)) closet.options.coverHeat = 1;
     for (const key of ['autoDescribe', 'readMakeup', 'tellModel', 'trackFace']) closet.options[key] = closet.options[key] !== false;
-    for (const key of ['sendPhotos', 'sendPortraits', 'tryNew']) closet.options[key] = closet.options[key] === true;
+    for (const key of ['sendPhotos', 'sendPortraits', 'tryNew', 'tagWords']) closet.options[key] = closet.options[key] === true;
     closet.vision = { ...base.vision, ...(plain(closet.vision) ? closet.vision : {}) };
     if (!['director', 'st', 'direct'].includes(closet.vision.mode)) closet.vision.mode = 'director';
     closet.words = Object.fromEntries(Object.entries(plain(closet.words) ? closet.words : {}).filter(([, text]) => typeof text === 'string' && text).slice(-MAX_WORDS));

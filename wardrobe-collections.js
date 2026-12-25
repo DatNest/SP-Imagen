@@ -61,6 +61,7 @@ export function turnCover(item, path, shot = null) {
 /**
  * Who and what «Только картинка» draws, and the words about it. `shot` is what the cover was made of; the rest is the window as it is now:
  * the open person, the choice «Кто на обложке» (`picked`: made by hand) and the outfit chosen by hand. What was chosen by hand wins.
+ * Nothing chosen in «В каком образе» means «Случайный» there and here: every picture takes another outfit.
  */
 export function repeatCover(shot, { who, onMannequin, outfitId, picked, roster, wearable }) {
     const find = (person, key) => wearable(person).find(outfit => outfit.id === key && outfit.pieces.length);
@@ -69,11 +70,11 @@ export function repeatCover(shot, { who, onMannequin, outfitId, picked, roster, 
     // An outfit of the open person that the one on the cover does not have: then the open person is meant.
     if (outfitId && !find(person, outfitId) && person !== who) { own = true; person = who; }
     // Without a card in the library there is nobody to draw.
-    const dummy = own ? onMannequin : !shot.who || !person?.inLibrary, outfit = find(person, outfitId || shot.outfit);
+    const dummy = own ? onMannequin : !shot.who || !person?.inLibrary, outfit = outfitId ? find(person, outfitId) : null;
     const model = dummy ? (onMannequin ? '' : 'на манекене') : person !== who || onMannequin || shot.who && person.key !== shot.who ? 'герой: ' + person.name : '';
     const lost = !own && shot.who && !kept?.inLibrary ? '. Героя с этой обложки больше нет в библиотеке' : '';
-    const note = 'та же сцена' + (outfit ? ', образ «' + outfit.name + '»' : '') + (model ? ', ' + model : '') + lost
-        + (outfit ? '' : shot.outfit ? '. Образа с этой обложки здесь уже нет, возьму случайный' : '. Образ у этой обложки не записан, возьму случайный или выбранный в «В каком образе»');
+    const note = 'та же сцена' + (outfit ? ', образ «' + outfit.name + '»' : ', случайный образ') + (model ? ', ' + model : '') + lost
+        + (outfit ? '' : '. Нужен определённый — выбери его в «В каком образе»');
     return { who: person, onMannequin: dummy, outfitId: outfit?.id || '', note };
 }
 
@@ -146,13 +147,12 @@ const coverForm = number => [
     'The model is the only person in the picture, and the pose is never sexual. Leave the names of magazines out of "scene": they turn into lettering. Do not use the | character or double quotes inside it.',
     'Make it as long as the image needs.',
 ].join('\n');
-/** Scenes that have been drawn, the newest last. Without them every collection gets the favourite cover of the model again. */
-export const MAX_PAST = 6;
-export const keepPast = (past, scene) => { const text = oneLine(scene); return text ? [...list(past).filter(item => item !== text), text].slice(-MAX_PAST) : list(past); };
+/** Scenes that have been drawn, the newest last, all of them. Without them every collection gets the favourite cover of the model again. */
+export const keepPast = (past, scene) => { const text = oneLine(scene); return text ? [...list(past).filter(item => item !== text), text] : list(past); };
 export function pastScenes(collections, id) {
     const all = list(collections), own = all.find(item => item.id === id);
     const others = all.filter(item => item.id !== id).sort((a, b) => a.createdAt - b.createdAt).map(item => item.idea || list(item.past).at(-1));
-    return [...new Set([...others.filter(Boolean).slice(-MAX_PAST), ...list(own?.past), own?.idea].filter(Boolean))];
+    return [...new Set([...others.filter(Boolean), ...list(own?.past), own?.idea].filter(Boolean))];
 }
 
 function paletteOf(outfits) {
@@ -161,8 +161,9 @@ function paletteOf(outfits) {
     return [...count].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id]) => ({ gold: 'gold', brown: 'warm beige' })[id] || id);
 }
 /** Without a text model: the name of the collection and its colours still say something about it. */
-export function plainIdea({ name, wish = '', outfits }) {
-    const palette = paletteOf(outfits), wanted = oneLine(wish);
+export function plainIdea({ name, wish = '', backdrop = '', outfits }) {
+    if (needsEnglish(oneLine(backdrop))) throw new Error('Фон коллекции записан по-русски, а художник понимает английский. Подключи текстовую модель в настройках SP Imagen, впиши фон по-английски или выключи «Учитывать фон в обложке». Картинка не рисовалась.');
+    const palette = paletteOf(outfits), wanted = [oneLine(wish), backdropLine(backdrop)].filter(Boolean).join(', ');
     if (needsEnglish(wanted)) throw new Error('Пожелание записано по-русски, а художник понимает английский. Подключи текстовую модель в настройках SP Imagen или впиши пожелание по-английски. Картинка не рисовалась.');
     if (wanted) return [wanted, palette.length ? palette.join(' and ') + ' clothes' : ''].filter(Boolean).join(', ');
     const theme = needsEnglish(name) ? '' : oneLine(name);
@@ -175,16 +176,24 @@ const COVER_WISH = [
     'Everything the client names is in ALL the sketches and in the finished "scene", in English and in plain sight: the place, buildings, objects, light, time of day, colours, style, mood. Do not soften it and do not replace it with something grander.',
     'The sketches differ only in what the wish leaves open: the corner of that place, the camera, the pose, the other objects.',
 ].join('\n');
-export function ideaMessages({ prompt = '', name, wish = '', outfits, outfit, past = [], number = 1 + Math.floor(Math.random() * SKETCHES) }) {
+// The player keeps the mood of the whole collection in the words of its backdrop.
+const COVER_BACKDROP = [
+    'THE BACKDROP OF THE COLLECTION is described by the client, and the cover belongs to the same world. It is stronger than every rule above, also than the ones that ask for unlike places.',
+    'Its place, light, time of day, weather, colours and mood are in ALL the sketches and in the finished "scene", in English. The sketches differ in the corner of that place, the camera, the pose and the objects.',
+    'It was written for calm pictures of clothes. If it names only a plain wall or a colour, keep the colour, the light and the mood, and build the cover out of them.',
+];
+export function ideaMessages({ prompt = '', name, wish = '', backdrop = '', outfits, outfit, past = [], number = 1 + Math.floor(Math.random() * SKETCHES) }) {
     const say = item => oneLine(item.name) + ': ' + item.pieces.map(piece => oneLine(piece.text)).join('; ');
     const described = list(outfits).filter(item => item.pieces.length), drawn = list(past).map(oneLine).filter(Boolean);
     return [{ role: 'user', content: [
         String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_cover, '', coverForm(number), '',
         'COLLECTION NAME: ' + oneLine(name), ...(oneLine(wish) ? ['WISH OF THE CLIENT: ' + oneLine(wish)] : []),
+        ...(oneLine(backdrop) ? ['BACKDROP OF THE COLLECTION: ' + oneLine(backdrop)] : []),
         'ON THE COVER: ' + say(outfit), 'ALL OUTFITS OF THE COLLECTION:', ...described.map(item => '- ' + say(item)),
         ...(drawn.length ? ['', 'COVERS THAT ALREADY EXIST, of this collection and of others:', ...drawn.map(item => '- ' + item),
             'None of the sketches may look like any of them. Take another place, another camera angle, another pose and position of the arms, another main object. Whatever hangs, arches or flies in them does not come back.'
-            + (oneLine(wish) ? ' Only what the client names in the wish stays, however often it has been drawn.' : '')] : []),
+            + (oneLine(wish) || oneLine(backdrop) ? ' Only what the client names in the ' + [oneLine(wish) && 'wish', oneLine(backdrop) && 'backdrop'].filter(Boolean).join(' and in the ') + ' stays, however often it has been drawn.' : '')] : []),
+        ...(oneLine(backdrop) ? ['', ...COVER_BACKDROP, ...(oneLine(wish) ? ['Where the wish and the backdrop disagree, the wish wins.'] : [])] : []),
         ...(oneLine(wish) ? ['', COVER_WISH] : []),
     ].join('\n') }];
 }
@@ -207,6 +216,12 @@ export function sceneOf(answer) {
     if (!cut && /"(?:sketches|idea)"\s*:/.test(text)) return '';
     return cut ? cut[1].replace(/\\[nrt]/g, ' ').replace(/\\(.)/g, '$1') : answer;
 }
+/** The answer has ended inside the scene: half a scene is never drawn silently. Some connections do not tell about it themselves.
+ *  A closed bracket at the end means a forgotten quote: the scene itself is whole. */
+export const sceneCut = answer => {
+    const text = String(answer ?? '').replace(/<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?\s*>/gi, ' ');
+    return sceneOf(text) !== text && /"scene"\s*:\s*"(?:[^"\\]|\\.)*\\?$/.test(text) && !/\}\s*(?:```\s*)?$/.test(text);
+};
 /** "Sorry, I cannot..." instead of a scene. Only for plain words: a scene in the asked form is not guessed about. */
 const refused = answer => sceneOf(answer) === answer && /\b(?:sorry|apologi[sz]e|as an ai|i(?:'m| am) (?:unable|not able)|i (?:can(?:no|')?t|cannot|won't|will not)|here is a (?:poem|story))\b/i.test(String(answer).replace(/<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?\s*>/gi, ' ').replace(/’/g, "'"));
 /** Which text of the prompt has invented a scene: after a change of the prompt the old scene is not used again. */
@@ -217,15 +232,16 @@ export function promptStamp(text) {
 }
 /** The director works at a low temperature to be exact. An invention needs its own one; null: as the director has it. */
 export const inventive = (settings, heat) => heat === null || heat === undefined ? settings : { ...settings, temperature: heat, stTemperature: heat };
-export async function coverIdea({ prompt, name, wish, outfits, outfit, past, heat, textApi, context, signal, generate = generateTextCompletion }) {
+export async function coverIdea({ prompt, name, wish, backdrop, outfits, outfit, past, heat, textApi, context, signal, generate = generateTextCompletion }) {
     const settings = inventive(visionSettings(null, textApi), heat);
-    if (!visionReady(settings)) return plainIdea({ name, wish, outfits });
+    if (!visionReady(settings)) return plainIdea({ name, wish, backdrop, outfits });
     let answer;
-    try { answer = await generate(settings, ideaMessages({ prompt, name, wish, outfits, outfit, past }), signal, context); }
+    try { answer = await generate(settings, ideaMessages({ prompt, name, wish, backdrop, outfits, outfit, past }), signal, context); }
     catch (error) {
         if (signal?.aborted) throw error;
         throw new Error('Текстовая модель не придумала сцену: ' + String(error?.cause?.message || error?.message || error) + ' Картинка не рисовалась.', { cause: error });
     }
+    if (sceneCut(answer)) throw new Error('Ответ модели оборвался на середине сцены. Картинка не рисовалась. Попробуй ещё раз, а если повторится, увеличь «Токенов на ответ» у режиссёра.');
     const idea = cleanIdea(sceneOf(answer));
     if (idea.length < 12 || needsEnglish(idea) || refused(answer)) throw new Error('Текстовая модель ответила не то. Картинка не рисовалась, попробуй ещё раз.');
     return idea;

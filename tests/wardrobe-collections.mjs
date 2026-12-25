@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ON_MANNEQUIN, backdropFor, backdropsFor, collectionOutfits, collectionsFor, ensureCloset, normalizeOutfit, outfitPicture, repairOutfits, tryOnPrompt } from '../wardrobe-closet.js';
-import { FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, cleanIdea, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, personAt, plainIdea, randomOutfit, ribbons, slitSlide, turnCover } from '../wardrobe-collections.js';
+import { FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, cleanIdea, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, ideaMessages, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, personAt, plainIdea, randomOutfit, ribbons, slitSlide, turnCover } from '../wardrobe-collections.js';
+import { parseVisionOutfit, visionMessages } from '../wardrobe-vision.js';
 import { CODE_PROMPT_DEFAULTS, CODE_PROMPT_LABELS } from '../code-prompts.js';
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
@@ -116,6 +117,19 @@ test('One backdrop of a collection goes to every picture of its outfits', () => 
     assert.deepEqual([from('a'), from('a', 'c2'), from('a', 'c0'), from('z'), from('z', 'c1'), from('n', 'c1'), from('gone'), from('free')], ['c1', 'c2', 'c1', 'c2', 'c2', null, 'c1', null]);
     assert.equal(from('free', '', rita), 'c3', 'the collection of another person is not used');
     assert.equal(backdropsFor(closet, mira, closet.outfits[0]).length, 2);
+
+    // An outfit that lies in no collection can take the backdrop of any of them, or have its own words.
+    const free = closet.outfits.find(item => item.id === 'free');
+    assert.deepEqual(backdropsFor(closet, mira, free).map(item => item.id), ['c1', 'c2']);
+    assert.deepEqual(backdropsFor(closet, mira, closet.outfits.find(item => item.id === 'z')).map(item => item.id), ['c1', 'c2']);
+    free.backdrop = 'c2'; assert.equal(from('free'), 'c2'); assert.equal(from('free', 'c0'), 'c2');
+    free.backdrop = 'c3'; assert.equal(from('free'), null, 'not of another person');
+    free.backdrop = 'own'; assert.equal(from('free'), null, 'no words yet: the plain backdrop');
+    free.behind = 'night street'; free.behindEnglish = 'x';
+    assert.deepEqual(backdropFor(closet, mira, free, 'c0'), { id: 'free', own: true, backdrop: 'night street', backdropEnglish: 'x' });
+    const long = 'word '.repeat(900).trim(), kept = normalizeOutfit({ id: 'k', backdrop: 'own', behind: ' ' + long + '\n', behindEnglish: 'y' });
+    assert.deepEqual([kept.backdrop, kept.behind, kept.behindEnglish], ['own', long, 'y'], 'kept whole');
+    assert.equal('behind' in normalizeOutfit({ id: 'k', behind: '  ' }), false);
 
     const entry = { subject: 'girl', base: 'red hair' }, coat = outfit('x', [['outer', 'green parka']]);
     const tried = backdrop => tryOnPrompt({ entry, outfit: coat, pieces: coat.pieces, backdrop });
@@ -259,4 +273,40 @@ test('Denim is blue only when no other colour is named', () => {
     const of = (text, label = '') => [...outfitColours(outfit('x', [['full', text, label]]))].sort();
     assert.deepEqual(of('black skinny jeans', 'чёрные джинсы'), ['black']); assert.deepEqual(of('denim jacket', 'джинсовка'), ['blue']);
     assert.deepEqual(of('small sweater', 'малая кофта'), []); assert.deepEqual(of('silk dress', 'алая юбка'), ['red']);
+});
+
+test('The backdrop of a collection goes into the scene of its cover only when the player asks for it', async () => {
+    const outfit = { id: 'a', name: 'Set', type: 'casual', pieces: [{ id: '1', slot: 'full', text: 'blue linen dress', label: 'платье', on: true }] };
+    const say = extra => ideaMessages({ name: 'Autumn', outfits: [outfit], outfit, past: ['old stairs, low angle'], number: 1, ...extra })[0].content;
+    const without = say({}), both = say({ backdrop: 'rainy pier at dusk', wish: 'a red umbrella' }), alone = say({ backdrop: 'rainy pier at dusk' });
+    assert.ok(!/BACKDROP OF THE COLLECTION/.test(without));
+    assert.ok(alone.includes('BACKDROP OF THE COLLECTION: rainy pier at dusk'));
+    assert.ok(alone.includes('Only what the client names in the backdrop stays') && !/the wish wins/i.test(alone));
+    assert.ok(both.includes('names in the wish and in the backdrop stays') && both.includes('the wish wins'));
+    // The wish is still the last word.
+    assert.ok(both.indexOf('THE WISH OF THE CLIENT DECIDES') > both.indexOf('THE BACKDROP OF THE COLLECTION'));
+
+    const plainWords = { name: 'Autumn', outfits: [outfit], outfit, textApi: {}, context: null };
+    assert.match(await coverIdea({ ...plainWords, backdrop: 'rainy pier | dusk' }), /rainy pier dusk/, 'without a text model the words go as they are');
+    await assert.rejects(coverIdea({ ...plainWords, backdrop: 'старый причал' }), /Учитывать фон в обложке/);
+
+    const saved = value => repairOutfits(ensureCloset({ closet: { outfits: [], collections: [{ id: 'c1', name: 'A', backdrop: 'pier', coverBackdrop: value }] } })).collections[0].coverBackdrop;
+    assert.deepEqual([saved(true), saved(undefined), saved('yes')], [true, false, false]);
+
+    const view = readFileSync(new URL('../wardrobe-show.js', import.meta.url), 'utf8');
+    assert.match(view, /behindCover\(item\) !== backdrop\) continue;/, 'words changed while the model was thinking: once more');
+    assert.equal(view.match(/\.backdropEnglish = ''/g).length, 1, 'every change of the backdrop goes through setBackdrop and ends the old scene');
+});
+
+test('Clothes are described with Danbooru tags only when the player asks for it, and a list of tags stays one garment', () => {
+    const text = (...rest) => visionMessages('data:x', '', '', ...rest)[0].content[0].text;
+    assert.ok(!/DANBOORU/i.test(text(true)));
+    assert.ok(/DANBOORU TAGS/.test(text(true, true)) && /DANBOORU TAGS/.test(text(false, true)));
+    const read = (en, tags) => parseVisionOutfit(JSON.stringify({ name: 'Образ', type: 'casual', complete: true, items: [{ slot: 'top', en, ru: 'водолазка' }] }), true, tags).pieces.map(piece => piece.text);
+    assert.deepEqual(read('black_turtleneck, long_sleeves, tight sleeves', true), ['black turtleneck with long sleeves and tight sleeves']);
+    assert.deepEqual(read('black turtleneck with long sleeves, tight sleeves', true), ['black turtleneck with long sleeves and tight sleeves']);
+    assert.deepEqual(read('black turtleneck with long sleeves', true), read('black turtleneck with long sleeves', false));
+    assert.deepEqual([ensureCloset({}).options.tagWords, ensureCloset({ closet: { options: { tagWords: true } } }).options.tagWords], [false, true]);
+    const view = readFileSync(new URL('../wardrobe-window.js', import.meta.url), 'utf8');
+    assert.match(view, /closet\(\)\.options = \{[^}]*tagWords: tagWords\.checked/, 'the settings keep the choice');
 });
