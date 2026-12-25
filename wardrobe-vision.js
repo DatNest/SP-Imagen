@@ -5,12 +5,14 @@ import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { CLOSET_SLOTS, CLOSET_TYPES, cleanPieceText, needsEnglish, normalizePiece, looksPartial } from './wardrobe-closet.js';
 import { PAINT_SLOTS, isPaint, paintKind } from './wardrobe-paint.js';
 
-/** Always added after the instruction the user may edit: the wardrobe reads the answer by this form. */
-const ANSWER_FORMAT = [
+const plainWords = text => String(text || '').replace(/\s+/g, ' ').trim();
+/** Always added after the instruction the user may edit: the wardrobe reads the answer by this form. `types`: categories the user has made. */
+const answerFormat = types => [
     'ANSWER FORMAT',
     'Return one JSON object and nothing else:',
     '{"name":"short outfit name in Russian","type":"casual","complete":true,"items":[{"slot":"top","en":"the garment in English, described as told above","ru":"то же по-русски, коротко"}]}',
-    'type: one of ' + Object.keys(CLOSET_TYPES).join(', ') + '.',
+    'type: one of ' + [...Object.keys(CLOSET_TYPES), ...types.map((type, index) => 'own' + (index + 1))].join(', ') + '.',
+    ...(types.length ? ['The user has categories of their own: ' + types.map((type, index) => 'own' + (index + 1) + ' = ' + plainWords(type.name) + (type.about ? ' (' + plainWords(type.about) + ')' : '')).join('; ') + '. If the outfit clearly fits one of them, answer it and not a usual type. If none of them fits, choose a usual type.'] : []),
     'complete: true when the image shows a whole outfit, false when it shows only separate garments (for example just a jacket or just shoes).',
     'slot: one of ' + Object.keys(CLOSET_SLOTS).filter(slot => !Object.hasOwn(PAINT_SLOTS, slot)).join(', ') + '. outer = coats and jackets; full = dresses, jumpsuits, one-piece swimsuits; under = underwear, tights, stockings, socks; head = hats and hair accessories; acc = everything else.',
     'en: one phrase in English per garment. No commas, semicolons or brackets inside it: join details with "and". Name only this garment, never another one it touches. Do not use the words no, not, without, or. Never write "at the top": say upper edge.',
@@ -40,12 +42,12 @@ const TAG_FORMAT = [
     'It is still one phrase for one garment, without commas. Example of the form: black ribbed turtleneck sweater with long sleeves and sleeves past wrists and a hem slanting from the left ribs down to the right hip',
 ].join('\n');
 
-export function visionMessages(imageDataUrl, hint = '', prompt = '', makeup = true, tags = false) {
+export function visionMessages(imageDataUrl, hint = '', prompt = '', makeup = true, tags = false, types = []) {
     const note = String(hint || '').trim();
     return [{
         role: 'user',
         content: [
-            { type: 'text', text: (String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_photo) + '\n\n' + ANSWER_FORMAT + (makeup ? '\n' + PAINT_FORMAT : '') + (tags ? '\n' + TAG_FORMAT : '') + (note ? '\nThe user adds: ' + note : '') },
+            { type: 'text', text: (String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_photo) + '\n\n' + answerFormat(types) + (makeup ? '\n' + PAINT_FORMAT : '') + (tags ? '\n' + TAG_FORMAT : '') + (note ? '\nThe user adds: ' + note : '') },
             { type: 'image_url', image_url: { url: imageDataUrl } },
         ],
     }];
@@ -73,8 +75,8 @@ const tagPhrase = text => {
     const [first = '', ...rest] = String(text || '').replace(/(\w)_(?=\w)/g, '$1 ').split(/\s*[,;]+\s*/).filter(Boolean);
     return first + (rest.length ? (/\swith\s/i.test(first) ? ' and ' : ' with ') + rest.map(part => part.replace(/^(?:with|and)\s+/i, '')).join(' and ') : '');
 };
-/** Returns {name,type,partial,pieces} or throws a message that is safe to show. `makeup`: whether it was asked for, `tags`: whether tags were. */
-export function parseVisionOutfit(raw, makeup = true, tags = false) {
+/** Returns {name,type,partial,pieces} or throws a message that is safe to show. `makeup`: whether it was asked for, `tags`: whether tags were, `types`: the same own categories. */
+export function parseVisionOutfit(raw, makeup = true, tags = false, types = []) {
     for (const candidate of jsonCandidates(raw)) {
         let data;
         try { data = JSON.parse(candidate.replace(/,\s*([}\]])/g, '$1')); } catch { continue; }
@@ -92,7 +94,9 @@ export function parseVisionOutfit(raw, makeup = true, tags = false) {
         }
         if (!pieces.length) throw new Error('Модель не нашла на фото одежды. Попробуй другой кадр или добавь вещи вручную.');
         const type = String(data.type || '').trim().toLowerCase();
-        const kind = Object.hasOwn(CLOSET_TYPES, type) ? type : 'other';
+        // "own2", "own2 = Gothic" or the bare name of the category.
+        const number = Number(/^own[\s_-]*(\d+)(?!\d)/.exec(type)?.[1]), mine = types[number - 1] || types.find(one => plainWords(one.name).toLowerCase() === type);
+        const kind = Object.hasOwn(CLOSET_TYPES, type) ? type : mine?.id || 'other';
         return {
             name: String(data.name || '').replace(/\s+/g, ' ').trim(),
             type: kind,
@@ -144,8 +148,9 @@ export async function askVision({ messages, vision, textApi, context, signal, ge
         throw new Error('Модель не посмотрела фото: ' + reason + blind, { cause: error });
     }
 }
-export async function describeClothes({ imageDataUrl, hint = '', prompt = '', makeup = true, tags = false, ...ask }) {
-    return parseVisionOutfit(await askVision({ messages: visionMessages(imageDataUrl, hint, prompt, makeup, tags), ...ask }), makeup, tags);
+export async function describeClothes({ imageDataUrl, hint = '', prompt = '', makeup = true, tags = false, types = [], ...ask }) {
+    const asked = [...types]; // the list may change while the model is looking
+    return parseVisionOutfit(await askVision({ messages: visionMessages(imageDataUrl, hint, prompt, makeup, tags, asked), ...ask }), makeup, tags, asked);
 }
 
 export const needsTranslation = pieces => pieces.some(piece => needsEnglish(piece.text) || needsEnglish(piece.brief));

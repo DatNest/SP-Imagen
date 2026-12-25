@@ -42,6 +42,8 @@ export const CLOSET_TYPES = Object.freeze({
     costume: 'Костюм',
     other: 'Другое',
 });
+/** A category of outfits the player has made: "Готика", "Фэнтези". */
+export const isOwnType = type => /^kind_[a-z\d]{4,40}$/.test(String(type));
 
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const list = value => Array.isArray(value) ? value : [];
@@ -71,7 +73,7 @@ export function normalizeOutfit(raw) {
         owner: typeof raw.owner === 'string' ? raw.owner : '',
         ownerName: String(raw.ownerName || ''),
         name: String(raw.name || '').replace(/\s+/g, ' ').trim() || 'Без названия',
-        type: own(CLOSET_TYPES, raw.type) ? raw.type : 'other',
+        type: own(CLOSET_TYPES, raw.type) || isOwnType(raw.type) ? raw.type : 'other',
         photo: path(raw.photo),
         // A shared outfit looks different on everyone, so try-on pictures are kept per person.
         tryOns: Object.fromEntries(Object.entries(plain(raw.tryOns) ? raw.tryOns : {}).filter(([, file]) => ownedClosetPath(file))),
@@ -136,6 +138,17 @@ export function normalizeShelf(raw) {
     const line = value => typeof value === 'string' ? value.trim() : '';
     return { id: raw.id, name: line(raw.name).replace(/\s+/g, ' ') || NEW_SHELF, about: line(raw.about), wish: typeof raw.wish === 'string' ? raw.wish : '' };
 }
+/** `about`: what belongs there, for the model that reads the photos. Without it the name says that. */
+export function normalizeType(raw) {
+    if (!plain(raw) || !isOwnType(raw.id)) return null;
+    const line = value => typeof value === 'string' ? value.trim() : '';
+    return { id: raw.id, name: line(raw.name).replace(/\s+/g, ' ') || NEW_SHELF, about: line(raw.about) };
+}
+/** Every category of outfits as [id, name]: the usual ones, the player's own, and "Другое" at the end. */
+export const outfitTypes = closet => [...Object.entries(CLOSET_TYPES).filter(([id]) => id !== 'other'), ...list(closet?.types).filter(plain).map(type => [type.id, type.name]), ['other', CLOSET_TYPES.other]];
+export const typeName = (closet, type) => outfitTypes(closet).find(([id]) => id === type)?.[1] || CLOSET_TYPES.other;
+/** A category may be deleted while the model is looking at a photo. */
+export const knownType = (closet, type) => outfitTypes(closet).some(([id]) => id === type) ? type : 'other';
 export const slotName = (closet, slot) => CLOSET_SLOTS[slot] || list(closet.shelves).find(shelf => shelf.id === slot)?.name || NEW_SHELF;
 
 /** A collection only points at outfits: one outfit may be in several, deleting a collection deletes no clothes. */
@@ -217,6 +230,8 @@ export function defaultCloset() {
         looks: [],
         // Categories of the table that the player has added.
         shelves: [],
+        // Categories of outfits that the player has added.
+        types: [],
         favourites: {},
         // Pictures for the image service are opt-in: they cost input tokens and leave the computer.
         options: { autoDescribe: true, readMakeup: true, tagWords: false, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, tryNew: false, track: 'marker', trackFace: true, face: 'strips', photoPause: PHOTO_PAUSE, coverHeat: 1 },
@@ -243,6 +258,7 @@ export function ensureCloset(state) {
     for (const key of ['lookWish', 'hairWish', 'nailWish']) if (typeof closet[key] !== 'string') closet[key] = '';
     if (!Array.isArray(closet.looks)) closet.looks = [];
     if (!Array.isArray(closet.shelves)) closet.shelves = [];
+    if (!Array.isArray(closet.types)) closet.types = [];
     if (!plain(closet.favourites)) closet.favourites = {};
     closet.options = { ...base.options, ...(plain(closet.options) ? closet.options : {}) };
     // Whose clothes win: the outfit, the tag in the post, or the outfit alone, and no tag is read at all.
@@ -265,6 +281,9 @@ export function ensureCloset(state) {
 export function repairOutfits(closet) {
     const seen = new Set();
     closet.outfits = closet.outfits.map(normalizeOutfit).filter(item => item && !seen.has(item.id) && seen.add(item.id));
+    const types = new Set();
+    closet.types = list(closet.types).map(normalizeType).filter(item => item && !types.has(item.id) && types.add(item.id));
+    for (const outfit of closet.outfits) if (isOwnType(outfit.type) && !types.has(outfit.type)) outfit.type = 'other';
     const listed = new Set();
     closet.collections = list(closet.collections).map(item => normalizeCollection(item, seen)).filter(item => item && !listed.has(item.id) && listed.add(item.id));
     const made = new Set();
@@ -547,9 +566,11 @@ const clothesOnly = pieces => pieces.filter(piece => !isPaint(piece)).map(piece 
     return covered.upper === 'covered' || covered.lower === 'covered' ? head : '';
 }).filter(Boolean).join(', ');
 
+const SWIM = /\b(?:bikinis?|swim(?:suits?|wear| ?trunks| ?shorts| briefs| bottoms| top)|monokini|tankini|bathing suit)\b/i;
 /** A jacket alone says nothing about the trousers: such a photo is a separate garment, not an outfit. */
 export function looksPartial(type, pieces) {
-    if (type === 'beach' || pieces.some(piece => piece.slot === 'under')) return false;
+    // A category of the player's own does not say that it is for the beach, the clothes do.
+    if (type === 'beach' || pieces.some(piece => piece.slot === 'under' || isOwnType(type) && SWIM.test(piece.text))) return false;
     const covered = wardrobeCoverage(clothesOnly(pieces));
     return covered.upper === 'uncovered' || covered.lower === 'uncovered';
 }
