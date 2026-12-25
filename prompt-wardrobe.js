@@ -3,7 +3,7 @@
 import { CLOSET_TYPES, englishPieces, outfitPicture, ownsOutfit, untranslated, wornText } from './wardrobe-closet.js';
 import { closetLooks, samePerson } from './image-references.js';
 import { FRAMES, frameSlots, tagged } from './frame-clothing.js';
-import { hasClothes, paintKind, paintOutfit, paintWords } from './wardrobe-paint.js';
+import { hasClothes, paintOutfit, paintWords, wornKind } from './wardrobe-paint.js';
 import { normalizeCharacterName } from './character-identity.js';
 import { knownPerson, personPieces, scenePieces, splitPrompt } from './prompt-areas.js';
 
@@ -47,7 +47,7 @@ const whole = text => [['{', '}'], ['[', ']']].every(([open, close]) => text.spl
 function dressOver(outfit, pieces, now) {
     if (!outfit.partial && hasClothes(pieces)) {
         // Another dress, the same face: the make-up of the picture stays when the outfit brings none of its own.
-        const kept = plainWords(now).split(',').map(part => part.trim()).filter(part => { const kind = paintKind(part); return kind && !pieces.some(piece => piece.slot === kind); });
+        const kept = plainWords(now).split(',').map(part => part.trim()).filter(part => { const kind = wornKind(part); return kind && !pieces.some(piece => piece.slot === kind); });
         return [wornText(outfit, pieces), ...kept].join(', ');
     }
     const before = NOTHING_ON.test(now.trim()) ? 'no clothing' : now, text = wornText(outfit, pieces, before), bare = wornText(outfit, pieces, plainWords(before));

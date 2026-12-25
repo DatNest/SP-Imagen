@@ -2,10 +2,14 @@
 // them depends on how close the camera is. Pure text rules: no DOM, no network, no model calls.
 
 export const PAINT_SLOTS = Object.freeze({ makeup: 'Макияж', hair: 'Причёска', nails: 'Ногти' });
-export const isPaint = piece => Object.hasOwn(PAINT_SLOTS, String(piece?.slot));
+/** A category the player has added to the dressing table: tattoos, wings, glasses. It behaves as make-up does: over any clothes. */
+export const isOwnSlot = slot => /^own_[a-z\d]{4,40}$/.test(String(slot));
+export const isPaintSlot = slot => Object.hasOwn(PAINT_SLOTS, String(slot)) || isOwnSlot(slot);
+export const isPaint = piece => isPaintSlot(piece?.slot);
 /** Whether anything here is really worn, and not only painted on. */
 export const hasClothes = pieces => (Array.isArray(pieces) ? pieces : []).some(piece => !isPaint(piece));
 
+const ALONG = '(?:past|beyond|outside|inside|towards?|into|onto|up|down|out|through|between|beneath|below|above|near|to|all|the)\\b';
 const NAILS = /\b(?:nail (?:polish|varnish|lacquer|art)|(?:finger|toe)?nails?|manicure|pedicure)$/i;
 const MAKEUP = /\b(?:lipsticks?|lip ?(?:gloss|liner|tint|stain|balm)|lips|eye ?liner|(?:cat|smok(?:e)?y) eyes?|eye ?shadows?|mascara|kohl|(?:eye ?)?lashes|blush(?:er)?|rouge|highlight(?:er)?|contour(?:ing)?|bronzer|foundation|concealer|beauty (?:marks?|spots?)|(?:faux|painted) freckles|(?:eye ?)?brows?|(?:face|war) ?paint|make-?up|(?:face|eye) (?:gems|pearls|rhinestones|glitter))$/i;
 const NAILS_RU = /(?:^|[^а-яё])(?:ногт|ноготк|маникюр|педикюр|лак(?:ом)? (?:для|на) ногт)/i;
@@ -44,7 +48,15 @@ const DETAILS_RU = /\s(?:с|со|в|по|вдоль)\s/i;
 
 const fold = text => String(text ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').replace(/[\s.]+$/, '').trim();
 /** "glossy berry lipstick with a dark outline" → "glossy berry lipstick". */
-export const paintHead = text => String(text ?? '').split(DETAILS)[0].trim();
+export function paintHead(text) {
+    const head = String(text ?? '').split(DETAILS)[0].trim(), spread = SPREAD.exec(head);
+    return spread ? head.slice(0, spread.index + spread[1].length) : head;
+}
+/**
+ * How the make-up is put on is not its name: "eyeshadow softly blended up to the brows" is eyeshadow and not brows,
+ * "lipstick blurred past the contour" is lipstick. "Lipstick stained collar" is a collar.
+ */
+const SPREAD = new RegExp('(' + MAKEUP.source.replace(/\$$/, '') + ')\\s+(?:(?:[a-z]+ly|just|far)\\s+)*(?:(?!parted)[a-z-]+(?:ed|ing|wn|pt)\\s*(?=$|' + ALONG + ')|' + ALONG + ')', 'i');
 
 /** Whether the player speaks about nails at all: "без ногтей" counts, the model reads the wish itself. */
 export const aboutNails = text => /\b(?:finger|toe)?nails?\b|manicure|pedicure|(?:^|[^а-яё])(?:ногт|ногот|когт|маникюр|педикюр|лак(?:а|у|ом|е|и|ов|ам|ами|ах)?(?![а-яё])(?!\s+(?:для|на)\s+(?:губ|волос|бров|ресниц)))/i.test(String(text ?? ''));
@@ -64,8 +76,14 @@ export function paintKind(text) {
     return named && !(thing && thing.index <= named.index) ? 'hair' : '';
 }
 
+/** Nothing in the words "black feathered wings" says that they are from the table, so the words that went to the artist are remembered. */
+const ownWords = new Map();
+export const knowOwn = pieces => { for (const piece of pieces) if (isOwnSlot(piece.slot)) for (const text of [piece.text, piece.brief]) if (text) ownWords.set(fold(text), piece.slot); return pieces; };
+/** The same as paintKind, and also the things of the player's own categories. */
+export const wornKind = text => ownWords.get(fold(text)) || paintKind(text);
+
 /** People whose record holds make-up, nails or a hairstyle and nothing else. `records`: [name, text] pairs. */
-export const paintedNames = records => [...records].filter(([, text]) => { const parts = recordParts(text); return parts.length > 0 && parts.every(paintKind); }).map(([name]) => name);
+export const paintedNames = records => [...records].filter(([, text]) => { const parts = recordParts(text); return parts.length > 0 && parts.every(wornKind); }).map(([name]) => name);
 /** "Red dress, high bun (wet, tangled)" → "Red dress", "high bun". A comma inside the brackets belongs to the condition. */
 export function recordParts(record) {
     const out = [];
@@ -97,6 +115,25 @@ const HANDS = /\b(?:hands?|fingers?|fingertips?|palms?|fists?|nails?|manicure|kn
 const FEET = /\b(?:barefoot|bare feet|foot|feet|toes?)\b/i;
 const FACE = /\b(?:face|lips?|mouth|eyes?|eyelids?|eyelash\w*|lashes|cheeks?|make-?up|lipstick)\b/i;
 const HEAD = /\b(?:hair\w*|head|neck|nape|braids?|pony ?tails?|buns?|locks)\b/i;
+/** Where a thing of an own category sits, by its own words. */
+const PLACES = [
+    ['feet', /\b(?:calf|calves|shins?|ankles?|foot|feet|toes?)\b/i],
+    ['legs', /\b(?:legs?|thighs?|knees?)\b/i],
+    ['hands', /\b(?:hands?|fingers?|knuckles|palms?|wrists?|bracelets?)\b/i],
+    ['arms', /\b(?:arms?|forearms?|elbows?|biceps|shoulders?(?! blade))\b/i],
+    ['back', /\b(?:on|across|along|down|over|of|behind) (?:\w+ ){0,3}back\b|\b(?:shoulder blades?|spine|nape)\b/i],
+    ['front', /\b(?:chest|collar ?bones?|sternum|ribs?|belly|stomach|navel|abdomen|waist|hips?)\b/i],
+    ['head', /\b(?:face|lips?|mouth|eyes?|irises|iris|pupils?|eyelids?|cheeks?|cheekbones?|nose|septum|brows?|forehead|chin|jaw|temples?|teeth|tongue|ears?|earlobes?|earrings?|head|hair|horns?|neck|throat|choker|fangs?|(?:eye|sun)?glasses|goggles|monocle|eyepatch|masks?|crown|tiara|halo|veil|contact lens(?:es)?)\b/i],
+];
+const placesIn = text => PLACES.filter(([, test]) => test.test(text)).map(([name]) => name);
+/** "Tattoo of an eye on the left forearm" is on the arm, not on the face: the words after "on" come first. */
+export function placesOf(text) {
+    const words = String(text ?? ''), where = words.match(/\b(?:on|across|along|around|over|under|behind|down|below|above|between|near|covering) .*$/i);
+    const found = where ? placesIn(where[0]) : [];
+    return found.length ? found : placesIn(words);
+}
+/** What each part of a person shows. The whole figure from the front hides the back, and the other way round. */
+const SHOWN = { head: ['head'], face: ['head'], upper_front: ['head', 'arms', 'hands', 'front'], upper_back: ['head', 'arms', 'hands', 'back'], thighs: ['head', 'arms', 'hands', 'front', 'legs'], legs: ['legs', 'feet'], arms: ['arms', 'hands'], full_front: ['head', 'arms', 'hands', 'front', 'legs', 'feet'], full_back: ['head', 'arms', 'hands', 'back', 'legs', 'feet'] };
 const LOOKS_BACK = /\b(?:look\w*|glanc\w*|turn\w*|peek\w*) (?:back|behind|over (?:her|his|their|the|one) (?:\w+ )?shoulder)|\b(?:face|head) turned\b|\bprofile\b/i;
 
 /**
@@ -112,6 +149,13 @@ export function framePaint(phrase, { view = '', sure = false, own = '', detail =
     // What the story did to it is worth a few words even from afar.
     const far = sure && known && known.brief === '' && !note ? '' : short;
     const middle = view.startsWith('upper_'), close = view === 'head' || view === 'face';
+    if (isOwnSlot(kind)) {
+        const places = placesOf(body), seen = SHOWN[view];
+        if (detail) return HANDS.test(detail) && places.includes('hands') || FACE.test(detail) && places.includes('head') || FEET.test(detail) && places.includes('feet') ? near : places.length ? '' : short;
+        // A picture that cannot show the place says nothing about it: a tattoo from the ankle must not get onto the face.
+        if (seen && places.length && !places.some(place => seen.includes(place)) && !(close && places.includes('hands') && HANDS.test(own))) return '';
+        return close || middle || view === 'legs' || view === 'arms' ? near : far;
+    }
     if (kind === 'hair') {
         // The hair is seen from behind as well, unlike the face.
         if (view === 'legs' || view === 'arms') return '';
@@ -153,7 +197,8 @@ export function pickLook(choice, slot, looks) {
 
 /** Where the make-up, the hairstyle and the nails come from: { makeup: { from, look }, hair: …, nails: … }; from: 'now', 'outfit', 'own', 'washed' or ''. */
 export function paintSources(outfit, choice, looks) {
-    return Object.fromEntries(Object.keys(PAINT_SLOTS).map(slot => {
+    const mine = [...new Set([...Object.keys(outfit?.paint || {}), ...Object.keys(choice || {})].filter(isOwnSlot))];
+    return Object.fromEntries([...Object.keys(PAINT_SLOTS), ...mine].map(slot => {
         const now = pickLook(choice, slot, looks);
         if (now) return [slot, { from: 'now', look: now }];
         if (now === null) return [slot, { from: 'washed', look: null }];
@@ -190,14 +235,17 @@ const KINDS = [
     ['liner', /\b(?:eye ?liner|kohl|(?:cat|smok(?:e)?y) eyes?)$|подводк|стрелк|кайал/i], ['shadow', /\beye ?shadows?$|тен(?:и|ями)/i],
     ['brows', /\bbrows?$|\beyebrows?$|бров/i], ['cheeks', /\b(?:blush(?:er)?|rouge|bronzer|highlight(?:er)?|contour(?:ing)?|foundation|concealer)$|румян|хайлайтер|бронзер|скульптор|контуринг|консилер|тональ/i],
 ];
-/** 'lips', 'gloss', 'liner', 'shadow', 'lashes', 'brows', 'cheeks', 'gems', 'toes', 'nails', 'paint' or a hairstyle: 'bangs', 'braid', 'tail', 'bun', 'crop', 'loose'. */
+/** 'lips', 'gloss', 'liner', 'shadow', 'lashes', 'brows', 'cheeks', 'gems', 'toes', 'nails', 'paint', 'own' or a hairstyle: 'bangs', 'braid', 'tail', 'bun', 'crop', 'loose'. */
 export function cosmeticOf(piece) {
     const text = String(piece?.text || ''), head = paintHead(text);
+    if (isOwnSlot(piece?.slot)) return 'own';
     if (piece?.slot === 'nails') return TOES.test(text) ? 'toes' : 'nails';
     if (piece?.slot === 'hair') return HAIRSTYLES.find(([, test]) => test.test(head))?.[0] || HAIRSTYLES.find(([, test]) => test.test(text + ' ' + String(piece?.label || '')))?.[0] || 'loose';
     return KINDS.find(([, test]) => test.test(head))?.[0] || KINDS.find(([, test]) => test.test(String(piece?.label || '')))?.[0] || 'paint';
 }
 const SHADES = [
+    [/raspberry|малинов/i, '#a62458'], [/\brust\w*|sienna|ржав/i, '#a34a26'], [/mustard|ochre|горчичн|охр/i, '#bd8f2e'], [/khaki|хаки/i, '#7d7748'], [/\bmint\b|мятн/i, '#8fcfb4'], [/salmon|лосос/i, '#ee8f7a'],
+    [/ruby|garnet|рубин|гранатов/i, '#8e1230'], [/mahogany|cinnamon|махагон/i, '#84402c'], [/indigo|индиго/i, '#3a3a86'], [/amber|янтар/i, '#cf8a2a'], [/\blime\b|лайм|салатов/i, '#a5c83c'], [/eggplant/i, '#4a2745'],
     [/black|ч[её]рн/i, '#26232a'], [/burgundy|wine|oxblood|maroon|bordeaux|бордо|винн/i, '#6b1a2c'], [/berry|cranberry|ягодн/i, '#86234d'], [/plum|aubergine|слив|баклажан/i, '#5d2a55'],
     [/cherry|вишн/i, '#8f1730'], [/coral|коралл/i, '#ee6a55'], [/peach|apricot|персик|абрикос/i, '#f0a183'], [/rose gold|розов\S* золот/i, '#d99a86'], [/fuchsia|magenta|фукси|маджент/i, '#c8247d'],
     [/crimson|scarlet|\bred\b|красн|ал(?:ый|ая|ое|ые)(?![а-яё])/i, '#c0202f'], [/mauve|dusty rose|пыльн\S* роз/i, '#b0788c'], [/pink|\brosy?\b|роз/i, '#e2809f'], [/lilac|lavender|сирен|лаванд|лилов/i, '#ab8fd0'], [/purple|violet|фиолет/i, '#6d489f'],
@@ -206,7 +254,7 @@ const SHADES = [
     [/navy|blue|cobalt|син(?:ий|яя|ее|ие)|голуб/i, '#37589f'], [/emerald|green|olive|зел[её]н|изумруд|оливк/i, '#3f7a56'], [/yellow|ж[её]лт/i, '#e3bf3c'], [/orange|оранж/i, '#e27a33'],
     [/caramel|toffee|карамел/i, '#a9673c'], [/chocolate|brown|taupe|коричн|шоколад|кофе/i, '#6f4a36'], [/beige|nude|sand|skin|беж|нюд|телесн|песочн/i, '#c99a80'], [/clear|transparent|прозрачн/i, '#ead9d6'],
 ];
-const USUAL = { lips: '#b5566a', gloss: '#dc8a98', liner: '#26232a', shadow: '#8d7a86', lashes: '#26232a', brows: '#6f4a36', cheeks: '#e3958c', gems: '#cfd9ea', nails: '#d9a0a4', toes: '#d9a0a4', paint: '#8f8796', bangs: '#8a5b42', braid: '#8a5b42', tail: '#8a5b42', bun: '#8a5b42', crop: '#8a5b42', loose: '#8a5b42' };
+const USUAL = { lips: '#b5566a', gloss: '#dc8a98', liner: '#26232a', shadow: '#8d7a86', lashes: '#26232a', brows: '#6f4a36', cheeks: '#e3958c', gems: '#cfd9ea', nails: '#d9a0a4', toes: '#d9a0a4', paint: '#8f8796', own: '#a78bc4', bangs: '#8a5b42', braid: '#8a5b42', tail: '#8a5b42', bun: '#8a5b42', crop: '#8a5b42', loose: '#8a5b42' };
 const HAIR_SHADES = [[/\b(?:blonde?|golden|honey|platinum)\b|блонд|русы/i, '#d8b070'], [/\b(?:chestnut|auburn)\b|каштан/i, '#7a4630'], [/\b(?:ginger|copper|red)\b|рыж/i, '#b1593b']];
 /**
  * The shade of the drawing. In the first words of an English description the colour nearest to the thing wins: "black cherry lipstick" is cherry.
@@ -238,15 +286,20 @@ export function placeOf(piece) {
     // A ribbon is added to the bun and does not take its place.
     if (piece?.slot === 'hair') return !/[а-яё]/i.test(piece.text) && !hairOnly(piece.text) ? '' : cosmeticOf(piece) === 'bangs' ? 'bangs' : 'hair';
     const kind = cosmeticOf(piece);
-    if (kind === 'gems' || kind === 'paint') return '';
+    if (['gems', 'paint', 'own'].includes(kind)) return '';
     const head = paintHead(piece?.text), found = APART.find(([, test]) => test.test(head)) || APART.find(([, test]) => test.test(String(piece?.label || '')));
     return found && ['lips', 'lashes', 'cheeks'].includes(kind) ? found[0] : kind;
 }
+/** There may be several of these in one shade: a black dot on the nose and a black dot on the chin. Only the same words make them the same. */
+const SEVERAL = ['shadow', 'paint', 'gems', 'own'];
 /** One short name "лак" may stand for a black and for a red one. */
-const same = (a, b) => fold(a.text) === fold(b.text) || Boolean(a.label && fold(a.label) === fold(b.label) && (!a.text || !b.text || shadeOf(a) === shadeOf(b)));
+const same = (a, b) => fold(a.text) === fold(b.text) || Boolean(!(a.text && b.text && SEVERAL.includes(cosmeticOf(a))) && a.label && fold(a.label) === fold(b.label) && (!a.text || !b.text || shadeOf(a) === shadeOf(b)));
 /** What new things do to the drawer: [{ piece, replaces }]. `replaces`: what lies there in the same place. What is there already is left out. */
 export function newcomers(pieces, found) {
-    return found.filter(piece => !pieces.some(old => old.slot === piece.slot && same(old, piece)))
+    const known = piece => pieces.some(old => old.slot === piece.slot && same(old, piece)), shadow = piece => cosmeticOf(piece) === 'shadow';
+    // The shades of one eye come together: when one of them is new, they replace the old ones as a whole.
+    const eyes = found.some(piece => shadow(piece) && !known(piece));
+    return found.filter(piece => !known(piece) || eyes && shadow(piece))
         .map(piece => { const place = placeOf(piece); return { piece, replaces: place ? pieces.filter(old => old.slot === piece.slot && placeOf(old) === place) : [] }; });
 }
 /** Puts the picked things in. A replaced one gives its place in the row to the new one. Two shadows from one photo do not replace each other. */

@@ -1,15 +1,16 @@
 // "Столик", a tab of the wardrobe: looks of make-up, hairstyles and manicures that live apart from the clothes.
 // A look is put on at once in this chat, over any clothes, or pinned to outfits and goes on together with them.
 // The rules are in wardrobe-paint.js and wardrobe-closet.js; jobs, files and controls come from wardrobe-window.js through `kit`.
-import { FACE_KEY, NEW_HAIR, NEW_LOOK, NEW_NAILS, WORN_KEY, closetId, englishPieces, faceOf, normalizeLook, outfitPicture, outfitsFor, ownsOutfit, needsEnglish, setFace, setWorn, storedChoice, tryOnPrompt } from './wardrobe-closet.js';
-import { AS_OUTFIT, PAINT_SLOTS, WASHED, aboutNails, addThings, cleanPaint, cosmeticOf, hasSlot, isPaint, nailWords, newcomers, paintHead, paintKind, paintOutfit, paintSources, shadeOf } from './wardrobe-paint.js';
+import { FACE_KEY, NEW_HAIR, NEW_LOOK, NEW_NAILS, NEW_OWN, WORN_KEY, closetId, englishPieces, faceOf, lookPictures, normalizeLook, normalizeShelf, outfitPicture, outfitsFor, ownsOutfit, needsEnglish, setFace, setWorn, slotName, storedChoice, tryOnPrompt } from './wardrobe-closet.js';
+import { AS_OUTFIT, PAINT_SLOTS, WASHED, aboutNails, addThings, cleanPaint, cosmeticOf, hasSlot, isOwnSlot, isPaint, nailWords, newcomers, paintHead, paintKind, paintOutfit, paintSources, shadeOf } from './wardrobe-paint.js';
 import { hairInCard } from './wardrobe-hair.js';
-import { lookFromPhoto, lookFromWords } from './vanity-model.js';
+import { lookFromPhoto, lookFromWords, shelfWords } from './vanity-model.js';
 
 // Drawings ---------------------------------------------------------------------
 // Only constants and shades of our own table get into this markup. "out": the part that slides out when the thing is taken.
 
 const THINGS = {
+    own: '<g class="is-out"><path class="is-shade" d="M30 6l5 13 13 5-13 5-5 13-5-13-13-5 13-5z"/><path class="is-light" d="M30 15v9"/></g><path class="is-metal" d="M11 46h38v6H11z"/><path class="is-case" d="M14 51h32v17a3 3 0 0 1-3 3H17a3 3 0 0 1-3-3z"/>',
     lips: '<g class="is-out"><path class="is-shade" d="M23 36V18l14-8v26z"/><path class="is-light" d="M26 20v14"/></g><path class="is-metal" d="M21 34h18v11H21z"/><path class="is-case" d="M18 44h24v25a2 2 0 0 1-2 2H20a2 2 0 0 1-2-2z"/>',
     gloss: '<g class="is-out"><path class="is-case" d="M24 7a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v19H24z"/><path class="is-line" d="M30 26v14"/></g><path class="is-shade" d="M20 28h20v37a6 6 0 0 1-6 6h-8a6 6 0 0 1-6-6z"/><path class="is-light" d="M25 34v28"/>',
     liner: '<path class="is-stroke" d="M7 66q12-12 16-3 5 5 15-7"/><g class="is-out" transform="rotate(28 34 34)"><path class="is-case" d="M29 24h10v34a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3z"/><path class="is-metal" d="M29 24h10l-2.500-8h-5z"/><path class="is-shade" d="m31.500 16 2.500-9 2.500 9z"/></g>',
@@ -57,19 +58,27 @@ export function thingsFigure(pieces) {
 const WISHES = { makeup: ['без родинок', 'без пирсинга', 'без страз', 'без бровей', 'только губы', 'только глаза'], hair: ['без украшений', 'без чёлки', 'только чёлка', 'длину оставить свою'], nails: ['только цвет', 'без рисунка', 'без страз', 'длину покороче'] };
 /** What differs between the shelves of the table, in words. */
 const PARTS = {
-    makeup: { icon: 'lipstick', off_icon: 'drop', acc: 'мейк', other: 'Взять из другого мейка', fresh: NEW_LOOK, none: 'Столик пока пустой', pin: 'и мейк включится сам. Поправишь помаду здесь, она поменяется во всех.', washed: ': смыто.', drawn: 'с этим мейком', tab: 'Мейки', photo: 'Мейк с фото', about: 'Фото, арт или схема макияжа. Модель разберёт их на отдельные средства', words: 'Какой мейк придумать', idea: 'Например: готичный, тёмные губы, серебро на веках', wish: 'Например: без родинки под глазом, помаду сделай темнее',
-        things: ['средство', 'средства', 'средств'], on: 'Накрасить сейчас', off: 'Смыть', worn: 'Нанесён', own: 'Чей это мейк', common: 'Общий, для всех', drop: 'Точно убрать мейк?', shelf: 'Мейки на столике', ready: 'Мейк готов!', look: 'Смотрю на макияж…', invent: 'Придумываю мейк…', undo: 'Вернуть прежнюю косметику', undone: 'Прежняя косметика вернулась.',
+    makeup: { icon: 'lipstick', off_icon: 'drop', acc: 'мейк', other: 'Взять из другого мейка', fresh: NEW_LOOK, none: 'Столик пока пустой', pin: 'и мейк включится сам. Поправишь помаду здесь, она поменяется во всех.', washed: ': смыто.', drawn: 'с этим мейком', tab: 'Мейки', inside: 'Косметичка', photo: 'Мейк с фото', about: 'Фото, арт или схема макияжа. Модель разберёт их на отдельные средства', words: 'Какой мейк придумать', idea: 'Например: готичный, тёмные губы, серебро на веках', wish: 'Например: без родинки под глазом, помаду сделай темнее',
+        things: ['средство', 'средства', 'средств'], on: 'Накрасить сейчас', off: 'Смыть', worn: 'Нанесён', own: 'Чей это мейк', common: 'Общий, для всех', drop: 'Точно удалить мейк?', shelf: 'Мейки на столике', ready: 'Мейк готов!', look: 'Смотрю на макияж…', invent: 'Придумываю мейк…', undo: 'Вернуть прежнюю косметику', undone: 'Прежняя косметика вернулась.',
         label: 'Например: вишнёвая матовая помада', text: 'Оттенок, блеск, форма, где именно', busy: 'makeup',
         empty: 'Добавь референс: фото, арт или схему макияжа. Можно и просто описать словами. Модель разложит мейк по ящику: помада, тени, стрелки, румяна. Потом его можно нанести сейчас или закрепить за образами.', samples: [['makeup', 'berry lipstick'], ['makeup', 'gold eyeshadow'], ['makeup', 'peach blush'], ['makeup', 'black mascara']] },
-    hair: { icon: 'comb', off_icon: 'cross', acc: 'причёску', what: 'причёска', other: 'Взять из другой причёски', fresh: NEW_HAIR, none: 'Причёсок пока нет', pin: 'и причёска включится сама.', washed: ': причёска снова как в карточке.', drawn: 'с этой причёской', whole: true, tab: 'Причёски', photo: 'Причёска с фото', about: 'Фото или арт. Модель опишет, как уложены волосы, а их цвет останется своим', words: 'Какую причёску придумать', idea: 'Например: высокий пучок, выпали пряди, чёрная лента', wish: 'Например: только косу, без цветов в волосах',
-        things: ['часть', 'части', 'частей'], on: 'Причесать сейчас', off: 'Вернуть как в карточке', worn: 'Уложена', own: 'Чья это причёска', common: 'Общая, для всех', drop: 'Точно убрать причёску?', shelf: 'Причёски на столике', ready: 'Причёска готова!', look: 'Смотрю на причёску…', invent: 'Придумываю причёску…', undo: 'Вернуть прежнюю причёску', undone: 'Прежняя причёска вернулась.',
+    hair: { icon: 'comb', off_icon: 'cross', acc: 'причёску', what: 'причёска', other: 'Взять из другой причёски', fresh: NEW_HAIR, none: 'Причёсок пока нет', pin: 'и причёска включится сама.', washed: ': причёска снова как в карточке.', drawn: 'с этой причёской', whole: true, tab: 'Причёски', inside: 'Из чего причёска', photo: 'Причёска с фото', about: 'Фото или арт. Модель опишет, как уложены волосы, а их цвет останется своим', words: 'Какую причёску придумать', idea: 'Например: высокий пучок, выпали пряди, чёрная лента', wish: 'Например: только косу, без цветов в волосах',
+        things: ['часть', 'части', 'частей'], on: 'Причесать сейчас', off: 'Вернуть как в карточке', worn: 'Уложена', own: 'Чья это причёска', common: 'Общая, для всех', drop: 'Точно удалить причёску?', shelf: 'Причёски на столике', ready: 'Причёска готова!', look: 'Смотрю на причёску…', invent: 'Придумываю причёску…', undo: 'Вернуть прежнюю причёску', undone: 'Прежняя причёска вернулась.',
         label: 'Например: лёгкая чёлка-шторка', text: 'Пучок, хвост, коса, пряди, лента, длина', busy: 'look',
         empty: 'Добавь фото или арт с причёской либо опиши её словами. Она заменит укладку из карточки героя, а цвет волос останется его собственным. Саму карточку это не меняет.', samples: [['hair', 'high bun'], ['hair', 'low ponytail'], ['hair', 'side braid'], ['hair', 'curtain bangs']] },
-    nails: { icon: 'polish', off_icon: 'drop', acc: 'маникюр', what: 'маникюр', other: 'Взять из другого маникюра', fresh: NEW_NAILS, none: 'Маникюра пока нет', pin: 'и маникюр включится сам. Поправишь лак здесь, он поменяется во всех.', washed: ': лак снят.', drawn: 'с этим маникюром', whole: true, tab: 'Маникюр', photo: 'Маникюр с фото', about: 'Фото, арт или образцы. Модель опишет длину, форму, цвет и рисунок', words: 'Какой маникюр придумать', idea: 'Например: длинный миндаль, тёмная вишня, тонкие золотые линии', wish: 'Например: только цвет, без рисунка, длину покороче',
-        things: ['часть', 'части', 'частей'], on: 'Накрасить ногти', off: 'Снять лак', worn: 'Нанесён', own: 'Чей это маникюр', common: 'Общий, для всех', drop: 'Точно убрать маникюр?', shelf: 'Маникюр на столике', ready: 'Маникюр готов!', look: 'Смотрю на ногти…', invent: 'Придумываю маникюр…', undo: 'Вернуть прежний маникюр', undone: 'Прежний маникюр вернулся.',
+    nails: { icon: 'polish', off_icon: 'drop', acc: 'маникюр', what: 'маникюр', other: 'Взять из другого маникюра', fresh: NEW_NAILS, none: 'Маникюра пока нет', pin: 'и маникюр включится сам. Поправишь лак здесь, он поменяется во всех.', washed: ': лак снят.', drawn: 'с этим маникюром', whole: true, tab: 'Маникюр', inside: 'Из чего маникюр', photo: 'Маникюр с фото', about: 'Фото, арт или образцы. Модель опишет длину, форму, цвет и рисунок', words: 'Какой маникюр придумать', idea: 'Например: длинный миндаль, тёмная вишня, тонкие золотые линии', wish: 'Например: только цвет, без рисунка, длину покороче',
+        things: ['часть', 'части', 'частей'], on: 'Накрасить ногти', off: 'Снять лак', worn: 'Нанесён', own: 'Чей это маникюр', common: 'Общий, для всех', drop: 'Точно удалить маникюр?', shelf: 'Маникюр на столике', ready: 'Маникюр готов!', look: 'Смотрю на ногти…', invent: 'Придумываю маникюр…', undo: 'Вернуть прежний маникюр', undone: 'Прежний маникюр вернулся.',
         label: 'Например: вишнёвый лак', text: 'Длина, форма, цвет, рисунок', busy: 'look',
         empty: 'Добавь фото рук, арт или образцы лака либо опиши маникюр словами. Он живёт отдельно от мейка: сегодня красные ногти с одним макияжем, завтра с другим. Можно накрасить сейчас или закрепить за образами.', samples: [['nails', 'cherry nails'], ['nails', 'gold nails'], ['nails', 'black nails'], ['nails', 'pearl nails']] },
 };
+/** The words of a category the player has made. Its name stands wherever the usual shelves have their own words. */
+const ownPart = ({ name }) => ({
+    icon: 'gem', off_icon: 'cross', acc: 'карточку', other: 'Взять из другой карточки', fresh: NEW_OWN, none: 'Здесь пока пусто', pin: 'и это включится само. Поправишь здесь, поменяется во всех.', washed: ': снято.', drawn: 'с этим', tab: name, inside: 'Что внутри',
+    about: 'Фото или арт. Модель возьмёт с него только «' + name + '»', words: 'Что придумать', idea: 'Опиши, что хочешь увидеть', wish: 'Например: только на левой руке',
+    things: ['вещь', 'вещи', 'вещей'], on: 'Надеть сейчас', off: 'Убрать', worn: 'Надето', own: 'Чья это карточка', common: 'Общая, для всех', drop: 'Точно удалить?', shelf: 'Карточки: ' + name, ready: 'Карточка готова!', look: 'Смотрю на фото…', invent: 'Придумываю…', undo: 'Вернуть прежний список', undone: 'Прежний список вернулся.',
+    label: 'Как это назвать', text: 'Цвет, форма, размер, где именно', busy: 'look',
+    empty: 'Добавь фото или арт либо опиши словами. Это подойдёт к любой одежде: можно надеть сейчас или закрепить за образами.', samples: [],
+});
 const wishParts = text => String(text || '').split(/[,;\n]/).map(part => part.trim()).filter(Boolean);
 export function toggleWish(text, phrase) {
     const parts = wishParts(text), same = part => part.toLowerCase() === phrase;
@@ -81,6 +90,7 @@ export function toggleWish(text, phrase) {
 export function createVanity(kit) {
     const { el, control, icon, askTwice, plural, picture, zoomable, busyNote, workLine, closet, jobs, job, say } = kit;
     let view = null, part = 'makeup', chosen = '', shown = '', open = true, item = '', asking = '', wish = '', needle = '';
+    const category = { name: '', about: '' }; // the form of an own category
     const draft = { label: '', text: '' }; // a thing described by hand and not put in yet
     let shownWho = ''; // the person and the chat the table was open for
     let undo = null; // { id, pieces }: the list a new answer has replaced
@@ -93,16 +103,20 @@ export function createVanity(kit) {
     const vars = () => kit.context()?.chatMetadata?.variables;
     const chatOpen = () => { const st = kit.context(); return Boolean(st?.chatMetadata && st.chatId); };
     const choiceOf = who => faceOf(vars()?.[FACE_KEY], who)?.choice || null;
-    const partOf = look => look?.kind && Object.hasOwn(PARTS, look.kind) ? look.kind : 'makeup', wordsFor = look => PARTS[partOf(look)];
+    const shelfOf = id => closet().shelves.find(shelf => shelf.id === id) || null, slotLabel = slot => slotName(closet(), slot);
+    const wordsOf = kind => PARTS[kind] || ownPart(shelfOf(kind) || { name: slotLabel(kind) });
+    const partOf = look => look?.kind && (Object.hasOwn(PARTS, look.kind) || isOwnSlot(look.kind)) ? look.kind : 'makeup', wordsFor = look => wordsOf(partOf(look));
+    /** What the model needs to know about a shelf: `way` is 'photo' or 'words'. */
+    const asks = (kind, way) => ({ part: kind, shelf: shelfOf(kind), prompt: kit.prompt((isOwnSlot(kind) ? 'shelf' : kind) + '_' + way) });
     const mine = (who, kind = '') => looks().filter(look => (!look.owner || who && ownsOutfit(who, look)) && (!kind || partOf(look) === kind)).sort((a, b) => b.createdAt - a.createdAt);
-    const slotsOf = look => Object.keys(PAINT_SLOTS).filter(slot => hasSlot(look, slot));
+    const slotsOf = look => isOwnSlot(partOf(look)) ? hasSlot(look, partOf(look)) ? [partOf(look)] : [] : Object.keys(PAINT_SLOTS).filter(slot => hasSlot(look, slot));
     /** The reference: its own photo, or the photo of the outfit the make-up was taken from. */
-    const referenceOf = look => look?.photo || look?.from && closet().outfits.find(outfit => outfit.id === look.from)?.photo || '';
+    const referenceOf = look => lookPictures(look, null, closet().outfits).photo;
     /** What stands for the look, as on a hanger: the reference, until the player puts the portrait there. */
-    const pictureOf = (look, who) => { const drawn = who && look?.tryOns[who.key]; return look?.cover === 'portrait' && drawn || referenceOf(look) || drawn || ''; };
+    const pictureOf = (look, who) => lookPictures(look, who, closet().outfits).hung;
     const pinnedTo = look => closet().outfits.filter(outfit => Object.values(outfit.paint || {}).includes(look.id));
     const redraw = () => view?.render();
-    const what = look => { const slots = slotsOf(look); return !slots.length ? 'пока пусто' : partOf(look) !== 'makeup' ? wordsFor(look).what : slots.length > 1 ? 'макияж и ногти' : slots[0] === 'nails' ? 'ногти' : 'макияж'; };
+    const what = look => { const slots = slotsOf(look); return !slots.length ? 'пока пусто' : isOwnSlot(partOf(look)) ? plural(look.pieces.length, ...wordsFor(look).things) : partOf(look) !== 'makeup' ? wordsFor(look).what : slots.length > 1 ? 'макияж и ногти' : slots[0] === 'nails' ? 'ногти' : 'макияж'; };
     const russian = look => [...new Set(look.pieces.flatMap(piece => [piece.text, piece.brief]).filter(needsEnglish))];
 
     // What is on the face ------------------------------------------------------
@@ -136,10 +150,10 @@ export function createVanity(kit) {
     /** What the story and the taps have done to it is over: from this place of the chat it is as it was chosen. */
     async function restore(who, slot) {
         const { sources } = faceNow(who), { now, chosenPieces } = slotNow(who, slot), { from, look } = sources[slot];
-        if (await put(who, { [slot]: from === 'now' ? look.id : from === 'washed' ? WASHED : AS_OUTFIT }, [...now, ...chosenPieces].map(piece => piece.id))) say(who.name + ': ' + PAINT_SLOTS[slot].toLowerCase() + ' как было.');
+        if (await put(who, { [slot]: from === 'now' ? look.id : from === 'washed' ? WASHED : AS_OUTFIT }, [...now, ...chosenPieces].map(piece => piece.id))) say(who.name + ': ' + (isOwnSlot(slot) ? '«' + slotLabel(slot) + '»' : slotLabel(slot).toLowerCase()) + ' как было.');
     }
     /** Older make-up with nails is on as long as the face is painted with it: the nails may be from another card. */
-    const isOn = (who, look, sources = faceNow(who).sources) => { const all = slotsOf(look), slots = all.includes(partOf(look)) ? [partOf(look)] : all; return slots.length > 0 && slots.every(slot => sources[slot].from === 'now' && sources[slot].look === look); };
+    const isOn = (who, look, sources = faceNow(who).sources) => { const all = slotsOf(look), slots = all.includes(partOf(look)) ? [partOf(look)] : all; return slots.length > 0 && slots.every(slot => sources[slot]?.from === 'now' && sources[slot].look === look); };
 
     // Looks --------------------------------------------------------------------
 
@@ -150,10 +164,10 @@ export function createVanity(kit) {
     }
     function toShelf(id) { if (part === id) return; part = id; chosen = ''; item = ''; asking = ''; shown = ''; }
     function choose(id) { chosen = id; item = ''; shown = ''; open = true; if (get(id)) part = partOf(get(id)); }
-    const unnamed = look => [NEW_LOOK, NEW_HAIR, NEW_NAILS].includes(look.name);
+    const unnamed = look => [NEW_LOOK, NEW_HAIR, NEW_NAILS, NEW_OWN].includes(look.name);
     /** Only nails are left in it: it is a manicure now. The make-up is back: it is make-up again. Returns what to tell the player. */
     function rehome(look) {
-        if (partOf(look) === 'hair' || !look.pieces.length) return '';
+        if (partOf(look) === 'hair' || isOwnSlot(partOf(look)) || !look.pieces.length) return '';
         const nails = look.pieces.every(piece => piece.slot === 'nails'), nameless = unnamed(look);
         if (nails === (partOf(look) === 'nails')) return '';
         if (nails) look.kind = 'nails'; else delete look.kind;
@@ -174,20 +188,20 @@ export function createVanity(kit) {
     const nailsToo = look => hasSlot(look, 'nails') || !look?.pieces.length && 'alone';
     const describe = id => job(id, wordsFor(get(id)).look, async signal => {
         const photo = referenceOf(get(id)), hint = get(id)?.ask || '', first = !get(id)?.pieces.length;
-        const seen = await lookFromPhoto({ imageDataUrl: await kit.photoData(photo), hint, part: partOf(get(id)), nails: nailsToo(get(id)), prompt: kit.prompt(partOf(get(id)) + '_photo'), vision: closet().vision, textApi: kit.textApi(), context: kit.context(), signal });
+        const seen = await lookFromPhoto({ imageDataUrl: await kit.photoData(photo), hint, nails: nailsToo(get(id)), ...asks(partOf(get(id)), 'photo'), vision: closet().vision, textApi: kit.textApi(), context: kit.context(), signal });
         if (signal.aborted) throw new Error('Остановлено');
         if (get(id) && referenceOf(get(id)) !== photo) throw new Error('Фото сменилось, пока модель смотрела. Разбери его ещё раз.');
         settle(id, seen, first);
     }, { kind: 'look', photo: referenceOf(get(id)) });
     const invent = id => job(id, wordsFor(get(id)).invent, async signal => {
         const asked = get(id)?.wish, first = !get(id)?.pieces.length;
-        const seen = await lookFromWords({ wish: asked, part: partOf(get(id)), nails: nailsToo(get(id)), prompt: kit.prompt(partOf(get(id)) + '_words'), textApi: kit.textApi(), context: kit.context(), signal });
+        const seen = await lookFromWords({ wish: asked, nails: nailsToo(get(id)), ...asks(partOf(get(id)), 'words'), textApi: kit.textApi(), context: kit.context(), signal });
         if (signal.aborted) throw new Error('Остановлено');
         settle(id, seen, first);
     }, { kind: 'pen' });
     /** Another photo for a look that is ready: the list of what was found waits for the player's choice. The photo itself is not kept. */
     const moreFromPhoto = (id, file) => job(id, wordsFor(get(id)).look, async signal => {
-        const kind = partOf(get(id)), seen = await lookFromPhoto({ imageDataUrl: await kit.shrinkPhoto(file, 896), hint: wishOf(kind), part: kind, nails: hasSlot(get(id), 'nails'), prompt: kit.prompt(kind + '_photo'), vision: closet().vision, textApi: kit.textApi(), context: kit.context(), signal });
+        const kind = partOf(get(id)), seen = await lookFromPhoto({ imageDataUrl: await kit.shrinkPhoto(file, 896), hint: wishOf(kind), nails: hasSlot(get(id), 'nails'), ...asks(kind, 'photo'), vision: closet().vision, textApi: kit.textApi(), context: kit.context(), signal });
         if (signal.aborted) throw new Error('Остановлено');
         if (get(id)) offer(id, seen.pieces, 'С другого фото', true);
     }, { kind: 'look' });
@@ -200,7 +214,7 @@ export function createVanity(kit) {
         open = true; say(from + ': отметь, что положить в ящик.');
         if (!kit.windowOpen()) kit.toast({ title: '«' + get(id).name + '»: можно добавить', lines: [found.map(piece => piece.label).join(', ')], key: 'wardrobe' });
     }
-    const WISH = { makeup: 'lookWish', hair: 'hairWish', nails: 'nailWish' }, wishOf = kind => closet()[WISH[kind]] || '', setWish = (kind, text) => { closet()[WISH[kind]] = text; };
+    const WISH = { makeup: 'lookWish', hair: 'hairWish', nails: 'nailWish' }, wishOf = kind => (isOwnSlot(kind) ? shelfOf(kind)?.wish : closet()[WISH[kind]]) || '', setWish = (kind, text) => { if (!isOwnSlot(kind)) closet()[WISH[kind]] = text; else if (shelfOf(kind)) shelfOf(kind).wish = text; };
     async function fromPhotos(who, files) {
         const kind = part;
         let first = true; // the photo that is being read is in the mirror, the others wait on the shelf
@@ -269,6 +283,24 @@ export function createVanity(kit) {
         const left = (await Promise.allSettled([look.photo, ...Object.values(look.tryOns)].filter(Boolean).map(dropFile))).some(result => result.status === 'rejected');
         say(left ? 'Со столика убрано, но файл картинки остался на диске.' : '«' + look.name + '» убран со столика.');
     }
+    /** `id`: the category that is changed, or nothing for a new one. Returns the id of the shelf to show. */
+    function saveShelf(id, name, about) {
+        const words = { name: name.replace(/\s+/g, ' ').trim(), about: about.trim() }, live = shelfOf(id);
+        if (live) { Object.assign(live, words); kit.save(); say('Категория «' + live.name + '» сохранена.'); return id; }
+        const same = [...Object.keys(PARTS), ...closet().shelves.map(shelf => shelf.id)].find(kind => wordsOf(kind).tab.toLocaleLowerCase() === words.name.toLocaleLowerCase());
+        if (same) { say('Категория «' + wordsOf(same).tab + '» уже есть, вот она.'); return same; }
+        const made = normalizeShelf({ id: closetId('own_'), ...words }); closet().shelves.push(made); kit.save();
+        say('Категория «' + made.name + '» готова. Добавь в неё первую карточку.');
+        return made.id;
+    }
+    async function removeShelf(id) {
+        const shelf = shelfOf(id); if (!shelf) return;
+        // The cards and the category go at once, the files of the pictures after them.
+        const files = looks().filter(one => one.kind === id).map(look => remove(look.id));
+        closet().shelves = closet().shelves.filter(other => other.id !== id);
+        if (part === id) toShelf('makeup');
+        kit.save(); await Promise.all(files); say('Категория «' + shelf.name + '» удалена.');
+    }
     const portrait = (who, id) => job(id, 'Готовлю промпт', async signal => {
         const library = await kit.readLibrary(), entry = library.personas?.[who.key] || library.characters?.[who.key];
         if (!entry) throw new Error('Для портрета нужна внешность: добавь ' + who.name + ' в библиотеку.');
@@ -302,7 +334,7 @@ export function createVanity(kit) {
         const byKey = key => key ? host.querySelector('[data-key="' + CSS.escape(key) + '"]') : null;
 
         /** The picture of a look, or its cosmetics while there is no picture. */
-        const face = (parent, look, src, alt = look.name) => { parent.classList.toggle('is-outfit', Boolean(src) && !look.photo && src === referenceOf(look)); if (src) picture(parent, src, alt); else parent.append(look.pieces.length ? thingsFigure(look.pieces) : icon(wordsFor(look).icon)); };
+        const face = (parent, look, src, alt = look.name) => { parent.classList.toggle('is-outfit', Boolean(src) && src !== look.photo && !Object.values(look.tryOns).includes(src)); if (src) picture(parent, src, alt); else parent.append(look.pieces.length ? thingsFigure(look.pieces) : icon(wordsFor(look).icon)); };
         /** After a word was changed: the shades everywhere, without drawing the window again under the finger. */
         function recolour(look) {
             for (const node of host.querySelectorAll('[data-sketch="' + CSS.escape(look.id) + '"]')) node.querySelector('.spv-kit')?.replaceWith(thingsFigure(look.pieces));
@@ -317,17 +349,16 @@ export function createVanity(kit) {
             const frame = el('div', 'spv-mirror' + (lit ? ' is-lit' : '') + (fresh ? ' is-new' : ''), '', side);
             for (let n = 0; n < 10; n++) { const bulb = el('span', 'spv-bulb', '', frame); bulb.style.setProperty('--n', n); bulb.setAttribute('aria-hidden', 'true'); }
             const glass = el('div', 'spv-glass', '', frame);
-            const drawn = look && person && look.tryOns[person.key], views = [['photo', 'Референс', referenceOf(look)], ['portrait', 'Портрет', drawn]].filter(([, , src]) => src);
-            const now = views.find(([id]) => id === shown) || views.find(([, , src]) => src === pictureOf(look, person)) || views[0];
+            const all = lookPictures(look, person, closet().outfits), drawn = all.portrait, views = [['photo', 'Референс', all.photo], ['portrait', 'Портрет', drawn], ['tryon', 'Примерка', all.tryon]].filter(([, , src]) => src);
+            const now = views.find(([id]) => id === shown) || views.find(([, , src]) => src === all.hung) || views[0];
             if (look) glass.dataset.sketch = look.id;
             if (now) {
                 face(glass, look, now[2], look.name + ': ' + now[1].toLowerCase());
                 zoomable(glass, look.name, () => views.map(([, label, src]) => ({ src, label: look.name + ' · ' + label.toLowerCase() })), now[2], { key: 'zoom-look' });
-            } else if (look) face(glass, look, ''); else glass.append(icon(PARTS[part].icon));
+            } else if (look) face(glass, look, ''); else glass.append(icon(wordsOf(part).icon));
             if (look) busyNote(glass, look.id);
             if (views.length > 1) {
-                const swap = el('div', 'spw-source-pick spv-swap', '', side); swap.setAttribute('role', 'group'); swap.setAttribute('aria-label', 'Что в зеркале');
-                swap.style.gridTemplateColumns = 'repeat(' + views.length + ',minmax(0,1fr))';
+                const swap = el('div', 'spw-swap spv-swap', '', side); swap.setAttribute('role', 'group'); swap.setAttribute('aria-label', 'Что в зеркале');
                 for (const [id, label] of views) control(swap, label, () => { shown = id; render(); }, { key: 'mirror-' + id }).setAttribute('aria-pressed', String(id === now[0]));
             }
             if (!look || !person) return;
@@ -341,15 +372,14 @@ export function createVanity(kit) {
                     const paint = control(acts, drawn ? 'Нарисовать заново' : 'Нарисовать портрет', () => {}, { glyph: 'brush', key: 'portrait', title: 'Как ' + person.name + ' выглядит с ' + words.drawn.slice(2) + '. Тратит одну генерацию' });
                     askTwice(paint, 'Нарисовать 1 картинку?', () => void portrait(person, look.id)); paint.disabled = jobs.has(look.id);
                 }
-                if (drawn && referenceOf(look)) {
-                    const back = look.cover === 'portrait';
-                    control(acts, back ? 'Вернуть референс на полку' : 'Портрет на полку', () => {
-                        const live = get(look.id); if (!live) return;
-                        if (back) delete live.cover; else live.cover = 'portrait';
-                        shown = ''; kit.save(); say(back ? 'На полке снова референс.' : 'На полке теперь портрет. Референс остался.');
-                    }, { className: 'is-quiet', key: 'look-cover', title: 'Что показывать на карточке' });
-                }
             }
+            // The picture in the mirror goes to the shelf; the one that lies there already gives its place to the other.
+            const [next] = now && now[2] !== all.hung ? now : views.find(([id]) => (now[0] === 'photo') !== (id === 'photo')) || [];
+            if (next) control(acts, { photo: 'Вернуть референс на полку', portrait: 'Портрет на полку', tryon: 'Примерку на полку' }[next], () => {
+                const live = get(look.id); if (!live) return;
+                if (next === 'photo') delete live.cover; else live.cover = next;
+                shown = ''; kit.save(); say(next === 'photo' ? 'На полке снова референс.' : 'На полке теперь ' + (next === 'portrait' ? 'портрет.' : 'примерка.') + (all.photo ? ' Референс остался.' : ''));
+            }, { glyph: 'picture', key: 'look-cover', title: 'Какую картинку показывать на карточке' });
         }
         /** What the card says about the hair and what will be drawn instead. Before the press, not after it. */
         function drawSwap(person, look) {
@@ -370,20 +400,22 @@ export function createVanity(kit) {
             head.addEventListener('click', () => { closet().foldFace = box.open; kit.saveQuietly(); });
             const about = el('span', '', '', head), brief = [], told = [];
             el('strong', '', 'Сейчас: ' + person.name, about);
-            for (const [slot, label] of Object.entries(PAINT_SLOTS)) {
+            for (const [slot, label] of [...Object.entries(PAINT_SLOTS), ...closet().shelves.map(shelf => [shelf.id, shelf.name])]) {
+                const mine = isOwnSlot(slot);
+                if (mine && !sources[slot]?.from && !actual.some(piece => piece.slot === slot)) continue; // an own category is told about only when something of it is on
                 const { from, look } = sources[slot], hair = slot === 'hair', { now, moved, touched } = slotNow(person, slot, state, actual), row = el('div', 'spv-line', '', box);
                 el('small', '', label, row);
                 const copy = el('span', '', '', row);
-                const name = look ? look.name : from === 'own' ? hair ? 'Из образа' : 'Как на фото образа' : from === 'washed' ? hair ? 'Как в карточке' : 'Смыто' : hair ? 'как в карточке' : 'как в чате';
-                el('strong', from || moved ? '' : 'is-none', !moved ? name : now.length ? now.map(piece => piece.label).join(', ') : hair ? 'По сюжету как в карточке' : 'Смыто по сюжету', copy);
+                const name = look ? look.name : from === 'own' ? hair ? 'Из образа' : 'Как на фото образа' : from === 'washed' ? hair ? 'Как в карточке' : mine ? 'Снято' : 'Смыто' : hair ? 'как в карточке' : 'как в чате';
+                el('strong', from || moved ? '' : 'is-none', !moved ? name : now.length ? now.map(piece => piece.label).join(', ') : hair ? 'По сюжету как в карточке' : mine ? 'Снято по сюжету' : 'Смыто по сюжету', copy);
                 if (moved ? now.length : from) brief.push(moved ? now.map(piece => piece.label).join(', ') : name);
-                if (moved && !now.length) told.push(hair ? 'причёска как в карточке' : slot === 'nails' ? 'лак смыт' : 'макияж смыт');
+                if (moved && !now.length) told.push(hair ? 'причёска как в карточке' : mine ? label + ': снято' : slot === 'nails' ? 'лак смыт' : 'макияж смыт');
                 told.push(...now.filter(piece => piece.note).map(piece => hair && !/волос|прич|hair/i.test(piece.note) ? 'волосы: ' + piece.note : slot === 'nails' && !/ногт|лак|nail/i.test(piece.note) ? 'ногти: ' + piece.note : piece.note));
                 if (moved || from === 'outfit' || from === 'own') el('small', '', moved ? 'было: ' + name : 'вместе с образом «' + outfit.name + '»', copy);
                 for (const piece of now) if (piece.note) el('span', 'spw-note', piece.label + ': ' + piece.note, copy);
                 if (touched) control(row, 'Вернуть как было', () => void restore(person, slot), { className: 'spv-restore', key: 'restore-' + slot, title: 'Отметки сюжета до этого места больше не считаются' });
                 else if (from === 'washed') control(row, 'Вернуть', () => void put(person, { [slot]: AS_OUTFIT }), { className: 'is-quiet', key: 'back-' + slot });
-                else if (from) control(row, (hair ? 'Убрать: ' : 'Смыть: ') + label.toLowerCase(), () => void wash(person, [slot]), { glyph: 'cross', iconOnly: true, className: 'is-quiet', key: 'wash-' + slot, title: hair ? 'Вернуть как в карточке' : 'Смыть' });
+                else if (from) control(row, (hair || mine ? 'Убрать: ' : 'Смыть: ') + label.toLowerCase(), () => void wash(person, [slot]), { glyph: 'cross', iconOnly: true, className: 'is-quiet', key: 'wash-' + slot, title: hair ? 'Вернуть как в карточке' : mine ? 'Убрать' : 'Смыть' });
             }
             // The folded line says the main thing: what is on and what the story has done to it.
             el('small', '', [...new Set(brief)].join(' · ') || 'ничего со столика', about).lang = 'ru';
@@ -392,34 +424,65 @@ export function createVanity(kit) {
         /** One layer at a time: under the look put on now there may be the one of the outfit. */
         async function wash(person, slots) {
             if (!slots.length) { render(); return; } // the story has taken it off meanwhile
-            const { outfit, sources } = faceNow(person), ids = Object.fromEntries(slots.map(slot => [slot, sources[slot].from === 'now' ? AS_OUTFIT : WASHED]));
+            const { outfit, sources } = faceNow(person), ids = Object.fromEntries(slots.map(slot => [slot, sources[slot]?.from === 'now' ? AS_OUTFIT : WASHED]));
             if (!await put(person, ids)) return;
-            const after = faceNow(person).sources, under = slots.some(slot => ['outfit', 'own'].includes(after[slot].from));
-            say(under ? 'Теперь как у образа «' + outfit.name + '».' : person.name + (slots.length > 1 ? ': смыто.' : PARTS[slots[0]].washed));
+            const after = faceNow(person).sources, under = slots.some(slot => ['outfit', 'own'].includes(after[slot]?.from));
+            say(under ? 'Теперь как у образа «' + outfit.name + '».' : person.name + (slots.length > 1 ? ': смыто.' : wordsOf(slots[0]).washed));
         }
 
         /** The words of the wish and the usual ones to press. `set` keeps the text at every letter. */
         function wishField(parent, title, key, value, set) {
-            const text = fieldOf(parent, title, el('textarea'), key, value); text.rows = 2; text.placeholder = PARTS[part].wish;
+            const text = fieldOf(parent, title, el('textarea'), key, value); text.rows = 2; text.placeholder = wordsOf(part).wish;
             const chips = el('div', 'spw-chips', '', parent); chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', 'Частые пожелания');
             const mark = () => { const parts = wishParts(text.value).map(part => part.toLowerCase()); for (const chip of chips.children) chip.setAttribute('aria-pressed', String(parts.includes(chip.dataset.phrase))); };
-            for (const phrase of WISHES[part]) control(chips, phrase, () => { text.value = toggleWish(text.value, phrase); set(text.value); kit.saveQuietly(); mark(); }, { key: key + '-' + WISHES[part].indexOf(phrase) }).dataset.phrase = phrase;
+            const usual = WISHES[part] || []; chips.hidden = !usual.length;
+            for (const phrase of usual) control(chips, phrase, () => { text.value = toggleWish(text.value, phrase); set(text.value); kit.saveQuietly(); mark(); }, { key: key + '-' + usual.indexOf(phrase) }).dataset.phrase = phrase;
             text.addEventListener('input', () => { set(text.value); mark(); }); text.addEventListener('change', () => kit.saveQuietly()); mark();
         }
 
-        function drawAdd(person) {
-            const words = PARTS[part], pick = el('div', 'spw-source-pick is-three spv-parts', '', table); pick.setAttribute('role', 'group'); pick.setAttribute('aria-label', 'Что на столике');
-            for (const [id, { tab }] of Object.entries(PARTS)) {
-                const node = control(pick, tab, () => { if (part === id) return; toShelf(id); render(); }, { key: 'part-' + id }), count = mine(person, id).length;
+        /** The shelves of the table, the player's own ones after the usual three. */
+        function drawParts(person) {
+            const pick = el('div', 'spw-source-pick spv-parts', '', table); pick.setAttribute('role', 'group'); pick.setAttribute('aria-label', 'Что на столике');
+            for (const id of [...Object.keys(PARTS), ...closet().shelves.map(shelf => shelf.id)]) {
+                const node = control(pick, wordsOf(id).tab, () => { if (part === id) return; toShelf(id); render(); }, { key: 'part-' + id }), count = mine(person, id).length;
                 node.setAttribute('aria-pressed', String(part === id)); if (count) el('small', '', String(count), node);
             }
-            const box = el('div', 'spv-add', '', table), row = el('div', 'spw-actions', '', box);
-            const toggle = (name, label, glyph) => { const node = control(row, label, () => { asking = asking === name ? '' : name; render(); if (asking === 'words') byKey('wish')?.focus({ preventScroll: true }); }, { glyph, key: 'add-' + name }); node.setAttribute('aria-expanded', String(asking === name)); return node; };
-            control(row, words.photo, () => kit.pickFiles({ multiple: true }, files => void fromPhotos(person, files)), { glyph: 'camera', key: 'add-photo', title: words.about });
-            toggle('words', 'Описать словами', 'words'); toggle('ask', 'Пожелания к фото', 'pencil');
-            const worn = part === 'hair' ? [] : takeable(person, part), mixed = part === 'nails' ? mine(person, 'makeup').filter(look => ready(look, ['nails']).length) : [], said = wishOf(part).trim();
-            if (worn.length) toggle('outfits', 'С образов: ' + worn.length, 'hanger'); else if (asking === 'outfits') asking = '';
+            const form = name => { asking = asking === name ? '' : name; if (asking) { const shelf = name === 'shelf' && shelfOf(part); category.name = shelf ? shelf.name : ''; category.about = shelf ? shelf.about : ''; } render(); if (asking) byKey('shelf-name')?.focus({ preventScroll: true }); };
+            control(pick, 'Добавить свою категорию', () => form('shelf-new'), { glyph: 'plus', iconOnly: true, className: 'spv-more-parts', key: 'shelf-add', title: 'Своя категория: татуировки, очки, крылья, что угодно' }).setAttribute('aria-expanded', String(asking === 'shelf-new'));
+            const shelf = shelfOf(part);
+            if (shelf && asking !== 'shelf' && asking !== 'shelf-new') {
+                const line = el('div', 'spv-about', '', table);
+                el('span', 'spw-hint', shelf.about ? 'Для модели: «' + shelf.about + '»' : 'Модель знает только название: «' + shelf.name + '». Можно объяснить подробнее.', line);
+                control(line, 'Изменить категорию', () => form('shelf'), { glyph: 'pencil', className: 'is-quiet', key: 'shelf-edit' });
+            }
+            if (asking === 'shelf-new' || shelf && asking === 'shelf') drawCategory(asking === 'shelf' ? shelf : null);
+            else if (asking === 'shelf') asking = '';
+        }
+        function drawCategory(shelf) {
+            const box = el('div', 'spv-edit spv-category', '', table), count = shelf ? looks().filter(look => look.kind === shelf.id).length : 0;
+            el('h3', '', shelf ? 'Категория «' + shelf.name + '»' : 'Новая категория', box);
+            const name = fieldOf(box, 'Название', el('input'), 'shelf-name', category.name); name.type = 'text'; name.placeholder = 'Например: Татуировки';
+            const about = fieldOf(box, 'Объяснение для модели, если нужно', el('textarea'), 'shelf-about', category.about); about.rows = 2; about.placeholder = 'Например: татуировки на теле, рисунок, цвет, размер и место';
+            el('p', 'spw-hint', 'Если оставить пустым, модель получит само название. Писать можно по-русски.', box);
+            const acts = el('div', 'spw-actions', '', box);
+            const go = control(acts, shelf ? 'Сохранить' : 'Создать', () => save(), { className: 'is-main', key: 'shelf-save' });
+            const save = () => { if (!category.name.trim()) { name.focus(); return; } const id = saveShelf(shelf?.id, category.name, category.about); toShelf(id); asking = ''; render(); };
+            const ready = () => { go.disabled = !category.name.trim(); };
+            name.addEventListener('input', () => { category.name = name.value; ready(); }); about.addEventListener('input', () => { category.about = about.value; }); ready();
+            name.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); save(); } });
+            control(acts, 'Отмена', () => { asking = ''; render(); }, { className: 'is-quiet', key: 'shelf-cancel' });
+            if (shelf) askTwice(control(acts, 'Удалить категорию', () => {}, { glyph: 'bin', className: 'is-danger', key: 'shelf-remove' }), count ? 'Удалить вместе с карточками: ' + count + '?' : 'Точно удалить?', () => void removeShelf(shelf.id));
+        }
+
+        /** Everything that makes a new card except the photo: the photo is taken by the first card of the shelf. */
+        function drawAdd(person) {
+            const words = wordsOf(part), own = isOwnSlot(part), box = el('div', 'spv-add', '', table), row = el('div', 'spw-actions', '', box);
+            const toggle = (name, label, glyph) => { const node = control(row, label, () => { asking = asking === name ? '' : name; render(); }, { glyph, key: 'add-' + name, className: 'is-quiet' }); node.setAttribute('aria-expanded', String(asking === name)); return node; };
+            const worn = part === 'hair' || own ? [] : takeable(person, part), mixed = part === 'nails' ? mine(person, 'makeup').filter(look => ready(look, ['nails']).length) : [], said = wishOf(part).trim();
+            control(row, 'Собрать самой', () => { asking = ''; create(person); item = 'new'; kit.save(); byKey('new-label')?.focus({ preventScroll: true }); byKey('new-label')?.scrollIntoView({ block: 'center' }); }, { glyph: 'plus', className: 'is-quiet', key: 'wish-hand', title: 'Пустая карточка: опишешь всё своими словами, без модели' });
+            if (worn.length) toggle('outfits', 'С образов: ' + worn.length, 'hanger').title = 'Взять то, что уже прочитано с фото одежды'; else if (asking === 'outfits') asking = '';
             if (mixed.length) toggle('mixed', 'Из мейков: ' + mixed.length, 'lipstick').title = 'В этих мейках уже есть ногти'; else if (asking === 'mixed') asking = '';
+            toggle('ask', 'Пожелания к фото', 'pencil');
             if (queue.size) control(row, 'Остановить очередь: ' + queue.size, () => { queue.clear(); redraw(); say('Остальные фото не разбираю. Они остались на столике.'); }, { className: 'is-quiet', key: 'queue-stop' });
             if (asking === 'ask') {
                 wishField(box, 'Что взять с фото, а что нет', 'photos-ask', wishOf(part), value => setWish(part, value));
@@ -431,7 +494,7 @@ export function createVanity(kit) {
                 const text = el('textarea', 'spv-wish', '', field); text.dataset.key = 'wish'; text.value = wish; text.rows = 2; text.placeholder = words.idea;
                 const go = el('div', 'spw-actions', '', box);
                 const start = control(go, 'Придумать', () => { const asked = wish.trim(); if (!asked) { text.focus(); return; } wish = ''; asking = ''; fromWords(person, asked); }, { className: 'is-main', glyph: 'pencil', key: 'wish-go' });
-                control(go, 'Собрать самой', () => { asking = ''; create(person); item = 'new'; kit.save(); }, { className: 'is-quiet', key: 'wish-hand', title: 'Пустой ящик: опишешь всё своими словами, без модели' });
+                control(go, 'Отмена', () => { asking = ''; render(); }, { className: 'is-quiet', key: 'wish-no' });
                 start.disabled = !wish.trim(); text.addEventListener('input', () => { wish = text.value; start.disabled = !wish.trim(); });
                 el('p', 'spw-hint', 'Один запрос к текстовой модели, картинка не рисуется.', box);
             } else if (asking === 'outfits') {
@@ -461,7 +524,12 @@ export function createVanity(kit) {
         }
 
         function drawShelf(person, list, look) {
-            const sources = person && faceNow(person).sources, shelf = el('div', 'spv-shelf', '', table); shelf.setAttribute('role', 'group'); shelf.setAttribute('aria-label', PARTS[part].shelf);
+            const sources = person && faceNow(person).sources, shelf = el('div', 'spv-shelf', '', table); shelf.setAttribute('role', 'group'); shelf.setAttribute('aria-label', wordsOf(part).shelf);
+            // A new one begins on the shelf itself, as a new outfit does on the rail.
+            const words = wordsOf(part), add = el('div', 'spv-new', '', shelf), photo = el('button', 'spv-card', '', add); photo.type = 'button'; photo.dataset.key = 'add-photo'; photo.title = words.about;
+            const pocket = el('span', 'spv-small', '', photo); pocket.append(icon('camera')); el('strong', '', words.fresh, pocket); el('small', '', 'С фото, можно сразу несколько', pocket);
+            photo.addEventListener('click', () => kit.pickFiles({ multiple: true }, files => void fromPhotos(person, files)));
+            control(add, 'Словами', () => { asking = asking === 'words' ? '' : 'words'; render(); if (asking) byKey('wish')?.focus({ preventScroll: true }); }, { glyph: 'plus', className: 'is-quiet', key: 'add-words', title: words.fresh + ': опиши, а модель придумает' }).setAttribute('aria-expanded', String(asking === 'words'));
             for (const one of list) {
                 const card = el('button', 'spv-card', '', shelf), pins = pinnedTo(one).length; card.type = 'button'; card.dataset.key = 'look-' + one.id;
                 card.setAttribute('aria-pressed', String(one === look));
@@ -499,7 +567,7 @@ export function createVanity(kit) {
             if (referenceOf(look) && item !== 'ask' && !busy && !queue.has(look.id)) control(steps, look.ask?.trim() ? 'Пожелание: «' + look.ask.trim() + '»' : 'Пожелание к фото', () => { item = 'ask'; render(); byKey('ask-text')?.focus({ preventScroll: true }); }, { glyph: 'pencil', className: 'is-quiet spv-ask', key: 'look-ask', title: 'Что взять с этого фото, а что оставить' });
             if (!steps.childElementCount) steps.remove();
             const front = el('button', 'spv-front', '', drawer); front.type = 'button'; front.dataset.key = 'drawer'; front.setAttribute('aria-expanded', String(open)); front.title = open ? 'Задвинуть ящик' : 'Выдвинуть ящик';
-            const plate = el('span', 'spv-plate', '', front); el('strong', '', look.name, plate); el('small', '', look.pieces.length ? words.whole ? look.pieces.map(piece => piece.label).join(', ') : plural(look.pieces.length, ...words.things) : 'пусто', plate);
+            const plate = el('span', 'spv-plate', '', front); el('strong', '', words.inside, plate); el('small', '', look.pieces.length ? words.whole ? look.pieces.map(piece => piece.label).join(', ') : plural(look.pieces.length, ...words.things) : 'пусто', plate);
             el('span', 'spv-knob', '', front).setAttribute('aria-hidden', 'true');
             // Not drawn anew: the same drawer has to slide.
             front.addEventListener('click', () => { open = !open; drawer.classList.toggle('is-open', open); slide.inert = !open; front.setAttribute('aria-expanded', String(open)); front.title = open ? 'Задвинуть ящик' : 'Выдвинуть ящик'; });
@@ -576,7 +644,7 @@ export function createVanity(kit) {
                 const words = (draft.text || draft.label).trim();
                 if (!words) { label.focus(); return; }
                 const nails = partOf(look) === 'nails';
-                const [piece] = normalizeLook({ id: 'new', kind: partOf(look), pieces: [{ slot: partOf(look) !== 'makeup' ? partOf(look) : [paintKind(words), paintKind(draft.label)].find(slot => slot && slot !== 'hair') || (aboutNails(words) ? 'nails' : 'makeup'), text: nails ? nailWords(words) : words, label: draft.label || words }] }).pieces;
+                const [piece] = normalizeLook({ id: 'new', kind: partOf(look), pieces: [{ slot: partOf(look) !== 'makeup' ? partOf(look) : [paintKind(words), paintKind(draft.label)].find(slot => slot && slot !== 'hair') || (aboutNails(words) ? 'nails' : 'makeup'), text: nails ? nailWords(words) : shelfOf(partOf(look)) ? shelfWords(words, shelfOf(partOf(look))) : words, label: draft.label || words }] }).pieces;
                 if (!piece) { label.focus(); return; } // only commas and dots
                 const live = get(look.id); live.pieces.push(piece);
                 const moved = rehome(live); if (moved) say('Это ногти.' + moved);
@@ -614,12 +682,17 @@ export function createVanity(kit) {
             if (all.length > 11) kit.searchField(box, needle, value => { needle = value; fill(); });
             box.append(strip); fill();
         }
+        /** The chosen card by its name, with what is done to the whole of it. */
+        function drawHead(look) {
+            const head = el('div', 'spv-head', '', table), more = view?.more || false; el('h3', '', look.name, head);
+            control(head, 'Название, чей, фото', () => { if (view) view.more = !more; render(); }, { glyph: 'pencil', iconOnly: true, className: 'is-quiet', key: 'more', title: 'Изменить название, владельца и фото' }).setAttribute('aria-expanded', String(more));
+            askTwice(control(head, 'Удалить', () => {}, { glyph: 'bin', className: 'is-quiet is-danger', key: 'look-remove', title: 'Удалить «' + look.name + '»' }), wordsFor(look).drop, () => void remove(look.id));
+            if (more) drawMore(look);
+        }
         function drawMore(look) {
-            const fold = el('details', 'spw-prompt spv-more', '', table), head = el('summary', '', '', fold); head.dataset.key = 'more'; el('span', '', 'Название, чей, фото', head);
-            fold.open = view?.more || false; fold.addEventListener('toggle', () => { if (view) view.more = fold.open; });
-            const box = el('div', 'spv-edit', '', fold), live = () => get(look.id);
+            const box = el('div', 'spv-edit spv-about-look', '', table), live = () => get(look.id);
             const name = fieldOf(box, 'Название', el('input'), 'look-name', look.name); name.type = 'text';
-            name.addEventListener('change', () => { const next = name.value.replace(/\s+/g, ' ').trim() || wordsFor(look).fresh; if (!live() || next === live().name) return; live().name = next; kit.saveQuietly(); for (const node of [byKey('look-' + look.id), byKey('drawer')]) { const strong = node?.querySelector('strong'); if (strong) strong.textContent = next; } });
+            name.addEventListener('change', () => { const next = name.value.replace(/\s+/g, ' ').trim() || wordsFor(look).fresh; if (!live() || next === live().name) return; live().name = next; kit.saveQuietly(); for (const node of [byKey('look-' + look.id), host.querySelector('.spv-head')]) { const strong = node?.querySelector('strong,h3'); if (strong) strong.textContent = next; } });
             const owner = el('select'); for (const [key, label] of [['', wordsFor(look).common], ...roster().map(one => [one.key, one.name])]) el('option', '', label, owner).value = key;
             fieldOf(box, wordsFor(look).own, owner, 'look-owner', roster().find(one => ownsOutfit(one, look))?.key || '');
             owner.addEventListener('change', () => { const next = roster().find(one => one.key === owner.value); live().owner = next?.key || ''; live().ownerName = next?.name || ''; kit.saveQuietly(); });
@@ -635,23 +708,23 @@ export function createVanity(kit) {
             }), { glyph: 'camera', key: 'look-photo' }).disabled = busy;
             if (referenceOf(look) && look.pieces.length) control(row, 'Посмотреть на фото заново', () => void describe(look.id), { glyph: 'eye', key: 'look-anew', title: 'Один запрос к модели. Прежнее можно вернуть' }).disabled = busy;
             if (look.wish && look.pieces.length) control(row, 'Придумать заново', () => void invent(look.id), { glyph: 'pencil', key: 'wish-anew', title: look.wish }).disabled = busy;
-            askTwice(control(row, 'Убрать со столика', () => {}, { className: 'is-danger', key: 'look-remove' }), wordsFor(look).drop, () => void remove(look.id));
         }
 
         function paint() {
             const person = who(), { sources } = person ? faceNow(person) : { sources: {} };
             const here = JSON.stringify([person?.key || '', kit.context?.()?.chatId ?? '']);
             if (here !== shownWho) { if (shownWho) { chosen = ''; item = ''; litNow = undefined; } shownWho = here; }
+            if (isOwnSlot(part) && !shelfOf(part)) toShelf('makeup');
             const list = mine(person, part), look = list.find(one => one.id === chosen) || Object.values(sources).map(source => source.look).find(one => one && list.includes(one)) || list[0] || null;
             if (look && look.id !== chosen) choose(look.id);
-            drawMirror(person, look); table.replaceChildren(); drawAdd(person);
+            drawMirror(person, look); table.replaceChildren(); drawParts(person); drawShelf(person, list, look); drawAdd(person);
             if (!look) {
-                const empty = el('div', 'spv-empty', '', table), words = PARTS[part];
+                const empty = el('div', 'spv-empty', '', table), words = wordsOf(part);
                 el('h3', '', words.none, empty);
                 el('p', 'spw-hint', words.empty, empty);
                 const things = el('div', 'spv-samples', '', empty); things.setAttribute('aria-hidden', 'true');
                 for (const [slot, text] of words.samples) things.append(thingFigure({ slot, text }));
-            } else { drawShelf(person, list, look); if (part === 'hair') drawSwap(person, look); drawDrawer(look); drawPins(person, look); drawMore(look); }
+            } else { drawHead(look); if (part === 'hair') drawSwap(person, look); drawDrawer(look); drawPins(person, look); }
             workLine(work, look && jobs.has(look.id) ? look.id : looks().find(one => jobs.has(one.id))?.id);
         }
         function render() {
@@ -676,7 +749,7 @@ export function createVanity(kit) {
     return {
         mount, get, take, pin, adopt, mine, slotsOf, takeable: outfit => ready(outfit),
         /** The shelves in their order, for a stroke of the finger from one tab to another. */
-        shelves: Object.keys(PARTS), shelf: () => part, toShelf,
+        get shelves() { return [...Object.keys(PARTS), ...closet().shelves.map(shelf => shelf.id)]; }, shelf: () => part, toShelf,
         /** One line under the name of a person: what is on from the table. */
         line: person => {
             const { sources } = faceNow(person), names = [...new Set(Object.values(sources).map(source => source.look?.name).filter(Boolean))];

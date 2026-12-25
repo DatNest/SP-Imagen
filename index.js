@@ -48,7 +48,7 @@ import { clothesFor, outfitChoices } from './prompt-wardrobe.js';
 import { chatDates, settleAnchors, stripWear } from './wardrobe-story.js';
 import { paintChanges } from './wardrobe-post.js';
 import { isPaint, paintWords, paintOutfit } from './wardrobe-paint.js';
-import { MAX_OUTFITS, closetId, looksPartial, normalizeOutfit, CLOSET_FOLDER, WORN_KEY, FACE_KEY, ensureCloset, closetPeople, dressedPeople, englishPieces, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath } from './wardrobe-closet.js';
+import { MAX_OUTFITS, closetId, looksPartial, normalizeOutfit, CLOSET_FOLDER, WORN_KEY, FACE_KEY, ensureCloset, closetPeople, dressedPeople, englishPieces, outfitPicture, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath } from './wardrobe-closet.js';
 import { characterNameKeys } from './character-identity.js';
 import { createToasts } from './spi-toast.js';
 import { createWardrobe, shrinkPhoto, pictureSet } from './wardrobe-window.js';
@@ -2037,7 +2037,7 @@ function refreshClosetNote(type){
         const replaced=['swipe','regenerate'].includes(type)&&st.chat?.length&&!st.chat.at(-1).is_user;
         const chat=replaced?st.chat.slice(0,-1):st.chat||[];
         const scene=chat.slice(-4).map(message=>message.name+' '+stripWear(message.mes)).join(' ');
-        const note=options.tellModel&&st.chatId?closetNote(dressedNow({bare:log,chat,scene}),{log:log&&closetLog,face:options.trackFace}):'';
+        const note=options.tellModel&&st.chatId?closetNote(dressedNow({bare:log,chat,scene}),{log:log&&closetLog,face:options.trackFace,shelves:settings().closet.shelves}):'';
         // Position 1 is "in chat". Two messages deep, so that the latest post stays the freshest text.
         st.setExtensionPrompt?.(CLOSET_PROMPT_KEY,note,1,2,false,0);
     }catch(error){console.warn('[SP Imagen] wardrobe note:',error);}
@@ -2391,7 +2391,8 @@ function studioState() {
         libraryText:known?'Внешность записана: '+known:'Запиши внешность, чтобы лица не менялись',
         // The dressing table is a tab of the wardrobe: what is on the face is told here too.
         wearText:wear.length||made.length?[...new Set([...wear.map(item=>item.person.name),...made.map(item=>item.name)])].slice(0,2).map(name=>name+': '+[wear.find(item=>item.person.name===name)?.outfit.name,...(made.find(item=>item.name===name)?.looks||[])].filter(Boolean).join(', ')).join(' · '):count?'Вещей: '+count+', сейчас ни на ком':'Добавь одежду по фото',
-        wearPhotos:wear.map(item=>item.outfit.photo).filter(Boolean),
+        // The same picture as on the hanger, not always the photo.
+        wearPictures:wear.map(item=>{const outfit=root.closet.outfits.find(one=>one.id===item.outfit.id);return outfit&&outfitPicture(outfit,item.person);}).filter(Boolean),
         stages:[
             {id:'scene',glyph:'scene',title:'Сцена',value:'Что читать из чата',ready:true,hint:'Сколько постов читать и откуда брать одежду'},
             {id:'director',glyph:'director',title:'Режиссёр',value:directorReady?(direct?text.model:profile?.name||'Профиль Таверны'):'Подключить',ready:directorReady,hint:'Текстовая модель: читает сцену и описывает кадр'},
@@ -2621,13 +2622,16 @@ async function showGuideSection(view) {
     }
     // The practice buttons under the post belong only to the steps about the post.
     mediaSlots?.endGuideDemo?.();
-    const closetWindow=view==='wardrobe'&&document.querySelector('.spi-wardrobe:not(.spi-wardrobe-options)');
-    if(closetWindow){
-        // The steps point at the hangers and the mirror: from the other tabs the guide goes back to them.
-        const hangers=closetWindow.querySelector('[data-key="tab-outfits"]');
-        if(hangers?.getAttribute('aria-pressed')==='false')hangers.click();
-        return;
-    }
+    const closetTab=()=>{
+        // The steps point at the hangers, the mirror or the dressing table: from the other tabs the guide goes to the right one.
+        const closet=document.querySelector('.spi-wardrobe:not(.spi-wardrobe-options)');
+        const press=key=>{const node=closet?.querySelector('[data-key="'+key+'"]');if(node?.getAttribute('aria-pressed')==='false')node.click();return node;};
+        const found=press(view==='wardrobe-table'?'tab-table':'tab-outfits');
+        if(found&&view==='wardrobe-table')press('part-makeup');
+        return Boolean(found);
+    };
+    const inCloset=view==='wardrobe'||view==='wardrobe-table';
+    if(inCloset&&document.querySelector('.spi-wardrobe:not(.spi-wardrobe-options)')){closetTab();return;}
     const isLibrary = view === 'library' || view.startsWith('library-');
     const libraryOverlay = document.querySelector('#sp-imagen-review-overlay');
     if (isLibrary && libraryOverlay) {
@@ -2692,6 +2696,11 @@ async function showGuideSection(view) {
     if (view === 'home' || view === 'settings') return;
     if (view === 'prompts') openPromptCenter();
     else if (view === 'wardrobe') void wardrobe.open().catch(error => console.warn('[SP Imagen] guide wardrobe:',error));
+    else if (view === 'wardrobe-table') {
+        void wardrobe.open().catch(error => console.warn('[SP Imagen] guide wardrobe:',error));
+        // The tabs are drawn when the people have been read.
+        for (let n = 0; n < 40 && !closetTab(); n++) await new Promise(resolve => setTimeout(resolve, 50));
+    }
     else if (view === 'pictures') pictures.open();
     else if (view === 'text-api') void openTextApiSettings().catch(error => console.warn('[SP Imagen] guide text API:',error));
     else if (view === 'novelai') void openNovelAISettings({tab:'connection'}).catch(error => console.warn('[SP Imagen] guide NovelAI:',error));

@@ -1,4 +1,4 @@
-import { paintKind } from './wardrobe-paint.js';
+import { wornKind } from './wardrobe-paint.js';
 // An existing, complete wardrobe record and a missing record have different meanings.
 // Keep the original user-authored garment text; classification is metadata only.
 const emptyRecord=/^(?:none|no clothes|no clothing|nothing|naked|nude|unclothed|без одежды|нет одежды|ничего|нет|голый|голая|обнаж[её]н(?:а)?)$/iu;
@@ -22,7 +22,7 @@ function garmentPart(source){
  if(emptyRecord.test(part))return 'empty';
  if(/\b(?:no|not|without|removed|except|or|maybe|unknown)\b|(?:снят|без\s|неизвест|или\s|не\s+надет)/iu.test(part))return 'unknown';
  // Lipstick and nail polish cover nothing and say nothing about the clothes.
- if(paintKind(part.replace(/\([^()]*\)\s*$/u,'')))return 'paint';
+ if(wornKind(part.replace(/\([^()]*\)\s*$/u,'')))return 'paint';
  if(both.test(part))return 'both';
  const a=upper.test(part),b=lower.test(part);
  if(a&&b)return 'both';

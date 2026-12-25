@@ -27,7 +27,9 @@ export const CODE_PROMPT_LABELS = Object.freeze({
   "hair_photo": "Косметический столик: причёска по фото",
   "hair_words": "Косметический столик: причёска по словам",
   "nails_photo": "Косметический столик: маникюр по фото",
-  "nails_words": "Косметический столик: маникюр по словам"
+  "nails_words": "Косметический столик: маникюр по словам",
+  "shelf_photo": "Косметический столик: своя категория по фото",
+  "shelf_words": "Косметический столик: своя категория по словам"
 });
 
 // Visual-only NPC descriptions for Comic/Story Page without printed lettering.
@@ -89,20 +91,34 @@ const MAKEUP_PHOTO = [
   'On a make-up map the patches of contour, bronzer, highlighter, concealer and blush only show where the product goes. Describe the finished blended make-up with its place, for example "soft brown contour under the cheekbones", and never spots, stripes or patches. Take the names from the legend and the shades from the swatches. Lettering is not make-up.',
   'If the image shows several looks, describe the largest one.',
   'Go through the lips, the eyelids, the line of the lashes, the lashes, the brows, the cheeks, the highlights, everything glued or painted on the face (gems, drawn beauty marks, painted freckles). The nails are described only when the answer format asks for them.',
-  'Name the exact shade, the finish (matte, satin, glossy, metallic, shimmer), the shape and the place.',
+  'Name the exact shade, the effect, the shape and the place.',
+  'The colour is always the exact shade and never a bare red, pink, brown or purple. Look at how light it is, how muted and which way it leans, and build the name from that: dusty greyish mauve, brown-toned raspberry, cold blue-based cherry, burnt terracotta, muddy olive gold and so on. Any colour may be mixed with any other one, also a rare or an ugly one, if that is what is there. If there are swatches, trust them. On a photo allow for the light: warm lamps turn everything yellow.',
+  'The effect matters as much as the shade, above all on the eyelids, and on the lips too. Look at how the light lies on them. Flat colour that gives no shine is matte or velvet. A soft even glow is satin or pearl. A wet shine with sharp highlights is glossy, wet-look or vinyl. A molten film that seems to flow over the lid is liquid or liquid metal. A mirror of solid metal is metallic, foil or chrome. Fine dust that glows is shimmer, separate bright sparks are glitter. A colour that turns into another one is duochrome or holographic. Blurred, smoked, ombre and stained edges are effects too, and so is anything else you see: name it in your own words.',
+  'If the effect differs from place to place, say which one is where, for example "matte taupe eyeshadow with liquid silver shimmer on the centre of the lids". If the image does not let you tell the effect, name only the shade.',
+  'Eyeshadow: every shade is a separate thing with its own place: the inner corner, the centre of the lid, the outer corner, the whole lid, the crease, under the brow bone, along the lower lashes or any other place. Say how it is blended: a sharp edge, a soft haze or in another way, how far it goes (up to the crease, to the brows, towards the temples) and which shade it melts into. For example "matte black eyeshadow on the centre of the lids fading into the crease" and "sheer lilac eyeshadow softly blended in the inner corners of the eyes".',
+  'Eyeliner: thin or thick, along the upper lashes, the lower lashes or the waterline, crisp, smudged and so on. The wing: how long it is, where it points (straight to the side, up to the end of the brow, down and so on), its tip (sharp, rounded, doubled, open inside and so on), and whether the inner corner is drawn to a point.',
+  'Lips: where the colour lies and where it ends: exactly along the contour with a crisp edge, beyond the contour (overlined), blurred past the contour, strongest in the centre and fading to the edges, or in any other way. Name the shade of the lip liner, darker corners and a drawn cupid bow when they can be seen.',
+  'Blush, contour and highlighter: on which part of the cheeks, over the nose, under the eyes, up to the temples or anywhere else, and how softly they fade.',
+  'Face paint, stage and character make-up (an animal, a clown, a skull, a fairy, war paint, wounds, stitches, scales and so on): go over the face from the forehead to the chin and the neck and take every painted detail as a separate thing. For each one give the exact place: on the tip of the nose, along the bridge of the nose, right under the lower lash line, from the corner of the mouth to the cheekbone, between the brows, in the middle of the chin, along the hairline and so on. Say on which side of the person it is or that it is on both sides, how many there are, how large it is next to the nose or the eye, its shape, the direction of the lines, and where it begins and ends. For a base that covers the skin say which part of the face it covers and where its edge runs.',
+  'Every list of shades, effects, places and shapes here only gives examples and is not a menu to choose from. If the make-up has something that is not named here, describe it just as exactly.',
   'Leave out clothes, jewellery, piercings, hair, the features of the face, the skin, the colour of the eyes and the age.',
   'Name only what is visible. Do not guess hidden parts.',
 ].join('\n');
 const MAKEUP_WORDS = [
   'You are a make-up artist. Invent one complete make-up look from the wish of the client.',
-  'Everything the client names stays exactly as they said it. Add only what the look needs to be whole: two to six things that go together in shade and finish, with one accent.',
+  'Everything the client names stays exactly as they said it. Add only what the look needs to be whole: about two to six things that go together in shade and finish, with one accent; several shades of eyeshadow count as one thing here.',
   'Only the face. The nails are added when the client names them.',
-  'For everything name the exact shade, the finish (matte, satin, glossy, metallic, shimmer), the shape and the place.',
+  'The colour is always the exact shade and never a bare red, pink, brown or purple. Say how light and how muted it is and which way it leans: dusty greyish mauve, brown-toned raspberry, cold blue-based cherry, burnt terracotta, muddy olive gold and so on. Any colour may be mixed with any other one, also a rare or an ugly one. But a colour the client has named is not changed, only made more precise.',
+  'For everything name the exact shade, the effect (matte, velvet, satin, pearl, glossy, wet-look, liquid metal, metallic, foil, shimmer, glitter, duochrome, blurred, ombre and so on), the shape and the place. The effect of the eyeshadow and of the lips is always named.',
+  'Every shade of eyeshadow is a separate thing: say where on the lid it lies and how it is blended. For eyeliner name its thickness, its length and where the wing points. For the lips say how the edge looks: crisp, overlined, blurred past the contour, fading from the centre and so on.',
+  'If it is face paint, stage or character make-up, every painted detail is a separate thing with its exact place, side, number, size and shape: on the tip of the nose, along the bridge of the nose, right under the lower lash line, from the corner of the mouth to the cheekbone, between the brows, in the middle of the chin, along the hairline and so on. There may be as many of them as the idea needs.',
+  'Every list of shades, effects, places and shapes here only gives examples and is not a menu to choose from. Invent freely.',
   'Do not change the features of the face, the skin, the hair or the age. No clothes and no jewellery.',
 ].join('\n');
 const NAILS_PHOTO = [
   'Describe the nails in this image, so that a nail artist could repeat them on other hands without seeing the picture.',
-  'Say how long they are, their shape (round, oval, square, almond, stiletto, coffin), the exact shade, the finish (matte, glossy, metallic, pearl, chrome, glitter) and the design: French tips, patterns, drawings, gems, and on which nails.',
+  'Say how long they are, their shape (round, oval, square, almond, stiletto, coffin and so on), the exact shade, the finish (matte, glossy, metallic, pearl, chrome, glitter and so on) and the design: French tips, patterns, drawings, gems and anything else, and on which nails.',
+  'The colour is always the exact shade and never a bare red, pink, brown or purple. Look at how light it is, how muted and which way it leans, and build the name from that: dusty greyish mauve, brown-toned raspberry, cold blue-based cherry, burnt terracotta, muddy olive gold and so on. Any colour may be mixed with any other one, also a rare or an ugly one, if that is what is there.',
   'If the nails differ from each other, describe the general idea first and then the nails that stand out.',
   'The image may be a photo, a drawing, a palette of samples or a set of false tips. Take the largest set. Lettering is not a part of it.',
   'Toenails are described separately, and only if they are visible and painted.',
@@ -112,6 +128,7 @@ const NAILS_PHOTO = [
 const NAILS_WORDS = [
   'You are a nail artist. Invent one manicure from the wish of the client.',
   'Everything the client names stays exactly as they said it. Add only what the manicure needs to be clear: the length, the shape, the exact shade, the finish and one design.',
+  'The colour is always an exact shade and never a bare red or pink: dusty greyish mauve, brown-toned raspberry, cold blue-based cherry and so on. But a colour the client has named is not changed, only made more precise.',
   'If the client gives just a mood or a theme, choose one manicure that fits it.',
   'Toenails only when the client names them.',
   'No face, no make-up, no hair, no clothes, no rings.',
@@ -133,6 +150,21 @@ const HAIR_WORDS = [
   'Do not name the colour of the hair, unless the client names one.',
   'No face, no make-up, no clothes, no hats.',
 ].join('\n');
+// {{category}} is the name of the category and what the player has written about it.
+const SHELF_PHOTO = [
+  'Describe what this image shows of one category only: {{category}}.',
+  'An illustrator will repeat it on another person without seeing the picture, so leave nothing to guess.',
+  'Name every thing of this category that is clearly visible. For each one give the exact colours, the material or the finish, the shape, the size, the pattern or the drawing, and the exact place on the body with the side. Left and right are those of the person in the image.',
+  'Leave out everything that does not belong to the category: the face, the body, the hair, the clothes, the pose, the background, watermarks.',
+  'The image may be a photo, a drawing or a set of samples. If it shows several people, describe the most prominent one.',
+  'Name only what is visible. Do not guess hidden parts.',
+].join('\n');
+const SHELF_WORDS = [
+  'Invent something for a character of an illustrated story from the wish of the client. It belongs to one category only: {{category}}.',
+  'Everything the client names stays exactly as they said it. Add only what is needed to draw it: the exact colours, the material or the finish, the shape, the size, the pattern and the exact place on the body with the side.',
+  'If the client gives just a mood or a theme, choose one to three things of this category that fit it.',
+  'Nothing from outside the category: no other clothes, no make-up, no hair, no pose and no background.',
+].join('\n');
 // {{mannequin}}, {{backdrop}} and {{clothes}} are filled in by the wardrobe. The part after | is the figure itself.
 const WARDROBE_MANNEQUIN = 'no humans, {{mannequin}}, full body, front view, standing on a slim metal stand, soft boutique light, {{backdrop}}, soft shadow on the floor, refined fashion catalogue composition, clean image without any lettering | other, mannequin, {{clothes}}';
 // How a library card is described from a photo. The answer format is added by appearance-photo.js.
@@ -150,7 +182,7 @@ const APPEARANCE_PHOTO = [
   'Name only what is visible. Do not guess hidden parts.',
   'Describe the body neutrally.',
 ].join('\n');
-const DEFAULT_PROMPTS = Object.freeze({ ...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP, makeup_photo: MAKEUP_PHOTO, makeup_words: MAKEUP_WORDS, hair_photo: HAIR_PHOTO, hair_words: HAIR_WORDS, nails_photo: NAILS_PHOTO, nails_words: NAILS_WORDS });
+const DEFAULT_PROMPTS = Object.freeze({ ...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP, makeup_photo: MAKEUP_PHOTO, makeup_words: MAKEUP_WORDS, hair_photo: HAIR_PHOTO, hair_words: HAIR_WORDS, nails_photo: NAILS_PHOTO, nails_words: NAILS_WORDS, shelf_photo: SHELF_PHOTO, shelf_words: SHELF_WORDS });
 export { DEFAULT_PROMPTS as CODE_PROMPT_DEFAULTS };
 
 export function resolveCodePrompt(overrides, key) {

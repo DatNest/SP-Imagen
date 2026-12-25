@@ -5,7 +5,7 @@
 // Pure rules only: no DOM, no network, no SillyTavern globals.
 import { characterNameKeys, normalizeCharacterName } from './character-identity.js';
 import { wardrobeCoverage } from './wardrobe-state.js';
-import { PAINT_SLOTS, cosmeticOf, isPaint, paintKind, placeOf } from './wardrobe-paint.js';
+import { cosmeticOf, isOwnSlot, isPaint, isPaintSlot, paintKind, placeOf } from './wardrobe-paint.js';
 
 export const OUTER = /(?:jacket|coat|parka|blazer|cloak|пальто|куртк|пиджак|плащ|шуб|пухов)/iu;
 export const SHOES = /(?:shoe|boot|sneaker|sandal|slipper|loafer|heels|туфл|ботин|кроссов|сапог|сандал|тапо)/iu;
@@ -294,9 +294,9 @@ export function readStory({ outfit, entry, names, chat, follow = true, until = I
     const open = (id, index, event) => guards.get(id)?.(index, event.row) ?? true;
     const changeState = { off: new Set(), notes: new Map() };
     const chosen = new Map(face ? Object.entries(face).filter(([, at]) => plain(at)).map(([slot, at]) => [slot, after(at, dates)]) : []);
-    const faceOpen = (slot, index, event) => !Object.hasOwn(PAINT_SLOTS, slot) || face !== false && (chosen.get(slot)?.(index, event.row) ?? true);
+    const faceOpen = (slot, index, event) => !isPaintSlot(slot) || face !== false && (chosen.get(slot)?.(index, event.row) ?? true);
     // What is on the face does not change together with the clothes, unless the outfit brings a face of its own.
-    const counts = (slot, index, event) => slot && Object.hasOwn(PAINT_SLOTS, slot) && !outfit.pieces.some(piece => piece.slot === slot && !piece.now) || since(index, event.row);
+    const counts = (slot, index, event) => slot && isPaintSlot(slot) && !outfit.pieces.some(piece => piece.slot === slot && !piece.now) || since(index, event.row);
     const set = (piece, event, index) => {
         const state = change ? changeState : { off, notes };
         if (!faceOpen(piece.slot, index, event)) return;
@@ -381,10 +381,12 @@ export function readStory({ outfit, entry, names, chat, follow = true, until = I
                 refused = sinceKept(index, event.row) ? [] : event.garments.map(text => storyPiece('', text));
                 if (refused.length) continue;
                 // A lipstick named with the clothes before another one was put on at the table is over.
-                const garments = event.garments.filter(text => faceOpen(storyPiece('', text).slot, index, event));
+                // A tattoo of an own category stays on by itself, it is not a part of the new clothes.
+                const mine = new Set(outfit.pieces.filter(piece => isOwnSlot(piece.slot)).flatMap(piece => [fold(piece.label), fold(piece.text)]));
+                const garments = event.garments.filter(text => !mine.has(fold(text)) && faceOpen(storyPiece('', text).slot, index, event));
                 if (!garments.length) continue;
                 const back = garments.map(garment => matchGarment(garment, outfit.pieces, true));
-                const slots = new Set(garments.map(text => storyPiece('', text).slot).filter(slot => Object.hasOwn(PAINT_SLOTS, slot)));
+                const slots = new Set(garments.map(text => storyPiece('', text).slot).filter(isPaintSlot));
                 undress(index, event);
                 extras = extras.filter(piece => isPaint(piece) && !slots.has(piece.slot));
                 if (back.some(piece => piece && !isPaint(piece)) && back.every(Boolean) && new Set(back).size === back.length) {

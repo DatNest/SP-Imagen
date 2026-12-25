@@ -242,7 +242,7 @@ export function paintStudio(body, page, state, { go, view, all, move, forget }) 
         live(action('prompts'), state.formats.length ? 'В меню ✧: ' + state.formats.map(item => item.name).join(', ') : 'В меню ✧ пока пусто', state.formats.slice(0, 4).map(item => formatGlyph(item.kind, 20)));
         live(action('styles'), state.styleText);
         live(action('library'), state.libraryText, state.people.slice(0, 4).map(face));
-        live(action('wardrobe'), state.wearText, state.wearPhotos.slice(0, 3).map(thumb));
+        live(action('wardrobe'), state.wearText, state.wearPictures.slice(0, 3).map(thumb));
         const before = body.querySelector('.sph-move'), held = before?.contains(document.activeElement) ? document.activeElement.className : '';
         before?.remove();
         if (state.move) {
