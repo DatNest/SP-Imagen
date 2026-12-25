@@ -50,17 +50,70 @@ const descriptionOf = value => withoutThoughts(String(value ?? '')).replace(/<\/
 
 // Where one garment may end and another begin. The words between them are not needed in a list.
 const SEAM = /(,\s+|\s+(?:and|with|over|under|underneath|beneath|и|с|со|поверх|под)\s+)/iu;
-const LEAD = /^(?:[-•\s]+|(?:and|with|worn|layered|paired|over|under|underneath|beneath|plus|an?|the|и|с|со|поверх|под)\s+|(?:(?:the|this)\s+)?(?:outfit|look|ensemble)\s+(?:consists of|includes|features)\s+)+/iu;
+const LEAD = /^(?:[-•\s]+|(?:and|with|worn|layered|paired|over|under|underneath|beneath|plus|an?|the|и|с|со|поверх|под)\s+|(?:(?:the|this)\s+)?(?:outfit|look|ensemble)\s+(?:consists of|includes|features)\s+|(?:it|they|this|these)\s+(?:(?:is|are)\s+(?:worn|layered|paired|combined)|comes?|goes)\s+(?=with|over|under|on|beneath))+/iu;
 const TAIL = /(?:[\s,]+(?:worn|layered|paired|and|with|over))+$/iu;
 const WHOLE = /\b(?:gown|jumpsuit|romper|dress(?!\s+(?:shirt|shoes|boots|pants|trousers)))\b|плать|сарафан|комбинезон/iu;
 const MOOD = /^(?:the\s+|this\s+)?(?:overall\s+)?(?:outfit|look|style|ensemble|vibe|aesthetic|образ|стиль)(?![a-zа-яё])/iu;
 
-/** "Top: white shirt" is a white shirt, but "Coat: grey, long" without its first word is nothing. */
+/** "Top: white shirt" and "The top is a white shirt" are a white shirt, but "Coat: grey, long" without its first word is nothing. */
 function unlabelled(text) {
-    const found = /^(\p{L}[\p{L} ]{1,20}):\s+(.+)$/u.exec(text);
+    const found = /^(\p{L}[\p{L} ]{1,20}):\s+(.+)$/u.exec(text) || /^(?:the\s+)?(tops?|bottoms?|shoes|footwear|outerwear|dress)\s+(?:is|are)\s+(?:an?\s+)?(.+)$/iu.exec(text);
     if (!found) return text;
     const label = guessSlot(found[1]), rest = guessSlot(found[2]);
     return rest !== 'acc' && (label === 'acc' || label === rest) ? found[2] : text;
+}
+// A sentence about the impression alone: "cozy, casual loungewear outfit with a soft grunge vibe". A colour, a cloth or a thing in it is worth keeping.
+const VIBE = /\b(?:vibes?|aesthetics?|mood|atmosphere|feel)\b|настроени|атмосфер|вайб|эстетик/iu;
+const WHOLE_LOOK = /\b(?:outfits?|looks?|ensembles?|attire|loungewear|clothes|clothing|styles?)\b|образ|наряд|стил/giu;
+const THING = /\b(?:watch|(?:neck|bow ?)?ties?|shawls?|stole|capes?|apron|suspenders|harness|umbrella|belts?|necklaces?|chokers?|chains?|pendants?|earrings?|rings?|bracelets?|bangles?|bags?|purse|handbag|backpack|hats?|caps?|beanie|beret|scarf|gloves?|glasses|sunglasses|brooch|headphones|crown|tiara|veil)\b|часы|ремен|ремн|пояс|ожерель|чокер|цепоч|кулон|серьг|кольц|браслет|сумк|рюкзак|шляп|кепк|шапк|берет|шарф|перчат|очки|брошь|наушник/iu;
+const CLOTH = /\b(?:black|white|gr[ae]y|red|blue|green|yellow|pink|purple|violet|orange|brown|beige|cream|navy|gold(?:en)?|silver|burgundy|leather|lace|satin|silk|denim|cotton|wool(?:len)?|knit(?:ted)?|velvet|latex|linen|fur|mesh|chiffon|plaid|striped)\b|ч[её]рн|бел[аоыу]|сер[аоыу]|красн|син[ияе]|зел[её]н|розов|кожан|круж|атлас|ш[её]лк|джинс|бархат/iu;
+const onlyMood = text => { const rest = text.replace(WHOLE_LOOK, ' '); return VIBE.test(text) && guessSlot(rest) === 'acc' && !THING.test(rest) && !CLOTH.test(rest); };
+
+// "On the front is a large print", "It has wide sleeves", "The hem is frayed": one more sentence about the garment before it.
+const PART = '(?:fronts?|backs?|chest|sides?|sleeves?|hems?|hemlines?|collars?|necklines?|cuffs?|shoulders?|pockets?|waistband|bodice|lapels?|seams?|edges?|straps?|hood|lining|soles?|heels?|laces)';
+const PLACE = '(?:on|at|across|along|around|over|down)\\s+(?:the|its|his|her|their|each|one|both)\\s+(?:(?:left|right|upper|lower|front|back)\\s+)?' + PART;
+const PRINT = /\b(?:graphics?|prints?|logos?|lettering|slogan|words|text|image|picture|drawing|embroidery|patch|pattern)\b|принт|рисун|надпис|логотип|вышив|узор/iu;
+const MORE_OF_IT = new RegExp('^(?:' + PLACE + '\\b|(?:it|its|they|their|there|this one)\\b|' + PART + ':|(?:the\\s+)?(?:' + PART + '|graphic|print|logo|lettering|slogan|pattern|design|fabric|material|fit|cut|silhouette|colou?r|details?|buttons?|zipper|embroidery|trim)\\s+(?:is|are|has|have|features?|shows?|reads?|says?|reach(?:es)?|ends?|falls?|sits?|runs?)\\b'
+    + '|(?:спереди|сзади|сбоку|на\\s+(?:груди|спине|рукав|подол|воротник|карман|перед)[а-яё]*|по\\s+(?:подолу|кра[юя][а-яё]*|низу|бокам)|он|она|оно|они|его|е[её]|их|у\\s+не(?:го|[её])|рукава?|подол|воротник|принт|рисунок|надпись|ткань|вырез|крой)(?![а-яё]))', 'iu');
+const WORN = /\b(?:worn|paired|layered|combined)\b|(?:^|\s)(?:носит|надет|сочета)/iu;
+const NAMED_AGAIN = /^the\s+(?:[\w-]+\s+){0,2}?([\w-]+)\s+(?:is|are|has|have|features?)\s+(.+)$/iu;
+const UPPER_PART = /\b(?:sleeves?|chest|collars?|necklines?|cuffs?|shoulders?|bodice|lapels?)\b|рукав|груд|воротник|вырез/iu, UPPER = ['top', 'outer', 'full'];
+/** The garment that is spoken of again: the latest one that has this word in it. */
+const pieceOf = (noun, out) => [...out].reverse().find(piece => piece.slot !== 'acc' && (piece.text + piece.more.join('')).toLowerCase().split(/[^\p{L}\d-]+/u).some(word => word.startsWith(noun))) || null;
+/** The garment this sentence goes on about, or null when it tells of one more thing. */
+function goesOn(sentence, out) {
+    const last = out.at(-1), before = test => [...out].reverse().find(test) || null;
+    if (!last) return null;
+    // "Grey hoodie and blue jeans. The jeans are ripped": the same jeans once more.
+    const again = NAMED_AGAIN.exec(sentence), same = again && !WORN.test(sentence) && !THING.test(again[2]) && pieceOf(again[1].toLowerCase(), out);
+    if (same && ['acc', same.slot].includes(guessSlot(again[2]))) return same;
+    const first = /^([а-яё]{4,})\s/iu.exec(sentence), twin = first && !WORN.test(sentence) && pieceOf(first[1].toLowerCase().replace(/[а-яё]$/u, ''), out);
+    if (twin && twin.slot === guessSlot(sentence)) return twin;
+    const start = MORE_OF_IT.exec(sentence);
+    if (!start) return null;
+    const slot = guessSlot(sentence), said = /^(?:it|its|его|е[её]|у\s+не)/iu.test(sentence);
+    if (slot !== 'acc') return !WORN.test(sentence) && (slot === last.slot || said && last.slot === 'full' && ['top', 'bottom'].includes(slot) && !/\b(?:over|under|underneath|beneath)\b/i.test(sentence)) ? last : null;
+    if (THING.test(sentence) && !PRINT.test(sentence) && !said) return null;
+    // A belt has no sleeves: they belong to the shirt named before it.
+    return UPPER_PART.test(start[0]) && !UPPER.includes(last.slot) ? before(piece => UPPER.includes(piece.slot)) : last;
+}
+/** That sentence as the end of one phrase. A comma would cut it into two things of the wardrobe record. `first`: there is no "with" yet. */
+function tailOf(sentence, first, noun = '') {
+    const russian = /[а-яё]/iu.test(sentence), and = russian ? ' и ' : ' and ';
+    const words = cleanPieceText(sentence).replace(new RegExp('^(' + PART + '):\\s+', 'iu'), '$1 ').replace(/^the\s+(?=(?:[\w-]+\s+){1,3}(?:is|are|has|have)\s)/iu, '').replace(/^((?:[\w-]+\s+)?(?:graphic|print|logo|lettering|slogan|pattern|design)s?)\s+(show|read|say)s?\s/iu, '$1 $2ing ').replace(/,\s+(?=(?:and|with|и|с|со|[a-z-]+(?:ed|ing))\s)/giu, ' ').replace(/\s*[,;]\s*/g, and);
+    if (russian) return and + words[0].toLowerCase() + words.slice(1);
+    const placed = new RegExp('^(' + PLACE + ')(?:\\s+and)?\\s+(?:there\\s+)?(?:(?:is|are|sits?)\\s+)?((?:an?|the|one|two|three|small|large|big)\\s.+)$', 'iu').exec(words);
+    const more = placed ? placed[2] + ' ' + placed[1].toLowerCase() : words.replace(/^(?:it|they|there|this one)\s+(?:has|have|features?|comes? with|includes?|is|are)\s+(?:also\s+)?|^(?:its|their|the)\s+/iu, '').replace(new RegExp('^(' + PART + '|graphics?|prints?|logos?|lettering|slogan|pattern|design|fabric|material|fit|cut|silhouette|colou?r|buttons?|zipper|embroidery|trim)\\s+(?:is|are)\\s+', 'iu'), '$1 ');
+    // "The jeans are ripped at the knees": the thing is named already, only what is new about it stays.
+    const again = NAMED_AGAIN.exec(sentence);
+    if (again && noun && again[1].toLowerCase() === noun) return (/^the\s+(?:[\w-]+\s+){1,3}?(?:is|are)\s/iu.test(sentence) ? /^(?:an?|the)\s/i.test(again[2]) ? first ? ' with ' : and : ' ' + (first ? '' : 'and ') : first ? ' with ' : and) + cleanPieceText(again[2]).replace(/,\s+(?=(?:and|with|[a-z-]+(?:ed|ing))\s)/giu, ' ').replace(/\s*[,;]\s*/g, and);
+    return (first ? ' with ' : and) + (placed || /^(?:it|they|this one)\s+(?:is|are)\s/iu.test(words) ? more : more[0].toLowerCase() + more.slice(1));
+}
+/** "She also wears glasses" and "there are glasses" are glasses, "on the left wrist is a silver watch" is a silver watch on the left wrist. */
+function bare(text) {
+    const words = text.replace(/^(?:(?:she|he|they|(?:the\s+)?(?:character|girl|boy|woman|man|person|model|figure))\s+(?:(?:is|are)\s+)?(?:also\s+)?(?:wears?|wearing|has on|have on)|there\s+(?:is|are))\s+(?:(?:an?|the)\s+)?/iu, '');
+    const found = /^((?:on|around|over|in)\s+(?:the|her|his|their)\s+(?:(?:left|right|both)\s+)?(wrists?|neck|feet|head|hands?|ears?|legs|waist|fingers?|ankles?|shoulders?))\s+(?:there\s+)?(?:is|are)\s+(?:an?\s+)?(.+)$/iu.exec(words);
+    return !found ? words : /feet|head|legs/iu.test(found[2]) ? found[3] : found[3] + ' ' + found[1].toLowerCase();
 }
 /** Only a place to divide a long text into garments: nothing is lost there. */
 const LONG_PIECE = 320;
@@ -85,19 +138,30 @@ function another(part, bit) {
  * takes the jacket off, the blouse under it must stay on. No request to a model, so a photo tells more.
  */
 export function roughPieces(description) {
-    const parts = [];
+    const out = [], moods = [];
+    const add = part => {
+        const text = cleanPieceText(bare(unlabelled(cleanPieceText(part).replace(LEAD, ''))).replace(LEAD, '').replace(TAIL, ''));
+        if (!/\p{L}{2}/u.test(text) || MOOD.test(text) && guessSlot(text) === 'acc' && !WHOLE.test(text)) return;
+        (onlyMood(text) ? moods : out).push({ slot: guessSlot(text), text, label: text, more: [] });
+    };
     for (const sentence of descriptionOf(description).replace(/([.!?;])\s+/g, '$1\n').split(/[\r\n]+/)) {
-        const bits = sentence.replace(/\s+/g, ' ').trim().split(SEAM);
+        const line = sentence.replace(/\s+/g, ' ').trim(), told = line.replace(/^(?:[-•*]|\d+[.)])\s*/, ''), over = /^the\s+(?:[\w-]+\s+){0,2}?([\w-]+)\s+(?:is|are)\s+(?:worn|paired|layered|combined)\s+(?=(?:with|over|under|on)\s)/iu.exec(told), owner = goesOn(told, out), parts = [];
+        // The name stays short: it is what the chat reads.
+        if (owner) {
+            const again = NAMED_AGAIN.exec(told)?.[1].toLowerCase() || '';
+            owner.more.push(tailOf(told, !owner.more.some(words => /\swith\s/.test(words)) && !/\swith\s/i.test(owner.text), owner.text.toLowerCase().split(/\s+(?:with|on|in|of|over|under|around)\s+|,/)[0].endsWith(again) ? again : '')); continue;
+        }
+        // "The dress is worn over white leggings": only the leggings are new.
+        const bits = (over && pieceOf(over[1].toLowerCase(), out) ? told.slice(over[0].length) : line).split(SEAM);
         let part = bits[0];
         for (let i = 1; i < bits.length; i += 2) {
             if (another(part, bits[i + 1]) || part.length + bits[i].length + bits[i + 1].length > LONG_PIECE) { parts.push(part); part = bits[i + 1]; }
             else part += bits[i] + bits[i + 1];
         }
-        parts.push(part);
+        parts.push(part); parts.flatMap(fitting).forEach(add);
     }
-    return parts.flatMap(fitting).map(part => cleanPieceText(unlabelled(cleanPieceText(part).replace(LEAD, '')).replace(LEAD, '').replace(TAIL, '')))
-        .filter(text => /\p{L}{2}/u.test(text) && !(MOOD.test(text) && guessSlot(text) === 'acc' && !WHOLE.test(text)))
-        .map(text => ({ slot: guessSlot(text), text, label: text }));
+    // Nothing but the impression is told: better this than an empty outfit.
+    return (out.length ? out : moods).map(({ more, ...piece }) => more.length ? { ...piece, text: piece.text + more.join('') } : piece);
 }
 
 /**

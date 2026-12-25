@@ -153,7 +153,7 @@ test('Vision answers: fences, thinking, trailing commas and prefaces', () => {
     const json = '{"name":"Осень","type":"casual","complete":true,"items":[{"slot":"top","en":"cream sweater, oversized","ru":"кремовый свитер"},{"slot":"?","en":"plaid skirt","ru":""},{"slot":"top","en":"cream sweater, oversized","ru":"повтор"},{"slot":"top"},]}';
     for (const raw of [json, '```json\n' + json + '\n```', '<think>{"items":[]}</think>Вот {ответ}: ' + json + ' Готово }']) {
         const seen = parseVisionOutfit(raw);
-        assert.deepEqual(seen.pieces.map(item => [item.slot, item.text, item.label]), [['top', 'cream sweater oversized', 'кремовый свитер'], ['acc', 'plaid skirt', 'plaid skirt']]);
+        assert.deepEqual(seen.pieces.map(item => [item.slot, item.text, item.label]), [['top', 'cream sweater oversized', 'кремовый свитер'], ['bottom', 'plaid skirt', 'plaid skirt']]);
         assert.equal(seen.partial, false);
     }
     assert.throws(() => parseVisionOutfit('{"items":[]}'), /не нашла/);

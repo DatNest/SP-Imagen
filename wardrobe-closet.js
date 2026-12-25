@@ -6,7 +6,8 @@ import { libraryPhoto, photoShown } from './library-photo.js';
 import { characterNameKeys, normalizeCharacterName } from './character-identity.js';
 import { filterWardrobeForCoverage, wardrobeCoverage } from './wardrobe-state.js';
 import { FACE_REQUEST, OUTER, SHOES, WEAR_END, WEAR_REQUEST, cleanNote, cleanPieceText, logName, readStory } from './wardrobe-story.js';
-import { restyleEntry } from './wardrobe-hair.js';
+import { hairColour, restyleEntry } from './wardrobe-hair.js';
+import { hasConfiguredAppearanceViews, visibleAppearanceRanges } from './appearance-visibility.js';
 import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, backPieces, cosmeticOf, hairLength, hasBack, hasClothes, isOwnSlot, isPaint, isPaintSlot, knowOwn, onlyFringe, paintOutfit, placesOf, shortPaint, spoken, wornKind, onNails } from './wardrobe-paint.js';
 export { cleanPieceText };
 
@@ -695,9 +696,31 @@ function nailsPrompt({ subject, appearance, pieces, backdrop }) {
         + [backdropLine(backdrop) || 'simple background', skinOf(appearance), said].filter(Boolean).join(', ');
 }
 
+/** Make-up alone, and nothing of it below the chin: the picture is the face from edge to edge. */
+export const onlyFace = pieces => pieces.length > 0 && pieces.every(piece => piece.slot === 'makeup' && placesOf(piece.text).every(place => place === 'head') && !/\b(?:neck|throat|d[eé]collet[eé])\b/i.test(piece.text));
+const BODY = /\b(?:breasts?|bust|chest|cleavage|collar ?bones?|shoulders?|neck|waist|hips?|belly|stomach|abs|navel|thighs?|legs?|knees?|feet|arms?|hands?|fingers?|nails|back|butt(?:ocks)?|ass|figure|build|body|bod(?:y|ied)|curvy|slim|slender|skinny|petite|muscular|muscles|toned|athletic|tall|height|stature|tail|wings|\d+ ?(?:cm|kg|ft|lbs?))\b/i;
+const ON_FACE = /\b(?:face|facial|eyes?|eyed|lips?|mouth|nose|cheeks?|cheekbones?|brows?|eyebrows?|eyelashes|lashes|freckles|freckled|jaw|jawline|chin|forehead|ears?|skin|skinned|hair|bangs|fringe|beard|stubble|moustache|horns?|fangs)\b/i;
+/** What of the card belongs to a face alone. The view "only the face" of the library when it is set up, otherwise the card without the figure: every word about shoulders or height moves the camera away. */
+function faceWords(entry, known) {
+    const said = hasConfiguredAppearanceViews(entry) && entry.base ? visibleAppearanceRanges(entry.appearanceRanges || [], 'face', entry.appearanceSelections || {}, true).map(range => range.text.replace(/[|\r\n]+/g, ' ').trim().replace(/[\s,;]+$/, '')).filter(Boolean).join(', ') : '';
+    const plainly = part => part.replace(/_/g, ' '), kept = (said || known).split(/(?<=[,;.])\s+|,/).map(part => part.replace(/^[\s,;]+|[\s,;.]+$/g, '')).filter(Boolean)
+        // A bracket or a weight is open for the words after it too: such a part stays whole.
+        .filter(part => /[{}[\]()]|::/.test(part) || !BODY.test(plainly(part)) || ON_FACE.test(plainly(part)))
+        .map(part => !/\bhair\b/i.test(plainly(part)) || /[{}[\]()]|::/.test(part) ? part : plainly(part).replace(/\s+(?:and\s+)?(?:that\s+)?(?:falling|falls|flowing|reaching|reaches|cascading|down|to|past|over)\s+(?:down\s+)?(?:to\s+|over\s+|past\s+)?(?:(?:her|his|their|the)\s+)?(?:shoulders?|waist|hips?|back|chest|knees?|thighs?|floor)\b/i, '').replace(/\b(?:(?:very|extremely|absurdly)[ _])?(?:long|(?:shoulder|chest|waist|hip|knee|floor|ankle)-length)[ _]+/i, ''))
+        .filter(part => part && !/^hair$/i.test(part));
+    // A fringe of a random colour would make it somebody else.
+    if (!kept.some(part => hairColour(part))) kept.push(hairColour(known));
+    return kept.filter(Boolean).join(', ');
+}
+function facePrompt({ subject, entry, known, pieces, backdrop }) {
+    return 'solo, ' + (subject && subject !== 'other' ? '1' + subject + ', ' : '') + 'face focus, extreme close-up of the face, only the face in the frame, the face fills the whole picture from the forehead to the chin, straight-on, looking at viewer'
+        + (backdropLine(backdrop) ? ', ' + backdropLine(backdrop) : '') + ' | ' + [subject || 'other', faceWords(entry, known), pieces.map(pieceWords).join(', ')].filter(Boolean).join(', ');
+}
+
 /** The | divides the scene from the person, so it cannot stay inside a backdrop. */
 export const backdropLine = text => String(text || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,.]+|[\s,.]+$/g, '');
-export function tryOnPrompt({ entry: card, outfit, pieces: all, backdrop = '', behind = false }) {
+/** near: the portrait of the dressing table. A person of the wardrobe who has only the make-up left on is still drawn dressed. */
+export function tryOnPrompt({ entry: card, outfit, pieces: all, backdrop = '', behind = false, near: close = false }) {
     // A face with raised hands shows no feet: painted toes in the words would only bend the picture.
     const hands = all.filter(piece => cosmeticOf(piece) !== 'toes'), front = hands.length && !hasClothes(all) ? hands : all;
     // `behind`: the person stands with the back to the viewer. A fringe alone is not seen from there, yet it is all there is to draw.
@@ -714,6 +737,7 @@ export function tryOnPrompt({ entry: card, outfit, pieces: all, backdrop = '', b
     // A close view would cut long hair at the shoulders.
     if (face && pieces.every(piece => piece.slot === 'hair')) return hairPrompt({ subject, appearance, pieces, backdrop, behind });
     if (only) return nailsPrompt({ subject, appearance, pieces, backdrop });
+    if (close && onlyFace(pieces)) return facePrompt({ subject, entry, known, pieces, backdrop });
     const wear = { legs: ', plain white tank top, plain knee-length shorts, barefoot', back: ', plain white open-back top', upper: ', plain white sleeveless top' }[shot] || ', plain white t-shirt';
     const near = { legs: 'full body, standing, ', back: 'upper body, from behind, looking back over the shoulder, ', upper: 'upper body, ', hands: 'portrait, close-up, hands raised near face, ' }[shot];
     const clothes = wornText({ ...outfit, partial: false }, face ? pieces : farPieces(pieces)) + (face ? wear : '');

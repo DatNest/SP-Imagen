@@ -289,6 +289,11 @@ function applyChanges(base, changes) {
     return out + base.slice(at);
 }
 
+/** "long dark brown wavy hair" → "dark brown hair": the colour alone. */
+export const hairColour = text => {
+    const found = new RegExp('((?:\\b(?:dark|light|deep|pale|ash|platinum|strawberry|dirty|warm|cool)[ -])?' + COLOUR.source + '(?:(?: and |[ -])' + COLOUR.source + ')?)(?:[ -](?!(?:and|with|eyes?)\\b)[\\w-]+){0,3}[ -]hair(?:ed)?\\b', 'i').exec(String(text || '').replace(/_/g, ' '));
+    return found ? found[1] + ' hair' : '';
+};
 /**
  * A library entry as it looks with this hairstyle: { base, appearanceRanges, appearanceSelections } are written anew.
  * The very same entry comes back when there is nothing to change.
