@@ -1,7 +1,7 @@
 // "Столик", a tab of the wardrobe: looks of make-up, hairstyles and manicures that live apart from the clothes.
 // A look is put on at once in this chat, over any clothes, or pinned to outfits and goes on together with them.
 // The rules are in wardrobe-paint.js and wardrobe-closet.js; jobs, files and controls come from wardrobe-window.js through `kit`.
-import { FACE_KEY, NEW_HAIR, NEW_LOOK, NEW_NAILS, NEW_OWN, WORN_KEY, closetId, englishPieces, faceOf, fromBehind, lookPictures, normalizeLook, normalizeShelf, outfitFiles, outfitPicture, outfitsFor, ownsOutfit, needsEnglish, onlyFace, setFace, setWorn, slotName, storedChoice, tryOnPrompt } from './wardrobe-closet.js';
+import { FACE_KEY, NAILS_NEGATIVE, NEW_HAIR, NEW_LOOK, NEW_NAILS, NEW_OWN, WORN_KEY, closetId, englishPieces, faceOf, fromBehind, lookPictures, normalizeLook, normalizeShelf, outfitFiles, outfitPicture, outfitsFor, ownsOutfit, needsEnglish, onlyFace, setFace, setWorn, slotName, storedChoice, tryOnPrompt } from './wardrobe-closet.js';
 import { AS_OUTFIT, PAINT_SLOTS, WASHED, aboutNails, addThings, cleanPaint, cosmeticOf, hasFar, hasSlot, isOwnSlot, isPaint, nailWords, newcomers, paintHead, paintKind, paintOutfit, paintSources, shadeOf, spoken } from './wardrobe-paint.js';
 import { hairInCard } from './wardrobe-hair.js';
 import { keepBacks, staleBack, withBack, withLiveBacks } from './wardrobe-sides.js';
@@ -316,7 +316,7 @@ export function createVanity(kit) {
         const hands = partOf(look) === 'nails', near = onlyFace(look.pieces), onStep = kit.drawingSteps(id, behind ? 'Рисую вид со спины' : hands ? 'Рисую маникюр' : 'Рисую портрет');
         const source = await kit.drawImage(tryOnPrompt({ entry, outfit: { partial: false }, pieces: look.pieces, behind, near }), signal,
             // The photo of the person is not sent with the hands: the face on it would come back.
-            behind ? { behind: true, name: who.name, names: [who.name, ...who.aliases], outfit: '', off: [] } : hands ? { name: 'hands', names: ['hands'], outfit: '', off: [] } : { name: who.name, names: [who.name, ...who.aliases], outfit: '', off: [], ...(near ? { near } : {}) }, onStep,
+            behind ? { behind: true, name: who.name, names: [who.name, ...who.aliases], outfit: '', off: [] } : hands ? { name: 'hands', names: ['hands'], outfit: '', off: [], negative: NAILS_NEGATIVE } : { name: who.name, names: [who.name, ...who.aliases], outfit: '', off: [], ...(near ? { near } : {}) }, onStep,
             // A tall picture of a face alone is filled up with the neck.
             near ? '1:1' : undefined);
         onStep('save');

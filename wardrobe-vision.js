@@ -12,13 +12,13 @@ const plainWords = text => String(text || '').replace(/\s+/g, ' ').trim();
 const answerFormat = types => [
     'ANSWER FORMAT',
     'Return one JSON object and nothing else:',
-    '{"name":"short outfit name in Russian","type":"casual","complete":true,"items":[{"slot":"top","en":"the garment in English, described as told above","ru":"то же по-русски, коротко"}]}',
+    '{"name":"outfit name in Russian","type":"casual","complete":true,"items":[{"slot":"top","en":"the garment in English, described as told above","ru":"то же по-русски"}]}',
     'type: one of ' + [...Object.keys(CLOSET_TYPES), ...types.map((type, index) => 'own' + (index + 1))].join(', ') + '.',
     ...(types.length ? ['The user has categories of their own: ' + types.map((type, index) => 'own' + (index + 1) + ' = ' + plainWords(type.name) + (type.about ? ' (' + plainWords(type.about) + ')' : '')).join('; ') + '. If the outfit clearly fits one of them, answer it and not a usual type. If none of them fits, choose a usual type.'] : []),
     'complete: true when the image shows a whole outfit, false when it shows only separate garments (for example just a jacket or just shoes).',
     'slot: one of ' + Object.keys(CLOSET_SLOTS).filter(slot => !Object.hasOwn(PAINT_SLOTS, slot)).join(', ') + '. outer = coats and jackets; full = dresses, jumpsuits, one-piece swimsuits; under = underwear, tights, stockings, socks; head = hats and hair accessories; acc = everything else.',
     'en: one phrase in English per garment. No commas, semicolons or brackets inside it: join details with "and". Name only this garment, never another one it touches. Do not use the words no, not, without, or. Never write "at the top": say upper edge.',
-    'ru: a short name of the same garment in Russian.',
+    'name and ru: in Russian, named as the instruction above says. If it says nothing about names, keep them short.',
     'Order items from the outermost and largest to the smallest.',
 ].join('\n');
 

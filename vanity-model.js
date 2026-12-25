@@ -11,44 +11,44 @@ import { askVision, jsonCandidates, visionReady, visionSettings } from './wardro
 const makeupFormat = nails => [
     'ANSWER FORMAT',
     'Return one JSON object and nothing else:',
-    '{"name":"short name of the look in Russian","items":[{"slot":"makeup","en":"glossy deep berry lipstick with a darker outline and soft blurred edges","short":"berry lipstick","ru":"ягодная глянцевая помада"}]}',
+    '{"name":"name of the look in Russian","items":[{"slot":"makeup","en":"glossy deep berry lipstick with a darker outline and soft blurred edges","short":"berry lipstick","ru":"ягодная глянцевая помада"}]}',
     nails ? 'slot: "makeup" for everything on the face, "nails" for fingernails and toenails. The nails belong to this list too, unless the wish leaves them out.' : 'slot: always "makeup". Only the face: the nails have a list of their own, leave them out.',
     'One item for each thing: lipstick, eyeliner, eyeshadow, mascara or lashes, blush, contour, bronzer, highlighter, brows, beauty marks, face gems, face paint' + (nails ? ', nails' : '') + '. Never two things in one item.',
     'Eyeshadow of several shades: one item for each shade, always with its place on the eye and how it is blended there. Eyeliner: its thickness, length and the direction of the wing. Lipstick: how its edge looks and whether it goes beyond the contour.',
     'Face paint and character make-up: one item for each painted detail, named face paint, with its exact place, side, number and size: black face paint with a small rounded patch on the tip of the nose, white face paint with three tiny dots right under the lower lash line of both eyes.',
     'en: one phrase in English: the effect (matte, satin, glossy, wet-look, liquid metal, metallic, shimmer, glitter, duochrome or any other), the colour and the name of the thing first, then "with" and its shape, place and details. For eyeshadow and lipstick always name the effect that can be seen. No commas, semicolons or brackets inside it: join details with "and". Do not use the words no, not, without, or.',
     'short: the same thing in 2 to 4 words for a picture where the face or the hand is small, with the effect when it catches the eye: liquid silver eyeshadow. Leave it empty when nobody would notice it from a few steps away. Of several shades of eyeshadow only the most noticeable one gets it.',
-    'ru: a short name of the same thing in Russian.',
+    'name and ru: in Russian, named as the instruction above says. If it says nothing about names, keep them short.',
     'The colour in en is the exact shade in two or three words and stands before the name of the thing: dusty greyish mauve eyeshadow, cold blue-based cherry lipstick and so on, any shade there is. Never a bare red, pink, brown or purple. For a skin-like shade write which beige it is: rosy beige, peach beige, caramel beige and so on.',
 ].join('\n');
 
 const NAILS_FORMAT = [
     'ANSWER FORMAT',
     'Return one JSON object and nothing else:',
-    '{"name":"short name of the manicure in Russian","items":[{"slot":"nails","en":"long almond glossy sheer smoky lilac nails with a bare rosy nail bed ending in a soft curve exactly at the end of the finger and a milky lilac free edge past it and a deep plum back side of the nails in a different colour from the front and thin gold lines painted across the ring fingernails","ru":"дымчато-сиреневый миндаль с золотом"}]}',
+    '{"name":"name of the manicure in Russian","items":[{"slot":"nails","en":"long almond glossy sheer smoky lilac nails with a bare rosy nail bed ending in a soft curve exactly at the end of the finger and a milky lilac free edge past it and a deep plum back side of the nails in a different colour from the front and thin gold lines painted across the ring fingernails","ru":"дымчато-сиреневый миндаль с золотом"}]}',
     'The example only shows the form. Take none of its details.',
     'The first item is the whole manicure. The second one is only for the toenails, leave it out when there are none: begin its details after the word toenails. No other items.',
     'en: one phrase in English, as long as its details need and no longer: the length, the shape, the finish, how much shows through and the main colour first, then the word nails, then "with" and everything else: the zones of the nail and where one colour goes over into the next, the back side of the nails, the edges, the design and the nails it is painted on. A gradient goes in order: a milky white base at the cuticle that begins to fade in the middle of the nail into dusty blue and ends in navy tips. A design is on a fingernail and never on a finger: a small silver moon painted on the ring fingernails near the cuticle. Natural nails are called natural: long almond glossy natural sheer rosy pink nails with a cool rosy pink nail bed up to the end of the finger and a translucent milky beige free edge past it. No commas, semicolons or brackets inside it: join details with "and". Do not use the words no, not, without, or.',
-    'ru: a short name of the same thing in Russian.',
+    'name and ru: in Russian, named as the instruction above says. If it says nothing about names, keep them short.',
     'The colour in en is the exact shade in two or three words and stands before the word nails: brown-toned raspberry nails and so on, any shade there is. Never a bare red, pink, brown or purple. For a skin-like shade write which beige it is: rosy beige, peach beige, caramel beige and so on.',
 ].join('\n');
 const HAIR_FORMAT = [
     'ANSWER FORMAT',
     'Return one JSON object and nothing else:',
-    '{"name":"short name of the hairstyle in Russian","items":[{"slot":"hair","en":"high bun of small tight curls with a long curly tail falling out of it in front over the right shoulder down to the chest and sleek flat-combed sides and two thin chin-length spiral ringlets in front of the ears and baby hairs in small waves at the temples","ru":"высокий пучок с кудрявым хвостом"},{"slot":"hair","en":"wispy curtain bangs","ru":"лёгкая чёлка-шторка"}]}',
+    '{"name":"name of the hairstyle in Russian","items":[{"slot":"hair","en":"high bun of small tight curls with a long curly tail falling out of it in front over the right shoulder down to the chest and sleek flat-combed sides and two thin chin-length spiral ringlets in front of the ears and baby hairs in small waves at the temples","ru":"высокий пучок с кудрявым хвостом"},{"slot":"hair","en":"wispy curtain bangs","ru":"лёгкая чёлка-шторка"}]}',
     'The example only shows the form. Take none of its details.',
     'The first item is the whole hairstyle with all of its parts, baby hairs and loose strands too. The second one is only for the fringe, leave it out when there is no fringe. No other items.',
     'en: one phrase in English, as long as its details need and no longer. It starts with the main part of the hairstyle, together with its number and the shape of its strands: high bun of small tight curls, crown of two thick loose braids, low sleek ponytail, long loose wavy hair. Then "with" and everything else: the other parts and how they are joined, how the rest of the hair lies (sleek or loose, combed or tousled), where each part hangs and how far down it reaches, the parting, the loose strands, the small hairs, ribbons, pins. For everything that hangs always say what lies in front of which shoulder and what goes behind the back: long loose hair in big soft curls with one half brought forward over the left shoulder down to the waist and the rest falling behind the back. No commas, semicolons or brackets inside it: join details with "and". Do not use the words no, not, without, or.',
-    'ru: a short name of the same thing in Russian, with its main parts.',
+    'name and ru: in Russian, named as the instruction above says. If it says nothing about names, keep them short, ru with the main parts of the hairstyle.',
 ].join('\n');
 const SHELF_FORMAT = [
     'ANSWER FORMAT',
     'Return one JSON object and nothing else:',
-    '{"name":"short name of the whole in Russian","items":[{"en":"small black crescent moon tattoo with thin lines on the left collarbone","short":"small moon tattoo","ru":"маленький полумесяц"}]}',
+    '{"name":"name of the whole in Russian","items":[{"en":"small black crescent moon tattoo with thin lines on the left collarbone","short":"small moon tattoo","ru":"маленький полумесяц"}]}',
     'The item above only shows the form. One item for each separate thing of the category, never two things in one item.',
     'en: one phrase in English: colour, material or finish and the name of the thing first, then "with" and its shape, size and details, then where it is on the body and on which side. No commas, semicolons or brackets inside it: join details with "and". Do not use the words no, not, without, or.',
     'short: the same thing in 2 to 5 words for a picture where it is small, together with its place. Leave it empty when nobody would notice it from a few steps away.',
-    'ru: a short name of the same thing in Russian.',
+    'name and ru: in Russian, named as the instruction above says. If it says nothing about names, keep them short.',
 ].join('\n');
 /** What the model is told about a category: the words of the player, or its name alone. */
 export const categoryWords = shelf => { const about = String(shelf?.about || '').replace(/\s+/g, ' ').trim(); return about ? shelf.name + ' (' + about + ')' : String(shelf?.name || ''); };

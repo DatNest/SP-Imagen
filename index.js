@@ -64,7 +64,7 @@ onCutAnswer(text=>globalThis.toastr?.warning(text,'SP Imagen',{timeOut:20000,ext
 const EXTENSION_KEY = 'spImagen';
 const SP_IMAGEN_FOLDER = new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
 // Change with every extension build. Including packaged hashes also detects changed shipped instructions.
-const SP_IMAGEN_BUNDLE_VERSION = '2.9.114';
+const SP_IMAGEN_BUNDLE_VERSION = '2.9.115';
 const PROFILE_LABELS = {
     sp_ness_snapshot_director: 'Snapshot',
     sp_ness_comic_director: 'Comic',
@@ -2171,7 +2171,7 @@ const wardrobe=createWardrobe({
     shell,theme:dialog=>applyNessTheme(dialog,loadNessTheme()||activeNessThemeForEditor()),
     getState:settings,saveState:saveSettings,getContext:context,presentPeople,faceOf:tavernFace,openLibrary,
     readLibrary:async()=>{const raw=await libraryStore.refresh();return raw?activeLibraryForChat(JSON.parse(raw),context(),message=>toastr.warning(message,'SP Imagen')):{};},
-    drawImage:async(prompt,signal,look,onStep,ratio='2:3')=>(await generateImage({prompt,aspect_ratio:ratio,kind:'snapshot',spImagenLooks:[look]},{signal,pictured:[look.name],onStep})).src,
+    drawImage:async(prompt,signal,{negative='',...look},onStep,ratio='2:3')=>(await generateImage({prompt,aspect_ratio:ratio,kind:'snapshot',spImagenLooks:[look],...(negative?{spImagenNegative:negative}:{})},{signal,pictured:[look.name],onStep})).src,
     referenceTarget,openConnection:()=>openNovelAISettings({back:true,tab:'universal'}),
     storeImage:async source=>{
         const match=String(source).match(/^data:image\/jpeg;base64,([a-z\d+/=]+)$/i);
@@ -2870,6 +2870,12 @@ function chooseGenerationRatio(state,kind,legacy,{advance=false}={}){
 async function generateImage(config, { reuseSnapshot = false, useActiveStyle = false, signal, pictured = null, onStep } = {}) {
     const state=settings();
     const {provider,settings:requestSettings,snapshot}=resolveGenerationPreset(state,config,{reuseSnapshot,useActiveStyle});
+    // A picture of the wardrobe may add its own words to the negative prompt of the style: the hands of a manicure.
+    // They join the common part, before the first «|»: the parts after it belong to characters of a scene.
+    if(config.spImagenNegative&&provider!=='universal'){
+        const negative=String(requestSettings.negativePrompt||''),cut=negative.search(/\\?\|/u),common=cut<0?negative:negative.slice(0,cut);
+        requestSettings.negativePrompt=[common.trim(),config.spImagenNegative].filter(Boolean).join(', ')+(cut<0?'':' '+negative.slice(cut));
+    }
     const saved=state.novelai;
     if(provider==='universal'){
         const profileId=config?.kind||config?.spImagenKind||context().chatMetadata?.variables?.sp_imagen_active_kind||'snapshot';

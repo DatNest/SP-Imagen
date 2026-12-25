@@ -690,11 +690,16 @@ function nailsPrompt({ subject, appearance, pieces, backdrop }) {
     const below = /\bunder ?-?sides?\b|\bunderneath\b|\b(?:lower|inner|back|reverse) sides?\b|изнанк|изнутри|снизу|с обратной|обратн[а-яё]* сторон|задн[а-яё]* сторон/i.test(said);
     // A snake that winds along a nail crawls over to the finger unless the finger is told to be bare.
     const design = /\bnail ?art\b|\b(?:snakes?|serpents?|drawings?|patterns?|motifs?|ornaments?|figures?|flowers?|roses|petals?|leaf|leaves|vines?|butterfl(?:y|ies)|stars?|moons?|hearts?|bows?|gems?|crystals?|rhinestones?|pearls|studs?|beads?|chains?|charms?|stickers?|cross(?:es)?|spiders?|webs?|cobwebs?|skulls?|dragons?|raised|sculpted|embossed|3d)\b|рисун|узор|зме[яйюи]|страз|цвет(?:ок|ы|оч)|бабоч/i.test(said);
-    return 'hand focus, close-up of ' + whose + ', only the hands and wrists in the frame, head out of frame, '
+    // Without a number the model draws three or four hands.
+    return 'hand focus, close-up of two ' + whose + ' of one person, only the two hands and wrists in the frame, head out of frame, '
         + (below ? 'one hand shown from the back and the other turned with bent fingers so that the undersides of the nails are seen' : 'relaxed graceful fingers') + ', every fingernail clearly visible, sharp detailed fingernails, '
         + (design ? 'nail art only on the nail plates inside the outline of each nail, bare clean skin of the fingers, ' : '')
         + [backdropLine(backdrop) || 'simple background', skinOf(appearance), said].filter(Boolean).join(', ');
 }
+
+/** What the picture of the hands must not have, added to the negative prompt of the style. */
+// Without «two hands»: those words in the negative would fight the same words of the prompt.
+export const NAILS_NEGATIVE = 'extra hands, extra arms';
 
 /** Make-up alone, and nothing of it below the chin: the picture is the face from edge to edge. */
 export const onlyFace = pieces => pieces.length > 0 && pieces.every(piece => piece.slot === 'makeup' && placesOf(piece.text).every(place => place === 'head') && !/\b(?:neck|throat|d[eé]collet[eé])\b/i.test(piece.text));
