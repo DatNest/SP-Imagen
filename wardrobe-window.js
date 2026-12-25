@@ -377,17 +377,15 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         const first = !outfit.pieces.length || Boolean(outfit.rough); // later the kind and even a number instead of a name are the user's own choice
         if (first) outfit.partial = seen.partial;
         delete outfit.rough;
-        if (JSON.stringify(outfit.pieces) === before) {
-            if (outfit.pieces.length) replaced.set(id, structuredClone(outfit.pieces));
-            const same = keepIds(outfit.pieces, seen.pieces);
-            // Another photo may show another skirt: the back of the former one must not stay with it.
-            outfit.pieces = keepBacks(outfit.pieces, same, outfit.newPhoto);
-            delete outfit.newPhoto;
-        } else {
-            // The list was edited by hand meanwhile: nothing typed may be lost, only new garments are added.
-            const known = outfit.pieces.flatMap(piece => [piece.text.toLowerCase(), piece.label.toLowerCase()]);
-            outfit.pieces.push(...seen.pieces.filter(piece => !known.includes(piece.text.toLowerCase()) && !known.includes(piece.label.toLowerCase())));
-        }
+        if (outfit.pieces.length) replaced.set(id, structuredClone(outfit.pieces));
+        // What was edited by hand meanwhile stays as it is, what was taken out does not come back. The rest of the old list gives way to the new one.
+        const was = JSON.parse(before || '[]'), old = new Map(was.map(piece => [piece.id, JSON.stringify(piece)]));
+        const mine = outfit.pieces.filter(piece => old.get(piece.id) !== JSON.stringify(piece)), left = new Set(outfit.pieces.filter(piece => !mine.includes(piece)).map(piece => piece.id));
+        const typed = new Set(mine.flatMap(piece => [piece.text.toLowerCase(), piece.label.toLowerCase()]));
+        const same = keepIds(was, seen.pieces).filter(piece => (!old.has(piece.id) || left.has(piece.id)) && !typed.has(piece.text.toLowerCase()) && !typed.has(piece.label.toLowerCase()));
+        // Another photo may show another skirt: the back of the former one must not stay with it.
+        outfit.pieces = [...mine, ...keepBacks(was, same, outfit.newPhoto)];
+        delete outfit.newPhoto;
         if (unnamed(outfit, first)) outfit.name = seen.name || nameOfPieces(outfit.pieces) || outfit.name;
         if (outfit.type === 'other') outfit.type = knownType(closet(), seen.type);
         save();
@@ -1606,7 +1604,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             el('h3', '', back ? 'Вещи сзади' : 'Вещи', things);
             if (sided) sideSwitch(things, back, turn, 'things-side');
             if (back) el('p', 'spw-hint', 'Как каждая вещь выглядит со спины. Это уходит художнику, когда героя видно сзади. Можно по-русски: переведётся само, один раз.', things);
-            else el('p', 'spw-hint', 'Сверху название для тебя и чата. Ниже описание на английском: по нему рисуется картинка, поэтому чем подробнее, тем точнее.' + (outfit.pieces.some(isPaint) ? ' У макияжа и ногтей два описания: подробное для портрета и короткое для картинок издалека.' : ''), things);
+            else el('p', 'spw-hint', 'Сверху название для тебя и чата. Ниже описание на английском: по нему рисуется картинка, поэтому чем подробнее, тем точнее.' + (outfit.pieces.some(piece => isPaint(piece) && hasFar(piece.slot)) ? ' У макияжа два описания: подробное для портрета и короткое для картинок издалека.' : ''), things);
             const growers = [];
             if (back) backFields(things, outfit, () => { edited(); drawRaw(); });
             else for (const piece of outfit.pieces) {

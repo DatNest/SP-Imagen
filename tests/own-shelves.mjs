@@ -66,7 +66,7 @@ test('The portrait is framed by the place of the thing', () => {
     const entry = { subject: 'girl', base: 'red hair' }, draw = text => tryOnPrompt({ entry, outfit: { partial: false }, pieces: [{ slot: SLOT, text }] });
     assert.match(draw('rose tattoo on the right ankle'), /full body[\s\S]*shorts/); assert.match(draw(dragon.text), /upper body[\s\S]*sleeveless/); assert.match(draw('raven tattoo across the upper back'), /from behind/);
     assert.match(draw('round gold eyeglasses'), /portrait, close-up/); assert.match(draw('silver ring on the left hand'), /hands raised near face/); assert.match(draw('black feathered wings'), /upper body/);
-    assert.match(tryOnPrompt({ entry, outfit: { partial: false }, pieces: [{ slot: 'makeup', text: 'red lipstick' }] }), /portrait, close-up, looking at viewer[\s\S]*plain white t-shirt/, 'make-up as before');
+    assert.match(tryOnPrompt({ entry, outfit: { partial: false }, pieces: [{ slot: 'makeup', text: 'red lipstick' }], near: true }), /extreme close-up of the face(?![\s\S]*t-shirt)/, 'make-up alone is a face');
 });
 
 test('The role-play model is told the name of the category', () => {

@@ -64,7 +64,7 @@ onCutAnswer(text=>globalThis.toastr?.warning(text,'SP Imagen',{timeOut:20000,ext
 const EXTENSION_KEY = 'spImagen';
 const SP_IMAGEN_FOLDER = new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
 // Change with every extension build. Including packaged hashes also detects changed shipped instructions.
-const SP_IMAGEN_BUNDLE_VERSION = '2.9.113';
+const SP_IMAGEN_BUNDLE_VERSION = '2.9.114';
 const PROFILE_LABELS = {
     sp_ness_snapshot_director: 'Snapshot',
     sp_ness_comic_director: 'Comic',
@@ -2171,7 +2171,7 @@ const wardrobe=createWardrobe({
     shell,theme:dialog=>applyNessTheme(dialog,loadNessTheme()||activeNessThemeForEditor()),
     getState:settings,saveState:saveSettings,getContext:context,presentPeople,faceOf:tavernFace,openLibrary,
     readLibrary:async()=>{const raw=await libraryStore.refresh();return raw?activeLibraryForChat(JSON.parse(raw),context(),message=>toastr.warning(message,'SP Imagen')):{};},
-    drawImage:async(prompt,signal,look,onStep)=>(await generateImage({prompt,aspect_ratio:'2:3',kind:'snapshot',spImagenLooks:[look]},{signal,pictured:[look.name],onStep})).src,
+    drawImage:async(prompt,signal,look,onStep,ratio='2:3')=>(await generateImage({prompt,aspect_ratio:ratio,kind:'snapshot',spImagenLooks:[look]},{signal,pictured:[look.name],onStep})).src,
     referenceTarget,openConnection:()=>openNovelAISettings({back:true,tab:'universal'}),
     storeImage:async source=>{
         const match=String(source).match(/^data:image\/jpeg;base64,([a-z\d+/=]+)$/i);

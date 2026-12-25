@@ -32,15 +32,26 @@ export function cleanPieceText(value) {
 export function cleanNote(value) {
     return trimOf(String(value ?? '').replace(/[()[\]{}|<>:\r\n\t]+/g, ' ').replace(/\s+/g, ' '), ' ,;.-');
 }
+// "Black or charcoal T-shirt", "a dress without sleeves": here these words leave no doubt about what kind of thing it is.
+// What is not there goes together with its word: "skirt with no top" is a skirt, "no shirt" is no shirt at all.
+const DOUBT = /\b(?:no|not|without|except)\b[\s-]+(?:(?:an?|the|any|visible)\s+)?[\w'-]+|\b(?:or|maybe)\b|(?:^|\s)без\s+[а-яё-]+|(?:^|\s)или(?=\s)/giu;
+const NIGHT = /p[ay]jama|пижам/iu, NIGHT_TOP = /\b(?:tops?|shirts?|t-shirts?)\b|рубаш|футболк|кофт|майк/iu, NIGHT_BOTTOM = /\b(?:pants|trousers|shorts|bottoms)\b|штан|брюк|шорт/iu;
+// Garments the review of the wardrobe knows nothing about.
+const MORE = [
+    ['full', /\b(?:sundress(?:es)?|minidress(?:es)?|night(?:gown|dress|ie)s?|rompers?|playsuits?|bathrobes?|dungarees|catsuits?|pinafores?|sar(?:i|ee)s?)\b|сарафан|ночнушк/iu],
+    ['top', /\b(?:sweatshirts?|pullovers?|jumpers?|tees?|camisoles?|polos?|henleys?|waistcoats?)\b|толстовк|худи|водолазк|свитшот|лонгслив|(?:^|[^а-яё])топ(?![а-яё])/iu],
+    ['bottom', /\b(?:sweatpants|joggers|chinos|slacks|culottes|breeches|bottoms|miniskirts?)\b|джоггер|лосин|бридж/iu],
+];
 export function guessSlot(text) {
     const paint = paintKind(text);
     if (paint) return paint;
+    if (NIGHT.test(text) && NIGHT_TOP.test(text) !== NIGHT_BOTTOM.test(text)) return NIGHT_TOP.test(text) ? 'top' : 'bottom';
     if (/(?:p[ay]jama|\btowel|kimono|пижам|полотенц|кимоно)/iu.test(text)) return 'full';
-    if (SHOES.test(text)) return 'shoes';
+    if (SHOES.test(String(text).replace(/\bboot[- ]?cut\b/gi, ' '))) return 'shoes';
     if (UNDER.test(text)) return 'under';
     if (OUTER.test(text)) return 'outer';
-    const { upper, lower } = wardrobeCoverage(text);
-    return upper === 'covered' ? lower === 'covered' ? 'full' : 'top' : lower === 'covered' ? 'bottom' : 'acc';
+    const { upper, lower } = wardrobeCoverage(String(text).replace(DOUBT, ' ').replace(/\s+/g, ' ').trim());
+    return upper === 'covered' ? lower === 'covered' ? 'full' : 'top' : lower === 'covered' ? 'bottom' : MORE.find(([, words]) => words.test(text))?.[0] || 'acc';
 }
 
 // The hidden line -------------------------------------------------------------

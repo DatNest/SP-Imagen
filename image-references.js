@@ -164,8 +164,8 @@ export function planReferences({ looks, outfits, people, pictured, options, limi
     // A photo ticked on the library card goes even when portraits in general are off.
     for (const name of new Set(list(pictured))) {
         const found = list(people).filter(person => person.portrait && (options.sendPortraits || person.shown) && samePerson([person.name, ...list(person.aliases)], [name]));
-        const behind = list(looks).some(look => look?.behind === true && samePerson([look.name, ...list(look.names)], [name]));
-        if (found.length === 1) plan.push({ kind: 'portrait', name, source: found[0].portrait, ...(behind ? { side: 'back' } : {}) });
+        const mine = list(looks).filter(look => look && samePerson([look.name, ...list(look.names)], [name])), behind = mine.some(look => look.behind === true), near = !behind && mine.some(look => look.near === true);
+        if (found.length === 1) plan.push({ kind: 'portrait', name, source: found[0].portrait, ...(behind ? { side: 'back' } : {}), ...(near ? { near: true } : {}) });
     }
     return plan.slice(0, Math.max(0, limit || 0));
 }
@@ -178,6 +178,7 @@ export function referenceInstruction(plan) {
     const lines = plan.map((item, index) => {
         const start = 'Reference image ' + (index + 1) + ': ', name = oneLine(item.name);
         if (item.kind === 'portrait' && item.side) return start + 'portrait of ' + name + ', who is seen from behind in the new picture: the face stays hidden. Keep the hair and build recognisable. Ignore the clothes, pose and background of this image.';
+        if (item.kind === 'portrait' && item.near) return start + 'portrait of ' + name + '. Keep the face and the colour of the hair recognisable. The new picture shows only the face from very near: ignore the framing, the body, the clothes, the pose and the background of this image.';
         if (item.kind === 'portrait') return start + 'portrait of ' + name + '. Keep the face, hair and build recognisable. Ignore the clothes, pose and background of this image.';
         return start + 'clothes that ' + name + ' wears' + (item.worn?.length ? ' (' + oneLine(item.worn.join('; ')) + ')' : '')
             + (item.side === 'back' ? ', photographed from behind, the way ' + name + ' is seen in the new picture' : '')

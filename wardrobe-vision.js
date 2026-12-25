@@ -3,7 +3,8 @@
 import { normalizeTextApiSettings, generateTextCompletion, isTokenLimit } from './text-api.js';
 import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { CLOSET_SLOTS, CLOSET_TYPES, cleanPieceText, needsEnglish, normalizePiece, looksPartial } from './wardrobe-closet.js';
-import { PAINT_SLOTS, isPaint, paintKind, spoken } from './wardrobe-paint.js';
+import { PAINT_SLOTS, isOwnSlot, isPaint, paintKind, spoken } from './wardrobe-paint.js';
+import { guessSlot } from './wardrobe-story.js';
 
 const plainWords = text => String(text || '').replace(/\s+/g, ' ').trim();
 /** Always added after the instruction the user may edit: the wardrobe reads the answer by this form. `types`: categories the user has made. */
@@ -75,6 +76,20 @@ const tagPhrase = text => {
     const [first = '', ...rest] = String(text || '').replace(/(\w)_(?=\w)/g, '$1 ').split(/\s*[,;]+\s*/).filter(Boolean);
     return first + (rest.length ? (/\swith\s/i.test(first) ? ' and ' : ' with ') + rest.map(part => part.replace(/^(?:with|and)\s+/i, '')).join(' and ') : '');
 };
+// The names of shelves a model makes up when it does not take one from the list.
+const SHELVES = Object.freeze(Object.fromEntries(Object.entries({
+    acc: 'accessory accessories jewelry jewellery bag bags belt belts scarf scarves gloves glasses eyewear watch other', head: 'headwear headgear hat hats cap hair_accessory hair_accessories',
+    under: 'underwear undergarment undergarments lingerie hosiery legwear socks stockings tights', outer: 'outerwear coat jacket', shoes: 'shoe footwear', hair: 'hairstyle haircut',
+    full: 'dress one_piece onepiece full_body fullbody swimsuit swimwear jumpsuit', top: 'tops upper upper_body', bottom: 'bottoms lower lower_body', makeup: 'make_up', nails: 'nail manicure',
+}).flatMap(([slot, names]) => names.split(' ').map(name => [name, slot]))));
+/** "shirt" or "pants" instead of "top" and "bottom": the thing itself tells where it hangs, and not everything goes to the accessories. */
+function shelfOf(asked, text) {
+    const name = asked.replace(/[\s_-]+/g, '_');
+    if (isOwnSlot(asked)) return asked;
+    if (Object.hasOwn(SHELVES, name)) return SHELVES[name];
+    const guess = guessSlot(text);
+    return guess === 'acc' ? guessSlot(asked) : guess;
+}
 /** Returns {name,type,partial,pieces} or throws a message that is safe to show. `makeup`: whether it was asked for, `tags`: whether tags were, `types`: the same own categories. */
 export function parseVisionOutfit(raw, makeup = true, tags = false, types = []) {
     for (const candidate of jsonCandidates(raw)) {
@@ -86,7 +101,7 @@ export function parseVisionOutfit(raw, makeup = true, tags = false, types = []) 
             const asked = String(item?.slot || '').trim().toLowerCase();
             const english = text => cleanPieceText(String(text || '').replace(/[,;]+/g, ' ')), text = english(tags ? tagPhrase(item?.en) : item?.en);
             // "acc" is the shelf for everything else: a lipstick there is still a lipstick.
-            const slot = asked === 'acc' || !Object.hasOwn(CLOSET_SLOTS, asked) ? paintKind(text) || asked : asked;
+            const listed = Object.hasOwn(CLOSET_SLOTS, asked), slot = listed && asked !== 'acc' ? asked : paintKind(text) || (listed ? asked : shelfOf(asked, text));
             const piece = normalizePiece({ slot, text, label: item?.ru, ...(typeof item?.short === 'string' ? { brief: english(item.short) } : {}) });
             const key = piece?.text.toLowerCase();
             if (!piece || seen.has(key) || !makeup && isPaint(piece) || slot === 'hair') continue; // a hairstyle is taken to the dressing table on purpose, never by the way

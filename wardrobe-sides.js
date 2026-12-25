@@ -14,9 +14,9 @@ export const withoutWords = pieces => withBack(pieces).filter(piece => typeof pi
 const FORMAT = [
     'ANSWER FORMAT',
     'Return one JSON object and nothing else, one item for each number of the list:',
-    '{"items":[{"n":1,"back":"long black satin dress with thin straps crossed between the shoulder blades and a back open down to the waist and a row of small covered buttons below it and a hem that trails on the floor"},{"n":2,"back":""}]}',
+    '{"items":[{"n":1,"back":"long black satin dress with thin straps crossed between the shoulder blades and a back open to the waist above a row of small covered buttons and a trailing hem"},{"n":2,"back":""}]}',
     'The example only shows the form. Take none of its details.',
-    'back: one phrase in English, as long as it needs to be. It starts with the colour, the material and the name of the thing. No commas, semicolons or brackets inside it: join details with "and". Do not use the words no, not, without, or. Never mention the camera or the view itself: no "from behind", no "back view".',
+    'back: one phrase in English, as long as its details need and no longer. It starts with the colour, the material and the name of the thing. No commas, semicolons or brackets inside it: join details with "and". Do not use the words no, not, without, or. Never mention the camera or the view itself: no "from behind", no "back view".',
 ].join('\n');
 
 /** `imageDataUrl`: the photo of the back. Without it the model works the back out from the front. */
