@@ -3,7 +3,7 @@
 import { cleanPause, createTurns, pauseTime, photoReport } from './photo-turns.js';
 import {
     CLOSET_SLOTS, FACE_KEY, MAX_OUTFITS, ON_MANNEQUIN, WORN_KEY,
-    closetId, closetPeople, collectionsFor, followedBy, goodHeat, isOwnType, knownType, looksPartial, looseOwnerKey, normalizeOutfit, normalizePiece, outfitFiles, outfitTypes, outfitsFor,
+    closetId, closetPeople, collectionsFor, followedBy, goodHeat, isOwnType, knownType, looksPartial, looseOwnerKey, normalizeOutfit, normalizePiece, outfitFiles, outfitTypes, outfitsFor, personaFirst, whoFirst,
     englishPieces, markWorn, needsEnglish, outfitPicture, ownsOutfit, rememberEnglish, repairOutfits, setWorn, slotName, tryOnPrompt, visiblePieces, faceWorn, wornOutfit,
 } from './wardrobe-closet.js';
 import { anchorNow, cleanNote } from './wardrobe-story.js';
@@ -818,7 +818,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         readLibrary, drawImage, storeImage, dropImage, shrinkPhoto, keepDrawn, inEnglish: outfitInEnglish, addWords,
         prompt: key => resolveCodePrompt(getState().codePrompts, key), textApi: () => getState().textApi, context: getContext,
         person: () => view?.roster?.find(item => item.key === showing) || view?.roster?.[0],
-        showPerson: key => { showing = key; mirrorPhoto = ''; noting = ''; view?.render(); }, view: () => view, render: () => view?.render(), focus: key => view?.focus(key), onShelf: () => tab === 'collections', toShelf: () => { tab = 'collections'; }, drawCards: (...row) => view?.cards(...row),
+        showPerson: key => { showing = key; chose(view?.roster); mirrorPhoto = ''; noting = ''; view?.render(); }, view: () => view, render: () => view?.render(), focus: key => view?.focus(key), onShelf: () => tab === 'collections', toShelf: () => { tab = 'collections'; }, drawCards: (...row) => view?.cards(...row),
     });
 
     const kinds = createKinds({
@@ -829,10 +829,17 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
 
     // Main window --------------------------------------------------------------
 
+    /** The player has chosen whose clothes to look at: that survives a reload of the page. */
+    function chose(roster) {
+        const who = roster?.find(item => item.key === showing), last = closet().last, chat = String(getContext()?.chatId || '');
+        if (!who || last?.key === who.key && last.chat === chat) return;
+        closet().last = { key: who.key, chat }; saveState();
+    }
+
     /** person: whose wardrobe to show; create: hang the clothes from the chat there at once. */
     async function open({ person: wantedPerson = '', create = false, queue = false, above = false } = {}) {
         if (view) { document.querySelector('.spi-overlay.spi-collapsed > .spi-wardrobe .spi-minimize')?.click(); if (queue) view.toQueue(); return view.closed; }
-        // In another chat the window starts with the character of that chat.
+        // In another chat it is decided anew, see whoFirst().
         if (lastChat !== getContext()?.chatId) { lastChat = getContext()?.chatId; showing = ''; }
         if (wantedPerson) { showing = wantedPerson; mirrorPhoto = ''; filter = 'all'; search = ''; }
         noting = ''; tab = 'outfits'; kinds.reset(); show.reset(); // the guide and the chat buttons expect the hangers
@@ -896,7 +903,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                 el('strong', '', item.name, copy);
                 el('small', '', table ? vanity.line(item) : now ? now.change ? 'одежда из чата' : now.outfit.name : item.active ? 'в этом чате' : 'не из гардероба', copy);
                 if (table ? vanity.dressed(item) : now) chip.classList.add('is-dressed');
-                chip.addEventListener('click', () => { showing = item.key; mirrorPhoto = ''; noting = ''; render(); });
+                chip.addEventListener('click', () => { showing = item.key; chose(roster); mirrorPhoto = ''; noting = ''; render(); });
             }
         }
 
@@ -1262,10 +1269,14 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             try { library = await readLibrary(); }
             catch (error) { say('Библиотека не прочиталась: ' + String(error?.message || error), true); }
             if (!view) return;
-            roster = closetPeople({ library, present: presentPeople(), outfits: [...closet().outfits, ...closet().collections, ...closet().looks] }).map(item => item.icon ? item : { ...item, icon: faceOf(item.name, item.role) });
-            if (!roster.some(item => item.key === showing)) showing = (roster.find(item => item.active && item.role === 'character') || roster[0])?.key || '';
-            view.roster = roster; loaded = true;
+            roster = personaFirst(closetPeople({ library, present: presentPeople(), outfits: [...closet().outfits, ...closet().collections, ...closet().looks] })).map(item => item.icon ? item : { ...item, icon: faceOf(item.name, item.role) });
+            if (!roster.some(item => item.key === showing)) showing = whoFirst(roster, closet().last, String(getContext()?.chatId || ''))?.key || '';
+            else if (!loaded && wantedPerson) chose(roster);
+            const first = !loaded; view.roster = roster; loaded = true;
             if (roster.length) render(); else remember(nobody);
+            // The row of people is long: the chosen one must not be behind its edge.
+            const chip = first && there('person-' + showing);
+            if (chip) people.scrollLeft += chip.getBoundingClientRect().left - people.getBoundingClientRect().left - (people.clientWidth - chip.offsetWidth) / 2;
         }
         function nobody() {
             putAway();
