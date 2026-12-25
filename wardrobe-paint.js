@@ -46,6 +46,14 @@ const fold = text => String(text ?? '').normalize('NFKC').toLowerCase().replace(
 /** "glossy berry lipstick with a dark outline" → "glossy berry lipstick". */
 export const paintHead = text => String(text ?? '').split(DETAILS)[0].trim();
 
+/** Whether the player speaks about nails at all: "без ногтей" counts, the model reads the wish itself. */
+export const aboutNails = text => /\b(?:finger|toe)?nails?\b|manicure|pedicure|(?:^|[^а-яё])(?:ногт|ногот|когт|маникюр|педикюр|лак(?:а|у|ом|е|и|ов|ам|ами|ах)?(?![а-яё])(?!\s+(?:для|на)\s+(?:губ|волос|бров|ресниц)))/i.test(String(text ?? ''));
+/** "Cherry red with a gold line" says nothing to the artist without the word itself. */
+export function nailWords(text) {
+    const words = String(text ?? '').trim(), head = paintHead(words);
+    return !head || paintKind(words) === 'nails' || aboutNails(head) ? words : head + (/[а-яё]/i.test(head) ? ' маникюр' : ' nails') + words.slice(head.length);
+}
+
 /** 'makeup', 'hair', 'nails' or '': what these words name. "White top with a lipstick print" is a top. */
 export function paintKind(text) {
     const words = String(text ?? '').trim(), head = paintHead(words), russian = words.split(DETAILS_RU)[0];

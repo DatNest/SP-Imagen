@@ -71,7 +71,7 @@ export function describeAuto(auto, { group = false } = {}) {
         + (group ? ' Сейчас открыта группа: ответ каждого персонажа считается отдельно.' : '');
 }
 
-const FORMAT = 'ANSWER FORMAT ADDITION (required, not an example; the only field allowed besides those of SAMPLE): put one more top-level field first in the same JSON object, before "schema": "review":{"mood":"MOOD","rating":"sfw or nsfw","coverage":[{"name":"exact character name","upper":"covered, uncovered or unknown","lower":"covered, uncovered or unknown"}]}. Return one JSON object only.';
+const FORMAT = 'ANSWER FORMAT ADDITION (required, not an example): put one more top-level field first in the same JSON object, before "schema", although the schema and the SAMPLE do not show it. All other fields that were asked for stay. "review":{"mood":"MOOD","rating":"sfw or nsfw","coverage":[{"name":"exact character name","upper":"covered, uncovered or unknown","lower":"covered, uncovered or unknown"}]}. Return one JSON object only.';
 
 /** What is added to the director's instructions when no separate request chooses the composition. */
 export function oneRequestRule({ guidance, structured, pickMood, rating }) {
@@ -114,4 +114,4 @@ export function settleZones(zones, coverage, mode) {
     return Object.fromEntries(Object.entries(zones || {}).filter(([part]) => (part.startsWith('upper_') ? coverage.upper : coverage.lower) !== 'covered'));
 }
 
-export const OPEN_CAST_RULE = '\n\nCAST OF THIS PICTURE\nLIBRARY CAST lists library characters whose names occur in the posts. It is not a list of who is present: show only those physically present at the depicted moment, using exactly the supplied names. Other people may be shown only if the posts establish them as physically present at that moment: give them their name from the posts or a short English role label, and describe only established looks in appearance. Do not invent participants. Never add a person who is only mentioned, remembered, written to or heard, and do not add lettering with their names. Spoken lines stay as they are. A person who is present but not drawn is not the viewer.';
+export const OPEN_CAST_RULE = '\n\nCAST OF THIS PICTURE\nLIBRARY CAST lists library characters whose names occur in the posts. It is not a list of who is present: show only those physically present at the depicted moment, using exactly the supplied names. Other people may be shown only if the posts establish them as physically present at that moment: give them their name from the posts or a short English role label, and describe only established looks in appearance. Do not invent participants. Never add a person who is only mentioned, remembered, written to or heard, and do not add lettering with their names. Spoken lines stay as they are. A person who is present but not drawn is not the viewer, unless a POV picture is asked for.';

@@ -89,8 +89,9 @@ test('The instruction asks only for what is still open', () => {
 
 test('Nobody is told to look at the viewer, and one category decides the camera', () => {
     const rule = oneRequestRule({ guidance: CODE_PROMPT_DEFAULTS.director_choice, structured: true, pickMood: true, rating: '' });
-    assert.match(rule, /nobody looks at the viewer or into the camera/); assert.match(rule, /or for each panel of a page/, 'a comic keeps a camera of its own in every panel');
-    assert.match(rule, /no framing, angle or light from the other categories/); assert.match(rule, /the only field allowed besides those of SAMPLE/);
+    assert.match(rule, /nobody looks at the viewer or into the camera/); assert.match(rule, /for each panel and each inset/, 'a comic keeps a camera of its own in every panel');
+    assert.match(rule, /no framing, angle or light from the other categories/); assert.match(rule, /All other fields that were asked for stay/); assert.doesNotMatch(rule, /only field/, 'the field "frame" is asked for, too');
+    assert.match(rule, /or the directions above ask for it/, 'a profile may want a POV picture');
     assert.match(OPEN_CAST_RULE, /present but not drawn is not the viewer/); assert.match(oneRequestRule({ structured: false, pickMood: true }), /nothing from the other categories/);
 });
 
