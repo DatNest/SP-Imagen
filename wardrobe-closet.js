@@ -232,6 +232,8 @@ export function defaultCloset() {
         shelves: [],
         // Categories of outfits that the player has added.
         types: [],
+        // Whose clothes the player looked at last: { key, chat }. In that chat the window opens with them again.
+        last: null,
         favourites: {},
         // Pictures for the image service are opt-in: they cost input tokens and leave the computer.
         options: { autoDescribe: true, readMakeup: true, tagWords: false, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, tryNew: false, track: 'marker', trackFace: true, face: 'strips', photoPause: PHOTO_PAUSE, coverHeat: 1 },
@@ -260,6 +262,7 @@ export function ensureCloset(state) {
     if (!Array.isArray(closet.shelves)) closet.shelves = [];
     if (!Array.isArray(closet.types)) closet.types = [];
     if (!plain(closet.favourites)) closet.favourites = {};
+    if (!plain(closet.last) || typeof closet.last.key !== 'string') closet.last = null;
     closet.options = { ...base.options, ...(plain(closet.options) ? closet.options : {}) };
     // Whose clothes win: the outfit, the tag in the post, or the outfit alone, and no tag is read at all.
     if (!['closet', 'chat', 'only'].includes(closet.options.priority)) closet.options.priority = 'closet';
@@ -378,6 +381,14 @@ export function closetPeople({ library = {}, present = [], outfits = [] } = {}) 
     return people.map((person, index) => ({ person, index }))
         .sort((a, b) => Number(b.person.active) - Number(a.person.active) || a.index - b.index)
         .map(item => item.person);
+}
+
+/** The persona of the chat goes first, as everywhere in SP Imagen, also without a card in the library. */
+export const personaFirst = people => { const mine = person => person.active && person.role === 'persona'; return [...people.filter(mine), ...people.filter(person => !mine(person))]; };
+/** Who the window opens with: in the same chat the one the player looked at last, in another one the persona. `last`: { key, chat }. */
+export function whoFirst(people, last, chat = '') {
+    const row = personaFirst(people), seen = last?.chat === chat && row.find(person => person.key === last.key || ownsOutfit(person, { owner: last.key }));
+    return seen || row[0] || null;
 }
 
 /** A person without a card keeps their clothes after the card is created. */
