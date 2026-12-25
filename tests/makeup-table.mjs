@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyClosetToWardrobe, defaultCloset, dressedPeople, normalizeLook, normalizeOutfit, repairOutfits, setFace, setWorn, visiblePieces, wornOutfit } from '../wardrobe-closet.js';
+import { applyClosetToWardrobe, defaultCloset, dressedPeople, lookPictures, normalizeLook, normalizeOutfit, repairOutfits, setFace, setWorn, visiblePieces, wornOutfit } from '../wardrobe-closet.js';
 import { anchorNow, settleAnchors } from '../wardrobe-story.js';
 import { aboutNails, cosmeticOf, nailWords, paintedNames, paintOutfit, paintSources, shadeOf } from '../wardrobe-paint.js';
 import { toggleWish } from '../vanity-window.js';
@@ -126,6 +126,7 @@ test('The picture of a look: nobody\'s face is drawn, the choice for the shelf i
     const view = readFileSync(new URL('../vanity-window.js', import.meta.url), 'utf8');
     assert.doesNotMatch(view, /faceSketch|spv-face|is-skin/);
     assert.equal(normalizeLook({ id: 'a', cover: 'portrait' }).cover, 'portrait');
+    assert.equal(normalizeLook({ id: 'a', cover: 'tryon' }).cover, 'tryon'); assert.equal(normalizeLook({ id: 'a', cover: 'mannequin' }).cover, undefined);
     assert.equal('cover' in normalizeLook({ id: 'a', cover: 'x' }), false);
 });
 
@@ -209,4 +210,15 @@ test('Other names of the nails in the answer, and a varnish that is not for nail
     const asked = [], both = answer(['makeup', 'red lipstick'], ['nails', 'black nails']), ask = nails => lookFromWords({ wish: 'готика', nails, textApi: { mode: 'direct', endpoint: 'http://127.0.0.1/v1', approvedOrigin: 'http://127.0.0.1', model: 'm', apiKey: 'k' }, generate: async (settings, messages) => { asked.push(messages[0].content); return both; } });
     assert.equal((await ask(true)).pieces.length, 2); assert.equal((await ask(false)).pieces.length, 1);
     assert.match(asked[0], /"nails" for fingernails/); assert.match(asked[1], /leave them out/);
+});
+
+test('A drawn picture may lie on the shelf and in the main menu instead of the photo', () => {
+    const who = { key: 'mira' }, outfits = [{ id: 'o', photo: 'photo', tryOns: { mira: 'fitted' } }], look = extra => ({ id: 'l', photo: '', tryOns: { mira: 'face' }, from: 'o', ...extra });
+    const hung = (extra, person = who, all = outfits) => lookPictures(look(extra), person, all).hung;
+    assert.deepEqual([hung(), hung({ cover: 'portrait' }), hung({ cover: 'tryon' }), hung({ photo: 'own' })], ['photo', 'face', 'fitted', 'own']);
+    // Another person, a deleted outfit, a picture that is gone: whatever there is, never an empty card.
+    assert.deepEqual([hung({ cover: 'tryon' }, { key: 'rita' }), hung({ cover: 'tryon' }, who, []), hung({ cover: 'portrait', tryOns: {} }), hung({ cover: 'tryon' }, null)], ['photo', 'face', 'photo', 'photo']);
+    assert.equal(lookPictures(null, who, outfits).hung, '');
+    const menu = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(menu, /wearPictures:[^\n]*outfitPicture\(outfit,item\.person\)/, 'the menu shows what hangs on the hanger');
 });
