@@ -1,5 +1,6 @@
 // Clothes from the photo wardrobe for one finished prompt. Pure rules: no DOM, no network, no
 // SillyTavern globals. What somebody wears in the chat is not touched, only the text of this picture.
+import { isNothing } from './nothing-on.js';
 import { englishPieces, outfitPicture, ownsOutfit, typeName, untranslated, wornText } from './wardrobe-closet.js';
 import { closetLooks, samePerson, viewOfPerson } from './image-references.js';
 import { FRAMES, frameSlots, tagged } from './frame-clothing.js';
@@ -50,6 +51,8 @@ function dressOver(outfit, pieces, now) {
         const kept = plainWords(now).split(',').map(part => part.trim()).filter(part => { const kind = wornKind(part); return kind && !pieces.some(piece => piece.slot === kind); });
         return [wornText(outfit, pieces), ...kept].join(', ');
     }
+    // Only the make-up is put on somebody who wears nothing: the words of the prompt stay, "no clothing" is not written into it.
+    if (NOTHING_ON.test(now.trim()) && !hasClothes(pieces)) return [isNothing(now) ? '' : now.trim(), wornText({ ...outfit, partial: false }, pieces)].filter(Boolean).join(', ');
     const before = NOTHING_ON.test(now.trim()) ? 'no clothing' : now, text = wornText(outfit, pieces, before), bare = wornText(outfit, pieces, plainWords(before));
     return whole(text) && plainWords(text) === plainWords(bare) ? text : bare;
 }
