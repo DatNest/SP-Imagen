@@ -2453,6 +2453,18 @@ label.spi-import-block { cursor:pointer; }
 .spi-wardrobe .spw-chips .spw-btn { max-width:100%; white-space:normal; text-align:start; }
 .spi-wardrobe .spw-chips .spw-btn > span { min-width:0; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; }
 .spw-chips small { font-size:12px; font-variant-numeric:tabular-nums; opacity:.75; }
+.spw-chips small:empty { display:none; }
+.spi-wardrobe .spw-chips .spw-kind-add { flex:none; width:44px; border-color:var(--spw-line); }
+.spi-wardrobe .spw-chips .spw-kind-add[aria-expanded=true] { border-color:var(--spw-accent); }
+/* Dozens of categories must leave room for the hangers. The last visible row is cut, so that it is seen that there is more. */
+@container spw (min-width:701px) { .spw-bar > .spw-chips { max-height:min(38vh,190px); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; } }
+.spw-kind-line { display:flex; flex:none; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px; }
+.spw-kind-line > .spw-hint { flex:1 1 220px; min-width:0; margin:0; overflow-wrap:anywhere; }
+.spw-kind-form { display:grid; flex:none; gap:12px; padding:14px; border-radius:12px; background:var(--spw-soft); }
+.spi-wardrobe .spw-kind-form > h3 { margin:0; font:650 17px/1.3 system-ui,sans-serif; overflow-wrap:anywhere; }
+.spw-kind-form > .spw-hint { margin:0; }
+.spw-kind-now { padding-inline:2px; color:var(--spw-muted); font-size:12px; line-height:1.3; overflow-wrap:anywhere; }
+.spw-kind-now:empty { display:none; }
 .spi-wardrobe .spw-gear { margin-inline-start:auto; }
 .spi-wardrobe :is(input[type=text],input[type=number],input[type=search],input[type=password],select,textarea) {
   width:100%; min-width:0; height:auto; min-height:40px; margin:0; padding:8px 11px; box-sizing:border-box;
@@ -2886,11 +2898,14 @@ button.spw-send { cursor:pointer; }
   .spi-wardrobe :is(.spw-draw:not(.spw-wall),.spw-edit-photo) > .spw-field textarea { font-size:16px; min-height:44px; }
   .spi-wardrobe :is(.spw-words .spw-en,.spw-words .spw-far input,.spw-prompt textarea,.spw-wall textarea) { font-size:16px; }
   .spi-wardrobe .spw-words .spw-far input { min-height:44px; }
+  .spi-wardrobe .spw-kind-form :is(input,textarea) { font-size:16px; min-height:44px; }
   .spw-said { padding-inline:6px 0; }
   .spi-wardrobe .spw-btn { min-height:44px; }
   .spi-wardrobe .spw-label .spw-btn[aria-label] { width:30px; min-height:44px; }
-  .spw-chips { flex-wrap:nowrap; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; }
+  .spw-chips { flex-wrap:nowrap; overflow-x:auto; scroll-padding-inline:12px 60px; overscroll-behavior-x:contain; scrollbar-width:none; }
   .spi-wardrobe .spw-chips .spw-btn { flex:none; min-height:40px; }
+  /* The row is a strip here: the button stays at its edge, the categories go under it. */
+  .spi-wardrobe .spw-chips .spw-kind-add { position:sticky; inset-inline-end:0; scroll-margin-inline:-60px; z-index:1; background:var(--spw-bg); box-shadow:0 0 0 8px var(--spw-bg),-12px 0 10px var(--spw-bg); }
   .spi-wardrobe .spw-source-pick .spw-btn { min-height:44px; }
   .spi-wardrobe .spw-tabs .spw-source-pick { flex:1; grid-template-columns:repeat(3,minmax(0,1fr)); }
   .spi-wardrobe .spw-tabs .spw-source-pick .spw-btn { min-height:44px; min-width:0; padding-inline:4px; }

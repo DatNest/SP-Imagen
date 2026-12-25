@@ -222,3 +222,8 @@ test('A drawn picture may lie on the shelf and in the main menu instead of the p
     const menu = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
     assert.match(menu, /wearPictures:[^\n]*outfitPicture\(outfit,item\.person\)/, 'the menu shows what hangs on the hanger');
 });
+
+test('A ready make-up is described again right from its case, not from behind the pencil', () => {
+    const source = readFileSync(new URL('../vanity-window.js', import.meta.url), 'utf8'), about = source.slice(source.indexOf('function drawMore(look)'), source.indexOf('function paint()')), drawer = source.slice(source.indexOf('function drawDrawer('), source.indexOf('function drawArrived('));
+    for (const key of ['look-anew', 'wish-anew']) { assert.ok(drawer.includes("key: '" + key + "'"), key); assert.ok(!about.includes(key), key); }
+});

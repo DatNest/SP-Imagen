@@ -179,7 +179,7 @@ export function createVanity(kit) {
         const look = get(id);
         if (!look) return null;
         if (look.pieces.length) undo = { id, pieces: look.pieces };
-        look.pieces = seen.pieces; item = '';
+        look.pieces = kit.keepIds(look.pieces, seen.pieces); item = ''; // what was taken off or smudged in a chat stays so
         if (first && unnamed(look) && seen.name) look.name = seen.name;
         const moved = rehome(look);
         kit.save(); told(look, moved);
@@ -561,6 +561,9 @@ export function createVanity(kit) {
                 else if (look.wish) control(steps, 'Придумать ещё раз', () => void invent(look.id), { glyph: 'pencil', className: 'is-main', key: 'look-again' });
             }
             if (look.pieces.length && !busy && !queue.has(look.id) && !arrived.has(look.id)) {
+                // The whole description once more, as an outfit has it. It stands in sight and not behind the pencil.
+                if (referenceOf(look)) control(steps, 'Посмотреть на фото заново', () => void describe(look.id), { glyph: 'eye', key: 'look-anew', title: 'Модель опишет всё заново. Один запрос, прежнее можно вернуть' });
+                if (look.wish) control(steps, 'Придумать заново', () => void invent(look.id), { glyph: 'pencil', key: 'wish-anew', title: 'По твоим словам: «' + look.wish + '». Один запрос, прежнее можно вернуть' });
                 control(steps, 'Добавить с другого фото', () => kit.pickFiles({}, ([file]) => void moreFromPhoto(look.id, file)), { glyph: 'camera', key: 'more-photo', title: 'Один запрос к модели. Она покажет список, а ты отметишь, что взять' });
                 if (looks().some(other => other !== look && partOf(other) === partOf(look) && other.pieces.length)) control(steps, words.other, () => { item = item === 'from' ? '' : 'from'; render(); }, { glyph: 'plus', key: 'more-look', title: 'Без запроса к модели' }).setAttribute('aria-expanded', String(item === 'from'));
             }
@@ -706,8 +709,6 @@ export function createVanity(kit) {
                     if (!now.pieces.length && closet().options.autoDescribe) void describe(look.id); else say('Фото заменено. В ящике всё прежнее.');
                 } catch (error) { say(String(error?.message || error), true); }
             }), { glyph: 'camera', key: 'look-photo' }).disabled = busy;
-            if (referenceOf(look) && look.pieces.length) control(row, 'Посмотреть на фото заново', () => void describe(look.id), { glyph: 'eye', key: 'look-anew', title: 'Один запрос к модели. Прежнее можно вернуть' }).disabled = busy;
-            if (look.wish && look.pieces.length) control(row, 'Придумать заново', () => void invent(look.id), { glyph: 'pencil', key: 'wish-anew', title: look.wish }).disabled = busy;
         }
 
         function paint() {

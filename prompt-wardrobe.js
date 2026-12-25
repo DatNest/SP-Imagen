@@ -1,6 +1,6 @@
 // Clothes from the photo wardrobe for one finished prompt. Pure rules: no DOM, no network, no
 // SillyTavern globals. What somebody wears in the chat is not touched, only the text of this picture.
-import { CLOSET_TYPES, englishPieces, outfitPicture, ownsOutfit, untranslated, wornText } from './wardrobe-closet.js';
+import { englishPieces, outfitPicture, ownsOutfit, typeName, untranslated, wornText } from './wardrobe-closet.js';
 import { closetLooks, samePerson } from './image-references.js';
 import { FRAMES, frameSlots, tagged } from './frame-clothing.js';
 import { hasClothes, paintOutfit, paintWords, wornKind } from './wardrobe-paint.js';
@@ -31,7 +31,7 @@ export function outfitChoices({ closet, people, name, id = '' }) {
         return {
             id: outfit.id, name: outfit.name || 'Без названия', whose, order: mine ? 0 : outfit.owner ? 2 : 1, picture: outfitPicture(outfit, outfit.owner ? owner : person), wears,
             partial: Boolean(outfit.partial), translate: untranslated([outfit], closet.words).length > 0,
-            search: fold([outfit.name, whose, CLOSET_TYPES[outfit.type], ...wears, ...outfit.pieces.map(piece => piece.text)].join(' ')),
+            search: fold([outfit.name, whose, typeName(closet, outfit.type), ...wears, ...outfit.pieces.map(piece => piece.text)].join(' ')),
         };
     }).sort((a, b) => a.order - b.order);
 }
