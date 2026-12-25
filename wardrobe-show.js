@@ -158,7 +158,7 @@ export function createShow(kit) {
             if (item.backdrop !== backdrop) { say('Фон остался тот, что вписан вручную.'); return; }
             written = text; setBackdrop(item, text); kit.saveState();
             say('Фон придуман. Он встанет за нарядами этой коллекции.');
-        }, { kind: 'covers', pictures: coversOf(id, who) });
+        }, { kind: 'backdrop' });
         return written;
     }
 
@@ -231,7 +231,7 @@ export function createShow(kit) {
         if (!await inventScene(id, pool, outfit, signal)) return;
         fronts.set(id, outfit.id);
         tell('Сцена готова. Картинка ещё не рисовалась.');
-    }, { kind: 'covers', pictures: coversOf(id, who) }); };
+    }, { kind: 'scene' }); };
     /** A cover drawn again is a new cover. `scene`: only another picture by this very scene, nothing is invented. */
     const drawCover = (id, { who, onMannequin, outfitId, scene = '' }) => { hush(); return kit.job(id, scene || !get(id).ideaDrawn && sceneFor(get(id)) ? 'Готовлю промпт' : 'Придумываю сцену', async signal => {
         const entry = onMannequin ? null : await person(who);
@@ -275,7 +275,7 @@ export function createShow(kit) {
         outfit.tryOns[key] = path; kit.save();
         if (old) await kit.dropImage(old).catch(() => {});
         say('Готово: «' + outfit.name + '» на манекене' + (back ? ', вид сзади.' : '.'));
-    }, { count: 'шаг 1 из 4' });
+    }, { kind: 'dummy', count: 'шаг 1 из 4' });
 
     // Covers on the rail --------------------------------------------------------
 

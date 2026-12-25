@@ -65,11 +65,11 @@ const PARTS = {
         empty: 'Добавь референс: фото, арт или схему макияжа. Можно и просто описать словами. Модель разложит мейк по ящику: помада, тени, стрелки, румяна. Потом его можно нанести сейчас или закрепить за образами.', samples: [['makeup', 'berry lipstick'], ['makeup', 'gold eyeshadow'], ['makeup', 'peach blush'], ['makeup', 'black mascara']] },
     hair: { icon: 'comb', off_icon: 'cross', acc: 'причёску', what: 'причёска', other: 'Взять из другой причёски', fresh: NEW_HAIR, none: 'Причёсок пока нет', pin: 'и причёска включится сама.', washed: ': причёска снова как в карточке.', drawn: 'с этой причёской', whole: true, tab: 'Причёски', inside: 'Из чего причёска', photo: 'Причёска с фото', about: 'Фото или арт. Модель опишет, как уложены волосы, а их цвет останется своим', words: 'Какую причёску придумать', idea: 'Например: высокий пучок, выпали пряди, чёрная лента', wish: 'Например: только косу, без цветов в волосах',
         things: ['часть', 'части', 'частей'], on: 'Причесать сейчас', off: 'Вернуть как в карточке', worn: 'Уложена', own: 'Чья это причёска', common: 'Общая, для всех', drop: 'Точно удалить причёску?', shelf: 'Причёски на столике', ready: 'Причёска готова!', look: 'Смотрю на причёску…', invent: 'Придумываю причёску…', undo: 'Вернуть прежнюю причёску', undone: 'Прежняя причёска вернулась.',
-        label: 'Например: лёгкая чёлка-шторка', text: 'Кудри или прямые, что на плечах, что за спиной, длина', busy: 'look',
+        label: 'Например: лёгкая чёлка-шторка', text: 'Кудри или прямые, что на плечах, что за спиной, длина', busy: 'hair',
         empty: 'Добавь фото или арт с причёской либо опиши её словами. Она заменит укладку из карточки героя, а цвет волос останется его собственным. Саму карточку это не меняет.', samples: [['hair', 'high bun'], ['hair', 'low ponytail'], ['hair', 'side braid'], ['hair', 'curtain bangs']] },
     nails: { icon: 'polish', off_icon: 'drop', acc: 'маникюр', what: 'маникюр', other: 'Взять из другого маникюра', fresh: NEW_NAILS, none: 'Маникюра пока нет', pin: 'и маникюр включится сам. Поправишь лак здесь, он поменяется во всех.', washed: ': лак снят.', drawn: 'с этим маникюром', whole: true, tab: 'Маникюр', inside: 'Из чего маникюр', photo: 'Маникюр с фото', about: 'Фото, арт или образцы. Модель опишет длину, форму, цвет и рисунок', words: 'Какой маникюр придумать', idea: 'Например: длинный миндаль, тёмная вишня, тонкие золотые линии', wish: 'Например: только цвет, без рисунка, длину покороче',
         things: ['часть', 'части', 'частей'], on: 'Накрасить ногти', off: 'Снять лак', worn: 'Нанесён', own: 'Чей это маникюр', common: 'Общий, для всех', drop: 'Точно удалить маникюр?', shelf: 'Маникюр на столике', ready: 'Маникюр готов!', look: 'Смотрю на ногти…', invent: 'Придумываю маникюр…', undo: 'Вернуть прежний маникюр', undone: 'Прежний маникюр вернулся.',
-        label: 'Например: вишнёвый лак', text: 'Длина, форма, цвет, рисунок', busy: 'look',
+        label: 'Например: вишнёвый лак', text: 'Длина, форма, цвет, рисунок', busy: 'nails',
         empty: 'Добавь фото рук, арт или образцы лака либо опиши маникюр словами. Он живёт отдельно от мейка: сегодня красные ногти с одним макияжем, завтра с другим. Можно накрасить сейчас или закрепить за образами.', samples: [['nails', 'cherry nails'], ['nails', 'gold nails'], ['nails', 'black nails'], ['nails', 'pearl nails']] },
 };
 /** The words of a category the player has made. Its name stands wherever the usual shelves have their own words. */
@@ -77,7 +77,7 @@ const ownPart = ({ name }) => ({
     icon: 'gem', off_icon: 'cross', acc: 'карточку', other: 'Взять из другой карточки', fresh: NEW_OWN, none: 'Здесь пока пусто', pin: 'и это включится само. Поправишь здесь, поменяется во всех.', washed: ': снято.', drawn: 'с этим', tab: name, inside: 'Что внутри',
     about: 'Фото или арт. Модель возьмёт с него только «' + name + '»', words: 'Что придумать', idea: 'Опиши, что хочешь увидеть', wish: 'Например: только на левой руке',
     things: ['вещь', 'вещи', 'вещей'], on: 'Надеть сейчас', off: 'Убрать', worn: 'Надето', own: 'Чья это карточка', common: 'Общая, для всех', drop: 'Точно удалить?', shelf: 'Карточки: ' + name, ready: 'Карточка готова!', look: 'Смотрю на фото…', invent: 'Придумываю…', undo: 'Вернуть прежний список', undone: 'Прежний список вернулся.',
-    label: 'Как это назвать', text: 'Цвет, форма, размер, где именно', busy: 'look',
+    label: 'Как это назвать', text: 'Цвет, форма, размер, где именно', busy: 'own',
     empty: 'Добавь фото или арт либо опиши словами. Это подойдёт к любой одежде: можно надеть сейчас или закрепить за образами.', samples: [],
 });
 const wishParts = text => String(text || '').split(/[,;\n]/).map(part => part.trim()).filter(Boolean);
@@ -197,19 +197,19 @@ export function createVanity(kit) {
         if (signal.aborted) throw new Error('Остановлено');
         if (get(id) && referenceOf(get(id)) !== photo) throw new Error('Фото сменилось, пока модель смотрела. Разбери его ещё раз.');
         settle(id, seen, first);
-    }, { kind: 'look', photo: referenceOf(get(id)) });
+    }, { kind: 'see-' + wordsFor(get(id)).busy, photo: referenceOf(get(id)) });
     const invent = id => job(id, wordsFor(get(id)).invent, async signal => {
         const asked = get(id)?.wish, first = !get(id)?.pieces.length;
         const seen = await lookFromWords({ wish: asked, nails: nailsToo(get(id)), ...asks(partOf(get(id)), 'words'), textApi: kit.textApi(), context: kit.context(), signal });
         if (signal.aborted) throw new Error('Остановлено');
         settle(id, seen, first, true);
-    }, { kind: 'pen' });
+    }, { kind: 'sketch-' + wordsFor(get(id)).busy });
     /** Another photo for a look that is ready: the list of what was found waits for the player's choice. The photo itself is not kept. */
     const moreFromPhoto = (id, file) => job(id, wordsFor(get(id)).look, async signal => {
         const kind = partOf(get(id)), seen = await lookFromPhoto({ imageDataUrl: await kit.shrinkPhoto(file, 896), hint: wishOf(kind), nails: hasSlot(get(id), 'nails'), ...asks(kind, 'photo'), vision: closet().vision, textApi: kit.textApi(), context: kit.context(), signal });
         if (signal.aborted) throw new Error('Остановлено');
         if (get(id)) offer(id, seen.pieces, 'С другого фото', true);
-    }, { kind: 'look' });
+    }, { kind: 'see-' + wordsFor(get(id)).busy });
     /** `all`: everything is ticked from the start. */
     function offer(id, pieces, from, all) {
         const found = newcomers(get(id).pieces, normalizeLook({ id: 'new', kind: partOf(get(id)), pieces: pieces.map(({ id: old, ...piece }) => piece) }).pieces).map(row => row.piece);

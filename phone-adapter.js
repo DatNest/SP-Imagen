@@ -12,6 +12,7 @@ import { normalizeCharacterName, characterNameKeys, findCharacter } from './char
 import { resolveGenerationPreset, publicGenerationSettings, fitsClothesToFrame, namesFrame } from './generation-presets.js';
 
 import { hairInRecord, restyleEntry } from './wardrobe-hair.js';
+import { chosenViews } from './image-references.js';
 import { phoneWardrobeMode, phoneWardrobeCandidates, phoneWardrobeForActor, resolvePhoneWardrobe } from './phone-wardrobe.js';
 import { PHONE_PROFILE, PHONE_DIRECTOR_NAME, phoneDirectorProfile } from './phone-director.js';
 export { PHONE_PROFILE };
@@ -168,7 +169,8 @@ export function createPhoneConnect({getState,getContext,readLibrary,generateText
     validateImagePromptLayout(config.prompt,profile.kind);
     if(!structured)config.prompt=normalizeImagePrompt(config.prompt);
     if(!structured&&fitsClothesToFrame(state))config.prompt=framePrompt(config.prompt,{wardrobe:wardrobe.map(row=>row.outfit),single:profile.kind==='snapshot',words:closetPaint()});
-    const markerPrompt=config.prompt;
+    const markerPrompt=config.prompt,views=chosenViews(markerPrompt);
+    if(views.length)config.spImagenAreas={views};
     if(records.size){if(!scrapbook)config.prompt=insertSkinAppearance(config.prompt,records,markerPrompt);config.prompt=insertVisibleAppearance(config.prompt,records,{headOnly:!!scrapbook});}
     if(/\[\[PHONE_OUTFIT:/iu.test(config.prompt))throw Error('Режиссёр оставил нераспознанную ссылку на гардероб. Картинка не отправлена.');
      if(/\[\[NESS_(?:VIS|SKIN)\b/i.test(config.prompt))throw Error('Режиссёр оставил нераспознанную метку внешности. Картинка не отправлена.');

@@ -270,7 +270,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
                             const look = () => {
                                 rest.textContent = '';
                                 if (controller.signal.aborted) return false;
-                                seeing.replaceChildren(waitingView(document, { kind: 'look', text: 'Смотрю на фото', count: person.name, photo: image }).node);
+                                seeing.replaceChildren(waitingView(document, { kind: 'see-person', text: 'Смотрю на фото', count: person.name, photo: image }).node);
                                 return photos.describe(image, { signal: controller.signal });
                             };
                             const seen = await untilStopped(wardrobe.turns.take(look, {

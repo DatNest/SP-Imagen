@@ -1,7 +1,7 @@
 // Clothes from the photo wardrobe for one finished prompt. Pure rules: no DOM, no network, no
 // SillyTavern globals. What somebody wears in the chat is not touched, only the text of this picture.
 import { englishPieces, outfitPicture, ownsOutfit, typeName, untranslated, wornText } from './wardrobe-closet.js';
-import { closetLooks, samePerson } from './image-references.js';
+import { closetLooks, samePerson, viewOfPerson } from './image-references.js';
 import { FRAMES, frameSlots, tagged } from './frame-clothing.js';
 import { hasClothes, paintOutfit, paintWords, wornKind } from './wardrobe-paint.js';
 import { normalizeCharacterName } from './character-identity.js';
@@ -71,7 +71,7 @@ export function clothesFor({ closet, people = [], outfitId, prompt, map = {}, in
     if (fit) {
         const text0 = drawn.text, characters = drawn.people.map((person, i) => {
             const saved = knownPerson(map, person, drawn.people) || {}, parts = personPieces(text0, person, saved), view = parts.find(part => part.kind === 'view')?.preset;
-            return { name: person.name, frame: saved.frame, appearance: view ? '[[NESS_VIS:person:' + view + ']]' : '', wardrobe: '', action: parts.filter(part => ['action', 'extra', 'whole'].includes(part.kind)).map(part => text0.slice(part.from, part.to)).join(', ') };
+            return { name: person.name, hint: view ? '' : viewOfPerson(map, [person.name]).hint, frame: saved.frame, appearance: view ? '[[NESS_VIS:person:' + view + ']]' : '', wardrobe: '', action: parts.filter(part => ['action', 'extra', 'whole'].includes(part.kind)).map(part => text0.slice(part.from, part.to)).join(', ') };
         });
         // What a balloon or a sign says is not about the camera: "a full body workout".
         const scene = scenePieces(text0, map).filter(piece => ['opening', 'scene'].includes(piece.kind)).map(piece => text0.slice(piece.from, piece.to)).join('; ');

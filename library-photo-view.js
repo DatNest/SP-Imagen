@@ -62,7 +62,7 @@ export function createPhotoStrip({ ui, parent, state, act }) {
             image.onerror = () => { image.replaceWith(glyph('frame')); frame.disabled = true; if (note.isConnected) note.textContent = 'Файл фото пропал с диска. Выбери его заново.'; };
             image.src = '/' + photo;
             // The magnifier walks over the thumbnail; the words and the stop button stand beside it.
-            if (looking) frame.append(waitingView(document, { kind: 'look', photo: '/' + photo, since: job.since }).node);
+            if (looking) frame.append(waitingView(document, { kind: 'see-person', photo: '/' + photo, since: job.since }).node);
         } else frame.append(glyph('frame'));
         const copy = el('div', undefined, body, 'ness-photo-copy');
         el('strong', photo ? 'Фото этой версии' : 'Фото персонажа', copy);

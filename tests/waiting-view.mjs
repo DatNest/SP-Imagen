@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ROW_CSS, WAIT_KINDS, waitingRow, waitingScene, waitingTime, waitingView } from '../waiting-view.js';
+import { SCENES, TOOLS } from '../waiting-scenes.js';
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 
@@ -26,7 +27,7 @@ const quiet = run => { const real = globalThis.setInterval; const ticks = []; gl
 
 test('Every kind has its own picture, an unknown one does not break', () => {
     const count = { hangers: 'spi-wait-hanger', covers: 'spi-wait-cover', look: 'spi-wait-lens', words: 'spi-wait-tag', pen: 'spi-wait-pen', makeup: 'spi-wait-lipstick' };
-    for (const kind of WAIT_KINDS) assert.ok(waitingScene(doc, kind).all(count[kind]).length >= 1, kind);
+    for (const kind of WAIT_KINDS) assert.ok(waitingScene(doc, kind).all(count[kind] || 'spi-wait-box').length >= 1, kind);
     assert.equal(waitingScene(doc, 'hangers').all('spi-wait-hanger').length, 4);
     assert.equal(waitingScene(doc, 'nonsense').dataset.kind, 'words');
 });
@@ -66,6 +67,43 @@ test('The magnifier walks over the real photo; a lost photo gives the drawn one'
     assert.equal(node.all('spi-wait-scene').length, 1);
     assert.ok(!node.classList.contains('is-photo'));
 }));
+
+test('No two jobs look the same, and what moves in a scene is known to the styles', () => {
+    const all = Object.entries(SCENES), drawn = all.map(([, layers]) => layers.map(layer => layer.inside).join('')), css = read('style.css');
+    assert.equal(new Set(drawn).size, all.length);
+    for (const [kind, layers] of all) for (const { inside, className = '' } of layers) {
+        assert.equal((inside.match(/<g[ >]/g) || []).length, (inside.match(/<\/g>/g) || []).length, kind + ': every group is closed');
+        assert.doesNotMatch(inside, /undefined|NaN/, kind);
+        for (const name of [className, ...[...inside.matchAll(/class="([^"]+)"/g)].flatMap(found => found[1].split(' '))]) if (name && name !== 'is-back') assert.ok(css.includes('.' + name), kind + ': ' + name);
+    }
+    // «none … both» would be read as fill «none» and a name «both»: the late parts would be seen before their turn.
+    assert.doesNotMatch(css, /animation:none [^;}]*\bboth\b/);
+    for (const name of new Set([...css.matchAll(/animation-name:(spi-wait-[\w-]+)/g)].map(found => found[1]))) assert.ok(css.includes('@keyframes ' + name + ' '), name);
+});
+
+test('Each tool goes over the real photo, a lost photo gives the drawn scene of the same job', () => quiet(() => {
+    for (const kind of Object.keys(TOOLS)) {
+        const { node } = waitingView(doc, { kind, text: 'Смотрю на фото', photo: '/p.png' }), [sheet] = node.all('spi-wait-photo');
+        assert.ok(sheet && node.classList.contains('is-photo'), kind);
+        assert.equal(sheet.dataset.kind, kind);
+        assert.equal(sheet.all('spi-wait-drop').length, kind === 'see-makeup' ? 3 : 0);
+        if (kind === 'see-back') assert.equal(sheet.all('spi-wait-mirror').length, 1); else assert.equal(sheet.all('svg').length, 2, kind + ': the tool and its dark edge');
+        sheet.firstChild.onerror();
+        assert.equal(node.all('spi-wait-scene')[0].dataset.kind, kind);
+        assert.equal(waitingView(doc, { kind, text: 'x' }).node.all('spi-wait-photo').length, 0, 'no photo, no sheet');
+    }
+    // Drawing is not looking: a photo does not get into it.
+    assert.equal(waitingView(doc, { kind: 'hair', photo: '/p.png' }).node.all('spi-wait-photo').length, 0);
+}));
+
+test('Hair, nails, make-up and categories of one\'s own have three scenes each', () => {
+    const vanity = read('vanity-window.js'), busy = [...vanity.matchAll(/busy: '(\w+)'/g)].map(found => found[1]);
+    assert.deepEqual(busy, ['makeup', 'hair', 'nails', 'own']);
+    for (const name of busy) for (const kind of [name, 'see-' + name, 'sketch-' + name]) assert.ok(WAIT_KINDS.includes(kind), kind);
+    assert.doesNotMatch(vanity, /kind: '(?:look|pen)'/);
+    // Every kind named in the windows exists: an unknown one would silently turn into the tag of a translation.
+    for (const file of ['wardrobe-window.js', 'wardrobe-show.js', 'library-photo-view.js', 'move-window.js']) for (const [, kind] of read(file).matchAll(/\bkind: '(see-\w+|look|words|covers|hangers|dummy|backdrop|scene|back)'/g)) assert.ok(WAIT_KINDS.includes(kind), file + ': ' + kind);
+});
 
 test('The row of the prompt window: the words, what for, and its own styles', () => quiet(() => {
     const row = waitingRow(doc, { kind: 'pen', text: 'Режиссёр переписывает сцену', count: 'вид сверху' });
