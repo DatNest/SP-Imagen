@@ -3,7 +3,7 @@
 import { normalizeTextApiSettings, generateTextCompletion, isTokenLimit } from './text-api.js';
 import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { CLOSET_SLOTS, CLOSET_TYPES, cleanPieceText, needsEnglish, normalizePiece, looksPartial } from './wardrobe-closet.js';
-import { PAINT_SLOTS, isPaint, paintKind } from './wardrobe-paint.js';
+import { PAINT_SLOTS, isPaint, paintKind, spoken } from './wardrobe-paint.js';
 
 const plainWords = text => String(text || '').replace(/\s+/g, ' ').trim();
 /** Always added after the instruction the user may edit: the wardrobe reads the answer by this form. `types`: categories the user has made. */
@@ -153,7 +153,7 @@ export async function describeClothes({ imageDataUrl, hint = '', prompt = '', ma
     return parseVisionOutfit(await askVision({ messages: visionMessages(imageDataUrl, hint, prompt, makeup, tags, asked), ...ask }), makeup, tags, asked);
 }
 
-export const needsTranslation = pieces => pieces.some(piece => needsEnglish(piece.text) || needsEnglish(piece.brief));
+export const needsTranslation = pieces => pieces.some(piece => spoken(piece).some(needsEnglish));
 
 /** One request for everything that is still in Russian. The result is stored, so the wording never changes again. */
 export async function translateWords({ texts, prompt = '', tags = false, textApi, context, signal, generate = generateTextCompletion }) {

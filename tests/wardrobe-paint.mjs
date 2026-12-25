@@ -30,13 +30,13 @@ test('words that name make-up or nails, and look-alikes', () => {
 test('the closer the camera, the more is said', () => {
     assert.equal(slots('portrait'), 'green velvet dress, ' + LIPS.text + ', ' + BLUSH.text);
     assert.equal(slots('portrait', 'resting her chin on her hand'), 'green velvet dress, ' + LIPS.text + ', ' + BLUSH.text + ', ' + NAILS.text);
-    assert.equal(slots('upper body'), 'green velvet dress, berry lipstick, sheer peach blush, black nails');
-    assert.equal(slots('cowboy shot'), 'long green velvet dress, berry lipstick, black nails');
-    assert.equal(slots('full body'), 'long green velvet dress, black ankle boots, berry lipstick, black nails');
+    assert.equal(slots('upper body'), 'green velvet dress, berry lipstick, sheer peach blush, ' + NAILS.text);
+    assert.equal(slots('cowboy shot'), 'long green velvet dress, berry lipstick, ' + NAILS.text);
+    assert.equal(slots('full body'), 'long green velvet dress, black ankle boots, berry lipstick, ' + NAILS.text);
 });
 
 test('when nothing is known about the distance, everything stays in short words', () => {
-    assert.equal(slots(''), 'long green velvet dress, black ankle boots, berry lipstick, sheer peach blush, black nails');
+    assert.equal(slots(''), 'long green velvet dress, black ankle boots, berry lipstick, sheer peach blush, ' + NAILS.text);
     assert.equal(slots('', '', { single: false, opening: 'comic page, 2 panels', scene: 'Panel 1: bridge; Panel 2: bridge' }), slots(''));
 });
 
@@ -61,14 +61,14 @@ test('what the story did to the make-up is not lost, and clothes are not touched
 
 test('the two ways of a finished prompt use the short words too', () => {
     const director = frame => parseExperimentalDirector(JSON.stringify({ schema: 'sp-imagen-slots-v1', aspect_ratio: '2:3', opening: 'single illustration', scene: 'snowy bridge', borders: '', frame, characters: [{ subject: 'girl', name: 'Mira', appearance: 'brown hair', wardrobe: WEAR, action: 'smiling' }], lettering: [], bubbles: [] }), { kind: 'snapshot', fitClothes: true, paintWords: WORDS }).config.prompt;
-    assert.match(director('full body'), /berry lipstick, black nails/);
+    assert.match(director('full body'), /berry lipstick, long almond black nails with thin silver crescents/);
     assert.doesNotMatch(director('full body'), /blurred edges|blush/);
     assert.match(director('portrait'), /soft blurred edges/);
     const plain = framePrompt('1girl, full body, snowy bridge | girl, Mira, brown hair, ' + WEAR + ', smiling', { wardrobe: [WEAR], words: WORDS });
-    assert.match(plain, /black ankle boots, berry lipstick, black nails, smiling$/);
+    assert.match(plain, /black ankle boots, berry lipstick, long almond black nails with thin silver crescents, smiling$/);
     const closet = { ...defaultCloset(), outfits: [{ id: 'o', owner: '', name: 'x', type: 'other', tryOns: {}, pieces: ALL }] }, person = { key: 'm', name: 'Mira', aliases: [] };
     const swapped = clothesFor({ closet, people: [person], outfitId: 'o', prompt: '1girl, full body, snowy bridge | girl, Mira, brown hair, red coat, smiling', map: { frame: 'full body' }, index: 0, now: 'red coat', fit: true });
-    assert.equal(swapped.text, 'long green velvet dress, black ankle boots, berry lipstick, black nails');
+    assert.equal(swapped.text, 'long green velvet dress, black ankle boots, berry lipstick, ' + NAILS.text);
 });
 
 test('one look at the photo gives both descriptions', () => {
@@ -135,7 +135,7 @@ test('photos, mannequins and try-ons', () => {
     assert.equal(grownOnly({ pieces: [{ slot: 'makeup', text: 'nude lipstick', label: 'помада' }] }), false);
     assert.deepEqual([...outfitColours({ pieces: [SHOES, { slot: 'makeup', text: 'red lipstick', label: 'красная помада' }] })], ['black']);
     const tryOn = pieces => tryOnPrompt({ entry: { subject: 'girl', base: 'brown hair' }, outfit, pieces });
-    assert.match(tryOn(ALL), /full body[\s\S]*black ankle boots, berry lipstick, sheer peach blush, black nails$/);
+    assert.match(tryOn(ALL), /full body[\s\S]*black ankle boots, berry lipstick, sheer peach blush, long almond black nails with thin silver crescents$/);
     assert.match(tryOn([LIPS, NAILS]), /portrait, close-up, hand near face[\s\S]*soft blurred edges[\s\S]*plain white t-shirt$/);
     assert.equal(nameOfPieces([LIPS, DRESS]), 'Платье');
 });

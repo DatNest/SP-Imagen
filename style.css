@@ -3993,6 +3993,9 @@ label.spi-import-move[hidden] { display:none; }
 .spv-glass::after { content:""; position:absolute; inset:0; pointer-events:none; background:linear-gradient(115deg,transparent 24%,rgb(255 255 255 / .2) 34%,transparent 44%); }
 .spi-wardrobe :is(.spv-glass,.spv-small) > img { position:absolute; inset:0; width:100%; max-width:none; height:100%; object-fit:cover; object-position:50% 38%; }
 .spi-wardrobe :is(.spv-glass,.spv-small).is-outfit > img { object-position:50% 0; }
+/* The end of a braid and the tips of the nails are what one looks at: the mirror shows the whole picture. */
+.spi-wardrobe .spv-glass.is-whole:not(.is-outfit) > img { object-fit:contain; object-position:50% 50%; }
+.spv-glass.is-whole:not(.is-outfit):has(> img) { background:var(--spw-soft); }
 .spv-kit { --size:74px; --gap:18px; display:flex; flex-wrap:wrap; align-content:center; justify-content:center; gap:var(--gap); max-width:calc(var(--cols) * var(--size) + var(--cols) * var(--gap)); }
 .spi-wardrobe .spv-kit > .spv-thing { flex:none; width:var(--size); height:calc(var(--size) * 1.26); }
 .spv-kit > .spv-thing:nth-child(odd) { rotate:-7deg; }

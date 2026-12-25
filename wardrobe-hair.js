@@ -1,7 +1,7 @@
 // A hairstyle from the dressing table against the hair written in a library card.
 // The new styling replaces the old one, the colour of the hair stays. The card itself is never changed.
 // Pure text rules: no DOM, no network, no model calls.
-import { hairOnly, isPaint, paintHead, paintKey, paintKind, recordParts } from './wardrobe-paint.js';
+import { beyondFringe, hairOnly, isPaint, paintHead, paintKey, paintKind, recordParts } from './wardrobe-paint.js';
 
 const HAIR = /\b(?:hair|locks|tresses)\b(?![ -]*(?:ornaments?|ribbons?|clips?|pins?|bands?|ties?|bows?|flowers?|accessor\w+|sticks?|nets?|lines?|buns?|cuts?|dos?|styles?)\b)/i;
 const STYLES = /\b(?:(?:hair[ -]*)?(?:buns?|top[ -]?knots?)|chignons?|up-?dos?|pony ?tails?|pig ?tails?|(?:twin|side)[ -]?tails?|braids?|plaits?|cornrows|dreadlocks|dreads|french twist|half[- ]up(?:[ -]+half[- ]down)?|(?:bob|pixie|hime|wolf|crew|buzz|bowl)[ -]?(?:hair ?)?cuts?|bob|pixie|undercut|mohawk|mullet|pompadour|hair[ -]?(?:cuts?|styles?|dos?)|ringlets|(?:waves|curls)(?!\s+(?:of|on)\b)|afro|twin drills|drill curls)\b/gi;
@@ -59,11 +59,11 @@ export function hairNeeds(pieces) {
     // A ribbon alone does not change the hair. What stays of "ponytail with a black ribbon" is the ponytail.
     const words = (Array.isArray(pieces) ? pieces : []).filter(piece => piece?.slot === 'hair' && isPaint(piece)).map(piece => String(piece.text || '')).filter(text => hairOnly(text));
     if (!words.length) return null;
-    const heads = words.map(text => hairOnly(paintHead(text)) || hairOnly(text)), all = words.join(', '), styles = heads.filter(text => !BANGS.test(text) || STYLED.test(text));
+    const heads = words.map(text => hairOnly(paintHead(text)) || hairOnly(text)), all = words.join(', '), styles = heads.filter(text => !BANGS.test(text) || STYLED.test(text) || beyondFringe(text));
     return {
         // Only a fringe was chosen: the rest of the hair stays as it is.
         onlyBangs: !styles.length, bangs: words.some(text => BANGS.test(text)),
-        length: styles.some(text => NO_LENGTH.test(text) || word(LENGTH, 'i').test(text) || LONGWAY.test(text)) || /\bpinned up\b|\bpulled up\b/i.test(all),
+        length: styles.some(text => NO_LENGTH.test(text) && !/\bhalf[ -]?(?:up|down|bun|pony)/i.test(text) || word(LENGTH, 'i').test(text) || LONGWAY.test(text)) || /\bpinned up\b|\bpulled up\b/i.test(all),
         // "Pink high bun": the player has named the colour, so it wins too. A ribbon in the details does not count.
         colour: styles.some(text => COLOUR.test(text)),
     };
