@@ -140,13 +140,13 @@ const MAKEUP_WORDS = [
 ].join('\n');
 const HOW_TO_WORD_NAILS = [...HOW_TO_WORD.slice(0, 2), 'Concrete visual words only, a few of them for each detail.', ...HOW_TO_WORD.slice(-2)];
 const NAILS_PHOTO = [
-  'Describe the manicure in this image briefly. Hands are rarely seen from near, and a long description only spoils the picture.',
+  'Describe the manicure in this image briefly, as if the nails were taken off the hand: a set of false nail tips that stand in a row on a stand. No hand, finger or skin belongs to the description, even as a place.',
   'First the base: the length, the shape (round, oval, square, almond, stiletto, coffin and so on), the exact shade and the finish (matte, glossy, metallic, pearl, chrome, cat-eye and so on). Say milky, sheer or clear if something shows through.',
   'Then the details that make it different from a plain one. A plain manicure has none, a usual one has one or two, and only the most complicated design has five. Never more. Choose those that are seen first and leave the small ones out.',
   'One detail is a few words with its colour: crisp milky white French tips, tiny raised gold stars, a thin silver outline, a back side of a different colour from the front.',
-  'A gradient is one detail and goes from the cuticle to the tip: which colour comes first and which one is at the end. Natural nails are called natural: a rosy nail bed with a milky free edge is one detail too.',
+  'A gradient is one detail and goes from the base to the end: which colour comes first and which one is at the end. Natural nails are called natural: a sheer rosy base with a milky free edge is one detail too.',
   'The colour is always the exact shade and never a bare red, pink, brown or purple: dusty greyish mauve, brown-toned raspberry, cold blue-based cherry, burnt terracotta and so on. Any colour may be mixed with any other one, if that is what is there.',
-  'A detail that lies on a single nail is told so, "on the ring nail" and never "on the ring finger": otherwise it is drawn on the skin.',
+  'A detail that lies on a single one is told so: "on one of them". Only when the wish names the finger say "on the ring nail" and never "on the ring finger".',
   'The kinds named here are only examples and not a menu to choose from. A spot of light on the gloss is not a design. Do not add a part that the image does not show.',
   'The image may be a photo, a drawing, a palette of samples or a set of false tips. Take the largest set. Lettering is not a part of it.',
   'Toenails are described separately, and only if they are visible and painted.',
@@ -156,13 +156,13 @@ const NAILS_PHOTO = [
   ...namesRule('manicure', 'thing'),
 ].join('\n');
 const NAILS_WORDS = [
-  'You are a nail artist. Invent one manicure from the wish of the client and describe it briefly. Hands are rarely seen from near, and a long description only spoils the picture.',
+  'You are a nail artist. Invent one manicure from the wish of the client and describe it briefly, as a set of false nail tips that stand in a row on a stand. No hand, finger or skin belongs to the description, even as a place.',
   'Everything the client names stays exactly as they said it, however much it is.',
   'Settle the base if it is left open: the length, the shape, the exact shade and the finish. Say milky, sheer or clear if something shows through.',
   'Then add details of your own only where the wish needs them. A plain manicure has none, a usual one has one or two, and only the most complicated design has five. Never more.',
   'One detail is a few words with its colour: crisp milky white French tips, tiny raised gold stars, a thin silver outline, a back side of a different colour from the front.',
-  'A gradient is one detail and goes from the cuticle to the tip: which colour comes first and which one is at the end. Natural nails are called natural: a rosy nail bed with a milky free edge is one detail too.',
-  'A detail that lies on a single nail is told so, "on the ring nail" and never "on the ring finger": otherwise it is drawn on the skin.',
+  'A gradient is one detail and goes from the base to the end: which colour comes first and which one is at the end. Natural nails are called natural: a sheer rosy base with a milky free edge is one detail too.',
+  'A detail that lies on a single one is told so: "on one of them". Only when the wish names the finger say "on the ring nail" and never "on the ring finger".',
   'The colour is always an exact shade and never a bare red or pink: dusty greyish mauve, brown-toned raspberry, cold blue-based cherry and so on. But a colour the client has named is not changed, only made more precise.',
   'If the client gives just a mood or a theme, choose one manicure that fits it.',
   'The kinds named here are only examples and not a menu to choose from. Invent freely.',

@@ -8,7 +8,7 @@ import { filterWardrobeForCoverage, wardrobeCoverage } from './wardrobe-state.js
 import { FACE_REQUEST, OUTER, SHOES, WEAR_END, WEAR_REQUEST, cleanNote, cleanPieceText, logName, readStory } from './wardrobe-story.js';
 import { hairColour, restyleEntry } from './wardrobe-hair.js';
 import { hasConfiguredAppearanceViews, visibleAppearanceRanges } from './appearance-visibility.js';
-import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, backPieces, cosmeticOf, hairLength, hasBack, hasClothes, isOwnSlot, isPaint, isPaintSlot, knowOwn, onlyFringe, paintOutfit, placesOf, shortPaint, spoken, wornKind, fingerNails, onNails } from './wardrobe-paint.js';
+import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, backPieces, cosmeticOf, hairLength, hasBack, hasClothes, isOwnSlot, isPaint, isPaintSlot, knowOwn, onlyFringe, paintOutfit, placesOf, shortPaint, spoken, wornKind, fingerNails, onNails, onHands } from './wardrobe-paint.js';
 export { cleanPieceText };
 
 export const CLOSET_FOLDER = 'sp-imagen-wardrobe';
@@ -336,7 +336,9 @@ function englishOf(text, words) {
 }
 /** The garments as the artist gets them. What has no translation yet stays as it is: the director translates it. */
 export const englishPieces = (pieces, words = {}) => knowOwn(pieces.map(piece => {
-    const text = englishOf(piece.text, words), note = piece.note && cleanNote(englishOf(piece.note, words)), brief = piece.brief && englishOf(piece.brief, words), back = piece.back && englishOf(piece.back, words);
+    // The one way into every picture: false nails from the shelf are the nails of the person there.
+    const worn = piece.slot === 'nails' ? onHands : said => said;
+    const text = worn(englishOf(piece.text, words)), note = piece.note && cleanNote(englishOf(piece.note, words)), brief = piece.brief && worn(englishOf(piece.brief, words)), back = piece.back && englishOf(piece.back, words);
     return text === piece.text && note === piece.note && brief === piece.brief && back === piece.back ? piece : { ...piece, text, ...(note ? { note } : {}), ...(brief ? { brief } : {}), ...(back ? { back } : {}) };
 }));
 export function untranslated(dressed, words = {}) {
@@ -698,19 +700,29 @@ export const withoutWeights = prompt => String(prompt).replace(TIPS, 'nails, exa
 
 const LENGTH = /\b(?:(?:very|extra|extremely|super|ultra)[ -])?(?:long|short|(?:medium|mid)[ -]length|medium(?= (?:almond|stiletto|coffin|ballerina|oval|round|square|squoval|pointed|claw)))\b/gi;
 const SHAPE = /\b(almond|stiletto|coffin|ballerina|oval|round(?:ed)?|square|squoval|pointed|claw|talon)(?:[ -]shaped?)?\b/gi;
+/** "Tipped with gold", "each with a planet": these words are not torn apart. */
+const JOINED = /^(?:tipped|decorated|covered|adorned|painted|strewn|studded|dusted|filled|edged|outlined|accented|topped|lined|streaked|speckled|sprinkled|embellished|trimmed|framed|finished|layered|marbled|each)$/i;
 /** "Long almond cherry fingernails with gold lines on the ring nail" → { form: "long almond-shaped", design: "cherry, gold lines on one nail" }. */
 export function nailParts(text) {
-    const words = handsOnly(onNails(text)), name = words.search(/\b(?:finger[ -]?)?nails?\b(?![ -]?(?:polish|varnish|lacquer|art|paint|beds?|tips?|stickers?)\b)/i), at = name < 0 ? words.search(/ with /i) : name;
+    const words = handsOnly(onNails(text)), detail = words.search(/ with /i), found = words.search(/\b(?:finger[ -]?)?nails?\b(?![ -]?(?:polish|varnish|lacquer|art|paint|beds?|tips?|stickers?)\b)/i), name = detail >= 0 && found > detail ? -1 : found, at = name < 0 ? detail : name;
     const after = at < 0 ? '' : words.slice(at).replace(name < 0 ? '' : /^(?:finger[ -]?)?nails?\b/i, ''), shut = after.match(/^(?:[}\])]|::)+/)?.[0] || '';
-    const head = (at < 0 ? words : words.slice(0, at)).trimEnd() + shut, tail = after.slice(shut.length);
+    const head = (at < 0 ? words : words.slice(0, at).replace(/ on (?:(?:the|her|his|their) )?$/i, '')).trimEnd() + shut, tail = after.slice(shut.length);
     const form = [...head.match(LENGTH) || [], ...[...head.matchAll(SHAPE)].map(([, shape]) => shape.replace(/ed$/i, '') + '-shaped')].join(' ').toLowerCase();
     // Two nails on a stand have neither a ring finger nor an end of the finger.
+    // Whatever is named here is drawn, so a finger may not even be a place.
+    const FINGER = '(?:ring|index|pointer|middle|little|pinky|pinkie|thumb)', AFTER = '(?=$| (?:and|with|in|at|that|over|under|around)\\b|[,;.)])';
+    const several = new RegExp('\\b' + FINGER + '(?: ?(?:finger ?)?nails?| fingers?)?(?:(?:,? and |, )(?:(?:the|her|his|their) )?' + FINGER + '(?: ?(?:finger ?)?nails?| fingers?)?)+(?![\\w-])', 'gi'), bare = new RegExp('\\b(on|across|over) (?:the|her|his|their) (?:ring|index|pointer|pinky|pinkie|thumb)' + AFTER, 'gi');
     const plain = part => part.replace(/ (?:exactly )?(?:at|up to|to|past|beyond) the (?:very )?end of the fingers?\b/gi, ' in the middle')
+        .replace(/\b(one|each|two|three|four|some|both|all) of (?:them|the (?:nails|tips))\b/gi, (all, which) => which + (/^(?:one|each)$/i.test(which) ? ' nail' : ' nails'))
+        .replace(several, 'one nail').replace(bare, '$1 one nail')
+        .replace(/\b(?:finger|thumb)[ -]?tips?\b/gi, 'ends').replace(/\bcuticles?\b/gi, 'base').replace(/\bnail beds?\b/gi, 'base').replace(/\bhand[ -](?=(?:painted|drawn|made|crafted)\b)/gi, '')
+        .replace(/\bskin[ -](?:colou?red|tone[ds]?|like|colou?r)\b/gi, 'beige').replace(/\b(snake|crocodile|croc|alligator|lizard|dragon|fish|shark|mermaid|leopard|tiger|animal|reptile|ostrich|peach)[ -]skin\b/gi, '$1skin').replace(/\b(?:(?:bare|visible|clean|naked) ){0,3}skin\b/gi, 'clear gaps')
+        .replace(/ (?:on|over|across) (?:(?!(?:and|with|of|on|in|at|nails?|one|each|every) )[a-z-]+ ){0,4}(?:hands?|fingers?)(?![\w-]| ?nail)/gi, '')
         .replace(/\b(?:ring|index|pointer|middle|little|pinky|pinkie|thumb) (?:finger ?)?nails?\b/gi, 'one nail').replace(/\b(?:the|both|each|every|her|his|their) one nail\b/gi, 'one nail').replace(/\b(?:the )?nails? of one nail\b/gi, 'one nail')
-        .replace(/ (?:of|on|across|along|around|over) (?:(?:the|both|all|her|his|their) )*(?:(?:finger ?)?nails|hands|fingers|thumbs?)\b(?! (?:of|bed|tip))/gi, '').replace(/ (?:of|on|across|along|around|over) (?:(?:all|both) of )?them\b/gi, '').replace(/\bfinger ?nail/gi, 'nail');
+        .replace(/ (?:of|on|across|along|around|over) (?:(?:the|both|all|her|his|their) )*(?:(?:finger ?)?nails|hands|fingers|thumbs?)\b(?! (?:of|bed|tip))/gi, '').replace(/ (?:of|on|across|along|around|over) (?:(?:all|both) of )?them\b/gi, '').replace(/\bfinger ?nail/gi, 'nail').replace(/\bfinger(s?)\b/gi, 'nail$1');
     const tidy = part => part.replace(/\s+/g, ' ').replace(/([{[(]|::) /g, '$1').replace(/^[\s,:;]+|[\s,;]+$/g, '');
     // "Gradient nails from pink to violet with stars": what goes on without "with" belongs to the words before it.
-    const base = plain(head).replace(LENGTH, ' ').replace(SHAPE, ' '), more = plain(' ' + tail), design = tidy(/^\s*with\b/i.test(more) ? [tidy(base), tidy(more.replace(/^\s*with\b/i, ''))].filter(Boolean).join(', ') : base + ' ' + more.replace(/ with /i, ', '));
+    const base = plain(head).replace(LENGTH, ' ').replace(SHAPE, ' '), more = plain(' ' + tail), design = tidy(/^\s*with\b/i.test(more) ? [tidy(base), tidy(more.replace(/^\s*with\b/i, ''))].filter(Boolean).join(', ') : base + ' ' + more.replace(/(\S+) with /i, (all, word) => JOINED.test(word) ? all : word + ', ')).replace(/^in /i, '');
     return { form, design };
 }
 /** A manicure is a miniature: false nails on a stand. Neither the person nor the skin is named. */

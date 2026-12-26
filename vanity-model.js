@@ -25,13 +25,13 @@ const makeupFormat = nails => [
 const NAILS_FORMAT = [
     'ANSWER FORMAT',
     'Return one JSON object and nothing else:',
-    '{"name":"name of the manicure in Russian","items":[{"slot":"nails","en":"long almond glossy sheer smoky lilac fingernails with milky tips and thin gold lines on the ring nail","ru":"дымчато-сиреневый миндаль с золотом"}]}',
+    '{"name":"name of the manicure in Russian","items":[{"slot":"nails","en":"long almond glossy sheer smoky lilac nail tips with a milky edge and thin gold lines on one of them","ru":"дымчато-сиреневый миндаль с золотом"}]}',
     'The example only shows the form. Take none of its details.',
     'The first item is the whole manicure. The second one is only for the toenails, leave it out when there are none: begin its details after the word toenails. No other items.',
-    'The word fingernails is written once in an item, as the name of the whole. The plain word nails in its place is drawn on the feet, a repeated one brings extra hands. After it say "on the ring nail", "at the cuticle", "the back side" and leave the word out wherever it is clear.',
-    'en: one short phrase in English: the length, the shape, the finish and the main colour first, then the word fingernails, then "with" and the details joined by "and". Only the details that are seen first, a few words for each: none for a plain manicure, one or two for a usual one, five for the most complicated design and never more. What the wish of the player names stays all the same. A gradient is one detail: a gradient from milky white at the cuticle to navy at the tips. No commas, semicolons or brackets inside it. Do not use the words no, not, without, or.',
+    'The words nail tips are written once in an item, as the name of the whole: they are false nails on a stand, and the program puts them on the hands by itself. After it say "on one of them", "at the base", "at the end", "the back side". Never name hands, fingers, fingertips, cuticles or skin.',
+    'en: one short phrase in English: the length, the shape, the finish and the main colour first, then the words nail tips, then "with" and the details joined by "and". Only the details that are seen first, a few words for each: none for a plain manicure, one or two for a usual one, five for the most complicated design and never more. What the wish of the player names stays all the same. A gradient is one detail: a gradient from milky white at the base to navy at the end. No commas, semicolons or brackets inside it. Do not use the words no, not, without, or.',
     'name and ru: in Russian, named as the instruction above says. If it says nothing about names, keep them short.',
-    'The colour in en is the exact shade in two or three words and stands before the word fingernails: brown-toned raspberry fingernails and so on, any shade there is. Never a bare red, pink, brown or purple. For a skin-like shade write which beige it is: rosy beige, peach beige, caramel beige and so on.',
+    'The colour in en is the exact shade in two or three words and stands before the words nail tips: brown-toned raspberry nail tips and so on, any shade there is. Never a bare red, pink, brown or purple. For a skin-like shade write which beige it is: rosy beige, peach beige, caramel beige and so on.',
 ].join('\n');
 const HAIR_FORMAT = [
     'ANSWER FORMAT',
