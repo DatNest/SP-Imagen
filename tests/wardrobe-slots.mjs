@@ -83,7 +83,7 @@ test('Make-up alone is drawn as a face and nothing below it', () => {
     const told = near => referenceInstruction(planReferences({ looks: [{ name: 'Mira', names: ['Mira'], outfit: '', off: [], ...near }], outfits: [], people: [{ name: 'Mira', names: ['Mira'], portrait: 'data:image/png;base64,AAAA' }], pictured: ['Mira'], options: { sendPortraits: true, sendPhotos: true }, limit: 3 }));
     assert.match(told({ near: true }), /shows only the face from very near/); assert.doesNotMatch(told({ near: true }), /build/); assert.match(told({}), /Keep the face, hair and build/);
     const vanity = readFileSync(new URL('../vanity-window.js', import.meta.url), 'utf8'), index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-    assert.match(vanity, /near = onlyFace\(look\.pieces\)[\s\S]*near \? '1:1' : undefined/); assert.match(index, /ratio='2:3'\)=>\(await generateImage\(\{prompt[^,]*,aspect_ratio:ratio/);
+    assert.match(vanity, /near = onlyFace\(english\(look\)\)[\s\S]*near \? '1:1' : undefined/); assert.match(index, /ratio='2:3'\)=>\(await generateImage\(\{prompt[^,]*,aspect_ratio:ratio/);
 });
 
 test('Descriptions are asked for in few exact words, without losing a detail', () => {

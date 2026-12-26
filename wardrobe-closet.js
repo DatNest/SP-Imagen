@@ -8,7 +8,9 @@ import { filterWardrobeForCoverage, wardrobeCoverage } from './wardrobe-state.js
 import { FACE_REQUEST, OUTER, SHOES, WEAR_END, WEAR_REQUEST, cleanNote, cleanPieceText, logName, readStory } from './wardrobe-story.js';
 import { hairColour, restyleEntry } from './wardrobe-hair.js';
 import { hasConfiguredAppearanceViews, visibleAppearanceRanges } from './appearance-visibility.js';
-import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, backPieces, cosmeticOf, hairLength, hasBack, hasClothes, isOwnSlot, isPaint, isPaintSlot, knowOwn, onlyFringe, paintOutfit, placesOf, shortPaint, spoken, wornKind, fingerNails, onNails, wornNails } from './wardrobe-paint.js';
+import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, backPieces, cosmeticOf, hairLength, hasBack, hasClothes, isOwnSlot, isPaint, isPaintSlot, knowOwn, onlyFringe, paintOutfit, placesOf, shortPaint, spoken, wornKind, fingerNails, onNails, hasFar, wornNails } from './wardrobe-paint.js';
+import { plainShape, worded } from './paint-note.js';
+import { hasBag, moveMini, normalizeMini, normalizeMinis, normalizeThing, thingKey } from './vanity-bag.js';
 export { cleanPieceText };
 
 export const CLOSET_FOLDER = 'sp-imagen-wardrobe';
@@ -51,6 +53,8 @@ const list = value => Array.isArray(value) ? value : [];
 const own = (object, key) => Object.hasOwn(object, key);
 export const closetId = (prefix = 'o') => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
+/** A comma would cut the thing in two in the record of the wardrobe. */
+export const cleanHow = value => cleanPieceText(String(value ?? '').replace(/\s*[,;]+\s*/g, needsEnglish(value) ? ' и ' : ' and '));
 export function normalizePiece(raw) {
     if (!plain(raw)) return null;
     const text = cleanPieceText(raw.text), label = cleanPieceText(raw.label);
@@ -65,6 +69,8 @@ export function normalizePiece(raw) {
         ...(typeof raw.back === 'string' && hasBack({ slot, text: words }) ? { back: paint ? cleanPaint(cleanPieceText(raw.back)) : cleanPieceText(raw.back) } : {}),
         // Make-up and nails have a second, short description for pictures taken from afar. Empty: not seen from there.
         ...(paint && typeof raw.brief === 'string' ? { brief: cleanPaint(cleanPieceText(raw.brief)) } : {}),
+        // A note to this thing in this very look, see paint-note.js. Hair and nails are told in full anyway.
+        ...(paint && hasFar(slot) && cleanHow(raw.how) ? { how: cleanHow(raw.how) } : {}),
     };
 }
 
@@ -112,6 +118,12 @@ function pinsOf(raw) {
  * A look of the dressing table: make-up, a manicure or a hairstyle. It hangs on nobody until it is put on or pinned.
  * Older make-up may hold nails as well, it stays whole. A look of nails alone belongs to the shelf of manicures.
  */
+const sharedOf = raw => {
+    const seen = new Set([raw?.owner]);
+    return typeof raw?.owner !== 'string' || !raw.owner ? [] : list(raw.shared).filter(one => typeof one?.key === 'string' && one.key && !seen.has(one.key) && seen.add(one.key)).map(one => ({ key: one.key, name: String(one.name || '') }));
+};
+/** Everybody it belongs to: [{ key, name }]. Nobody: it is common. */
+export const ownersOf = item => item?.owner ? [{ key: item.owner, name: item.ownerName || '' }, ...sharedOf(item)] : [];
 export function normalizeLook(raw) {
     if (!plain(raw) || typeof raw.id !== 'string' || !raw.id) return null;
     const mine = isOwnSlot(raw.kind), hair = raw.kind === 'hair';
@@ -124,6 +136,8 @@ export function normalizeLook(raw) {
         ...(mine ? { kind: raw.kind } : hair ? { kind: 'hair' } : nails ? { kind: 'nails' } : {}),
         owner: typeof raw.owner === 'string' ? raw.owner : '',
         ownerName: String(raw.ownerName || ''),
+        // One make-up may belong to several people: `owner` is the first of them, these are the others.
+        ...(sharedOf(raw).length ? { shared: sharedOf(raw) } : {}),
         name: String(raw.name || '').replace(/\s+/g, ' ').trim() || (mine ? NEW_OWN : hair ? NEW_HAIR : nails ? NEW_NAILS : NEW_LOOK),
         // The words it was invented from: they are asked for again as they were.
         wish: typeof raw.wish === 'string' ? raw.wish : '',
@@ -250,6 +264,11 @@ export function defaultCloset() {
         outfits: [],
         collections: [],
         looks: [],
+        // The common bag, see vanity-bag.js: things that lie in no look, what was taken out of it, miniatures and how they are drawn.
+        bag: [],
+        bagOff: [],
+        minis: {},
+        mini: normalizeMini(),
         // Categories of the table that the player has added.
         shelves: [],
         // Categories of outfits that the player has added.
@@ -272,6 +291,13 @@ export function defaultCloset() {
 }
 
 /** Repairs in place, so references held by an open window stay valid. */
+/** The common list of translations is not endless, but a note of a look keeps its own: translated anew it would come out different. */
+function keepWords(closet) {
+    const all = Object.entries(closet.words);
+    if (all.length <= MAX_WORDS) return;
+    const used = new Set(list(closet.looks).flatMap(look => list(look?.pieces)).filter(piece => piece?.how).flatMap(piece => spoken(worded(piece))).filter(Boolean).map(wordKey));
+    closet.words = Object.fromEntries(all.filter(([key], index) => index >= all.length - MAX_WORDS || used.has(key)));
+}
 export function ensureCloset(state) {
     const base = defaultCloset();
     if (!plain(state.closet)) state.closet = base;
@@ -282,6 +308,9 @@ export function ensureCloset(state) {
     for (const key of ['lookWish', 'hairWish', 'nailWish']) if (typeof closet[key] !== 'string') closet[key] = '';
     if (!Array.isArray(closet.looks)) closet.looks = [];
     if (!Array.isArray(closet.shelves)) closet.shelves = [];
+    for (const key of ['bag', 'bagOff']) if (!Array.isArray(closet[key])) closet[key] = [];
+    if (!plain(closet.minis)) closet.minis = {};
+    if (!plain(closet.mini)) closet.mini = normalizeMini();
     if (!Array.isArray(closet.types)) closet.types = [];
     if (!plain(closet.favourites)) closet.favourites = {};
     if (!plain(closet.last) || typeof closet.last.key !== 'string') closet.last = null;
@@ -299,7 +328,8 @@ export function ensureCloset(state) {
     for (const key of ['sendPhotos', 'sendPortraits', 'tryNew', 'tagWords']) closet.options[key] = closet.options[key] === true;
     closet.vision = { ...base.vision, ...(plain(closet.vision) ? closet.vision : {}) };
     if (!['director', 'st', 'direct'].includes(closet.vision.mode)) closet.vision.mode = 'director';
-    closet.words = Object.fromEntries(Object.entries(plain(closet.words) ? closet.words : {}).filter(([, text]) => typeof text === 'string' && text).slice(-MAX_WORDS));
+    closet.words = Object.fromEntries(Object.entries(plain(closet.words) ? closet.words : {}).filter(([, text]) => typeof text === 'string' && text));
+    keepWords(closet);
     return closet;
 }
 
@@ -313,6 +343,10 @@ export function repairOutfits(closet) {
     closet.collections = list(closet.collections).map(item => normalizeCollection(item, seen)).filter(item => item && !listed.has(item.id) && listed.add(item.id));
     const made = new Set();
     closet.looks = list(closet.looks).map(normalizeLook).filter(item => item && !made.has(item.id) && made.add(item.id));
+    const things = new Set();
+    closet.bag = list(closet.bag).map(normalizeThing).filter(piece => piece && !things.has(thingKey(piece)) && things.add(thingKey(piece)));
+    closet.bagOff = [...new Set(list(closet.bagOff).filter(key => typeof key === 'string' && key))];
+    closet.minis = normalizeMinis(closet.minis); closet.mini = normalizeMini(closet.mini);
     const shelves = new Set();
     closet.shelves = list(closet.shelves).map(normalizeShelf).filter(item => item && !shelves.has(item.id) && shelves.add(item.id));
     // Cards must not vanish because their category has been lost.
@@ -327,7 +361,7 @@ export const needsEnglish = text => /\p{Script=Cyrillic}/u.test(String(text ?? '
 const COMMON = Object.freeze({ 'порвано': 'torn', 'мокрое': 'wet', 'расстегнуто': 'unfastened', 'испачкано': 'stained' });
 // "Порван рукав" and "порван рукав" are one phrase: the story may start it with a capital letter.
 const wordKey = text => String(text).toLocaleLowerCase('ru').replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
-function englishOf(text, words) {
+export function englishOf(text, words) {
     if (!text || !needsEnglish(text)) return text;
     const known = part => { const key = wordKey(part); return own(words, key) ? words[key] : own(COMMON, key) ? COMMON[key] : ''; };
     if (known(text)) return known(text);
@@ -346,18 +380,24 @@ export function untranslated(dressed, words = {}) {
         for (const text of [...spoken(piece), piece.note]) if (needsEnglish(text)) found.add(text);
     return [...found];
 }
-/** Garments of an outfit keep the translation themselves, everything else goes to the common list. */
-export function rememberEnglish(closet, pairs) {
+/** Garments of an outfit keep the translation themselves, everything else goes to the common list.
+ * `vars`: the data of the chat, where a thing may have a miniature of its own. Returns whether it has changed. */
+export function rememberEnglish(closet, pairs, vars = null) {
+    let moved = false;
     for (const [source, english] of pairs) {
-        const text = cleanPieceText(String(english ?? '').replace(/[,;]+/g, ' '));
+        const text = plainShape(cleanPieceText(String(english ?? '').replace(/[,;]+/g, ' ')));
         if (!text || needsEnglish(text)) continue;
-        for (const outfit of [...closet.outfits, ...list(closet.looks)]) for (const piece of outfit.pieces) for (const part of ['text', 'brief', 'back']) if (piece[part] === source) piece[part] = isPaint(piece) ? cleanPaint(text) : text;
+        if (closet.bagOff?.length) closet.bagOff = closet.bagOff.map(key => { const slot = key.split('|')[0]; return key === thingKey({ slot, text: source }) ? thingKey({ slot, text: cleanPaint(text) }) : key; });
+        for (const outfit of [...closet.outfits, ...list(closet.looks), { pieces: list(closet.bag) }]) for (const piece of outfit.pieces) for (const part of ['text', 'brief', 'back']) if (piece[part] === source) piece[part] = isPaint(piece) ? cleanPaint(text) : text;
+        // The miniature goes with the thing under its new words.
+        for (const slot of new Set([...list(closet.bag), ...list(closet.looks).flatMap(look => look.pieces)].filter(piece => hasBag(piece.slot)).map(piece => piece.slot)))
+            moved = moveMini(closet, vars, thingKey({ slot, text: source }), thingKey({ slot, text: cleanPaint(text) }), true) || moved;
         const key = wordKey(source);
         delete closet.words[key]; // the newest ones are the last to be dropped
         closet.words[key] = text;
     }
-    const all = Object.entries(closet.words);
-    if (all.length > MAX_WORDS) closet.words = Object.fromEntries(all.slice(-MAX_WORDS));
+    keepWords(closet);
+    return moved;
 }
 
 // People -------------------------------------------------------------------
@@ -397,9 +437,9 @@ export function closetPeople({ library = {}, present = [], outfits = [] } = {}) 
         if (!people.some(person => person.key === looseOwnerKey(name)))
             people.push({ key: looseOwnerKey(name), name, role: item.role || 'character', icon: item.icon || '', aliases: [], inLibrary: false, active: true });
     }
-    for (const outfit of list(outfits)) {
-        if (!outfit.owner || people.some(person => ownsOutfit(person, outfit))) continue;
-        people.push({ key: outfit.owner, name: outfit.ownerName || 'Без карточки', role: 'character', icon: '', aliases: [], inLibrary: false, active: false });
+    for (const { key: owner, name: ownerName } of list(outfits).flatMap(ownersOf)) {
+        if (people.some(person => ownsOutfit(person, { owner }))) continue;
+        people.push({ key: owner, name: ownerName || 'Без карточки', role: 'character', icon: '', aliases: [], inLibrary: false, active: false });
     }
     return people.map((person, index) => ({ person, index }))
         .sort((a, b) => Number(b.person.active) - Number(a.person.active) || a.index - b.index)
@@ -416,9 +456,7 @@ export function whoFirst(people, last, chat = '') {
 
 /** A person without a card keeps their clothes after the card is created. */
 export function ownsOutfit(person, outfit) {
-    if (!outfit.owner) return false;
-    if (outfit.owner === person.key) return true;
-    return outfit.owner.startsWith('name:') && [...personKeys(person)].some(key => 'name:' + key === outfit.owner);
+    return ownersOf(outfit).some(({ key: owner }) => owner === person.key || owner.startsWith('name:') && [...personKeys(person)].some(key => 'name:' + key === owner));
 }
 export const outfitsFor = (closet, person) => closet.outfits.filter(outfit => !outfit.owner || ownsOutfit(person, outfit));
 

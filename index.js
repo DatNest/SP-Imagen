@@ -45,6 +45,7 @@ import { clothesFor, outfitChoices } from './prompt-wardrobe.js';
 import { chatDates, settleAnchors, stripWear } from './wardrobe-story.js';
 import { paintChanges } from './wardrobe-post.js';
 import { isPaint, paintWords, paintOutfit } from './wardrobe-paint.js';
+import { worded } from './paint-note.js';
 import { MAX_OUTFITS, closetId, looksPartial, normalizeOutfit, CLOSET_FOLDER, WORN_KEY, FACE_KEY, ensureCloset, closetPeople, dressedPeople, englishPieces, outfitPicture, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath, withoutWeights } from './wardrobe-closet.js';
 import { characterNameKeys } from './character-identity.js';
 import { createToasts } from './spi-toast.js';
@@ -61,7 +62,7 @@ onCutAnswer(text=>globalThis.toastr?.warning(text,'SP Imagen',{timeOut:20000,ext
 const EXTENSION_KEY = 'spImagen';
 const SP_IMAGEN_FOLDER = new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
 // Change with every extension build. Including packaged hashes also detects changed shipped instructions.
-const SP_IMAGEN_BUNDLE_VERSION = '2.9.115';
+const SP_IMAGEN_BUNDLE_VERSION = '2.9.116';
 const PROFILE_LABELS = {
     sp_ness_snapshot_director: 'Snapshot',
     sp_ness_comic_director: 'Comic',
@@ -2000,7 +2001,7 @@ const inEnglish=dressed=>dressed.map(row=>({...row,pieces:englishPieces(row.piec
 const closetPaint=()=>{
     const told=rows=>rows.flatMap(row=>englishPieces(row.pieces,settings().closet.words)),{closet}=settings();
     // Two people in the same dress: the one whose back is described comes last and wins.
-    return paintWords([...told([...closet.outfits,...closet.looks]),...told(dressedNow({everyone:true})).sort((a,b)=>(typeof a.back==='string')-(typeof b.back==='string'))]);
+    return paintWords([...told([...closet.outfits,...closet.looks.map(look=>({pieces:look.pieces.map(worded)}))]),...told(dressedNow({everyone:true})).sort((a,b)=>(typeof a.back==='string')-(typeof b.back==='string'))]);
 };
 /** The hairstyle a person of the library has on in this chat. */
 const hairOf=id=>inEnglish(dressedNow({everyone:true}).filter(row=>row.person.key===id)).flatMap(row=>row.pieces.filter(piece=>piece.slot==='hair'));
@@ -2163,12 +2164,20 @@ const stylePictureFiles={
 const toasts=createToasts({theme:node=>applyNessTheme(node,loadNessTheme()||activeNessThemeForEditor())});
 // Any picture on the whole screen, with zoom: the same view as under the posts.
 const bigPicture=(...view)=>mediaSlots?.viewImage?.(...view);
+/** What miniatures of the dressing table may be drawn with, and whether a picture costs anything. */
+function pictureSources({style='now',model=''}={}){
+    const state=styledState(settings(),style),{provider,settings:now}=resolveGenerationPreset(state,{}),novel=provider==='novelai',used=novel&&Object.hasOwn(NOVELAI_MODELS,model)?model:now.model;
+    return {provider,styles:state.novelai.styles.map(({id,name})=>({id,name})),models:novel?Object.entries(NOVELAI_MODELS).map(([id,name])=>({id,name})):[],
+        model:used,modelName:NOVELAI_MODELS[used]||'',free:novel&&now.neverSpendAnlas!==false,limited:novel&&String(used).startsWith('nai-diffusion-5-')};
+}
+/** The settings as if another style were chosen. 'now': the chosen one; a deleted one is the chosen one too. */
+const styledState=(state,style)=>style==='now'||!state.novelai.styles.some(item=>item.id===style)?state:{...state,novelai:{...state.novelai,activeStyleId:style}};
 const wardrobe=createWardrobe({
     shell,theme:dialog=>applyNessTheme(dialog,loadNessTheme()||activeNessThemeForEditor()),
-    getState:settings,saveState:saveSettings,getContext:context,presentPeople,faceOf:tavernFace,openLibrary,
+    getState:settings,saveState:saveSettings,getContext:context,presentPeople,faceOf:tavernFace,portraitOf:person=>withPortrait(person).portrait||person.icon,openLibrary,
     readLibrary:async()=>{const raw=await libraryStore.refresh();return raw?activeLibraryForChat(JSON.parse(raw),context(),message=>toastr.warning(message,'SP Imagen')):{};},
-    drawImage:async(prompt,signal,{negative='',...look},onStep,ratio='2:3')=>(await generateImage({prompt:settings().imageProvider==='universal'?withoutWeights(prompt):prompt,aspect_ratio:ratio,kind:'snapshot',spImagenLooks:[look],...(negative?{spImagenNegative:negative}:{})},{signal,pictured:[look.name],onStep})).src,
-    referenceTarget,openConnection:()=>openNovelAISettings({back:true,tab:'universal'}),
+    drawImage:async(prompt,signal,{negative='',mini=null,...look},onStep,ratio='2:3')=>(await generateImage({prompt:settings().imageProvider==='universal'?withoutWeights(prompt):prompt,aspect_ratio:ratio,kind:'snapshot',spImagenLooks:[look],...(negative?{spImagenNegative:negative}:{}),...(mini?{spImagenMini:mini}:{})},{signal,pictured:[look.name],onStep})).src,
+    pictureSources,referenceTarget,openConnection:()=>openNovelAISettings({back:true,tab:'universal'}),
     storeImage:async source=>{
         const match=String(source).match(/^data:image\/jpeg;base64,([a-z\d+/=]+)$/i);
         if(!match)throw Error('Не удалось подготовить картинку.');
@@ -2547,7 +2556,7 @@ async function showGuideSection(view) {
         const closet=document.querySelector('.spi-wardrobe:not(.spi-wardrobe-options)');
         const press=key=>{const node=closet?.querySelector('[data-key="'+key+'"]');if(node?.getAttribute('aria-pressed')==='false')node.click();return node;};
         const found=press(view==='wardrobe-table'?'tab-table':'tab-outfits');
-        if(found&&view==='wardrobe-table')press('part-makeup');
+        if(found&&view==='wardrobe-table'){press('part-makeup');press('way-looks');}
         return Boolean(found);
     };
     const inCloset=view==='wardrobe'||view==='wardrobe-table';
@@ -2781,8 +2790,11 @@ function chooseGenerationRatio(state,kind,legacy,{advance=false}={}){
 }
 
 async function generateImage(config, { reuseSnapshot = false, useActiveStyle = false, signal, pictured = null, onStep } = {}) {
-    const state=settings();
+    // Miniatures of the dressing table have a style, a model and a square of their own.
+    const {spImagenMini:mini,...rest}=config;config=rest;
+    const state=mini?styledState(settings(),mini.style):settings();
     const {provider,settings:requestSettings,snapshot}=resolveGenerationPreset(state,config,{reuseSnapshot,useActiveStyle});
+    if(mini&&provider==='novelai'&&Object.hasOwn(NOVELAI_MODELS,mini.model))requestSettings.model=mini.model;
     // A picture of the wardrobe may add its own words to the negative prompt of the style: the hands of a manicure.
     // They join the common part, before the first «|»: the parts after it belong to characters of a scene.
     if(config.spImagenNegative&&provider!=='universal'){
@@ -2803,7 +2815,7 @@ async function generateImage(config, { reuseSnapshot = false, useActiveStyle = f
     const profile = profileById(settings(),profileId);
     // Fresh generation and repeats using the active style respect the profile lock.
     // Saved drafts and explicit historical snapshots keep their captured canvas.
-    const fixedRatio=profileAspectRatio(state,profileId);
+    const fixedRatio=mini?'style':profileAspectRatio(state,profileId);
     if(fixedRatio!=='style'&&(!reuseSnapshot||useActiveStyle)){
         config={...config,aspect_ratio:fixedRatio};
     }else if(reuseSnapshot&&useActiveStyle){

@@ -1,5 +1,6 @@
 // Categories of outfits the player has made: the form, the line about the chosen one and the picker of outfits.
 // The usual ones ("Каждый день", "Нарядное"…) stay as they are.
+import { askDelete } from './wardrobe-menu.js';
 import { CLOSET_TYPES, closetId, isOwnType, normalizeType, outfitPicture, outfitTypes, typeName } from './wardrobe-closet.js';
 
 // The other buttons of the row.
@@ -7,7 +8,7 @@ const ROW = ['все', 'общие', 'без коллекции'];
 
 /** `kit.filter()` / `kit.setFilter(id)`: what the rail shows now. */
 export function createKinds(kit) {
-    const { el, control, icon, askTwice, closet, say, save, picture, picturesOf, zoomable, tag } = kit;
+    const { el, control, icon, closet, say, save, picture, picturesOf, zoomable, tag } = kit;
     const draft = { name: '', about: '' };
     // '', 'new', 'edit' or 'pick'; `needle`: the search of the picker; `before`: where a picked outfit was, so that a second press puts it back.
     let mode = '', needle = '';
@@ -60,7 +61,7 @@ export function createKinds(kit) {
         name.addEventListener('input', () => { draft.name = name.value; ready(); }); about.addEventListener('input', () => { draft.about = about.value; }); ready();
         name.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); keep(type?.id); } });
         control(acts, 'Отмена', () => show('', type ? 'kind-edit' : 'kind-add'), { className: 'is-quiet', key: 'kind-cancel' });
-        if (type) askTwice(control(acts, 'Удалить категорию', () => {}, { glyph: 'bin', className: 'is-danger', key: 'kind-remove', title: 'Образы останутся в гардеробе' }), 'Удалить? Образы останутся', () => remove(type.id));
+        if (type) { const gone = control(acts, 'Удалить категорию', () => askDelete(gone, { title: 'Удалить «' + type.name + '»?', note: 'Пропадёт только категория. Образы останутся и перейдут в «Другое».', run: () => remove(type.id) }), { glyph: 'bin', className: 'is-danger', key: 'kind-remove' }); }
     }
 
     /** A tap moves the outfit here or back at once. An outfit has one category; collections are for several. */
@@ -97,7 +98,7 @@ export function createKinds(kit) {
     return {
         /** The button at the end of the row of categories. */
         adder(row) {
-            control(row, 'Добавить свою категорию', () => toggle('new', 'kind-name'), { glyph: 'plus', iconOnly: true, className: 'spw-kind-add', key: 'kind-add', title: 'Своя категория: готика, фэнтези, купальники, что угодно' }).setAttribute('aria-expanded', String(mode === 'new'));
+            control(row, 'Категория', () => toggle('new', 'kind-name'), { glyph: 'plus', className: 'spw-kind-own is-quiet', key: 'kind-add', title: 'Своя категория: готика, фэнтези, купальники, что угодно' }).setAttribute('aria-expanded', String(mode === 'new'));
         },
         picking: all => mode === 'pick' && Boolean(chosen()) && all.length > 0,
         /** What stands between the row and the rail. true: the rail is not needed now. */

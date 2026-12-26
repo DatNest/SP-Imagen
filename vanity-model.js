@@ -130,10 +130,12 @@ export function photoMessages(imageDataUrl, hint = '', prompt = '', part = 'make
 }
 export const wordsMessages = (wish, prompt = '', part = 'makeup', nails = aboutNails(wish), shelf = null) => [{ role: 'user', content: instruction(prompt, part, 'words', nails, shelf) + '\n\nThe wish of the client:\n' + String(wish || '').trim() }];
 
-/** `nails`: this make-up was read together with the nails before, so they are read again. */
-export async function lookFromPhoto({ imageDataUrl, hint = '', prompt = '', part = 'makeup', nails = false, shelf = null, ...ask }) {
-    const both = nails === true || aboutNails(hint);
-    return parseLook(await askVision({ messages: photoMessages(imageDataUrl, hint, prompt, part, both, shelf), ...ask }), infoOf(part, shelf)[String(hint || '').trim() ? 'wished' : 'unseen'], part, both || nails);
+/** `extra`: more for the model, in the words of the program. `nails`: this make-up was read together with the nails before, so they are read again. */
+export async function lookFromPhoto({ imageDataUrl, hint = '', prompt = '', part = 'makeup', nails = false, shelf = null, extra = '', ...ask }) {
+    const both = nails === true || aboutNails(hint), messages = photoMessages(imageDataUrl, hint, prompt, part, both, shelf);
+    // The common bag asks about one thing, not about a whole face.
+    if (extra) messages[0].content[0].text += '\n\n' + extra;
+    return parseLook(await askVision({ messages, ...ask }), infoOf(part, shelf)[String(hint || '').trim() ? 'wished' : 'unseen'], part, both || nails);
 }
 /** One text request, no picture is drawn. `nails` as above. */
 export async function lookFromWords({ wish, prompt = '', part = 'makeup', nails = false, shelf = null, textApi, context, signal, generate = generateTextCompletion }) {

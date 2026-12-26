@@ -130,7 +130,7 @@ test('A try-on may hang on the hanger, the photo stays', () => {
     const text = read('wardrobe-window.js');
     const other = photo.replace('wear_', 'wear_fit'), shown = cover => outfitPicture(made({ cover, tryOns: { c1: other } }), { key: 'c1' });
     assert.deepEqual([shown('photo'), shown('tryon')], [photo, other]);
-    assert.equal(text.split("'Снять образ', undress").length, 3, 'at the title and at the bottom');
+    assert.equal(text.split("'Снять', undress").length, 2, 'one button that undresses');
     // An untouched field may not write its old words over an undo or a finished translation.
     assert.match(text, /label\.value === held\[0\] && text\.value === held\[1\]\)\) return;/);
 });

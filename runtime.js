@@ -1510,19 +1510,31 @@ function npcNamesOverlap(a,b){
  const keys=new Set(npcNameVariants(a).flatMap(characterNameKeys));
  return npcNameVariants(b).flatMap(characterNameKeys).some(key=>keys.has(key));
 }
+// One person: also with a surname added («Глеб» and «Глеб Орлов»). «Евгения» is not «Евгений».
+function sameNpc(a,b){
+ const keys=name=>npcNameVariants(name).flatMap(characterNameKeys);
+ return npcNamesOverlap(a,b)||keys(a).some(one=>keys(b).some(other=>samePerson(one,other)));
+}
+// A card made from a name alone tells nothing about the looks.
+function npcHasLooks(raw){
+ return Boolean(String(raw).split('\n').slice(1).join('').trim());
+}
 function mergeNpcNames(...groups){
  return [...new Set(groups.flat().filter(name=>typeof name==='string'&&name.trim()).map(name=>name.trim()))];
 }
 function rejectedNpcNames(seen,current,cast=null){
  const names=npcCardRecords(current).map(row=>row.name);
- return mergeNpcNames(seen).filter(name=>!names.some(value=>npcNamesOverlap(name,value))&&
+ return mergeNpcNames(seen).filter(name=>!names.some(value=>sameNpc(name,value))&&
    !npcNameVariants(name).some(value=>cast?.resolve(value)));
 }
 function mergeNpcSuggestions(current,suggested,seen){
  const rows=npcCardRecords(current),rejected=rejectedNpcNames(seen,current);
  for(const row of npcCardRecords(suggested)){
-  if(rows.some(existing=>npcNamesOverlap(existing.name,row.name))||rejected.some(name=>npcNamesOverlap(name,row.name)))continue;
-  rows.push(row);
+  if(rejected.some(name=>sameNpc(name,row.name)))continue;
+  // A person found by name only gets the looks; whatever the player has written stays.
+  const same=rows.findIndex(existing=>npcNamesOverlap(existing.name,row.name)||(!npcHasLooks(existing.raw)&&sameNpc(existing.name,row.name)));
+  if(same<0)rows.push(row);
+  else if(!npcHasLooks(rows[same].raw)&&npcHasLooks(row.raw))rows[same]=row;
  }
  return rows.map(row=>row.raw).join('\n\n');
 }
