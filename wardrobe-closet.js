@@ -216,6 +216,19 @@ export const NEW_HAIR = 'Новая причёска';
 export const NEW_NAILS = 'Новый маникюр';
 export const NEW_OWN = 'Новая карточка';
 export const NEW_SHELF = 'Моя категория';
+/** Twelve colours the eye tells apart. A collection keeps its own; a taken one, and while there is room also its neighbour on the wheel, is passed over. */
+const DYES = [350, 20, 42, 72, 135, 168, 192, 214, 246, 272, 298, 326];
+export function collectionHues(collections) {
+    const hues = new Map(), worn = [];
+    for (const { id, owner } of collections) {
+        const taken = new Set(worn.filter(one => !one.owner || !owner || one.owner === owner).map(one => one.at));
+        const first = [...id].reduce((sum, char) => (sum * 31 + char.codePointAt(0)) >>> 0, 7) % DYES.length;
+        const order = DYES.map((_, step) => (first + step * 5) % DYES.length), free = order.filter(at => !taken.has(at));
+        const at = free.find(at => !taken.has((at + 1) % DYES.length) && !taken.has((at + DYES.length - 1) % DYES.length)) ?? free[0] ?? first;
+        worn.push({ owner, at }); hues.set(id, DYES[at]);
+    }
+    return hues;
+}
 export const collectionsFor = (closet, person) => closet.collections.filter(item => isCommonFor(person, item) || (person && ownsOutfit(person, item)));
 /** What this person can wear of a collection, in the order of the rail. */
 export const collectionOutfits = (closet, person, collection) => { const ids = new Set(collection.outfits); return (person ? outfitsFor(closet, person) : closet.outfits).filter(outfit => ids.has(outfit.id)); };
@@ -866,13 +879,13 @@ function facePrompt({ subject, entry, known, pieces, backdrop }) {
 /** The | divides the scene from the person, so it cannot stay inside a backdrop. */
 export const backdropLine = text => String(text || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,.]+|[\s,.]+$/g, '');
 /** worn: the try-on of the wardrobe. The nails are on the person there, even when all the clothes are taken off; false nails on a stand belong to the dressing table alone. near: the portrait of the dressing table. A person of the wardrobe who has only the make-up left on is still drawn dressed. */
-export function tryOnPrompt({ entry: card, outfit, pieces: given, backdrop = '', behind = false, near: close = false, worn = false }) {
+export function tryOnPrompt({ entry: card, outfit, pieces: given, backdrop = '', behind = false, near: close = false, worn = false, plain: simple = false }) {
     const all = given.map(piece => piece.slot === 'nails' && piece.text ? { ...piece, text: fingerNails(onNails(piece.text)) } : piece);
     // A face with raised hands shows no feet: painted toes in the words would only bend the picture.
     const hands = all.filter(piece => cosmeticOf(piece) !== 'toes'), front = hands.length && !hasClothes(all) ? hands : all;
     // `behind`: the person stands with the back to the viewer. A fringe alone is not seen from there, yet it is all there is to draw.
     const turned = behind ? backPieces(front) : front, pieces = turned.length ? turned : front;
-    if (!turned.length && !front.some(piece => piece.slot === 'hair')) behind = false;
+    if (!turned.length && !simple && !front.some(piece => piece.slot === 'hair')) behind = false;
     const entry = restyleEntry(card, front);
     const subject = /^(?:girl|boy|cat|dog|other)$/i.test(String(entry?.subject || '').trim()) ? entry.subject.trim().toLowerCase() : '';
     const known = String(entry?.base || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/[\s,]+$/, '').trim(), appearance = behind ? eyeless(known) : known;
@@ -887,7 +900,7 @@ export function tryOnPrompt({ entry: card, outfit, pieces: given, backdrop = '',
     if (close && onlyFace(pieces)) return facePrompt({ subject, entry, known, pieces, backdrop });
     const wear = { legs: ', plain white tank top, plain knee-length shorts, barefoot', back: ', plain white open-back top', upper: ', plain white sleeveless top' }[shot] || ', plain white t-shirt';
     const near = { legs: 'full body, standing, ', back: 'upper body, from behind, looking back over the shoulder, ', upper: 'upper body, ', hands: 'portrait, close-up, hands raised near face, ' }[shot];
-    const clothes = wornText({ ...outfit, partial: false }, face ? pieces : farPieces(pieces)) + (face ? wear : '');
+    const clothes = wornText({ ...outfit, partial: false }, face ? pieces : farPieces(pieces)) + (face ? wear : simple ? (pieces.length ? ', ' : '') + 'plain white t-shirt, plain knee-length shorts' : '');
     return 'solo, ' + (subject && subject !== 'other' ? '1' + subject + ', ' : '')
         + (near ? near + (nails && !feet && shot !== 'hands' ? 'hands visible, ' : '') : face ? 'portrait, close-up, ' + (nails ? 'hand near face, ' : '') : 'full body, standing, ') + (behind ? 'from behind, facing away, back view, ' : 'looking at viewer, ') + (backdropLine(backdrop) || 'simple background') + ' | '
         + [subject || 'other', appearance, clothes].filter(Boolean).join(', ');

@@ -9,6 +9,15 @@ export const isOwnSlot = slot => /^own_[a-z\d]{4,40}$/.test(String(slot));
 export const isPaintSlot = slot => Object.hasOwn(PAINT_SLOTS, String(slot)) || isOwnSlot(slot);
 export const isPaint = piece => isPaintSlot(piece?.slot);
 /** Whether anything here is really worn, and not only painted on. */
+const BODY_SLOTS = ['outer', 'full', 'top', 'bottom'], SOCKS = /\b(?:socks?|tights)\b|носк|гольф|колгот/i;
+const covered = pieces => pieces.some(piece => BODY_SLOTS.includes(piece.slot));
+/** Things were left out of a picture and nothing that covers the body remains. Shoes and a belt are not clothes for anybody. */
+export const undressed = (all, left) => covered(all) && !covered(left);
+/** The same for a person. Lingerie that is still ticked was meant to be seen, socks were not. */
+export const needsPlain = (all, left) => undressed(all, left) && hasClothes(left) && !left.some(lingerie);
+const lingerie = piece => piece.slot === 'under' && !SOCKS.test(piece.text + ' ' + piece.label);
+/** A young person is never drawn in underwear alone: it is left out and plain clothes come instead. `plain`: whether they are needed. */
+export const youngWear = left => covered(left) ? { pieces: left, plain: false } : { pieces: left.filter(piece => !lingerie(piece)), plain: hasClothes(left) };
 export const hasClothes = pieces => (Array.isArray(pieces) ? pieces : []).some(piece => !isPaint(piece));
 
 const ALONG = '(?:past|beyond|outside|inside|towards?|into|onto|up|down|out|through|between|beneath|below|above|near|to|all|the)\\b';

@@ -2453,7 +2453,10 @@ label.spi-import-block { cursor:pointer; }
 .spi-wardrobe .spw-chips .spw-btn { max-width:100%; white-space:normal; text-align:start; }
 .spi-wardrobe .spw-chips .spw-btn > span { min-width:0; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; }
 .spw-chips small { font-size:12px; font-variant-numeric:tabular-nums; opacity:.75; }
-.spw-chips small:empty { display:none; }
+.spw-chips small:empty,.spi-wardrobe .spw-chips .spw-btn[hidden] { display:none; }
+.spi-wardrobe .spw-chips .spw-chips-more { width:auto; background:transparent; color:var(--spw-muted); }
+.spw-chips-more::after { content:""; flex:none; width:6px; height:6px; margin-inline-start:2px; border:solid currentColor; border-width:0 1.6px 1.6px 0; rotate:45deg; translate:0 -2px; }
+.spw-chips-more[aria-expanded=true]::after { rotate:225deg; translate:0 2px; }
 /* Dozens of categories must leave room for the hangers. The last visible row is cut, so that it is seen that there is more. */
 @container spw (min-width:701px) { .spw-bar > .spw-chips { max-height:min(38vh,190px); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; } }
 .spw-kind-line { display:flex; flex:none; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px; }
@@ -2513,9 +2516,20 @@ label.spi-import-block { cursor:pointer; }
 .spw-title small { font-size:12px; color:var(--spw-muted); }
 /* The collections an outfit is in. */
 .spw-homes { display:flex; flex-wrap:wrap; gap:4px; min-width:0; }
-.spw-home { display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:100%; box-sizing:border-box; margin:0; padding:3px 9px 3px 7px; border:1px solid var(--spw-line); border-radius:99px; background:var(--spw-soft); color:var(--spw-text); font:500 12px/1.35 system-ui,sans-serif; text-align:start; }
-.spw-home::before { content:""; flex:none; width:8px; height:8px; border-radius:50%; background:hsl(var(--spw-hue,270) 55% 62%); }
-.spw-home > span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+/* One colour of a collection for its pill on a hanger, its name on the rail, the line on its cover and the chip in the editor. */
+:is(.spw-home,.spw-home-pick) { --spw-dye:hsl(var(--spw-hue,270) 62% 60%); }
+.spw-home { display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:100%; box-sizing:border-box; margin:0; padding:3px 10px 3px 8px; border:1px solid color-mix(in srgb,var(--spw-dye) 58%,var(--spw-bg)); border-radius:15px; background:color-mix(in srgb,var(--spw-dye) 24%,var(--spw-bg)); color:var(--spw-text); font:550 12px/1.35 system-ui,sans-serif; text-align:start; }
+:is(.spw-home,.spw-home-pick)::before { content:""; flex:none; width:8px; height:8px; border-radius:50%; background:var(--spw-dye); }
+.spw-home > span { min-width:0; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:6; overflow:hidden; overflow-wrap:anywhere; }
+.spi-dialog.spi-wardrobe small.spw-home { color:var(--spw-text)!important; opacity:1; }
+.spw-card > .spw-homes { gap:6px; margin-block-start:-2px; }
+button.spw-home { position:relative; cursor:pointer; transition:scale .15s var(--spw-ease),border-color .15s var(--spw-ease); }
+button.spw-home::after { content:""; position:absolute; inset:-3px 0; }
+@media (pointer:coarse) { button.spw-home { min-height:32px; padding-inline:9px 11px; border-radius:16px; } }
+button.spw-home:active { scale:.96; }
+button.spw-home:focus-visible { outline:2px solid var(--spw-accent); outline-offset:2px; }
+@media (hover:hover) { button.spw-home:hover { border-color:var(--spw-dye); } }
+.spi-wardrobe .spw-choice .spw-chips .spw-btn.spw-home-pick[aria-pressed=true] { border-color:var(--spw-dye); background:color-mix(in srgb,var(--spw-dye) 24%,var(--spw-bg)); }
 .spi-wardrobe .spw-label .spw-btn[aria-label] { flex:none; width:32px; min-height:40px; }
 .spi-wardrobe .spw-label .spw-btn svg { width:17px; height:17px; }
 .spw-add .spw-photo { align-content:center; justify-items:center; gap:6px; padding:16px; border:1.5px dashed var(--spw-edge); box-shadow:none; text-align:center; }
@@ -2673,7 +2687,10 @@ label.spi-import-block { cursor:pointer; }
 }
 .spw-art:not(.is-bare) ~ .spw-bag-side { color:#fff; }
 .spi-dialog.spi-wardrobe .spw-bag-side small { color:inherit !important; }
-.spw-bag-side b { rotate:180deg; overflow:hidden; max-height:100%; font:700 18px/1.3 system-ui,sans-serif; text-overflow:ellipsis; white-space:nowrap; }
+.spw-bag-side b { rotate:180deg; max-width:none; max-height:100%; min-height:0; padding:10px 5px; border-radius:18px; font:700 16px/1.3 system-ui,sans-serif; }
+.spw-bag-side b > span { display:block; min-height:0; white-space:nowrap; text-overflow:ellipsis; }
+/* Over a picture a pill is dark whatever the theme is: the letters there are white. */
+:is(.spw-art:not(.is-bare) ~ .spw-bag-side b,.spw-bag-cloth:has(.spw-art:not(.is-bare)) .spw-headline .spw-home) { border-color:color-mix(in srgb,var(--spw-dye) 72%,#000); background:color-mix(in srgb,var(--spw-dye) 36%,#120f16); color:#fff; }
 .spw-bag-side small { writing-mode:horizontal-tb; font-size:13px; font-variant-numeric:tabular-nums; }
 .spw-bag.is-open .spw-bag-side { opacity:0; }
 .spw-bag-more { position:absolute; inset:0 auto 0 0; z-index:2; width:min(340px,100cqw); opacity:0; pointer-events:none; transition:opacity .2s var(--spw-ease); }
@@ -2684,7 +2701,7 @@ label.spi-import-block { cursor:pointer; }
 .spi-wardrobe .spw-headline h3 { display:-webkit-box; overflow:hidden; -webkit-box-orient:vertical; -webkit-line-clamp:5; padding-bottom:.1em; color:inherit; font-size:26px; font-weight:800; line-height:1.14; letter-spacing:-.01em; overflow-wrap:anywhere; text-wrap:balance; }
 .spi-wardrobe .spw-headline h3[data-size=large] { font-size:40px; letter-spacing:-.025em; }
 .spi-wardrobe .spw-headline h3[data-size=middle] { font-size:32px; letter-spacing:-.02em; }
-.spi-dialog.spi-wardrobe .spw-headline small { display:flex; align-items:center; gap:7px; color:inherit !important; font-size:14px; }
+.spi-dialog.spi-wardrobe .spw-headline small { justify-self:start; padding:5px 12px 5px 10px; border-radius:18px; gap:7px; color:inherit !important; font-size:14px; }
 .spi-wardrobe .spw-headline small svg { width:18px; height:18px; rotate:180deg; }
 .spw-bag-cloth:has(.spw-art.is-bare) .spw-headline { background:none; color:var(--spw-text); }
 .spi-wardrobe .spw-bag-more .spw-btn { position:absolute; inset:12px auto auto 12px; width:44px; height:44px; min-height:44px; padding:0; border:1px solid rgb(255 255 255 / .3); border-radius:50%; background:rgb(0 0 0 / .58); color:#fff; }
@@ -2703,7 +2720,7 @@ label.spi-import-block { cursor:pointer; }
 .spi-wardrobe .spw-shelf-cover .spw-art > svg { width:30px; }
 .spw-shelf-copy { display:grid; flex:1 1 130px; gap:2px; min-width:0; }
 .spi-wardrobe .spw-shelf-copy h3 { font-size:20px; line-height:1.2; }
-.spw-shelf-copy small { font-size:13px; }
+.spw-shelf-copy small { justify-self:start; font-size:13px; }
 .spi-wardrobe .has-dot::before,.spi-wardrobe .spw-dots .spw-btn::before { content:""; flex:none; width:15px; height:15px; border-radius:50%; background:var(--spw-dot); box-shadow:inset 0 0 0 1px rgb(128 128 128 / .5); }
 .spw-pick { align-content:start; flex:1; }
 .spw-pick .spw-card::before { content:none; }
@@ -2760,14 +2777,20 @@ label.spi-import-block { cursor:pointer; }
 /* The window of drawing: the picture, beside it what to draw, all controls of one width */
 .spi-dialog.spw-draw-window { width:min(700px,100%); }
 /* A tall picture stretches the row of the buttons only; all the free height goes under everything. */
-.spw-edit.spw-draw-room { grid-template:"name name" auto "pic set" auto "pic acts" .001fr "more more" 1fr / minmax(0,46fr) minmax(0,54fr); gap:12px 16px; }
+.spw-edit.spw-draw-room { grid-template:"name name" auto "pic set" auto "pic things" auto "pic acts" minmax(min-content,.001fr) "more more" 1fr / minmax(0,46fr) minmax(0,54fr); gap:12px 16px; }
 .spi-wardrobe .spw-draw-name { grid-area:name; margin:0; font-size:18px; line-height:1.25; overflow-wrap:anywhere; text-wrap:balance; }
 .spw-draw-pic { grid-area:pic; align-self:start; }
 .spw-draw-pic .spw-stage { width:100%; }
 .spw-draw-set { grid-area:set; display:grid; align-content:start; gap:12px; min-width:0; }
 .spw-draw-acts { grid-area:acts; min-width:0; }
 .spw-draw-more { grid-area:more; display:grid; align-content:start; gap:16px; min-width:0; }
-.spw-draw-more:empty { display:none; }
+:is(.spw-draw-more,.spw-draw-things):empty { display:none; }
+.spw-draw-things { grid-area:things; min-width:0; }
+.spw-draw-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr)); gap:2px 8px; }
+.spw-draw-list .spw-piece > .spw-piece-name { grid-row:1/span 3; align-self:center; font-size:13px; }
+.spw-draw-things > .spw-hint { margin:10px 0 0; }
+.spw-draw-list-foot { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px; min-height:44px; padding:4px 6px 6px; }
+.spw-draw-list-foot > small { flex:1 1 200px; font-size:12px; line-height:1.4; }
 .spw-draw-set .spw-source-pick { grid-template-columns:repeat(2,minmax(0,1fr)); max-width:none; }
 .spi-wardrobe .spw-draw-set .spw-source-pick .spw-btn { min-width:0; }
 .spw-draw-set .spw-source-pick .spw-btn span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -2938,7 +2961,7 @@ button.spw-send { cursor:pointer; }
   .spw-bag.is-open .spw-bag-cloth { height:min(620px,140cqw); }
   .spw-bag .spw-bag-face > .spw-art,.spw-bag:not(.is-open) .spw-bag-face > .spw-art { inset:0; width:100%; translate:none; }
   .spw-bag-side { inset:auto 16px 14px; flex-direction:row; align-items:baseline; max-height:none; translate:none; writing-mode:horizontal-tb; }
-  .spw-bag-side b { rotate:none; min-width:0; }
+  .spw-bag-side b { rotate:none; min-width:0; max-width:100%; padding:5px 12px 5px 10px; }
   .spw-bag-more { width:100%; }
   .spw-bag.is-new .spw-bag-cloth { height:60px; grid-template-columns:auto auto; justify-content:center; align-items:center; }
   .spw-shelf .spw-actions { flex:1 1 100%; }
@@ -3460,7 +3483,8 @@ button.spw-send { cursor:pointer; }
 .spi-quick-style .spi-quick-style-trigger { min-height:36px; padding:6px 13px; border-color:var(--st-line); font:600 13px/1.3 var(--st-font); }
 .spi-quick-style .spi-quick-style-list { padding:6px; border-radius:14px; border-color:var(--st-edge); background:var(--st-bg); color:var(--st-text); }
 .spi-quick-style .spi-quick-style-option { grid-template-columns:minmax(0,1fr); justify-content:stretch; min-height:44px; margin:0; padding:7px 11px; border-color:transparent; border-radius:10px; }
-.spi-quick-style .spi-quick-style-option[aria-pressed=true] { outline:0; border-color:transparent; background:var(--st-tint); }
+/* A frame, not only a tint: many themes of the Tavern paint the background of every button themselves. */
+.spi-quick-style .menu_button.spi-quick-style-option[aria-pressed=true] { outline:2px solid var(--st-accent)!important; outline-offset:-2px; border-color:transparent; background:var(--st-tint); }
 .spi-quick-style[hidden], .spi-overlay.spi-collapsed > .spi-quick-style { display:none; }
 /* In the wardrobe it lies over pictures, so it is solid and lifted; it gives way to the window above and to the typing on a phone. */
 .spi-overlay > .spi-quick-style { z-index:3; color:var(--st-text); }
@@ -3478,6 +3502,7 @@ button.spw-send { cursor:pointer; }
 .spi-quick-style-row { display:grid; grid-template-columns:minmax(0,1fr) 44px; gap:2px; align-items:stretch; }
 .spi-quick-style .spi-quick-style-edit { display:grid; place-items:center; width:44px; min-height:44px; margin:0; padding:0; border-color:transparent; border-radius:10px; background:transparent; color:var(--st-muted); }
 .spi-quick-style :is(.spi-quick-style-option,.spi-quick-edit-head .menu_button,.spi-quick-edit-all,.spi-quick-style-edit):focus-visible { outline:2px solid var(--st-accent); outline-offset:-2px; }
+.spi-quick-style .menu_button.spi-quick-style-option[aria-pressed=true]:focus-visible { outline-width:4px!important; outline-offset:-4px; }
 @media (hover:hover) { .spi-quick-style .spi-quick-style-edit:hover { background:var(--st-tint)!important; color:var(--st-text)!important; } }
 .spi-quick-style[data-editing] .spi-quick-style-list { display:flex; flex-direction:column; gap:0; padding:0; overflow:hidden; font:400 14px/1.4 var(--st-font); }
 .spi-quick-edit-head, .spi-quick-edit-foot { flex:none; display:flex; align-items:center; gap:6px; padding:6px; }
@@ -4779,7 +4804,7 @@ label.spi-import-move[hidden] { display:none; }
   .spi-dialog.spi-wardrobe .spw-now-acts > .spw-btn > svg { width:14px; height:14px; }
   .spi-dialog.spi-wardrobe .spw-now-acts > .spw-btn { font-size:13px!important; }
 }
-@media (max-width:480px) { .spw-edit.spw-draw-room { grid-template:"name name" auto "pic set" auto "acts acts" auto "more more" 1fr / minmax(0,46fr) minmax(0,54fr); gap:12px; } }
+@media (max-width:480px) { .spw-edit.spw-draw-room { grid-template:"name name" auto "pic set" auto "things things" auto "acts acts" auto "more more" 1fr / minmax(0,46fr) minmax(0,54fr); gap:12px; } }
 .spi-wardrobe .spw-draw-acts > .spw-draw-go > .is-main { flex-wrap:wrap; row-gap:0; }
 .spi-wardrobe .spw-draw-acts > .spw-draw-go > .is-main > span { white-space:nowrap; }
 .spi-dialog.spi-wardrobe .spw-draw-acts > .spw-draw-go > .is-main small { flex-basis:auto; }

@@ -2,9 +2,9 @@
 // its cover, and the mannequin. The rules are in wardrobe-collections.js; the window itself,
 // the jobs and the hangers come from wardrobe-window.js through `kit`.
 import { untilStopped } from './operation-timeout.js';
-import { MAX_COLLECTIONS, NEW_COLLECTION, ON_MANNEQUIN, backdropFor, backdropsFor, closetId, collectionOutfits, collectionsFor, fromBehind, needsEnglish, normalizeCollection, outfitPicture, outfitsFor, ownsOutfit } from './wardrobe-closet.js';
-import { backPieces, hasClothes, isPaint } from './wardrobe-paint.js';
-import { repeatCover, COLOURS, FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, keepPast, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, pastScenes, personAt, promptStamp, randomOutfit, ribbons, slitSlide, turnCover } from './wardrobe-collections.js';
+import { MAX_COLLECTIONS, NEW_COLLECTION, ON_MANNEQUIN, backdropFor, backdropsFor, closetId, collectionHues, collectionOutfits, collectionsFor, fromBehind, needsEnglish, normalizeCollection, outfitPicture, outfitsFor, ownsOutfit } from './wardrobe-closet.js';
+import { backPieces, hasClothes, isPaint, needsPlain } from './wardrobe-paint.js';
+import { repeatCover, COLOURS, FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, keepPast, lessThings, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, pastScenes, personAt, promptStamp, randomOutfit, ribbons, slitSlide, turnCover } from './wardrobe-collections.js';
 
 // wall, hair, dress, skin
 const SAMPLE = [['#7fa3bd', '#efe9e2', '#dcecf5', '#f0cdb8'], ['#4a3a63', '#6d2740', '#a32a45', '#e2b190'], ['#8ea67d', '#53382a', '#3f6a45', '#c98f68'], ['#d9a9b6', '#2c2023', '#e06f92', '#f1cfb9'], ['#b98a5a', '#1f1a1c', '#e8c35c', '#8a5a40']];
@@ -258,15 +258,18 @@ export function createShow(kit) {
         tell('Обложка готова. На ней «' + outfit.name + '».');
         } finally { painting.delete(id); }
     }, { kind: 'covers', count: 'шаг 1 из 4', pictures: coversOf(id, who) }); };
-    const drawMannequin = (id, who, open = inside, back = false) => kit.job(id, 'Готовлю промпт', async signal => {
+    const drawMannequin = (id, who, open = inside, back = false, without = new Set()) => kit.job(id, 'Готовлю промпт', async signal => {
         if (!find(id)?.pieces.length) throw new Error('Сначала опиши вещи: рисовать пока нечего.');
         if (!hasClothes(find(id).pieces)) throw new Error('Здесь только макияж, а у манекена нет лица. Выбери героя вместо манекена.');
-        let outfit = await kit.inEnglish(id, signal);
+        let outfit = await kit.inEnglish(id, signal, piece => !isPaint(piece) && !without.has(piece.id));
         if (!outfit) return;
+        const off = outfit.pieces.filter(piece => without.has(piece.id)).map(piece => piece.id);
+        outfit = lessThings(outfit, without);
+        if (!hasClothes(outfit.pieces)) throw new Error('Для манекена не осталось ни одной вещи: отметь хотя бы одну.');
         if (back && !backPieces(outfit.pieces).some(piece => !isPaint(piece))) throw new Error('Сзади из этого ничего не видно, рисовать нечего.');
         const backdrop = await backdropWords(outfit, who, signal, open);
         const onStep = kit.drawingSteps(id, back ? 'Рисую манекен сзади' : 'Рисую на манекене');
-        const source = await kit.drawImage(mannequinPrompt({ template: kit.prompt('wardrobe_mannequin'), mannequin: look(), outfit, backdrop, back }), signal, { ...(back ? { behind: true } : {}), name: 'mannequin', names: ['mannequin'], outfit: id, off: [] }, onStep);
+        const source = await kit.drawImage(mannequinPrompt({ template: kit.prompt('wardrobe_mannequin'), mannequin: look(), outfit, backdrop, back }), signal, { ...(back ? { behind: true } : {}), name: 'mannequin', names: ['mannequin'], outfit: id, off }, onStep);
         onStep('save');
         const path = await kit.keepDrawn(source);
         outfit = find(id);
@@ -347,7 +350,7 @@ export function createShow(kit) {
     function headline(parent, name, note) {
         const box = el('div', 'spw-headline', '', parent), title = el('h3', '', '', box);
         entitle(title, name);
-        return el('small', '', note, box);
+        return el('small', 'spw-home', note, box);
     }
     function dice(parent, who, outfits, options = {}) {
         const node = control(parent, options.label || 'Надеть случайный', () => kit.wearRandom(who, outfits()), { glyph: 'dice', key: 'dice', ...options });
@@ -384,9 +387,9 @@ export function createShow(kit) {
             face.type = 'button'; face.dataset.key = 'bag-' + item.id;
             face.setAttribute('aria-label', 'Коллекция «' + item.name + '», ' + count(outfits.length));
             paintFace(face, item, who);
-            const side = el('span', 'spw-bag-side', '', face); el('b', '', item.name, side); el('small', '', String(outfits.length), side);
+            const side = el('span', 'spw-bag-side', '', face), title = dye(el('b', 'spw-home', '', side), item.id); el('span', '', item.name, title); el('small', '', String(outfits.length), side);
             const more = el('div', 'spw-bag-more', '', cloth);
-            headline(more, item.name, count(outfits.length) + (item.owner ? '' : ' · общая')).append(icon('back'));
+            dye(headline(more, item.name, count(outfits.length) + (item.owner ? '' : ' · общая')), item.id).append(icon('back'));
             // The picture itself opens the collection; everything else is behind one button with its names written out.
             kit.binButton(more, 'Удалить коллекцию «' + item.name + '»', 'bag-bin-' + item.id, () => ({ title: 'Удалить «' + item.name + '»?', note: 'Пропадут коллекция и её обложка. Сами образы останутся.', run: () => void remove(item.id) }));
             const album = albumOf(item, who), dots = control(more, 'Что сделать с коллекцией «' + item.name + '»', () => kit.openMenu(dots, '«' + item.name + '»', [
@@ -420,9 +423,23 @@ export function createShow(kit) {
 
     // Which collections an outfit is in: with many outfits nobody remembers what has been added already.
     const homes = (outfit, who, except = '') => collectionsFor(closet(), who).filter(item => item.id !== except && item.outfits.includes(outfit.id));
-    /** The dot of a collection has the same colour everywhere. */
-    const hueOf = id => String([...id].reduce((sum, char) => (sum * 31 + char.codePointAt(0)) >>> 0, 7) * 137 % 360);
+    /** A collection has the same colour everywhere: on the hangers, on its cover, inside it and in the editor. */
+    let dyed = '', known = null; // the same rows are painted many times: counted once until the collections change
+    const huesNow = () => { const items = closet().collections, now = items.map(item => item.id + '|' + item.owner).join('\n'); if (!known || now !== dyed) { dyed = now; known = collectionHues(items); } return known; };
+    const dye = (node, id, hues = huesNow()) => { node.style.setProperty('--spw-hue', String(hues.get(id) ?? 270)); return node; };
     /** On a hanger a pill leads to its collection. Inside a collection only the others are named. */
+    function pills(parent, outfit, items) {
+        if (!items.length) return;
+        const row = el('div', 'spw-homes', '', parent), hues = huesNow();
+        for (const item of items) {
+            const pill = dye(el('button', 'spw-home', '', row), item.id, hues);
+            pill.type = 'button'; pill.dataset.key = 'home-' + outfit.id + '-' + item.id;
+            pill.title = 'Открыть коллекцию «' + item.name + '»'; pill.setAttribute('aria-label', 'Коллекция «' + item.name + '», открыть');
+            el('span', '', item.name, pill);
+            pill.addEventListener('click', () => toCollection(item.id));
+        }
+    }
+    function toCollection(id) { bag = id; kit.toShelf(); enter(id); }
 
     // The page of a collection --------------------------------------------------
 
@@ -435,7 +452,7 @@ export function createShow(kit) {
         paintFace(cover, item, who, closet().options.face === 'fan' ? 1 : 3);
         cover.addEventListener('click', () => openCollection(item.id, who));
         const copy = el('div', 'spw-shelf-copy', '', head), note = jobs.get(item.id);
-        el('h3', '', item.name, copy); el('small', '', note ? note.label : count(outfits.length) + (item.owner ? '' : ' · общая'), copy);
+        el('h3', '', item.name, copy); dye(el('small', 'spw-home', '', copy), item.id).append(note ? note.label : count(outfits.length) + (item.owner ? '' : ' · общая'));
         const acts = el('div', 'spw-actions', '', head);
         if (picking) {
             control(acts, 'Готово', () => { picking = false; needle = ''; kit.render(); kit.focus('shelf-photo'); }, { glyph: 'check', className: 'is-main', key: 'shelf-done' });
@@ -508,7 +525,7 @@ export function createShow(kit) {
                 el('span', 'spw-mark', '', card).append(icon('check'));
                 el('strong', '', outfit.name, card);
                 const others = homes(outfit, who, item.id);
-                if (others.length) { const row = el('span', 'spw-homes', '', card); for (const other of others) { const pill = el('span', 'spw-home', '', row); pill.style.setProperty('--spw-hue', hueOf(other.id)); el('span', '', other.name, pill); } }
+                if (others.length) { const row = el('span', 'spw-homes', '', card); for (const other of others) { const pill = el('span', 'spw-home', '', row); dye(pill, other.id); el('span', '', other.name, pill); } }
                 card.addEventListener('click', () => {
                     const live = get(item.id);
                     if (!live) return;
@@ -542,7 +559,7 @@ export function createShow(kit) {
             choices(parent, title, 'dummy-' + key, now[key], Object.entries(MANNEQUIN[key]).map(([id, value]) => [id, value[0], value[2] || '', grown && ['child', 'teen'].includes(id)]), id => {
                 closet().mannequin = { ...now, [key]: id }; kit.saveState(); changed();
             });
-        if (grown) el('p', 'spw-hint', 'В образе есть бельё, купальник или открытые вещи, поэтому манекен только взрослый.', parent);
+        if (grown) el('p', 'spw-hint', outfit?.bare ? 'Одежда убрана с картинки, поэтому манекен только взрослый.' : 'В образе есть бельё, купальник или открытые вещи, поэтому манекен только взрослый.', parent);
     }
     /** Redraws a child window without losing the focus and the place. */
     function keepPlace(dialog, body, draw) {
@@ -711,7 +728,7 @@ export function createShow(kit) {
             left.replaceChildren(); setup.replaceChildren(); scene.replaceChildren();
             const stage = el('div', 'spw-bag is-open is-still', '', left), cloth = el('div', 'spw-bag-cloth', '', stage), face = el('div', 'spw-bag-face', '', cloth);
             paintFace(face, item, who);
-            headline(el('div', 'spw-bag-more', '', cloth), name.value.trim() || NEW_COLLECTION, count(outfitsOf(item, who).length));
+            dye(headline(el('div', 'spw-bag-more', '', cloth), name.value.trim() || NEW_COLLECTION, count(outfitsOf(item, who).length)), item.id);
             const album = albumOf({ ...item, name: name.value.trim() || NEW_COLLECTION }, who);
             if (album.length) zoomable(cloth, album[0].label, () => album, album[0].src, { key: 'col-zoom' });
             busyNote(cloth, id);
@@ -802,7 +819,10 @@ export function createShow(kit) {
     // The window of the mannequin -----------------------------------------------------
 
     /** One window for every picture of an outfit: on whom, from which side, before what. The hero or the mannequin is remembered until the page is reloaded. */
-    let drawOn = 'hero', dummyOpen = false;
+    let drawOn = 'hero', dummyOpen = false, thingsOpen = true;
+    // What was left in or out by hand in this window: outfit → thing → { drawn, off }. What is worn in the chat does not change.
+    // `off`: whether it was taken off in the chat at that moment. Once that changes, the newer word counts and the pick is forgotten.
+    const drawPicks = new Map();
     function openDraw(id, backKey, back = false) {
         if (!find(id) || !kit.view() || kit.view().child) return;
         const { dialog, body, close, child } = childWindow('Нарисовать образ', 'spi-wardrobe-editor spw-draw-window', backKey);
@@ -811,18 +831,45 @@ export function createShow(kit) {
         const hero = () => Boolean(who?.inLibrary) && drawOn === 'hero', slot = () => hero() ? back ? fromBehind(who.key) : who.key : back ? fromBehind(ON_MANNEQUIN) : ON_MANNEQUIN;
         const drawn = outfit => outfit?.tryOns[slot()];
         let figure = false, had = drawn(find(id)); // the drawing is shown until something is changed
+        /** The things this very picture may show, as they are ticked now. */
+        function things() {
+            const outfit = find(id), whole = hero() ? kit.drawable(who, id) : { pieces: outfit.pieces.filter(piece => !isPaint(piece)), off: kit.drawable(who, id).off }, picks = drawPicks.get(id);
+            const taken = piece => { const off = whole.off.has(piece.id), pick = picks?.get(piece.id); return pick && pick.off === off ? pick.drawn : !off; };
+            const without = new Set(whole.pieces.filter(piece => !taken(piece)).map(piece => piece.id));
+            // From behind only what is seen from there is offered; if nothing is, the drawing itself says so.
+            const seen = back ? whole.pieces.filter(piece => backPieces([piece]).length) : whole.pieces;
+            return { all: seen, on: seen.filter(piece => !without.has(piece.id)), without, off: whole.off, plain: hero() && needsPlain(whole.pieces, whole.pieces.filter(taken)) };
+        }
+        function thingList(parent, { all, on, without, off, plain }) {
+            const fold = el('details', 'spw-fold', '', parent), head = el('summary', '', '', fold), about = el('span', '', '', head); head.dataset.key = 'draw-things';
+            el('strong', '', 'Что рисовать: ' + (on.length === all.length ? 'всё' : on.length + ' из ' + all.length), about);
+            el('small', '', on.map(piece => piece.label).join(', ') || 'ничего не отмечено', about);
+            fold.open = thingsOpen; fold.addEventListener('toggle', () => { thingsOpen = fold.open; });
+            const set = (list, value) => { const picks = drawPicks.get(id) || new Map(); for (const piece of list) picks.set(piece.id, { drawn: value, off: off.has(piece.id) }); drawPicks.set(id, picks); repaint(); };
+            if (plain) el('p', 'spw-hint', 'Из одежды ничего не осталось, поэтому на картинке будут простые белая футболка и шорты.', parent);
+            const grid = el('div', 'spw-draw-list', '', fold); grid.setAttribute('role', 'group'); grid.setAttribute('aria-label', 'Что рисовать на этой картинке');
+            for (const piece of all) {
+                const taken = !without.has(piece.id), node = el('button', 'spw-piece', '', grid);
+                node.type = 'button'; node.dataset.key = 'draw-thing-' + piece.id; node.setAttribute('aria-pressed', String(taken)); node.title = taken ? 'Не рисовать' : 'Рисовать';
+                el('span', 'spw-mark', '', kit.tile(node, piece, who)).append(icon('check'));
+                el('span', 'spw-piece-name', piece.label, node).lang = 'ru';
+                node.addEventListener('click', () => set([piece], !taken));
+            }
+            const foot = el('div', 'spw-draw-list-foot', '', fold); el('small', '', 'Только для картинки. Сам образ и одежда в чате не изменятся.', foot);
+            if (on.length < all.length) control(foot, 'Отметить всё', () => set(all, true), { className: 'is-quiet', key: 'draw-things-all' });
+        }
         const turnTo = () => { had = drawn(find(id)); figure = false; repaint(); };
         function paint() {
             const outfit = find(id);
             if (!outfit) { close(); return; }
             // A card made in the library just now gives the same person another key.
             who = kit.view()?.roster?.find(item => item.key === who?.key) || kit.person() || who;
-            const ready = drawn(outfit), busy = jobs.has(id), onHero = hero(), cover = (onHero ? 'tryon' : 'mannequin') + (back ? '-back' : ''), title = outfit.name + ': ' + (onHero ? who.name : 'манекен') + (back ? ', сзади' : '');
+            const chosen = things(), ready = drawn(outfit), busy = jobs.has(id), onHero = hero(), cover = (onHero ? 'tryon' : 'mannequin') + (back ? '-back' : ''), title = outfit.name + ': ' + (onHero ? who.name : 'манекен') + (back ? ', сзади' : '');
             if (ready !== had) { had = ready; figure = false; }
             body.replaceChildren();
             // The picture, what to draw beside it, and the buttons under that: every control of one width.
             el('h3', 'spw-draw-name', outfit.name, body);
-            const left = el('div', 'spw-draw-pic', '', body), set = el('div', 'spw-draw-set', '', body), acts = el('div', 'spw-draw-acts', '', body), more = el('div', 'spw-draw-more', '', body);
+            const left = el('div', 'spw-draw-pic', '', body), set = el('div', 'spw-draw-set', '', body), pickBox = el('div', 'spw-draw-things', '', body), acts = el('div', 'spw-draw-acts', '', body), more = el('div', 'spw-draw-more', '', body);
             const choice = text => { const row = el('div', 'spw-choice', '', set); el('span', '', text, row); return row; };
             const whom = el('div', 'spw-source-pick is-two', '', choice('На ком')); whom.setAttribute('role', 'group'); whom.setAttribute('aria-label', 'На ком рисуем');
             for (const [value, text] of [['hero', who?.name || 'Герой'], ['dummy', 'Манекен']]) {
@@ -832,26 +879,27 @@ export function createShow(kit) {
             const shown = ready && !figure, stage = el('div', 'spw-stage' + (shown ? ' is-drawn' : onHero ? ' is-waiting' : ''), '', left);
             if (shown) { picture(stage, ready, title); zoomable(stage, title, () => picturesOf(outfit), ready, { key: 'draw-zoom' }); }
             else if (onHero) { const src = outfitPicture(outfit, who); if (src) picture(stage, src, ''); else stage.append(icon('hanger')); el('span', '', 'Ещё не нарисовано', stage); }
-            else stage.append(mannequinFigure(mannequinFor(look(), outfit)));
+            else stage.append(mannequinFigure(mannequinFor(look(), lessThings(outfit, chosen.without))));
             busyNote(stage, id);
             if (hasClothes(outfit.pieces)) kit.sideSwitch(choice('С какой стороны'), back, value => { back = value; turnTo(); }, 'draw-side');
             if (outfit.pieces.length) drawBackdrop(set, outfit, who, 'draw');
-            const go = el('div', 'spw-draw-go is-near', '', acts);
+            if (chosen.all.length) thingList(pickBox, chosen);
+            const go = el('div', 'spw-draw-go is-near', '', acts), nothing = chosen.all.length > 0 && !chosen.on.length;
             if (!outfit.pieces.length) el('p', 'spw-hint is-warn', 'Вещи не описаны, рисовать пока нечего. Открой «Изменить» и опиши их.', go);
             else {
                 // The price stands on the button itself, so it does not have to ask once more.
-                const paintIt = control(go, busy ? 'Рисую…' : ready ? 'Нарисовать заново' : 'Нарисовать', () => { paintIt.disabled = true; void (onHero ? kit.tryOn(who, id, undefined, back) : drawMannequin(id, who, undefined, back)); }, { glyph: 'brush', className: 'is-main', key: 'draw-go' });
-                paintIt.disabled = busy; if (!busy) el('small', '', '1 картинка', paintIt);
+                const paintIt = control(go, busy ? 'Рисую…' : ready ? 'Нарисовать заново' : 'Нарисовать', () => { paintIt.disabled = true; void (onHero ? kit.tryOn(who, id, undefined, back, chosen.without) : drawMannequin(id, who, undefined, back, chosen.without)); }, { glyph: 'brush', className: 'is-main', key: 'draw-go' });
+                paintIt.disabled = busy || nothing; if (!busy) el('small', '', nothing ? 'отметь хотя бы одну вещь' : '1 картинка', paintIt);
             }
             if (ready && outfit.photo) {
                 const on = outfit.cover === cover;
                 control(go, on ? 'Вернуть фото на вешалку' : 'Повесить на вешалку', () => { const live = find(id); live.cover = on ? 'photo' : cover; kit.save(); say(on ? 'На вешалке снова фото.' : 'На вешалке теперь эта картинка. Само фото одежды осталось.'); }, { glyph: 'hanger', key: 'draw-hang' });
             }
             if (!onHero) {
-                const now = mannequinFor(look(), outfit), fold = el('details', 'spw-fold', '', more), head = el('summary', '', '', fold), about = el('span', '', '', head); head.dataset.key = 'draw-dummy';
+                const rest = lessThings(outfit, chosen.without), now = mannequinFor(look(), rest), fold = el('details', 'spw-fold', '', more), head = el('summary', '', '', fold), about = el('span', '', '', head); head.dataset.key = 'draw-dummy';
                 el('strong', '', 'Какой манекен', about); el('small', '', Object.keys(MANNEQUIN).map(key => MANNEQUIN[key][now[key]][0].toLowerCase()).join(', '), about);
                 fold.open = dummyOpen; fold.addEventListener('toggle', () => { dummyOpen = fold.open; });
-                mannequinOptions(el('div', 'spw-dummy-opts', '', fold), outfit, () => { figure = true; repaint(); });
+                mannequinOptions(el('div', 'spw-dummy-opts', '', fold), rest, () => { figure = true; repaint(); });
             }
             if (back) { const box = el('section', 'spw-draw', '', more); el('h3', '', 'Что видно сзади', box); kit.backTools(box, outfit, 'draw-back'); }
             if (!who?.inLibrary && who) { const line = el('p', 'spw-hint', 'Чтобы рисовать на ' + who.name + ', нужна внешность в библиотеке.', more); line.after(control(more, 'Добавить в библиотеку', kit.openLibrary, { key: 'to-library' })); }
@@ -861,7 +909,7 @@ export function createShow(kit) {
     }
 
     return {
-        openDraw, openCollection, homes, toCollection: id => { bag = id; kit.toShelf(); enter(id); }, backdropWords, drawBackdrop, sampleFace,
+        openDraw, openCollection, homes, pills, dye, toCollection, backdropWords, drawBackdrop, sampleFace,
         opened: () => inside, back: leave,
         /** New photos hung while a collection is open belong to it. */
         takeFrom(id, outfit) {
