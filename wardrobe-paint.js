@@ -363,6 +363,17 @@ const SHADES = [
     [/navy|blue|cobalt|син(?:ий|яя|ее|ие)|голуб/i, '#37589f'], [/emerald|green|olive|зел[её]н|изумруд|оливк/i, '#3f7a56'], [/yellow|ж[её]лт/i, '#e3bf3c'], [/orange|оранж/i, '#e27a33'],
     [/caramel|toffee|карамел/i, '#a9673c'], [/chocolate|brown|taupe|коричн|шоколад|кофе/i, '#6f4a36'], [/beige|nude|sand|skin|беж|нюд|телесн|песочн/i, '#c99a80'], [/clear|transparent|прозрачн/i, '#ead9d6'],
 ];
+const EVERY_SHADE = SHADES.map(([test, colour]) => [new RegExp(test.source, 'gi'), colour]);
+/** All the shades of a text in their order. "Black cherry" is one shade, the word next to the thing tells it. */
+export function shadesIn(text) {
+    const words = String(text || ''), all = EVERY_SHADE.flatMap(([test, colour]) => [...words.matchAll(test)].map(hit => ({ at: hit.index, end: hit.index + hit[0].length, colour }))).sort((a, b) => a.at - b.at || b.end - a.end), out = [];
+    for (const one of all) {
+        const last = out.at(-1);
+        if (last && one.at < last.end) continue;
+        if (last && /^[\s-]$/.test(words.slice(last.end, one.at))) Object.assign(last, { end: one.end, colour: one.colour }); else out.push(one);
+    }
+    return out;
+}
 const USUAL = { lips: '#b5566a', gloss: '#dc8a98', liner: '#26232a', shadow: '#8d7a86', lashes: '#26232a', brows: '#6f4a36', cheeks: '#e3958c', gems: '#cfd9ea', nails: '#d9a0a4', toes: '#d9a0a4', paint: '#8f8796', own: '#a78bc4', bangs: '#8a5b42', braid: '#8a5b42', tail: '#8a5b42', bun: '#8a5b42', crop: '#8a5b42', loose: '#8a5b42' };
 const HAIR_SHADES = [[/\b(?:blonde?|golden|honey|platinum)\b|блонд|русы/i, '#d8b070'], [/\b(?:chestnut|auburn)\b|каштан/i, '#7a4630'], [/\b(?:ginger|copper|red)\b|рыж/i, '#b1593b']];
 /**

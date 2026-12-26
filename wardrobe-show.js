@@ -53,7 +53,7 @@ export function mannequinFigure(raw) {
 /** A field that is as high as its words, also in browsers that cannot do it themselves. */
 export function growing(node) {
     const grow = () => { if (CSS.supports('field-sizing', 'content')) return; node.style.height = 'auto'; if (node.scrollHeight) node.style.height = node.scrollHeight + 2 + 'px'; };
-    node.rows = 1; node.addEventListener('input', grow); requestAnimationFrame(grow);
+    node.rows = 1; node.grow = grow; node.addEventListener('input', grow); requestAnimationFrame(grow);
     // One line of words: Enter ends it, as in a simple field.
     node.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); node.blur(); } });
     return node;
@@ -165,7 +165,7 @@ export function createShow(kit) {
     // Drawing ----------------------------------------------------------------
 
     async function person(who) {
-        const library = await kit.readLibrary(), entry = library.personas?.[who.key] || library.characters?.[who.key];
+        const library = await kit.readLibrary(), entry = library.personas?.[who.card || who.key] || library.characters?.[who.card || who.key];
         if (!entry) throw new Error('Нужна внешность: добавь ' + who.name + ' в библиотеку или выбери манекен.');
         return entry;
     }

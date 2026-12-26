@@ -2789,6 +2789,10 @@ if(!visibility.size&&profile?.parser?.options?.includeCharacters!==false&&/^NESS
 const filteredSource=filterProfileSources(source,profile);
  const momentWishes=String(v.sp_imagen_moment_wishes||'').trim();
  if(momentWishes)filteredSource['MOMENT WISHES']=momentWishes;
+ // A place the player keeps among the decorations. A scrapbook is a strict close crop, there is no room for it.
+ let scenePlace=null;
+ if(!scrapbook&&profile?.parser?.options?.includeScene!==false)try{scenePlace=getExtension?.()?.scenePlace?.({until:nessGenerationTargets.get(beforeChat)?.index})||null;}catch(error){console.warn('[SP Imagen] place:',error);}
+ if(scenePlace)filteredSource['PLACE OF THE SCENE']=scenePlace.text;
  await libraryStore?.refresh();
  if(SillyTavern.getContext().chat!==lockedChat||SillyTavern.getContext().chatId!==beforeId)throw Error('Чат изменился.');
 const reviewMaster=loadMasterLibrary(),reviewLibrary=new Map(Object.entries({...reviewMaster.personas,...reviewMaster.characters}));
@@ -2975,6 +2979,7 @@ if(generationPreset)config.spImagenDirect=generationPreset;
 try{
  const looks=getExtension?.()?.closetLooks?.(readReviewedWardrobe(filteredSource['CURRENT WARDROBE']),{until:nessGenerationTargets.get(beforeChat)?.index})||[];
  if(looks.length)config.spImagenLooks=looks;
+ if(scenePlace)config.spImagenPlace={id:scenePlace.id,name:scenePlace.name};
 }catch(error){console.warn('[SP Imagen] wardrobe photos:',error);}
 requireOrigin();
 const selected=nessGenerationTargets.get(beforeChat);

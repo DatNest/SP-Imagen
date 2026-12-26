@@ -79,7 +79,7 @@ export function normalizeOutfit(raw) {
     const path = value => ownedClosetPath(value) ? String(value) : '';
     return {
         id: raw.id,
-        owner: typeof raw.owner === 'string' ? raw.owner : '',
+        owner: typeof raw.owner === 'string' ? raw.owner : '', ...(typeof raw.takenFrom === 'string' ? { takenFrom: raw.takenFrom } : {}),
         ownerName: String(raw.ownerName || ''),
         name: String(raw.name || '').replace(/\s+/g, ' ').trim() || 'Без названия',
         type: own(CLOSET_TYPES, raw.type) || isOwnType(raw.type) ? raw.type : 'other',
@@ -134,7 +134,7 @@ export function normalizeLook(raw) {
         id: raw.id,
         // A hairstyle lies on a shelf of its own and never holds make-up, and the other way round.
         ...(mine ? { kind: raw.kind } : hair ? { kind: 'hair' } : nails ? { kind: 'nails' } : {}),
-        owner: typeof raw.owner === 'string' ? raw.owner : '',
+        owner: typeof raw.owner === 'string' ? raw.owner : '', ...(typeof raw.takenFrom === 'string' ? { takenFrom: raw.takenFrom } : {}),
         ownerName: String(raw.ownerName || ''),
         // One make-up may belong to several people: `owner` is the first of them, these are the others.
         ...(sharedOf(raw).length ? { shared: sharedOf(raw) } : {}),
@@ -185,7 +185,7 @@ export function normalizeCollection(raw, known = null) {
     const path = value => ownedClosetPath(value) ? String(value) : '', line = value => String(value || '').replace(/\s+/g, ' ').trim();
     return {
         id: raw.id,
-        owner: typeof raw.owner === 'string' ? raw.owner : '',
+        owner: typeof raw.owner === 'string' ? raw.owner : '', ...(typeof raw.takenFrom === 'string' ? { takenFrom: raw.takenFrom } : {}),
         ownerName: String(raw.ownerName || ''),
         name: line(raw.name) || NEW_COLLECTION,
         cover: path(raw.cover),
@@ -216,7 +216,7 @@ export const NEW_HAIR = 'Новая причёска';
 export const NEW_NAILS = 'Новый маникюр';
 export const NEW_OWN = 'Новая карточка';
 export const NEW_SHELF = 'Моя категория';
-export const collectionsFor = (closet, person) => closet.collections.filter(item => !item.owner || (person && ownsOutfit(person, item)));
+export const collectionsFor = (closet, person) => closet.collections.filter(item => isCommonFor(person, item) || (person && ownsOutfit(person, item)));
 /** What this person can wear of a collection, in the order of the rail. */
 export const collectionOutfits = (closet, person, collection) => { const ids = new Set(collection.outfits); return (person ? outfitsFor(closet, person) : closet.outfits).filter(outfit => ids.has(outfit.id)); };
 /** Collections whose backdrop this outfit can take: first its own ones, then all the others. */
@@ -236,12 +236,39 @@ const BEHIND = ' from behind';
 export const fromBehind = key => key + BEHIND;
 /** The key of a picture → whose it is and which side it shows. */
 export const sideOfKey = key => String(key).endsWith(BEHIND) ? { key: String(key).slice(0, -BEHIND.length), back: true } : { key: String(key), back: false };
-/** All pictures of an outfit for one person, by the names a hanger knows them by. */
+/** A picture on somebody else: a common thing drawn on one person is shown to all the others as well. */
+const onOther = (item, person) => {
+    const all = Object.entries(item?.tryOns || {}).filter(([key, src]) => src && sideOfKey(key).key !== person?.key);
+    return (all.find(([key]) => !sideOfKey(key).back) || all[0])?.[1] || '';
+};
+/** Whose picture it is: the key of the person. */
+export const wearerOf = (item, src) => { const found = Object.entries(item?.tryOns || {}).find(([, file]) => file === src); return found ? sideOfKey(found[0]).key : ''; };
+/** How a picture on somebody else is signed. `before`: the word in front of the name while the front is seen. */
+export function otherName(item, src, people, before = '') {
+    const back = Object.entries(item?.tryOns || {}).some(([key, file]) => file === src && sideOfKey(key).back), key = wearerOf(item, src), all = people || [];
+    // The same hero in another version of the card is still that hero: its name and the name of the version.
+    const [card, version = 'main'] = key.split('@'), kin = all.find(one => one.key === key) || all.find(one => one.card && one.card === card);
+    const other = kin && kin.key !== key ? kin.versions?.find(one => one.id === version)?.label : '', name = kin ? kin.name + (other ? ', ' + other : '') : 'другой герой';
+    return back ? 'Сзади: ' + name : before ? before + ': ' + name : name.replace(/^./u, first => first.toUpperCase());
+}
+/** All pictures of an outfit for one person, by the names a hanger knows them by. `other`: on somebody else, only while there is nothing of one's own. */
 export function outfitPictures(outfit, person) {
+    const own = ownPictures(outfit, person);
+    return { ...own, other: Object.values(own).some(Boolean) ? '' : onOther(outfit, person) };
+}
+function ownPictures(outfit, person) {
     const of = key => key && outfit.tryOns[key] || '';
     return {
         tryon: of(person?.key), mannequin: of(ON_MANNEQUIN), photo: outfit.photo || '',
         'tryon-back': of(person && fromBehind(person.key)), 'mannequin-back': of(fromBehind(ON_MANNEQUIN)), 'photo-back': outfit.photoBack || '',
+    };
+}
+/** The words under the pictures in the mirror. The side comes first and by itself: behind a long name it would be cut off, and the back would pass for the front. */
+export function pictureNames(pictures, name, other = '') {
+    return {
+        tryon: pictures['tryon-back'] ? 'Спереди' : name, 'tryon-back': 'Сзади',
+        mannequin: pictures['mannequin-back'] ? 'Манекен спереди' : 'Манекен', 'mannequin-back': 'Манекен сзади',
+        photo: pictures['photo-back'] ? 'Фото спереди' : 'Фото', 'photo-back': 'Фото сзади', other: other || 'Другой герой',
     };
 }
 /** What hangs on the hanger: the chosen picture, or whatever there is. */
@@ -250,11 +277,12 @@ export function outfitPicture(outfit, person) {
     return all[outfit.cover] || all.photo || Object.values(all).find(Boolean) || '';
 }
 
-/** The pictures of a look: its reference (its own photo or the one of the outfit it was read from), the portrait, the hair from behind, the try-on of that outfit. `hung`: the one on the shelf. */
+/** The pictures of a look: its reference (its own photo or the one of the outfit it was read from), the portrait, the hair from behind, the try-on of that outfit. `other`: drawn on somebody else, only while there is nothing nearer. `hung`: the one on the shelf. */
 export function lookPictures(look, person, outfits) {
     const from = look?.from && list(outfits).find(outfit => outfit.id === look.from), photo = look?.photo || from?.photo || '';
     const portrait = person && look?.tryOns[person.key] || '', back = person && look?.tryOns[fromBehind(person.key)] || '', tryon = person && from?.tryOns?.[person.key] || '', photoBack = look?.photoBack || '';
-    return { photo, portrait, back, tryon, photoBack, hung: { portrait, back, tryon, 'photo-back': photoBack }[look?.cover] || photo || portrait || back || tryon || photoBack };
+    const own = { portrait, back, tryon, 'photo-back': photoBack }[look?.cover] || photo || portrait || back || tryon || photoBack, other = own ? '' : onOther(look, person);
+    return { photo, portrait, back, tryon, photoBack, other, hung: own || other };
 }
 
 export const goodHeat = value => typeof value === 'number' && value >= 0 && value <= 2;
@@ -307,6 +335,9 @@ export function ensureCloset(state) {
     if (!Array.isArray(closet.collections)) closet.collections = [];
     for (const key of ['lookWish', 'hairWish', 'nailWish']) if (typeof closet[key] !== 'string') closet[key] = '';
     if (!Array.isArray(closet.looks)) closet.looks = [];
+    if (!plain(closet.wishes)) closet.wishes = {};
+    if (typeof closet.wishes.all !== 'string') closet.wishes.all = '';
+    if (!plain(closet.wishes.people)) closet.wishes.people = {};
     if (!Array.isArray(closet.shelves)) closet.shelves = [];
     for (const key of ['bag', 'bagOff']) if (!Array.isArray(closet[key])) closet[key] = [];
     if (!plain(closet.minis)) closet.minis = {};
@@ -409,13 +440,20 @@ export const looseOwnerKey = name => 'name:' + normalizeCharacterName(name);
  * Everyone who may own clothes: library cards first, then people of the current chat
  * who have no card yet, then owners who are neither (a deleted card must not hide outfits).
  */
-export function closetPeople({ library = {}, present = [], outfits = [] } = {}) {
+/** The key of the wardrobe that belongs to one version of a card. The first one keeps the plain id, so everything saved before stays with it. */
+export const versionKey = (card, version) => version && version !== 'main' ? card + '@' + version : card;
+export const cardOf = person => person?.card || String(person?.key || '').split('@')[0];
+/** The same person as another version: with its own wardrobe, face and photo. */
+export const asVersion = (person, id) => { const one = (person?.versions || []).find(item => item.id === id); return one ? { ...person, key: versionKey(person.card, one.id), version: one.id, icon: one.icon || person.icon } : person; };
+/** Common things hang with the first version: modern clothes must not turn up in the Middle Ages by themselves. */
+const seesCommon = person => !person?.version || person.version === 'main';
+export function closetPeople({ library = {}, present = [], outfits = [], cards = null } = {}) {
     const people = [];
     for (const [group, role] of [['personas', 'persona'], ['characters', 'character']])
         for (const [id, entry] of Object.entries(library?.[group] || {})) {
             if (!plain(entry) || !String(entry.name || '').trim()) continue;
             people.push({
-                key: id, name: String(entry.name).trim(), role, icon: entry.libraryIconData || '', photo: libraryPhoto(entry), shown: photoShown(entry),
+                ...versionsOf(cards, group, id), name: String(entry.name).trim(), role, icon: entry.libraryIconData || '', photo: libraryPhoto(entry), shown: photoShown(entry),
                 aliases: [entry.promptName, ...list(entry.aliases)].filter(Boolean).map(String),
                 inLibrary: true, active: false,
             });
@@ -438,7 +476,7 @@ export function closetPeople({ library = {}, present = [], outfits = [] } = {}) 
             people.push({ key: looseOwnerKey(name), name, role: item.role || 'character', icon: item.icon || '', aliases: [], inLibrary: false, active: true });
     }
     for (const { key: owner, name: ownerName } of list(outfits).flatMap(ownersOf)) {
-        if (people.some(person => ownsOutfit(person, { owner }))) continue;
+        if (people.some(person => ownsOutfit(person, { owner }) || person.card === owner.split('@')[0])) continue;
         people.push({ key: owner, name: ownerName || 'Без карточки', role: 'character', icon: '', aliases: [], inLibrary: false, active: false });
     }
     return people.map((person, index) => ({ person, index }))
@@ -446,23 +484,33 @@ export function closetPeople({ library = {}, present = [], outfits = [] } = {}) 
         .map(item => item.person);
 }
 
+function versionsOf(cards, group, id) {
+    const record = cards?.raw?.[group]?.[id], pin = cards?.pins?.[id], more = plain(record?.versions) ? Object.entries(record.versions) : [];
+    if (!more.length) return { key: id, card: id, ...(cards ? { version: 'main', versions: [{ id: 'main', label: 'Основная', icon: record?.libraryIconData || '' }] } : {}) };
+    const version = typeof pin === 'string' && Object.hasOwn(record.versions, pin) ? pin : 'main';
+    return { key: versionKey(id, version), card: id, version, versions: [{ id: 'main', label: 'Основная', icon: record.libraryIconData || '' }, ...more.map(([key, one]) => ({ id: key, label: String(one?.label || key), icon: one?.appearance?.libraryIconData || '' }))] };
+}
 /** The persona of the chat goes first, as everywhere in SP Imagen, also without a card in the library. */
 export const personaFirst = people => { const mine = person => person.active && person.role === 'persona'; return [...people.filter(mine), ...people.filter(person => !mine(person))]; };
 /** Who the window opens with: in the same chat the one the player looked at last, in another one the persona. `last`: { key, chat }. */
 export function whoFirst(people, last, chat = '') {
-    const row = personaFirst(people), seen = last?.chat === chat && row.find(person => person.key === last.key || ownsOutfit(person, { owner: last.key }));
+    const row = personaFirst(people), seen = last?.chat === chat && (row.find(person => person.key === last.key || ownsOutfit(person, { owner: last.key })) || row.find(person => person.card && person.card === String(last.key).split('@')[0]));
     return seen || row[0] || null;
 }
 
+/** The version was deleted from the card: its things must not vanish, they hang with the first one. */
+const strayed = (person, owner) => person.version === 'main' && owner.startsWith(person.card + '@') && !person.versions.some(item => versionKey(person.card, item.id) === owner);
 /** A person without a card keeps their clothes after the card is created. */
 export function ownsOutfit(person, outfit) {
-    return ownersOf(outfit).some(({ key: owner }) => owner === person.key || owner.startsWith('name:') && [...personKeys(person)].some(key => 'name:' + key === owner));
+    return ownersOf(outfit).some(({ key: owner }) => owner === person.key || strayed(person, owner) || seesCommon(person) && owner.startsWith('name:') && [...personKeys(person)].some(key => 'name:' + key === owner));
 }
-export const outfitsFor = (closet, person) => closet.outfits.filter(outfit => !outfit.owner || ownsOutfit(person, outfit));
+export const isCommonFor = (person, item) => !item.owner && seesCommon(person);
+export const outfitsFor = (closet, person) => closet.outfits.filter(outfit => isCommonFor(person, outfit) || ownsOutfit(person, outfit));
 
 // Worn state ---------------------------------------------------------------
 
-const choiceKey = (worn, person) => plain(worn) ? [person.key, ...[...personKeys(person)].map(name => 'name:' + name)].find(key => own(worn, key)) : undefined;
+const looseKeys = person => seesCommon(person) ? [...personKeys(person)].map(name => 'name:' + name) : [];
+const choiceKey = (worn, person) => plain(worn) ? [person.key, ...looseKeys(person)].find(key => own(worn, key)) : undefined;
 export function storedChoice(worn, person) {
     const key = choiceKey(worn, person);
     return key === undefined ? undefined : worn[key];
@@ -534,9 +582,29 @@ export function faceWorn(closet, worn, person, story = {}) {
 
 export function setWorn(worn, person, value) {
     const next = plain(worn) ? { ...worn } : {};
-    for (const key of [...personKeys(person)].map(name => 'name:' + name)) delete next[key];
+    for (const key of looseKeys(person)) delete next[key];
     next[person.key] = value;
     return next;
+}
+
+export const WORN_BY_VERSION = 'sp_imagen_worn_by_version';
+/**
+ * A chat of the time when all versions of a hero shared one wardrobe: what its version had on stays on that version.
+ * Done once for a chat, before anybody can choose another version in it. True when something has been written.
+ */
+export function moveWornToVersions(vars, pins, versions, favourites) {
+    if (!plain(vars) || vars[WORN_BY_VERSION]) return false;
+    vars[WORN_BY_VERSION] = true;
+    for (const [card, version] of Object.entries(plain(pins) ? pins : {})) {
+        if (version === 'main' || !versions(card).includes(version)) continue;
+        for (const store of [WORN_KEY, FACE_KEY]) if (plain(vars[store]) && own(vars[store], card)) {
+            const { [card]: value, ...rest } = vars[store], key = versionKey(card, version);
+            vars[store] = own(rest, key) ? rest : { ...rest, [key]: value };
+        }
+        const key = versionKey(card, version), star = favourites?.[card];
+        if (star && !own(vars[WORN_KEY] || {}, key)) vars[WORN_KEY] = { ...(plain(vars[WORN_KEY]) ? vars[WORN_KEY] : {}), [key]: { id: star, off: [] } };
+    }
+    return true;
 }
 
 /** A garment touched by hand. The rest of the entry stays, a favourite becomes an explicit choice. */

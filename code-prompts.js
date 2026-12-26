@@ -30,7 +30,8 @@ export const CODE_PROMPT_LABELS = Object.freeze({
   "nails_photo": "Косметический столик: маникюр по фото",
   "nails_words": "Косметический столик: маникюр по словам",
   "shelf_photo": "Косметический столик: своя категория по фото",
-  "shelf_words": "Косметический столик: своя категория по словам"
+  "shelf_words": "Косметический столик: своя категория по словам",
+  "scene_place": "Места: описание места для режиссёра"
 });
 
 // Visual-only NPC descriptions for Comic/Story Page without printed lettering.
@@ -254,7 +255,15 @@ const WARDROBE_BACK = [
   'A thing that cannot be seen from behind at all, a tie or a pendant for example, gets an empty text.',
   ...HOW_TO_WORD_CLOTHES,
 ].join('\n');
-const DEFAULT_PROMPTS = Object.freeze({ ...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_back: WARDROBE_BACK, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP, makeup_photo: MAKEUP_PHOTO, makeup_words: MAKEUP_WORDS, hair_photo: HAIR_PHOTO, hair_words: HAIR_WORDS, nails_photo: NAILS_PHOTO, nails_words: NAILS_WORDS, shelf_photo: SHELF_PHOTO, shelf_words: SHELF_WORDS });
+// Goes to the director together with a place the player keeps among the decorations. The place itself is added by places.js.
+const SCENE_PLACE = [
+  'The story returns to this place, and it must look the same in every picture.',
+  'If the chosen moment happens there, build the scene from the description below: the same layout, furniture, light sources, materials and colours. Write in English, in the scene part of the answer, only what this framing can show, exact and short.',
+  'Time of day, weather, disorder and what people do come from the RP posts. If the posts say that something in this place has changed, the posts win.',
+  'If the moment clearly happens somewhere else, ignore this section.',
+  'The name of the place is not lettering: do not write it into the picture.',
+].join('\n');
+const DEFAULT_PROMPTS = Object.freeze({ scene_place: SCENE_PLACE, ...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_back: WARDROBE_BACK, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP, makeup_photo: MAKEUP_PHOTO, makeup_words: MAKEUP_WORDS, hair_photo: HAIR_PHOTO, hair_words: HAIR_WORDS, nails_photo: NAILS_PHOTO, nails_words: NAILS_WORDS, shelf_photo: SHELF_PHOTO, shelf_words: SHELF_WORDS });
 export { DEFAULT_PROMPTS as CODE_PROMPT_DEFAULTS };
 
 export function resolveCodePrompt(overrides, key) {

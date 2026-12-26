@@ -1,4 +1,5 @@
-import { activeLibraryForChat, readLibraryPins, resolveLibraryForChat } from './library-versions.js';
+import { activeLibraryForChat, readLibraryPins, resolveLibraryForChat, saveLibraryPin } from './library-versions.js';
+import { createPlaces } from './places.js';
 import { PHONE_DIRECTOR_NAME, phoneDirectorPrompt } from './phone-director.js';
 import { untilStopped } from './operation-timeout.js';
 import { BRIDGE_KEY, createPhoneConnect, exposePhoneSettings, configurePhone } from './phone-adapter.js';
@@ -49,7 +50,7 @@ import { chatDates, settleAnchors, stripWear } from './wardrobe-story.js';
 import { paintChanges } from './wardrobe-post.js';
 import { isPaint, paintWords, paintOutfit } from './wardrobe-paint.js';
 import { worded } from './paint-note.js';
-import { MAX_OUTFITS, closetId, looksPartial, normalizeOutfit, CLOSET_FOLDER, WORN_KEY, FACE_KEY, ensureCloset, closetPeople, dressedPeople, englishPieces, outfitPicture, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath, withoutWeights } from './wardrobe-closet.js';
+import { MAX_OUTFITS, closetId, looksPartial, normalizeOutfit, CLOSET_FOLDER, WORN_KEY, FACE_KEY, ensureCloset, closetPeople as everybody, moveWornToVersions, dressedPeople, englishPieces, outfitPicture, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath, withoutWeights } from './wardrobe-closet.js';
 import { characterNameKeys } from './character-identity.js';
 import { createToasts } from './spi-toast.js';
 import { createWardrobe, shrinkPhoto, pictureSet } from './wardrobe-window.js';
@@ -1980,6 +1981,9 @@ function closetLibrary(){
     if(raw!==closetLibraryCache.raw)closetLibraryCache={raw,data:raw?JSON.parse(raw):{}};
     return closetLibraryCache.data;
 }
+/** Whose wardrobe is open follows the version of the library that is chosen in the chat. */
+const closetCards=()=>({raw:closetLibrary(),pins:readLibraryPins(context())});
+const closetPeople=what=>everybody({...what,cards:closetCards()});
 function presentPeople(st=context()){
     const face=avatar=>avatar&&avatar!=='none'?'/thumbnail?type=avatar&file='+encodeURIComponent(avatar):'';
     const people=[];
@@ -2008,7 +2012,7 @@ const closetPaint=()=>{
     return paintWords([...told([...closet.outfits,...closet.looks.map(look=>({pieces:look.pieces.map(worded)}))]),...told(dressedNow({everyone:true})).sort((a,b)=>(typeof a.back==='string')-(typeof b.back==='string'))]);
 };
 /** The hairstyle a person of the library has on in this chat. */
-const hairOf=id=>inEnglish(dressedNow({everyone:true}).filter(row=>row.person.key===id)).flatMap(row=>row.pieces.filter(piece=>piece.slot==='hair'));
+const hairOf=id=>inEnglish(dressedNow({everyone:true}).filter(row=>(row.person.card||row.person.key)===id)).flatMap(row=>row.pieces.filter(piece=>piece.slot==='hair'));
 /** Before a picture: translate what has no translation yet. Usually there is nothing to do and no request. */
 let translating=Promise.resolve();
 const translateCloset=(who,signal)=>translateDressed(()=>dressedNow(who),signal);
@@ -2064,6 +2068,7 @@ let chatSeen={id:'',dates:[]};
 function followClothes({deleted=false}={}){
     if(!initialized)return;
     const st=context(),chat=st.chat||[];
+    if(st.chatId&&st.chatMetadata){const raw=closetLibrary();moveWornToVersions(st.chatMetadata.variables??={},readLibraryPins(st),card=>Object.keys((raw.personas?.[card]||raw.characters?.[card])?.versions||{}),settings().closet.favourites);}
     if(chat.length||deleted)for(const key of [WORN_KEY,FACE_KEY])settleAnchors(st.chatMetadata?.variables?.[key],chat,deleted&&chatSeen.id===st.chatId?chatSeen.dates:null);
     chatSeen={id:st.chatId,dates:chatDates(chat)};
     refreshCloset();wardrobe.update();
@@ -2102,15 +2107,17 @@ async function loadReferences(config,pictured,signal){
     const {closet}=settings(),target=referenceTarget();
     if(!target.kind)return null;
     const names=pictured||picturedNames(config.prompt);
-    if(!names.length)return null;
+    // The place is not a person: its picture goes by its own switch.
+    const place=config.spImagenPlace?.id?places.sample(config.spImagenPlace.id):null;
+    if(!names.length&&!place)return null;
     // The version pinned in this chat has its own photo.
     const library=closetLibrary(),faces=closet.options.sendPortraits||JSON.stringify(library).includes('"libraryPhotoShown":true');
-    if(!closet.options.sendPhotos&&!faces)return null;
+    if(!closet.options.sendPhotos&&!faces&&!place)return null;
     const people=faces?closetPeople({library:resolveLibraryForChat(library,readLibraryPins(context())).data,present:presentPeople(),outfits:closet.outfits}).map(withPortrait):[];
     const english=id=>{const outfit=closet.outfits.find(item=>item.id===id);return outfit?{...outfit,pieces:englishPieces(paintOutfit(outfit,null,closet.looks).pieces,closet.words)}:null;};
     // Somebody seen from behind needs the photo of that side.
     const looks=swapLooks(config.spImagenLooks,config.spImagenAreas,english).map(look=>look.behind||shownFromBehind(config.prompt,[look.name,...(look.names||[])],english(look.outfit)?.pieces||[],baseKindFor(settings(),config.kind)==='snapshot',viewOfPerson(config.spImagenAreas,[look.name,...(look.names||[])]))?{...look,behind:true}:look);
-    const plan=planReferences({looks,outfits:closet.outfits,people,pictured:names,options:closet.options,limit:target.limit});
+    const plan=planReferences({looks,outfits:closet.outfits,people,pictured:names,options:closet.options,limit:target.limit,place});
     const ready=[],lost=[];
     for(const item of plan){
         try{
@@ -2119,7 +2126,7 @@ async function loadReferences(config,pictured,signal){
             ready.push({item,image:await shrinkPhoto(await response.blob())});
         }catch(error){
             if(signal?.aborted)throw error;
-            lost.push((item.kind==='portrait'?'портрет ':'одежда ')+item.name);
+            lost.push((item.kind==='place'?'место ':item.kind==='portrait'?'портрет ':'одежда ')+item.name);
         }
     }
     if(lost.length)toastr.warning('Не открылось фото-образец: '+lost.join(', ')+'. Рисую без него, по описанию.','SP Imagen');
@@ -2197,6 +2204,16 @@ const wardrobe=createWardrobe({
     onWornChange:refreshCloset,
     openMover:options=>mover.open(options),
     toast:message=>toasts.show(message),viewImage:bigPicture,
+    cards:closetCards,
+    pinVersion:async(card,version)=>{const raw=closetLibrary();await saveLibraryPin(context(),context,card,version,raw.personas?.[card]||raw.characters?.[card]);refreshCloset();},
+});
+const places=createPlaces({
+    shell,theme:dialog=>applyNessTheme(dialog,loadNessTheme()||activeNessThemeForEditor()),
+    getState:settings,saveState:saveSettings,getContext:context,viewImage:bigPicture,
+    storeImage:async source=>await saveBase64AsFile(source.split(',')[1],CLOSET_FOLDER,'wear_'+Date.now().toString(36)+Math.random().toString(36).slice(2,8),'jpeg'),
+    dropImage:dropClosetImage,
+    prompt:()=>resolveCodePrompt(settings().codePrompts,'scene_place'),
+    artist:()=>{const state=settings();return {takes:state.imageProvider==='universal'&&Boolean(universalReferences(state.universalApi).kind),name:state.imageProvider==='universal'?state.universalApi.model||'свой сервис':state.imageProvider==='novelai'?'NovelAI':'NAISTERA'};},
 });
 // "Переезд в SP": what other picture extensions of this SillyTavern have saved.
 const importStyle=style=>{
@@ -2472,6 +2489,7 @@ function decorateHub(body,page,openChild){
 
 const HUB_ICONS = Object.freeze({
     quick:'<path d="M13.5 2.5 5 13.5h6l-1.500 8L18.500 10h-6z"/>',
+    places: '<path d="M3 20.5V5.500M21 20.500V5.500M3 5.500c5 1.600 13 1.600 18 0"/><path d="M6 17.500l4-5 3 3.200 2-2 3 3.800z"/><circle cx="15.300" cy="10.300" r="1.300"/>',
     wardrobe: '<path d="M10 5.2a2.2 2.2 0 1 1 3.3 1.9c-.9.5-1.3 1-1.3 1.9v.8"/><path d="M12 9.8 2.6 17c-.8.7-.4 2 .7 2h17.4c1.1 0 1.5-1.3.7-2z"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="8"/>',
     styles: '<path d="M19.500 3.500c-4 1.700-8.200 5.300-10 9l2.500 2.500c3.700-1.800 6.800-6.700 7.500-11.500z"/><path d="M8.300 13.600c-2.400 0-3.300 1.600-3.500 3.200-.1 1.200-.7 2.200-1.800 2.900 4 1.200 8.200.2 8.200-3.400"/>',
@@ -2536,6 +2554,7 @@ function openHub(page = 'home') {
             hubMenuAction(main,{id:'styles',title:'Стили',description:'Манера рисунка',icon:'styles',featured:true},()=>void openNovelAISettings({back:true,tab:'styles'}));
             hubMenuAction(main,{id:'library',title:'Библиотека',description:'Внешность персонажей',icon:'library',featured:true},()=>void openRuntimeChild(openLibrary));
             hubMenuAction(main,{id:'wardrobe',title:'Гардероб',description:'Одежда, мейк, причёски',icon:'wardrobe',featured:true},()=>void openRuntimeChild(()=>wardrobe.open()));
+            hubMenuAction(main,{id:'places',title:'Места',description:places.line(),icon:'places',featured:true},()=>void openRuntimeChild(()=>places.open()));
             const tools=hubMenuGroup(body,'Управление');
             hubMenuAction(tools,{id:'settings',title:'Настройки',description:'Модели и генерация',icon:'settings'},()=>render('settings'));
             hubMenuAction(tools,{id:'all-prompts',title:'Все промпты',description:'Системные инструкции',icon:'prompts'},openAllCodePrompts);
@@ -3223,6 +3242,7 @@ const extensionApi = {
     hairOf,
     closetLooks: (records,{until}={}) => closetLooks({dressed:inEnglish(dressedNow({everyone:true,until})),records}),
     closetPaint,
+    scenePlace:where=>places.brief(where),
     translateCloset,
     promptWardrobe,
     viewImage: bigPicture,
