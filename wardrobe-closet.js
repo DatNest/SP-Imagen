@@ -8,7 +8,7 @@ import { filterWardrobeForCoverage, wardrobeCoverage } from './wardrobe-state.js
 import { FACE_REQUEST, OUTER, SHOES, WEAR_END, WEAR_REQUEST, cleanNote, cleanPieceText, logName, readStory } from './wardrobe-story.js';
 import { hairColour, restyleEntry } from './wardrobe-hair.js';
 import { hasConfiguredAppearanceViews, visibleAppearanceRanges } from './appearance-visibility.js';
-import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, backPieces, cosmeticOf, hairLength, hasBack, hasClothes, isOwnSlot, isPaint, isPaintSlot, knowOwn, onlyFringe, paintOutfit, placesOf, shortPaint, spoken, wornKind, onNails } from './wardrobe-paint.js';
+import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, backPieces, cosmeticOf, hairLength, hasBack, hasClothes, isOwnSlot, isPaint, isPaintSlot, knowOwn, onlyFringe, paintOutfit, placesOf, shortPaint, spoken, wornKind, fingerNails, onNails } from './wardrobe-paint.js';
 export { cleanPieceText };
 
 export const CLOSET_FOLDER = 'sp-imagen-wardrobe';
@@ -683,27 +683,51 @@ export function skinOf(card) {
     }
     return [...new Set(found)].join(', ');
 }
-/** A manicure is a picture of the hands. A face beside them takes the whole attention, so nothing of it is named, neither the hair nor the eyes. */
-function nailsPrompt({ subject, appearance, pieces, backdrop }) {
-    const whose = { girl: 'feminine hands', boy: 'masculine hands' }[subject] || 'hands', said = pieces.map(piece => onNails(pieceWords(piece))).join(', ');
-    // Nobody sees the lower side of a nail on a hand that lies flat.
-    const below = /\bunder ?-?sides?\b|\bunderneath\b|\b(?:lower|inner|back|reverse) sides?\b|изнанк|изнутри|снизу|с обратной|обратн[а-яё]* сторон|задн[а-яё]* сторон/i.test(said);
-    // A snake that winds along a nail crawls over to the finger unless the finger is told to be bare.
-    const design = /\bnail ?art\b|\b(?:snakes?|serpents?|drawings?|patterns?|motifs?|ornaments?|figures?|flowers?|roses|petals?|leaf|leaves|vines?|butterfl(?:y|ies)|stars?|moons?|hearts?|bows?|gems?|crystals?|rhinestones?|pearls|studs?|beads?|chains?|charms?|stickers?|cross(?:es)?|spiders?|webs?|cobwebs?|skulls?|dragons?|raised|sculpted|embossed|3d)\b|рисун|узор|зме[яйюи]|страз|цвет(?:ок|ы|оч)|бабоч/i.test(said);
-    // Without a number the model draws three or four hands.
-    return 'hand focus, close-up of two ' + whose + ' of one person, only the two hands and wrists in the frame, head out of frame, '
-        + (below ? 'one hand shown from the back and the other turned with bent fingers so that the undersides of the nails are seen' : 'relaxed graceful fingers') + ', every fingernail clearly visible, sharp detailed fingernails, '
-        + (design ? 'nail art only on the nail plates inside the outline of each nail, bare clean skin of the fingers, ' : '')
-        + [backdropLine(backdrop) || 'simple background', skinOf(appearance), said].filter(Boolean).join(', ');
+/** One phrase about hands and feet: the picture of the hands takes its half. Painted toes alone lend their colour to the fingers. */
+function handsOnly(text) {
+    const words = text.replace(/ on (?:(?:the|her|his|both) )?(?:hands|fingers|finger ?nails) and (?:(?:the|her|his|both) )?(?:toes|feet|toe ?nails)\b/gi, '')
+        .replace(/\b((?:finger ?)?nails) and (?:(?:the|her|his|matching) )?(?:toe ?nails|toes|feet)\b/gi, '$1');
+    const toes = words.search(/\btoe ?nails?\b|\bpedicure\b/i), before = toes < 0 ? '' : words.slice(0, toes);
+    if (/\bnails?\b|\bfinger ?nails?\b|\bmanicure\b/i.test(before)) return before.slice(0, Math.max(before.lastIndexOf(' and '), before.lastIndexOf(' with '), before.lastIndexOf(' on ')) + 1 || undefined).trim();
+    return words.replace(/\btoe ?nail(s?)\b/gi, 'fingernail$1').replace(/\bpedicure\b/gi, 'manicure').replace(/\bbig toe(s?)\b/gi, 'thumb$1').replace(/\btoe(s?)\b/gi, 'finger$1');
+}
+// The opening was chosen on real pictures by the author: two false nails on a stand, and no hand that could grow a third one.
+const TIPS = '6::nails::, 6::exactly two false nails::, 6::one neat row::, -5::skin, fingers, hands::';
+/** The weights are the language of NovelAI: another artist would read the signs as words. Only our own ones are taken off, those of the card stay. */
+export const withoutWeights = prompt => String(prompt).replace(TIPS, 'nails, exactly two false nails, one neat row, no skin, no fingers, no hands');
+
+const LENGTH = /\b(?:(?:very|extra|extremely|super|ultra)[ -])?(?:long|short|(?:medium|mid)[ -]length|medium(?= (?:almond|stiletto|coffin|ballerina|oval|round|square|squoval|pointed|claw)))\b/gi;
+const SHAPE = /\b(almond|stiletto|coffin|ballerina|oval|round(?:ed)?|square|squoval|pointed|claw|talon)(?:[ -]shaped?)?\b/gi;
+/** "Long almond cherry fingernails with gold lines on the ring nail" → { form: "long almond-shaped", design: "cherry, gold lines on one nail" }. */
+export function nailParts(text) {
+    const words = handsOnly(onNails(text)), name = words.search(/\b(?:finger[ -]?)?nails?\b(?![ -]?(?:polish|varnish|lacquer|art|paint|beds?|tips?|stickers?)\b)/i), at = name < 0 ? words.search(/ with /i) : name;
+    const after = at < 0 ? '' : words.slice(at).replace(name < 0 ? '' : /^(?:finger[ -]?)?nails?\b/i, ''), shut = after.match(/^(?:[}\])]|::)+/)?.[0] || '';
+    const head = (at < 0 ? words : words.slice(0, at)).trimEnd() + shut, tail = after.slice(shut.length);
+    const form = [...head.match(LENGTH) || [], ...[...head.matchAll(SHAPE)].map(([, shape]) => shape.replace(/ed$/i, '') + '-shaped')].join(' ').toLowerCase();
+    // Two nails on a stand have neither a ring finger nor an end of the finger.
+    const plain = part => part.replace(/ (?:exactly )?(?:at|up to|to|past|beyond) the (?:very )?end of the fingers?\b/gi, ' in the middle')
+        .replace(/\b(?:ring|index|pointer|middle|little|pinky|pinkie|thumb) (?:finger ?)?nails?\b/gi, 'one nail').replace(/\b(?:the|both|each|every|her|his|their) one nail\b/gi, 'one nail').replace(/\b(?:the )?nails? of one nail\b/gi, 'one nail')
+        .replace(/ (?:of|on|across|along|around|over) (?:(?:the|both|all|her|his|their) )*(?:(?:finger ?)?nails|hands|fingers|thumbs?)\b(?! (?:of|bed|tip))/gi, '').replace(/ (?:of|on|across|along|around|over) (?:(?:all|both) of )?them\b/gi, '').replace(/\bfinger ?nail/gi, 'nail');
+    const tidy = part => part.replace(/\s+/g, ' ').replace(/([{[(]|::) /g, '$1').replace(/^[\s,:;]+|[\s,;]+$/g, '');
+    // "Gradient nails from pink to violet with stars": what goes on without "with" belongs to the words before it.
+    const base = plain(head).replace(LENGTH, ' ').replace(SHAPE, ' '), more = plain(' ' + tail), design = tidy(/^\s*with\b/i.test(more) ? [tidy(base), tidy(more.replace(/^\s*with\b/i, ''))].filter(Boolean).join(', ') : base + ' ' + more.replace(/ with /i, ', '));
+    return { form, design };
+}
+/** A manicure is a miniature: false nails on a stand. Neither the person nor the skin is named. */
+function nailsPrompt({ pieces, backdrop }) {
+    const parts = pieces.map(piece => nailParts(pieceWords(piece))), every = key => [...new Set(parts.map(part => part[key]).filter(Boolean))].join(', '), form = every('form'), design = every('design');
+    // Nobody sees the lower side of a nail that stands with its face to the viewer.
+    const below = /\bunder ?-?sides?\b|\bunderneath\b|\b(?:lower|inner|back|reverse) sides?\b|изнанк|изнутри|снизу|с обратной|обратн[а-яё]* сторон|задн[а-яё]* сторон/i.test(design);
+    return TIPS + ', nail-shape, still life, solid white plastic stand, extreme close-up, evenly spaced separate tips, pointing up, ' + (below ? 'one of them turned around to show its back side, ' : '')
+        + 'very aesthetic nail design, ' + (backdropLine(backdrop) || 'simple background') + ',' + (form ? '\nFORM: ' + form + ';' : '') + (design ? '\nDESIGN: ' + design : '');
 }
 
-/** What the picture of the hands must not have, added to the negative prompt of the style. */
-// Without «two hands»: those words in the negative would fight the same words of the prompt.
-export const NAILS_NEGATIVE = 'extra hands, extra arms';
+/** What the miniature of a manicure must not have, added to the negative prompt of the style. */
+export const NAILS_NEGATIVE = 'skin, fingers, hands, feet, toes';
 
 /** Make-up alone, and nothing of it below the chin: the picture is the face from edge to edge. */
 export const onlyFace = pieces => pieces.length > 0 && pieces.every(piece => piece.slot === 'makeup' && placesOf(piece.text).every(place => place === 'head') && !/\b(?:neck|throat|d[eé]collet[eé])\b/i.test(piece.text));
-const BODY = /\b(?:breasts?|bust|chest|cleavage|collar ?bones?|shoulders?|neck|waist|hips?|belly|stomach|abs|navel|thighs?|legs?|knees?|feet|arms?|hands?|fingers?|nails|back|butt(?:ocks)?|ass|figure|build|body|bod(?:y|ied)|curvy|slim|slender|skinny|petite|muscular|muscles|toned|athletic|tall|height|stature|tail|wings|\d+ ?(?:cm|kg|ft|lbs?))\b/i;
+const BODY = /\b(?:breasts?|bust|chest|cleavage|collar ?bones?|shoulders?|neck|waist|hips?|belly|stomach|abs|navel|thighs?|legs?|knees?|feet|arms?|hands?|fingers?|(?:finger|toe)?nails|back|butt(?:ocks)?|ass|figure|build|body|bod(?:y|ied)|curvy|slim|slender|skinny|petite|muscular|muscles|toned|athletic|tall|height|stature|tail|wings|\d+ ?(?:cm|kg|ft|lbs?))\b/i;
 const ON_FACE = /\b(?:face|facial|eyes?|eyed|lips?|mouth|nose|cheeks?|cheekbones?|brows?|eyebrows?|eyelashes|lashes|freckles|freckled|jaw|jawline|chin|forehead|ears?|skin|skinned|hair|bangs|fringe|beard|stubble|moustache|horns?|fangs)\b/i;
 /** What of the card belongs to a face alone. The view "only the face" of the library when it is set up, otherwise the card without the figure: every word about shoulders or height moves the camera away. */
 function faceWords(entry, known) {
@@ -725,7 +749,8 @@ function facePrompt({ subject, entry, known, pieces, backdrop }) {
 /** The | divides the scene from the person, so it cannot stay inside a backdrop. */
 export const backdropLine = text => String(text || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,.]+|[\s,.]+$/g, '');
 /** near: the portrait of the dressing table. A person of the wardrobe who has only the make-up left on is still drawn dressed. */
-export function tryOnPrompt({ entry: card, outfit, pieces: all, backdrop = '', behind = false, near: close = false }) {
+export function tryOnPrompt({ entry: card, outfit, pieces: given, backdrop = '', behind = false, near: close = false }) {
+    const all = given.map(piece => piece.slot === 'nails' && piece.text ? { ...piece, text: fingerNails(onNails(piece.text)) } : piece);
     // A face with raised hands shows no feet: painted toes in the words would only bend the picture.
     const hands = all.filter(piece => cosmeticOf(piece) !== 'toes'), front = hands.length && !hasClothes(all) ? hands : all;
     // `behind`: the person stands with the back to the viewer. A fringe alone is not seen from there, yet it is all there is to draw.
@@ -741,7 +766,7 @@ export function tryOnPrompt({ entry: card, outfit, pieces: all, backdrop = '', b
     const shot = !mine.length || !face ? '' : at('legs') || at('feet') ? 'legs' : at('back') && !at('head') && !at('front') ? 'back' : places.length && places.every(place => place === 'head') ? '' : mine.length === pieces.length && places.length && places.every(place => place === 'hands') ? 'hands' : 'upper';
     // A close view would cut long hair at the shoulders.
     if (face && pieces.every(piece => piece.slot === 'hair')) return hairPrompt({ subject, appearance, pieces, backdrop, behind });
-    if (only) return nailsPrompt({ subject, appearance, pieces, backdrop });
+    if (only) return nailsPrompt({ pieces, backdrop });
     if (close && onlyFace(pieces)) return facePrompt({ subject, entry, known, pieces, backdrop });
     const wear = { legs: ', plain white tank top, plain knee-length shorts, barefoot', back: ', plain white open-back top', upper: ', plain white sleeveless top' }[shot] || ', plain white t-shirt';
     const near = { legs: 'full body, standing, ', back: 'upper body, from behind, looking back over the shoulder, ', upper: 'upper body, ', hands: 'portrait, close-up, hands raised near face, ' }[shot];

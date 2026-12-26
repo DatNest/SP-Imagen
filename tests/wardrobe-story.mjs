@@ -311,3 +311,11 @@ test('The story is connected to the chat, the pictures and the window', () => {
     assert.match(runtime, /CLOTHING CONDITION RECORDS/);
     assert.doesNotMatch(view, /wornOutfit\(closet\(\), wornState\(\), \w+\)/, 'every place of the window knows the story');
 });
+
+test('nails and fingernails are the same polish for the story, toenails are not', () => {
+    for (const worn of ['black nails', 'black fingernails', 'black finger nails']) {
+        const piece = { id: 'n', slot: 'nails', text: worn, label: 'чёрный лак' }, toes = { id: 't', slot: 'nails', text: 'white toenails', label: 'белый педикюр' };
+        for (const said of ['black nails', 'black fingernails', 'black finger nails', 'nails', 'fingernails']) assert.equal(matchGarment(said, [piece, toes])?.id, 'n', worn + ' / ' + said);
+        assert.equal(matchGarment('white toenails', [piece, toes])?.id, 't'); assert.equal(matchGarment('red gloves', [piece, toes]), null);
+    }
+});

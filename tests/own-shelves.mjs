@@ -168,7 +168,7 @@ test('The lists in the prompts are examples and not a menu', () => {
     for (const text of [photo, wordsMessages('goth')[0].content]) assert.match(text, /only gives examples and is not a menu to choose from/);
     assert.match(photo, /something that is not named here, describe it just as exactly/); assert.match(photo, /name it in your own words/);
     for (const text of [own, visionMessages('data:x')[0].content[0].text]) { assert.match(text, /duochrome or any other\)/); assert.match(text, /any shade there is/); }
-    assert.match(photoMessages('data:x', '', '', 'nails')[0].content[0].text, /cat-eye glow and so on/);
+    assert.match(photoMessages('data:x', '', '', 'nails')[0].content[0].text, /cat-eye and so on/);
 });
 
 test('Face paint: every detail has its exact place and reaches the picture', () => {

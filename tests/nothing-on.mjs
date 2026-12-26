@@ -79,7 +79,7 @@ test('New clothes named together with what is absent', () => {
 test('A model that lists what is not in the photo adds no such thing', () => {
     const look = (part, ...items) => parseLook(JSON.stringify({ name: 'X', items: items.map(en => ({ slot: part, en, ru: 'x' })) }), 'nothing', part, true).pieces.map(piece => piece.text);
     assert.deepEqual(look('makeup', 'matte cherry lipstick', 'no eyeliner', 'bare lips without lipstick'), ['matte cherry lipstick']);
-    assert.deepEqual(look('nails', 'natural nails without polish'), ['natural nails']);
+    assert.deepEqual(look('nails', 'natural nails without polish'), ['natural fingernails']);
     for (const [part, text] of [['makeup', 'no makeup'], ['hair', 'no hairstyle'], ['nails', 'none']]) assert.throws(() => look(part, text), /nothing/);
     const outfit = parseVisionOutfit(JSON.stringify({ name: 'X', items: [{ slot: 'top', en: 'red shirt', ru: 'x' }, { slot: 'shoes', en: 'no shoes', ru: 'x' }, { slot: 'makeup', en: 'no makeup', ru: 'x' }] }));
     assert.deepEqual(outfit.pieces.map(piece => piece.text), ['red shirt']);

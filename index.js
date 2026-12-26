@@ -48,7 +48,7 @@ import { clothesFor, outfitChoices } from './prompt-wardrobe.js';
 import { chatDates, settleAnchors, stripWear } from './wardrobe-story.js';
 import { paintChanges } from './wardrobe-post.js';
 import { isPaint, paintWords, paintOutfit } from './wardrobe-paint.js';
-import { MAX_OUTFITS, closetId, looksPartial, normalizeOutfit, CLOSET_FOLDER, WORN_KEY, FACE_KEY, ensureCloset, closetPeople, dressedPeople, englishPieces, outfitPicture, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath } from './wardrobe-closet.js';
+import { MAX_OUTFITS, closetId, looksPartial, normalizeOutfit, CLOSET_FOLDER, WORN_KEY, FACE_KEY, ensureCloset, closetPeople, dressedPeople, englishPieces, outfitPicture, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath, withoutWeights } from './wardrobe-closet.js';
 import { characterNameKeys } from './character-identity.js';
 import { createToasts } from './spi-toast.js';
 import { createWardrobe, shrinkPhoto, pictureSet } from './wardrobe-window.js';
@@ -2171,7 +2171,7 @@ const wardrobe=createWardrobe({
     shell,theme:dialog=>applyNessTheme(dialog,loadNessTheme()||activeNessThemeForEditor()),
     getState:settings,saveState:saveSettings,getContext:context,presentPeople,faceOf:tavernFace,openLibrary,
     readLibrary:async()=>{const raw=await libraryStore.refresh();return raw?activeLibraryForChat(JSON.parse(raw),context(),message=>toastr.warning(message,'SP Imagen')):{};},
-    drawImage:async(prompt,signal,{negative='',...look},onStep,ratio='2:3')=>(await generateImage({prompt,aspect_ratio:ratio,kind:'snapshot',spImagenLooks:[look],...(negative?{spImagenNegative:negative}:{})},{signal,pictured:[look.name],onStep})).src,
+    drawImage:async(prompt,signal,{negative='',...look},onStep,ratio='2:3')=>(await generateImage({prompt:settings().imageProvider==='universal'?withoutWeights(prompt):prompt,aspect_ratio:ratio,kind:'snapshot',spImagenLooks:[look],...(negative?{spImagenNegative:negative}:{})},{signal,pictured:[look.name],onStep})).src,
     referenceTarget,openConnection:()=>openNovelAISettings({back:true,tab:'universal'}),
     storeImage:async source=>{
         const match=String(source).match(/^data:image\/jpeg;base64,([a-z\d+/=]+)$/i);
