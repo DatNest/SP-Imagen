@@ -143,7 +143,7 @@ export function swapLooks(looks, areas, outfitOf = () => null) {
  * The list of pictures to load, clothes first: with a small limit they matter more than a portrait.
  * `looks` come from the picture settings, so a repeat uses the clothes the picture was made with.
  */
-export function planReferences({ looks, outfits, people, pictured, options, limit }) {
+export function planReferences({ looks, outfits, people, pictured, options, limit, place = null }) {
     const plan = [];
     if (options.sendPhotos) for (const look of list(looks)) {
         const outfit = list(outfits).find(item => item.id === look?.outfit);
@@ -167,6 +167,8 @@ export function planReferences({ looks, outfits, people, pictured, options, limi
         const mine = list(looks).filter(look => look && samePerson([look.name, ...list(look.names)], [name])), behind = mine.some(look => look.behind === true), near = !behind && mine.some(look => look.near === true);
         if (found.length === 1) plan.push({ kind: 'portrait', name, source: found[0].portrait, ...(behind ? { side: 'back' } : {}), ...(near ? { near: true } : {}) });
     }
+    // The room comes last: with a small limit the people matter more.
+    if (place?.source) plan.push({ kind: 'place', name: place.name, source: place.source });
     return plan.slice(0, Math.max(0, limit || 0));
 }
 
@@ -177,6 +179,7 @@ export function referenceInstruction(plan) {
     if (!plan.length) return '';
     const lines = plan.map((item, index) => {
         const start = 'Reference image ' + (index + 1) + ': ', name = oneLine(item.name);
+        if (item.kind === 'place') return start + 'the place of the scene' + (name ? ', ' + name : '') + '. Keep its layout, furniture, light sources, materials and colours recognisable, seen from the angle the description asks for. Time of day and weather come from the description. Ignore the people in this image. If the description is set in another place, ignore this image completely.';
         if (item.kind === 'portrait' && item.side) return start + 'portrait of ' + name + ', who is seen from behind in the new picture: the face stays hidden. Keep the hair and build recognisable. Ignore the clothes, pose and background of this image.';
         if (item.kind === 'portrait' && item.near) return start + 'portrait of ' + name + '. Keep the face and the colour of the hair recognisable. The new picture shows only the face from very near: ignore the framing, the body, the clothes, the pose and the background of this image.';
         if (item.kind === 'portrait') return start + 'portrait of ' + name + '. Keep the face, hair and build recognisable. Ignore the clothes, pose and background of this image.';

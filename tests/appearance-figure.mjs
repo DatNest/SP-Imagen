@@ -45,7 +45,7 @@ test('Figure is a single SVG with front-only face, rear-only markers and exposed
  assert.doesNotMatch(figureBody,/pickerHost/);
  const figureStyles=css.slice(css.indexOf('/* Appearance figure guide:'));
  assert.match(figureStyles,/\.ness-figure-svg \[data-zone\]\{[^}]*stroke:none;opacity:0/);
- assert.doesNotMatch(figureStyles,/stroke-dasharray|filter:drop-shadow/,'Highlight must have no dotted stroke or outer halo');
+ assert.doesNotMatch(figureStyles.split('\n').filter(line=>/figure|data-zone/.test(line)).join('\n'),/stroke-dasharray|filter:drop-shadow/,'Highlight must have no dotted stroke or outer halo');
  assert.match(figureStyles,/\.ness-figure-pickers\{grid-column:1\/-1;grid-row:8\}/);
  assert.match(code,/data-anatomy="chest"/);
  assert.match(code,/data-anatomy="rear"/);

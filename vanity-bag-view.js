@@ -5,7 +5,7 @@ import { aboutNails, cleanPaint, isOwnSlot, paintKind } from './wardrobe-paint.j
 import { createTurns } from './photo-turns.js';
 import { lookFromPhoto, shelfWords } from './vanity-model.js';
 import { CHAT_MINIS, THING_KINDS, TONES, UNDERTONES, bagThings, changeThing, chatMinis, dropThing, findThing, lostMinis, miniOf, miniPrompt, minisLeft, moveMini, normalizeMini, putThing, skinWords, thingKey, thingKind, toneMark, toneName, toneWords } from './vanity-bag.js';
-import { thingFigure } from './vanity-window.js';
+import { thingFigure } from './paint-art.js';
 import { openMenu } from './wardrobe-menu.js';
 
 const DRAWING = 'minis', READING = 'bag';
@@ -199,7 +199,7 @@ export function createBag(kit, table) {
         const count = () => { go.disabled = !ticked.size; go.querySelector('span').textContent = ticked.size ? (tidy ? 'Положить в косметичку: ' : 'Взять: ') + ticked.size : 'Отметь, что взять'; };
         const ticks = pieces.map(piece => {
             const row = el('label', 'spv-arrived-row', '', rows), tick = el('input', '', '', row); tick.type = 'checkbox'; tick.checked = ticked.has(piece.id); tick.dataset.key = 'bag-found-' + piece.id;
-            row.append(thingFigure(piece)); const copy = el('span', '', '', row); el('strong', '', piece.label, copy); el('small', '', piece.text, copy).lang = 'en';
+            face(row, piece); const copy = el('span', '', '', row); el('strong', '', piece.label, copy); el('small', '', piece.text, copy).lang = 'en';
             tick.addEventListener('change', () => { if (tick.checked) ticked.add(piece.id); else ticked.delete(piece.id); count(); });
             return tick;
         });

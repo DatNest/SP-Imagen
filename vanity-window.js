@@ -1,55 +1,17 @@
 // "Столик", a tab of the wardrobe: looks of make-up, hairstyles and manicures that live apart from the clothes.
 // A look is put on at once in this chat, over any clothes, or pinned to outfits and goes on together with them.
 // The rules are in wardrobe-paint.js and wardrobe-closet.js; jobs, files and controls come from wardrobe-window.js through `kit`.
-import { FACE_KEY, NAILS_NEGATIVE, NEW_HAIR, NEW_LOOK, NEW_NAILS, NEW_OWN, WORN_KEY, closetId, englishOf, englishPieces, faceOf, fromBehind, lookPictures, normalizeLook, normalizeShelf, outfitFiles, outfitPicture, outfitsFor, ownersOf, ownsOutfit, needsEnglish, cleanHow, onlyFace, setFace, setWorn, slotName, storedChoice, tryOnPrompt } from './wardrobe-closet.js';
-import { AS_OUTFIT, PAINT_SLOTS, WASHED, aboutNails, addThings, cleanPaint, cosmeticOf, hasFar, hasSlot, isOwnSlot, isPaint, nailWords, newcomers, paintHead, paintKind, paintOutfit, paintSources, placeOf, shadeOf, spoken } from './wardrobe-paint.js';
+import { FACE_KEY, NAILS_NEGATIVE, NEW_HAIR, NEW_LOOK, NEW_NAILS, NEW_OWN, WORN_KEY, closetId, englishOf, englishPieces, faceOf, fromBehind, lookPictures, normalizeLook, normalizeShelf, outfitFiles, outfitPicture, outfitsFor, ownersOf, ownsOutfit, needsEnglish, cleanHow, onlyFace, setFace, setWorn, slotName, storedChoice, tryOnPrompt, otherName } from './wardrobe-closet.js';
+import { AS_OUTFIT, PAINT_SLOTS, WASHED, aboutNails, addThings, cleanPaint, cosmeticOf, hasFar, hasSlot, isOwnSlot, isPaint, nailWords, newcomers, paintHead, paintKind, paintOutfit, paintSources, placeOf, spoken } from './wardrobe-paint.js';
 import { hairInCard } from './wardrobe-hair.js';
 import { keepBacks, staleBack, withBack, withLiveBacks } from './wardrobe-sides.js';
 import { lookFromPhoto, lookFromWords, shelfWords } from './vanity-model.js';
 import { worded } from './paint-note.js';
-import { chatMinis, dropThing, findThing, hasBag, keepThings, oneOfEach, thingKey } from './vanity-bag.js';
+import { chatMinis, dropThing, findThing, hasBag, keepThings, miniOf, oneOfEach, thingKey } from './vanity-bag.js';
 import { createBag } from './vanity-bag-view.js';
+import { thingFigure } from './paint-art.js';
 import { askDelete, binButton, leafButton, openMenu, rise } from './wardrobe-menu.js';
 
-// Drawings ---------------------------------------------------------------------
-// Only constants and shades of our own table get into this markup. "out": the part that slides out when the thing is taken.
-
-const THINGS = {
-    own: '<g class="is-out"><path class="is-shade" d="M30 6l5 13 13 5-13 5-5 13-5-13-13-5 13-5z"/><path class="is-light" d="M30 15v9"/></g><path class="is-metal" d="M11 46h38v6H11z"/><path class="is-case" d="M14 51h32v17a3 3 0 0 1-3 3H17a3 3 0 0 1-3-3z"/>',
-    lips: '<g class="is-out"><path class="is-shade" d="M23 36V18l14-8v26z"/><path class="is-light" d="M26 20v14"/></g><path class="is-metal" d="M21 34h18v11H21z"/><path class="is-case" d="M18 44h24v25a2 2 0 0 1-2 2H20a2 2 0 0 1-2-2z"/>',
-    gloss: '<g class="is-out"><path class="is-case" d="M24 7a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v19H24z"/><path class="is-line" d="M30 26v14"/></g><path class="is-shade" d="M20 28h20v37a6 6 0 0 1-6 6h-8a6 6 0 0 1-6-6z"/><path class="is-light" d="M25 34v28"/>',
-    liner: '<path class="is-stroke" d="M7 66q12-12 16-3 5 5 15-7"/><g class="is-out" transform="rotate(28 34 34)"><path class="is-case" d="M29 24h10v34a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3z"/><path class="is-metal" d="M29 24h10l-2.500-8h-5z"/><path class="is-shade" d="m31.500 16 2.500-9 2.500 9z"/></g>',
-    shadow: '<g class="is-out"><path class="is-case" d="M9 8h42a3 3 0 0 1 3 3v20H6V11a3 3 0 0 1 3-3z"/><path class="is-glass" d="M12 13h36v14H12z"/></g><path class="is-case" d="M6 33h48v33a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z"/><path class="is-shade" d="M12 39h17v25H12z"/><path class="is-shade is-half" d="M32 39h16v11H32z"/><path class="is-shade is-pale" d="M32 53h16v11H32z"/>',
-    lashes: '<g class="is-out"><path class="is-case" d="M25 5h10v18H25z"/><path class="is-line" d="M30 23v26"/><path class="is-bristle" d="M25 31h10M24.500 35h11M24.500 39h11M25 43h10M26 47h8"/></g><path class="is-case" d="M22 50h16v18a3 3 0 0 1-3 3H25a3 3 0 0 1-3-3z"/><path class="is-shade" d="M22 55h16v5H22z"/>',
-    brows: '<path class="is-stroke" d="M8 62q14-13 36-6"/><g class="is-out" transform="rotate(-32 30 30)"><path class="is-case" d="M25.500 20h9v30h-9z"/><path class="is-shade" d="m25.500 20 4.500-10 4.500 10z"/><path class="is-bristle" d="M26 53h8M26 56h8M26 59h8"/><path class="is-line" d="M30 50v11"/></g>',
-    cheeks: '<g class="is-out"><circle class="is-case" cx="30" cy="25" r="20"/><circle class="is-glass" cx="30" cy="25" r="15"/></g><circle class="is-case" cx="30" cy="50" r="21"/><circle class="is-shade" cx="30" cy="50" r="15.500"/><path class="is-light" d="M21 46q4-7 11-7"/>',
-    gems: '<g class="is-shade is-out"><path d="m30 8 8 9-8 12-8-12z"/></g><path class="is-shade" d="m15 33 6 7-6 9-6-9zM45 33l6 7-6 9-6-9zM30 48l6 7-6 10-6-10z"/><path class="is-light" d="M26 17h8M12 40h6M42 40h6M27 55h6"/>',
-    nails: '<g class="is-out"><path class="is-case" d="M24 6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v23H24z"/><path class="is-line" d="M30 29v17"/><path class="is-shade" d="M27.500 44h5l-1 9h-3z"/></g><path class="is-metal" d="M23 31h14v6H23z"/><path class="is-shade" d="M23 37h14c6 3 9 8 9 14v13a7 7 0 0 1-7 7H21a7 7 0 0 1-7-7V51c0-6 3-11 9-14z"/><path class="is-light" d="M20 50v13"/>',
-    paint: '<path class="is-shade" d="M8 50q9-10 20-4t24-3v17q-12 9-23 3T8 66z"/><g class="is-out" transform="rotate(24 34 26)"><path class="is-case" d="M31 6h6v22h-6z"/><path class="is-metal" d="M30 28h8v5h-8z"/><path class="is-shade" d="M30 33h8q1 8-4 13-5-5-4-13z"/></g>',
-};
-THINGS.toes = THINGS.nails;
-// A hairstyle hangs on a stand of a hairdresser, seen from behind. Nobody's face is drawn here either.
-const NECK = '<path class="is-metal" d="M27 44h6v23h-6z"/><path class="is-case" d="M17 66h26q6 0 7 7H10q1-7 7-7z"/>', CAP = '<path class="is-shade is-half" d="M30 15c13 0 19 9 19 20 0 9-4 16-10 19H21c-6-3-10-10-10-19 0-11 6-20 19-20z"/>', COMBED = '<path class="is-light" d="M17 44q1-14 10-22M43 44q-1-14-10-22"/>';
-Object.assign(THINGS, {
-    bun: NECK + CAP + COMBED + '<g class="is-out"><circle class="is-shade" cx="30" cy="13" r="10.500"/><path class="is-light" d="M24 14q5-8 12-3M25 18q7 1 9-5"/></g>',
-    tail: NECK + CAP + COMBED + '<g class="is-out"><path class="is-shade" d="M25 25c-7 12-8 27-3 44q8 5 16 0c5-17 4-32-3-44z"/><path class="is-light" d="M27 34q-4 15-1 30M33 34q4 15 1 30"/><path class="is-metal" d="M24 20h12v6H24z"/></g>',
-    braid: NECK + CAP + COMBED + '<g class="is-out"><path class="is-shade" d="M30 21q11 3 10 11-2 6-10 7-8-1-10-7-1-8 10-11zM30 37q9 2 9 9-2 6-9 7-7-1-9-7 0-7 9-9zM30 51q7 2 7 7-2 5-7 6-5-1-7-6 0-5 7-7z"/><path class="is-light" d="m24 29 6 5 6-5M25 44l5 4 5-4"/><path class="is-metal" d="M26 62h8v4h-8z"/><path class="is-shade" d="m27 66-2 8h10l-2-8z"/></g>',
-    loose: NECK + '<g class="is-out"><path class="is-shade" d="M30 12c14 0 20 10 20 22 0 13 4 20 3 32q-11 7-23 7T7 66c-1-12 3-19 3-32 0-12 6-22 20-22z"/><path class="is-light" d="M30 18v48M20 24q-4 20-4 40M40 24q4 20 4 40"/></g>',
-    crop: NECK + '<g class="is-out"><path class="is-shade" d="M30 14c14 0 20 9 20 21 0 7-1 13-3 17q-17 6-34 0c-2-4-3-10-3-17 0-12 6-21 20-21z"/><path class="is-light" d="M30 20v31M20 25q-3 12-2 24M40 25q3 12 2 24"/></g>',
-    bangs: NECK + '<path class="is-glass" d="M30 17c11 0 16 8 16 18 0 12-7 20-16 20s-16-8-16-20c0-10 5-18 16-18z"/><path class="is-shade" d="M30 10c14 0 21 10 21 24 0 9-1 15-4 20-2-4-1-12-3-20H16c-2 8-1 16-3 20-3-5-4-11-4-20 0-14 7-24 21-24z"/><g class="is-out"><path class="is-shade" d="M15 38c0-13 5-20 15-20s15 7 15 20q-15-7-30 0z"/><path class="is-light" d="M22 33q0-8 5-12M38 33q0-8-5-12M30 32V21"/></g>',
-});
-
-const svg = (box, className, inside) => {
-    const node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    node.setAttribute('viewBox', box); node.setAttribute('class', className); node.setAttribute('aria-hidden', 'true');
-    node.innerHTML = inside;
-    return node;
-};
-export function thingFigure(piece) {
-    const node = svg('0 0 60 76', 'spv-thing', THINGS[cosmeticOf(piece)]);
-    node.style.setProperty('--shade', shadeOf(piece));
-    return node;
-}
 /** A look without a picture: its own cosmetics laid out together. Nobody's face is drawn here. */
 export function thingsFigure(pieces) {
     const node = document.createElement('span'), all = pieces.filter(isPaint).slice(0, 6);
@@ -120,7 +82,7 @@ export function createVanity(kit) {
     const partOf = look => look?.kind && (Object.hasOwn(PARTS, look.kind) || isOwnSlot(look.kind)) ? look.kind : 'makeup', wordsFor = look => wordsOf(partOf(look));
     /** What the model needs to know about a shelf: `way` is 'photo' or 'words'. */
     const asks = (kind, way) => ({ part: kind, shelf: shelfOf(kind), prompt: kit.prompt((isOwnSlot(kind) ? 'shelf' : kind) + '_' + way) });
-    const mine = (who, kind = '') => looks().filter(look => (!look.owner || who && ownsOutfit(who, look)) && (!kind || partOf(look) === kind)).sort((a, b) => b.createdAt - a.createdAt);
+    const mine = (who, kind = '') => looks().filter(look => (!look.owner && (!who?.version || who.version === 'main') || who && ownsOutfit(who, look)) && (!kind || partOf(look) === kind)).sort((a, b) => b.createdAt - a.createdAt);
     const slotsOf = look => isOwnSlot(partOf(look)) ? hasSlot(look, partOf(look)) ? [partOf(look)] : [] : Object.keys(PAINT_SLOTS).filter(slot => hasSlot(look, slot));
     /** The reference: its own photo, or the photo of the outfit the make-up was taken from. */
     const referenceOf = look => lookPictures(look, null, closet().outfits).photo;
@@ -143,6 +105,25 @@ export function createVanity(kit) {
         extra: look => look && looks().some(other => other !== look && partOf(other) === partOf(look) && other.pieces.length) && { label: wordsFor(look).other, note: 'Без запроса к модели', glyph: 'lipstick', key: 'more-look', run: () => { item = 'from'; called = 'opened'; redraw(); } },
         field: (...row) => view.field(...row), focus: key => view?.focus(key), render: redraw,
     });
+
+    /**
+     * The real picture of one thing, '' while there is none and its drawing stands for it. Cosmetics have miniatures.
+     * A manicure or a hairstyle of one thing is shown by the picture of its look: the reference or what the artist has drawn.
+     */
+    function thingPicture(piece, person, look = piece.look && get(piece.look)) {
+        // The note of a look is added to the words of what is worn, and the miniature is known by the plain ones.
+        const own = look?.pieces.find(one => one.id === piece.id) || piece;
+        if (bagged(own.slot)) return miniOf(closet(), vars(), own)?.file || '';
+        return look?.pieces.length === 1 ? pictureOf(look, person) : '';
+    }
+    function thingFace(parent, look, piece, person) {
+        if (bagged(piece.slot)) return bag.face(parent, piece);
+        const box = el('span', 'spv-pic', '', parent), src = thingPicture(piece, person, look);
+        if (!src) { box.append(thingFigure(piece)); return box; }
+        const node = el('img', 'spv-mini', '', box); node.alt = ''; node.loading = 'lazy'; node.decoding = 'async'; node.src = src;
+        node.addEventListener('error', () => node.replaceWith(thingFigure(piece)), { once: true });
+        return box;
+    }
 
     // What is on the face ------------------------------------------------------
 
@@ -388,7 +369,7 @@ export function createVanity(kit) {
         kit.save(); await Promise.all(files); say('Категория «' + shelf.name + '» удалена.');
     }
     const portrait = (who, id, behind = false) => job(id, 'Готовлю промпт', async signal => {
-        const library = await kit.readLibrary(), entry = library.personas?.[who.key] || library.characters?.[who.key];
+        const library = await kit.readLibrary(), entry = library.personas?.[who.card || who.key] || library.characters?.[who.card || who.key];
         if (!entry) throw new Error('Для портрета нужна внешность: добавь ' + who.name + ' в библиотеку.');
         if (!get(id)?.pieces.length) throw new Error('Пока пусто: рисовать нечего.');
         if (russian(get(id)).length) await kit.translate(russian(get(id)), signal);
@@ -429,7 +410,7 @@ export function createVanity(kit) {
         function recolour(look) {
             const said = making && chosen === look.id ? side.querySelector('.spv-caption') : null; if (said) said.textContent = caption(who(), look);
             for (const node of host.querySelectorAll('[data-sketch="' + CSS.escape(look.id) + '"]')) node.querySelector('.spv-kit')?.replaceWith(thingsFigure(look.pieces));
-            for (const piece of look.pieces) { const node = byKey('thing-' + piece.id); if (!node) continue; node.querySelector('.spv-pic')?.remove(); node.prepend(bag.face(node, piece)); node.querySelector('.spv-thing-name').textContent = piece.label; node.querySelector('.spv-how')?.remove(); if (piece.how) el('span', 'spv-how', piece.how, node).lang = 'ru'; }
+            for (const piece of look.pieces) { const node = byKey('thing-' + piece.id); if (!node) continue; node.querySelector('.spv-pic')?.remove(); node.prepend(thingFace(node, look, piece, who())); node.querySelector('.spv-thing-name').textContent = piece.label; node.querySelector('.spv-how')?.remove(); if (piece.how) el('span', 'spv-how', piece.how, node).lang = 'ru'; }
         }
 
         /** The mirror with its bulbs. `warm`: how many pairs of them glow already, from below. */
@@ -449,13 +430,14 @@ export function createVanity(kit) {
             const glass = drawFrame(side, lit, fresh);
             const hands = Boolean(look) && partOf(look) === 'nails';
             const all = lookPictures(look, person, closet().outfits), drawn = back ? all.back : all.portrait;
-            const views = (back ? [['photo-back', 'Референс', all.photoBack], ['back', 'Рисунок', drawn]] : [['photo', 'Референс', all.photo], ['portrait', hands ? 'Рисунок' : 'Портрет', drawn], ['tryon', 'Примерка', all.tryon]]).filter(([, , src]) => src);
+            const views = (back ? [['photo-back', 'Референс', all.photoBack], ['back', 'Рисунок', drawn]] : [['photo', 'Референс', all.photo], ['portrait', hands ? 'Рисунок' : 'Портрет', drawn], ['tryon', 'Примерка', all.tryon], ['other', hands ? 'Рисунок' : otherName(look, all.other, roster(), 'Портрет'), all.other]]).filter(([, , src]) => src);
             const now = views.find(([id]) => id === shown) || views.find(([, , src]) => src === all.hung) || (back ? views.at(-1) : views[0]);
             if (look) glass.dataset.sketch = look.id;
             glass.classList.toggle('is-whole', Boolean(look) && ['hair', 'nails'].includes(partOf(look)));
             if (now) {
-                face(glass, look, now[2], look.name + ': ' + now[1].toLowerCase());
-                zoomable(glass, look.name, () => views.map(([, label, src]) => ({ src, label: look.name + ' · ' + label.toLowerCase() })), now[2], { key: 'zoom-look' });
+                face(glass, look, now[2], look.name + ': ' + now[1].replace(/^./u, first => first.toLowerCase()));
+                if (now[0] === 'other' && !hands) el('span', 'spv-caption', now[1], glass);
+                zoomable(glass, look.name, () => views.map(([, label, src]) => ({ src, label: look.name + ' · ' + label.replace(/^./u, first => first.toLowerCase()) })), now[2], { key: 'zoom-look' });
             } else if (back) { glass.classList.add('is-back'); glass.append(icon('comb')); el('span', '', 'Сзади картинки ещё нет', glass); }
             else if (look) face(glass, look, ''); else glass.append(icon(wordsOf(part).icon));
             if (look) busyNote(glass, look.id);
@@ -708,7 +690,7 @@ export function createVanity(kit) {
         /** One thing of a look: a press opens its words. `near`: it stands before the mirror, the cross is always there. */
         function drawCell(parent, look, piece, near = false) {
             const spot = el('div', 'spv-spot' + (near && landed === piece.id ? ' is-new' : ''), '', parent), cell = el('button', 'spv-cell', '', spot); cell.type = 'button'; cell.dataset.key = 'thing-' + piece.id;
-            if (bagged(piece.slot)) bag.face(cell, piece); else el('span', 'spv-pic', '', cell).append(thingFigure(piece));
+            thingFace(cell, look, piece, who());
             el('span', 'spv-thing-name', piece.label, cell).lang = 'ru'; if (piece.how) el('span', 'spv-how', piece.how, cell).lang = 'ru'; cell.setAttribute('aria-expanded', String(item === piece.id)); cell.title = near ? 'Написать примечание, поправить' : 'Посмотреть и поправить';
             cell.addEventListener('click', () => { item = item === piece.id ? '' : piece.id; if (near && item) called = 'opened'; render(); });
             if (jobs.has(look.id) || !near && (item !== piece.id || look.pieces.length < 2)) return;
@@ -745,7 +727,7 @@ export function createVanity(kit) {
             row.setAttribute('role', 'group'); row.setAttribute('aria-label', wordsFor(look).inside);
             for (const piece of look.pieces) {
                 const bit = el('button', 'spv-bit', '', row); bit.type = 'button'; bit.dataset.key = 'thing-' + piece.id; bit.title = 'Поправить у зеркала';
-                if (bagged(piece.slot)) bag.face(bit, piece); else el('span', 'spv-pic', '', bit).append(thingFigure(piece));
+                thingFace(bit, look, piece, person);
                 el('span', 'spv-thing-name', piece.label, bit).lang = 'ru'; if (piece.how) el('span', 'spv-how', piece.how, bit).lang = 'ru';
                 bit.addEventListener('click', () => change(piece.id));
             }
@@ -779,7 +761,7 @@ export function createVanity(kit) {
             const count = () => { const n = rows.filter(row => waiting.picked.has(row.piece.id)).length; go.disabled = !n; go.querySelector('span').textContent = n ? 'Взять: ' + n : 'Отметь, что взять'; };
             for (const { piece, replaces } of rows) {
                 const row = el('label', 'spv-arrived-row', '', list), tick = el('input', '', '', row); tick.type = 'checkbox'; tick.checked = waiting.picked.has(piece.id); tick.dataset.key = 'came-' + piece.id;
-                row.append(thingFigure(piece)); const copy = el('span', '', '', row); el('strong', '', piece.label, copy);
+                bag.face(row, piece); const copy = el('span', '', '', row); el('strong', '', piece.label, copy);
                 el('small', '', replaces.length ? 'заменит: ' + replaces.map(old => old.label).join(', ') : 'добавится', copy);
                 tick.addEventListener('change', () => { if (tick.checked) waiting.picked.add(piece.id); else waiting.picked.delete(piece.id); count(); });
             }
@@ -1055,7 +1037,7 @@ export function createVanity(kit) {
     }
 
     return {
-        mount, get, lose, take, pin, adopt, mine, slotsOf, works: id => bag.works(id), takeable: outfit => ready(outfit),
+        mount, get, lose, take, pin, adopt, mine, slotsOf, thingPicture, works: id => bag.works(id), takeable: outfit => ready(outfit),
         /** The window is closed, whatever tab was open: next time the table begins with the ready looks. */
         closed: () => { undo = null; orphans = null; bag.leave(); standUp(); },
         /** The shelves in their order, for a stroke of the finger from one tab to another. */
