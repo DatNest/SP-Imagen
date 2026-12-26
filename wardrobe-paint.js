@@ -12,7 +12,7 @@ export const hasClothes = pieces => (Array.isArray(pieces) ? pieces : []).some(p
 const ALONG = '(?:past|beyond|outside|inside|towards?|into|onto|up|down|out|through|between|beneath|below|above|near|to|all|the)\\b';
 const NAILS = /\b(?:nail (?:polish|varnish|lacquer|art)|(?:finger|toe)?nails?|(?:finger)?nail (?:beds?|tips?)|manicure|pedicure)$/i;
 const MAKEUP = /\b(?:lipsticks?|lip ?(?:gloss|liner|tint|stain|balm)|lips|eye ?liner|(?:cat|smok(?:e)?y) eyes?|eye ?shadows?|mascara|kohl|(?:eye ?)?lashes|blush(?:er)?|rouge|highlight(?:er)?|contour(?:ing)?|bronzer|foundation|concealer|beauty (?:marks?|spots?)|(?:faux|painted) freckles|(?:eye ?)?brows?|(?:face|war) ?paint|make-?up|(?:face|eye) (?:gems|pearls|rhinestones|glitter))$/i;
-const NAILS_RU = /(?:^|[^а-яё])(?:ногт|ноготк|маникюр|педикюр|лак(?:ом)? (?:для|на) ногт)/i;
+const NAILS_RU = /(?:^|[^а-яё])(?:ногт|ноготк|типс|маникюр|педикюр|лак(?:ом)? (?:для|на) ногт)/i;
 const MAKEUP_RU = /(?:^|[^а-яё])(?:помад|блеск(?:ом)? для губ|подводк|стрелк[аи] (?:на|для) (?:глаз|век)|тен(?:и|ями) (?:для|на) (?:век|глаз)|туш(?:ь|ью)(?![а-яё])|румян|хайлайтер|макияж|мейк|накладн[а-яё]+ ресниц)/i;
 const HAIR = /\b(?:hair|(?:hair ?)?(?:buns?|top[ -]?knots?)|chignon|up-?do|pony ?tails?|pig ?tails?|(?:twin|side)[ -]?tails?|braids?|plaits?|cornrows|dreadlocks|french twist|half[- ]up(?:[ -]+half[- ]down)?|(?:bob|pixie|hime|wolf|crew|buzz|bowl)[ -]?cuts?|pixie|bob|undercut|mohawk|mullet|pompadour|hair[ -]?(?:cut|style|do)|ringlets|(?:loose|beach|soft|hollywood|tousled|big|messy|finger|glossy|long|voluminous|romantic|bouncy) (?:[\w-]+ )?(?:waves|curls)|afro|bangs|(?:side|curtain|blunt|wispy|straight|thick|choppy)(?:[ -]swept)? fringe)$|\bhair (?:worn |let |left |is |loosely |neatly |half )*(?:down|up|loose|tied|untied|pulled|swept|slicked|combed|brushed|gathered|pinned|braided|parted)\b/i;
 /** "Tail" and "wave" alone may belong to a cat and to a print. */
@@ -59,17 +59,37 @@ export function paintHead(text) {
 const SPREAD = new RegExp('(' + MAKEUP.source.replace(/\$$/, '') + ')\\s+(?:(?:[a-z]+ly|just|far)\\s+)*(?:(?!parted)[a-z-]+(?:ed|ing|wn|pt)\\s*(?=$|' + ALONG + ')|' + ALONG + ')', 'i');
 
 /** Whether the player speaks about nails at all: "без ногтей" counts, the model reads the wish itself. */
-export const aboutNails = text => /\b(?:finger|toe)?nails?\b|manicure|pedicure|(?:^|[^а-яё])(?:ногт|ногот|когт|маникюр|педикюр|лак(?:а|у|ом|е|и|ов|ам|ами|ах)?(?![а-яё])(?!\s+(?:для|на)\s+(?:губ|волос|бров|ресниц)))/i.test(String(text ?? ''));
+export const aboutNails = text => /\b(?:finger|toe)?nails?\b|manicure|pedicure|(?:^|[^а-яё])(?:ногт|ногот|когт|типс|маникюр|педикюр|лак(?:а|у|ом|е|и|ов|ам|ами|ах)?(?![а-яё])(?!\s+(?:для|на)\s+(?:губ|волос|бров|ресниц)))/i.test(String(text ?? ''));
 /** "A snake on the ring finger" is drawn on the skin: a design lies on the nail of that finger. "Past the end of the finger" is only a place. */
 export const onNails = text => String(text ?? '')
     .replace(/\b(thumb|index|pointer|middle|ring|little|pinky|pinkie) finger(s?)(?![\w-]| ?nail|'s)/gi, (all, name, many) => name + (/^thumb$/i.test(name) ? ' nail' : ' fingernail') + many)
     .replace(/\b(on|across|around|over|along) ((?:(?:the|each|every|both|all|one|two|three|four|of|her|his|their|some|other|a|few) )+)(thumb|pinky|pinkie|finger)(s?)(?![\w-]| ?nail|'s| (?:side|tip|pad|joint))/gi, (all, place, which, name, many) => place + ' ' + which + (/^finger$/i.test(name) ? 'fingernail' : name + ' nail') + many);
+const LOOSE = '(?:false|fake|faux|artificial|press[- ]?on|glue[- ]?on|stick[- ]?on|clip[- ]?on)';
+const LOOSE_WORD = new RegExp('\\b' + LOOSE + ' (?=(?:[\\w-]+ ){0,6}(?:(?:finger[ -]?)?nails?|tips?)\\b)', 'gi'), PRESS_ONS = new RegExp('\\b' + LOOSE.replace('false|fake|faux|artificial|', '') + 's\\b', 'gi');
+const ONE_TIP = /\b(on|across|over|around|along|of) ((?:(?:the|a|an|one|two|three|four|single|each|every|both|all|some|few|other|another|first|second|left|right|middle|cent(?:er|re)|outer|of) )*(?:one|two|three|four|single|each|every|both|all|some|few|other|another|first|second|left|right|middle|cent(?:er|re)|outer)(?: of)?(?: the)?) (?:nail[ -])?tip(s?)\b/gi;
+/**
+ * A manicure is described as false nails that stand apart from any hand: words about fingers would draw fingers in its
+ * miniature. On a person they are simply the nails: "glossy cherry nail tips with a star on one tip" → "glossy cherry nails
+ * with a star on one nail". White tips and French tips are a design and stay.
+ */
+export function offStand(text) {
+    const words = String(text ?? '');
+    if (!/\btips?\b|\bstand\b/i.test(words) && words.search(LOOSE_WORD) < 0 && words.search(PRESS_ONS) < 0) return words;
+    const said = words.replace(/ (?:standing |set |placed |displayed |mounted |lying )?(?:on|in) (?:(?:a|an|the) )?(?:[a-z]+ ){0,3}(?:stand|holder)(?![\w-])/gi, '').replace(PRESS_ONS, 'nails').replace(LOOSE_WORD, '');
+    const at = said.search(DETAILS), whole = at < 0 ? said : said.slice(0, at), tail = at < 0 ? '' : said.slice(at);
+    let head = whole.replace(/\b(?:finger[ -]?)?nail[ -]tips?\b/i, (name, place) => /\bnails\b/i.test(whole.slice(0, place)) ? name : 'nails');
+    if (!/nail|manicure/i.test(head)) head = head.replace(/\bFrench tips?$/i, name => name[0] + 'rench manicure').replace(/\btips?$/i, 'nails');
+    if (head !== whole) head = head.replace(/^(?:(?:a|an|the) )?(?:(?:full|matching|neat|whole) )*(?:set|pair|row) of (?:(?:two|three|five|ten|\d+) )?|^(?:(?:an? )?single|two|three|five|ten|\d+|an?) (?=.*\bnails\b)/i, '');
+    return head + tail.replace(ONE_TIP, '$1 $2 nail$3').replace(/\b((?:back|front|under|lower|upper|inner)[ -]?sides?|undersides?|backs?|surface|edges?|outline|cent(?:er|re)|middle|base) of the (?:nail[ -])?tip(s?)\b/gi, '$1 of the nail$2');
+}
+/** The same for words the player has typed or that came from a translation: only what stands on a stand is changed. Words that still wait for a translation are found by their own text and stay. */
+export const onHands = text => { if (/[а-яё]/i.test(text)) return text; const said = offStand(text); return said === text ? text : fingerNails(said); };
 /**
  * The artist draws "nails" on feet as gladly as on hands, so they are called fingernails. But only once: every
  * repetition brings more nails and more hands. Later on it is a short "nail" or "them". Words about the toes stay.
  */
 export function fingerNails(text) {
-    const words = String(text ?? '');
+    const words = offStand(text);
     if (!words.trim() || TOES.test(words) || /\b(?:toes?|foot|feet)\b/i.test(words)) return words;
     let named = false;
     const said = words.replace(/\b(?:(of|on|across|along|around|over|under|past|at) (?:(?:the|her|his|their) |(all|both) (?:the )?)?)?((?:finger|thumb)[ -]?)?nail(s?)\b(?![ -]?(?:polish|varnish|lacquer|art|paint)\b)/gi, (all, place, every, whose, many, at) => {
@@ -86,7 +106,7 @@ export function fingerNails(text) {
 }
 /** "Cherry red with a gold line" says nothing to the artist without the word itself. */
 export function nailWords(text) {
-    const words = onNails(String(text ?? '').trim()), head = paintHead(words);
+    const words = onNails(offStand(String(text ?? '').trim())), head = paintHead(words);
     return !head || paintKind(words) === 'nails' || aboutNails(head) ? words : head.replace(/\b(claw|talon)s$/i, '$1') + (/[а-яё]/i.test(head) ? ' маникюр' : ' nails') + words.slice(head.length);
 }
 
