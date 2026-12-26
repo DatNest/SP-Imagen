@@ -6,7 +6,7 @@
 import { characterNameKeys, normalizeCharacterName } from './character-identity.js';
 import { wardrobeCoverage } from './wardrobe-state.js';
 import { absent, isBare, isFaint, isNothing, nothingOf } from './nothing-on.js';
-import { cosmeticOf, isOwnSlot, isPaint, isPaintSlot, paintKind, placeOf } from './wardrobe-paint.js';
+import { cosmeticOf, isOwnSlot, isPaint, isPaintSlot, offStand, paintKind, placeOf } from './wardrobe-paint.js';
 
 export const OUTER = /(?:jacket|coat|parka|blazer|cloak|пальто|куртк|пиджак|плащ|шуб|пухов)/iu;
 export const SHOES = /(?:shoe|boot|sneaker|sandal|slipper|loafer|heels|туфл|ботин|кроссов|сапог|сандал|тапо)/iu;
@@ -122,7 +122,7 @@ function splitGarments(text) {
 const FACE_WORDS = [
     ['hair', /^(?:(?:the |her |his |their )?(?:hair|hair ?(?:style|do|cut))|волосы|прич[её]ска|укладка)$/i],
     ['makeup', /^(?:(?:the |her |his |their )?(?:(?:all )?make-?up|face)|макияж|мейк(?:ап)?|лицо)$/i],
-    ['nails', /^(?:(?:the |her |his |their )?(?:(?:finger[ -]?)?nails|nail polish|manicure)|ногти|маникюр|лак)$/i],
+    ['nails', /^(?:(?:the |her |his |their )?(?:(?:(?:false|fake|artificial|press[ -]?on|stick[ -]?on|glue[ -]?on) )?(?:(?:finger[ -]?)?nails|nail[ -]?tips)|press[ -]?ons|nail polish|manicure)|(?:накладные )?ногти|типсы|маникюр|лак)$/i],
 ];
 /** Which thing a condition of the whole make-up is about. */
 const SMUDGES = [[/lip|помад|губ/i, /\blip|помад|губ/i], [/mascara|eye|tear|cry|туш|глаз|сл[её]з|плак|стрелк/i, /mascara|liner|lash|shadow|туш|стрелк|подводк|ресниц|тен/i]];
@@ -290,7 +290,7 @@ function sameKind(name, item, strict) {
 /** strict: the garment itself must be named, not only something of the same sort. */
 export function matchGarment(name, pieces, strict = false) {
     // "Black nails" of the story are the "black fingernails" of the wardrobe.
-    const plainly = text => fold(text).replace(/(^| )finger ?nail(s?)(?= |$)/g, '$1nail$2'), wanted = plainly(name);
+    const plainly = text => fold(paintKind(text) === 'nails' ? offStand(text) : text).replace(/(^| )типсы(?= |$)/g, '$1ногти').replace(/(^| )finger ?nail(s?)(?= |$)/g, '$1nail$2'), wanted = plainly(name);
     if (!wanted) return null;
     const all = piece => [piece.label, piece.text].map(plainly).filter(Boolean);
     const names = piece => all(piece).filter(item => sameKind(wanted, item, strict));

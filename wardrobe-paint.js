@@ -64,8 +64,8 @@ export const aboutNails = text => /\b(?:finger|toe)?nails?\b|manicure|pedicure|(
 export const onNails = text => String(text ?? '')
     .replace(/\b(thumb|index|pointer|middle|ring|little|pinky|pinkie) finger(s?)(?![\w-]| ?nail|'s)/gi, (all, name, many) => name + (/^thumb$/i.test(name) ? ' nail' : ' fingernail') + many)
     .replace(/\b(on|across|around|over|along) ((?:(?:the|each|every|both|all|one|two|three|four|of|her|his|their|some|other|a|few) )+)(thumb|pinky|pinkie|finger)(s?)(?![\w-]| ?nail|'s| (?:side|tip|pad|joint))/gi, (all, place, which, name, many) => place + ' ' + which + (/^finger$/i.test(name) ? 'fingernail' : name + ' nail') + many);
-const LOOSE = '(?:false|fake|faux|artificial|press[- ]?on|glue[- ]?on|stick[- ]?on|clip[- ]?on)';
-const LOOSE_WORD = new RegExp('\\b' + LOOSE + ' (?=(?:[\\w-]+ ){0,6}(?:(?:finger[ -]?)?nails?|tips?)\\b)', 'gi'), PRESS_ONS = new RegExp('\\b' + LOOSE.replace('false|fake|faux|artificial|', '') + 's\\b', 'gi');
+const LOOSE = '(?:false|fake|faux|artificial|full[- ]cover|press[- ]?on|glue[- ]?on|stick[- ]?on|clip[- ]?on)';
+const LOOSE_WORD = new RegExp('\\b' + LOOSE + ' (?=(?:[\\w-]+ ){0,6}(?:(?:finger[ -]?)?nails?|tips?)\\b)', 'gi'), PRESS_ONS = new RegExp('\\b' + LOOSE.replace('false|fake|faux|artificial|full[- ]cover|', '') + 's\\b', 'gi');
 const ONE_TIP = /\b(on|across|over|around|along|of) ((?:(?:the|a|an|one|two|three|four|single|each|every|both|all|some|few|other|another|first|second|left|right|middle|cent(?:er|re)|outer|of) )*(?:one|two|three|four|single|each|every|both|all|some|few|other|another|first|second|left|right|middle|cent(?:er|re)|outer)(?: of)?(?: the)?) (?:nail[ -])?tip(s?)\b/gi;
 /**
  * A manicure is described as false nails that stand apart from any hand: words about fingers would draw fingers in its
@@ -73,15 +73,19 @@ const ONE_TIP = /\b(on|across|over|around|along|of) ((?:(?:the|a|an|one|two|thre
  * with a star on one nail". White tips and French tips are a design and stay.
  */
 export function offStand(text) {
-    const words = String(text ?? '');
-    if (!/\btips?\b|\bstand\b/i.test(words) && words.search(LOOSE_WORD) < 0 && words.search(PRESS_ONS) < 0) return words;
+    // "Fake_nails" and "nailtips" are the same words. A weight or a bracket around the phrase stays where it is.
+    const words = String(text ?? '').replace(/[\w-]*nail[\w-]*/gi, word => word.replace(/_/g, ' ').replace(/\bnailtip/i, 'nail tip')), open = words.match(/^(?:[{[(]|-?\d*\.?\d+::)+/)?.[0] || '';
+    if (open) { const shut = words.slice(open.length).match(/(?:[}\])]|::)+$/)?.[0] || ''; return open + offStand(words.slice(open.length, words.length - shut.length)) + shut; }
+    if (!/\btips?\b|\bstand\b|^(?:[\w-]+ ){1,3}of\b.*\b(?:(?:finger)?nails?|manicure|claws?|talons?)\b/i.test(words) && words.search(LOOSE_WORD) < 0 && words.search(PRESS_ONS) < 0) return words;
     const said = words.replace(/ (?:standing |set |placed |displayed |mounted |lying )?(?:on|in) (?:(?:a|an|the) )?(?:[a-z]+ ){0,3}(?:stand|holder)(?![\w-])/gi, '').replace(PRESS_ONS, 'nails').replace(LOOSE_WORD, '');
     const at = said.search(DETAILS), whole = at < 0 ? said : said.slice(0, at), tail = at < 0 ? '' : said.slice(at);
     let head = whole.replace(/\b(?:finger[ -]?)?nail[ -]tips?\b/i, (name, place) => /\bnails\b/i.test(whole.slice(0, place)) ? name : 'nails');
     if (!/nail|manicure/i.test(head)) head = head.replace(/\bFrench tips?$/i, name => name[0] + 'rench manicure').replace(/\btips?$/i, 'nails');
-    if (head !== whole) head = head.replace(/^(?:(?:a|an|the) )?(?:(?:full|matching|neat|whole) )*(?:set|pair|row) of (?:(?:two|three|five|ten|\d+) )?|^(?:(?:an? )?single|two|three|five|ten|\d+|an?) (?=.*\bnails\b)/i, '');
+    if (head !== whole || /\b(?:set|pair|row) of\b/i.test(head)) head = head.replace(/^(?:(?:a|an|the) )?(?:(?:full|matching|neat|whole) )*(?:set|pair|row) of (?:(?:two|three|five|ten|\d+) )?|^(?:(?:an? )?single|two|three|five|ten|\d+|an?) (?=.*\bnails\b)/i, '');
     return head + tail.replace(ONE_TIP, '$1 $2 nail$3').replace(/\b((?:back|front|under|lower|upper|inner)[ -]?sides?|undersides?|backs?|surface|edges?|outline|cent(?:er|re)|middle|base) of the (?:nail[ -])?tip(s?)\b/gi, '$1 of the nail$2');
 }
+/** A manicure is a manicure wherever it lies: among the accessories, in a category of the player's own. */
+export const wornNails = piece => piece.slot === 'nails' || paintKind(offStand(String(piece.text ?? '').replace(/::|[{}[\]()]|-?\d*\.?\d+(?=::)/g, ' ').trim())) === 'nails' ? onHands(piece.text) : piece.text;
 /** The same for words the player has typed or that came from a translation: only what stands on a stand is changed. Words that still wait for a translation are found by their own text and stay. */
 export const onHands = text => { if (/[а-яё]/i.test(text)) return text; const said = offStand(text); return said === text ? text : fingerNails(said); };
 /**

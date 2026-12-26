@@ -6,7 +6,7 @@ import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { jsonCandidates, visionReady, visionSettings } from './wardrobe-vision.js';
 import { backdropLine, farPieces, needsEnglish, wornText } from './wardrobe-closet.js';
 import { restyleEntry } from './wardrobe-hair.js';
-import { backPieces, hasClothes, isPaint } from './wardrobe-paint.js';
+import { backPieces, hasClothes, isPaint, wornNails } from './wardrobe-paint.js';
 
 const list = value => Array.isArray(value) ? value : [];
 const oneLine = value => String(value ?? '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -111,6 +111,8 @@ export function mannequinWords(raw) {
     const look = normalizeMannequin(raw), word = key => MANNEQUIN[key][look[key]][1];
     return 'one elegant ' + word('figure') + ' ' + word('age') + ' display mannequin in ' + word('colour') + ', ' + word('material') + ', smooth faceless sculpted head';
 }
+/** A garment for the text model. False nails belong to the dressing table: in a scene they are nails. */
+const inWords = piece => oneLine(wornNails(piece));
 const clothesOf = (outfit, painted = true) => wornText({ ...outfit, partial: false }, farPieces(outfit.pieces.filter(piece => painted || !isPaint(piece))));
 
 /** Light named in the backdrop. "Light blue" and "light snow" are not light. */
@@ -187,7 +189,7 @@ const COVER_BACKDROP = [
     'It was written for calm pictures of clothes. If it names only a plain wall or a colour, keep the colour, the light and the mood, and build the cover out of them.',
 ];
 export function ideaMessages({ prompt = '', name, wish = '', backdrop = '', outfits, outfit, past = [], number = 1 + Math.floor(Math.random() * SKETCHES) }) {
-    const say = item => oneLine(item.name) + ': ' + item.pieces.map(piece => oneLine(piece.text)).join('; ');
+    const say = item => oneLine(item.name) + ': ' + item.pieces.map(inWords).join('; ');
     const described = list(outfits).filter(item => item.pieces.length), drawn = list(past).map(oneLine).filter(Boolean);
     return [{ role: 'user', content: [
         String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_cover, '', coverForm(number), '',
@@ -283,7 +285,7 @@ export async function backdropIdea({ prompt = '', name, wish = '', previous = ''
         'COLLECTION NAME: ' + oneLine(name), ...(oneLine(wish) ? ['WISH OF THE CLIENT: ' + oneLine(wish)] : []),
         ...(oneLine(idea) && !wanted ? ['SCENE OF THE COVER: ' + oneLine(idea)] : []),
         ...(oneLine(previous) ? [(wanted ? 'ALREADY OFFERED, DRAW THE SAME WISH IN ANOTHER WAY: ' : 'ALREADY OFFERED, INVENT A DIFFERENT ONE: ') + oneLine(previous)] : []),
-        ...(described.length ? ['OUTFITS:', ...described.map(item => '- ' + item.pieces.map(piece => oneLine(piece.text)).join('; '))] : []),
+        ...(described.length ? ['OUTFITS:', ...described.map(item => '- ' + item.pieces.map(inWords).join('; '))] : []),
         ...(wanted ? ['', WISH_RULES] : []),
     ].join('\n'), { textApi, context, signal, generate, heat });
 }

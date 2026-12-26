@@ -818,7 +818,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         if (!outfit) return;
         const worn = pick(), look = { ...(back ? { behind: true } : {}), name: person.name, names: [person.name, ...person.aliases], outfit: id, off: outfit.pieces.filter(piece => !worn.some(item => item.id === piece.id)).map(piece => piece.id) };
         const onStep = drawingSteps(id, back ? 'Рисую со спины' : 'Рисую примерку');
-        const source = await drawImage(tryOnPrompt({ entry, outfit, pieces: worn, backdrop, behind: back }), signal, look, onStep);
+        const source = await drawImage(tryOnPrompt({ entry, outfit, pieces: worn, backdrop, behind: back, worn: true }), signal, look, onStep);
         onStep('save');
         const path = await keepDrawn(source);
         outfit = find(id);

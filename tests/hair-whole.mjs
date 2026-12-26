@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { englishPieces, NAILS_NEGATIVE, farPieces, fromBehind, lookPictures, nailParts, normalizeLook, skinOf, tryOnPrompt, withoutWeights } from '../wardrobe-closet.js';
+import { wornText, englishPieces, NAILS_NEGATIVE, farPieces, fromBehind, lookPictures, nailParts, normalizeLook, skinOf, tryOnPrompt, withoutWeights } from '../wardrobe-closet.js';
 import { readFileSync } from 'node:fs';
 import { nailWords, aboutNails, fingerNails, framePaint, hairLength, hasFar, onlyFringe, onNails, paintKind, paintWords } from '../wardrobe-paint.js';
 import { restyleEntry } from '../wardrobe-hair.js';
 import { needsTranslation } from '../wardrobe-vision.js';
 import { parseLook, photoMessages } from '../vanity-model.js';
+import { isNothing } from '../nothing-on.js';
+import { readStory } from '../wardrobe-story.js';
+import { coverPrompt, ideaMessages } from '../wardrobe-collections.js';
 import { resolveCodePrompt } from '../code-prompts.js';
 
 const hair = text => ({ id: text, slot: 'hair', text, label: text });
@@ -226,6 +229,47 @@ test('the model describes false nails that stand apart, and in a scene they are 
     for (const part of ['nails_photo', 'nails_words']) assert.match(resolveCodePrompt({}, part), /false nail tips that stand in a row on a stand\. No hand, finger or skin/);
     // An instruction of the player's own keeps the format of the program.
     assert.match(photoMessages('data:x', '', 'MY OWN', 'nails')[0].content[0].text, /nail tips are written once[\s\S]*Never name hands, fingers, fingertips, cuticles or skin/);
+});
+
+test('false nails belong to the dressing table alone: the wardrobe and the collections show the nails on the person', () => {
+    const card = { name: 'M', subject: 'girl', base: 'brown hair, fair skin' }, raw = name => ({ name: 'A', pieces: [{ id: 'n', slot: 'nails', text: 'long glossy cherry ' + name }] });
+    for (const name of ['nails', 'fingernails', 'finger nails', 'nail tips', 'false nails', 'press-on nails']) {
+        const [piece] = englishPieces([{ id: 'n', slot: 'nails', text: 'long glossy cherry ' + name }]), way = more => tryOnPrompt({ entry: card, outfit: { partial: false }, pieces: [piece], ...more });
+        assert.ok(way({}).endsWith('FORM: long;\nDESIGN: glossy cherry'), name); assert.match(way({}), /^6::nails::/);
+        // All the clothes are taken off in the wardrobe: it is still the person with this manicure.
+        const said = way({ worn: true }); assert.match(said, /^solo, 1girl, portrait, close-up, hand near face, [\s\S]*brown hair, fair skin, long glossy cherry fingernails, plain white t-shirt$/, name);
+        assert.doesNotMatch(said, /\btips?\b|false|press|stand\b|::/);
+        for (const text of [coverPrompt({ entry: card, outfit: { pieces: [{ id: 'd', slot: 'full', text: 'red silk dress' }, piece] } }), ideaMessages({ name: 'X', outfits: [raw(name)], outfit: raw(name) })[0].content.split('\n').find(line => line.includes('glossy cherry')) || ''])
+            { assert.match(text, /long glossy cherry (?:finger ?)?nails/, name); assert.doesNotMatch(text, /nail tips|false nails|press-on/, name); }
+    }
+    const toes = tryOnPrompt({ entry: card, outfit: { partial: false }, pieces: [{ id: 't', slot: 'nails', text: 'white toenails' }], worn: true });
+    assert.match(toes, /full body, standing, [\s\S]*white toenails/); assert.doesNotMatch(toes, /hand/);
+    assert.match(readFileSync(new URL('../wardrobe-window.js', import.meta.url), 'utf8'), /tryOnPrompt\(\{ entry, outfit, [^\n]*worn: true \}\)/);
+});
+
+test('a manicure is the nails of the person on every way out of the wardrobe, whatever it is called and wherever it lies', () => {
+    const card = { name: 'M', subject: 'girl', base: 'brown hair' }, dress = { id: 'd', slot: 'full', text: 'red silk dress' };
+    for (const slot of ['nails', 'acc', 'own_abcd1234']) for (const name of ['nail tips', 'nail-tips', 'nailtips', 'nail_tips', 'fingernail tips', 'false nails', 'fake_nails', 'Fake Nails', 'false nail tips', 'press-on nails', 'stick-on nails', 'gel nail tips', 'full cover nail tips', 'fingernails'])
+        for (const text of ['long glossy cherry ' + name, 'long glossy cherry ' + name + ' with a gold star on one tip', '{{long glossy cherry ' + name + '}}', '1.3::long glossy cherry ' + name + '::', 'set of ten long glossy cherry ' + name]) {
+            const raw = { id: 'n', slot, text }, [piece] = englishPieces([raw]), look = { name: 'A', pieces: [raw] };
+            for (const said of [wornText({ partial: false }, [piece, dress]), tryOnPrompt({ entry: card, outfit: { partial: false }, pieces: [piece, dress], worn: true }), tryOnPrompt({ entry: card, outfit: { partial: false }, pieces: [piece], worn: true }), coverPrompt({ entry: card, outfit: { pieces: [piece, dress] } }), ideaMessages({ name: 'X', outfits: [look], outfit: look })[0].content.split('\n').filter(line => /cherry/i.test(line)).join(' ')]) {
+                assert.match(said, /long glossy cherry (?:gel )?fingernails/i, slot + ': ' + text + ' => ' + said); assert.doesNotMatch(said, /\btips?\b|false|fake|press|stick-on|\bset of|_/i, slot + ': ' + text + ' => ' + said);
+            }
+            const table = draw([{ id: 'n', slot: 'nails', text }]); assert.match(table, /^6::nails::[\s\S]*DESIGN: .*glossy cherry/, text); assert.doesNotMatch(table.split('DESIGN: ')[1], /\btips?\b|nail_|fake|false|set of/i, text);
+        }
+    // Clothes with such words are clothes.
+    for (const text of ['boots with steel tips', 'white top with a nail polish print', 'gloves with cut tips', 'set of three silver rings', 'false pearl necklace', 'faux fur coat', 'set of nail scissors charms']) assert.equal(englishPieces([{ id: 'x', slot: 'acc', text }])[0].text, text);
+});
+
+test('the story may call the manicure false nails: it is the same one', () => {
+    const outfit = { id: 'o', name: 'A', partial: false, pieces: [{ id: 'd', slot: 'full', text: 'red silk dress', label: 'платье' }, { id: 'n', slot: 'nails', text: 'long glossy cherry fingernails', label: 'вишнёвые ногти' }] };
+    const after = (name, what) => readStory({ outfit, entry: { id: 'o', off: [], at: { i: 0, d: '', m: '' } }, names: ['Mira'], chat: [{ name: 'a', mes: 'x', send_date: '1' }, { name: 'Mira', is_user: false, send_date: '2', mes: 'x\n<!--[wear: Mira | ' + name + ' | ' + what + ']-->' }] });
+    for (const name of ['nails', 'nail tips', 'false nails', 'fake nails', 'press-on nails', 'press-ons', 'cherry nail tips', 'ногти', 'типсы', 'накладные ногти', 'вишнёвые типсы']) {
+        assert.deepEqual([...after(name, 'off').off], ['n'], name);
+        const seen = after(name, 'chipped'); assert.deepEqual([...seen.notes], [['n', 'chipped']], name); assert.equal(seen.extras?.length || 0, 0, name);
+    }
+    assert.deepEqual([...after('red dress', 'off').off], ['d']);
+    for (const text of ['no nail tips', 'no false nails', 'without press-on nails', 'без типсов']) assert.ok(isNothing(text), text);
 });
 
 test('no finger gets into the miniature, however the manicure was described', () => {

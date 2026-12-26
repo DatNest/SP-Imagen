@@ -5,7 +5,7 @@
 // The first line of a kind is the whole of it, the second one is a single thing of it.
 const KINDS = {
     makeup: ['make[- ]?up|cosmetics|макияжа?|мейка?|мейкапа?|косметики', 'lipstick|lip[- ]?gloss|lip[- ]?liner|mascara|eye[- ]?liner|eye[- ]?shadows?|blush|foundation|face[- ]?paint|помады|туши|теней|румян|подводки|стрелок'],
-    nails: ['(?:nail[- ])?polish|nail (?:varnish|lacquer|paint)|varnish|manicure|лака(?: на ногтях)?|покрытия|маникюра?', 'nail ?-?art|дизайна ногтей'],
+    nails: ['(?:nail[- ])?polish|nail (?:varnish|lacquer|paint)|varnish|manicure|лака(?: на ногтях)?|покрытия|маникюра?', 'nail ?-?art|(?:(?:false|fake|artificial|press[ -]?on|stick[ -]?on|glue[ -]?on) )?nail[ -]?tips|(?:false|fake|artificial|press[ -]?on|stick[ -]?on|glue[ -]?on) nails|дизайна ногтей|типсов|накладных ногтей'],
     hair: ['hair ?-?(?:do|style|styling)|прич[её]ски|укладки', 'hair ?-?(?:accessor(?:y|ies)|ornaments?|decorations?)|украшений в волосах'],
     clothes: ['cloth(?:es|ing)|clothing items?|garments?|outfit|attire|apparel|одежды', 'accessor(?:y|ies)|jewel(?:le)?ry|аксессуаров|украшений'],
 };
