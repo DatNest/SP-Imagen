@@ -8,7 +8,7 @@ import { filterWardrobeForCoverage, wardrobeCoverage } from './wardrobe-state.js
 import { FACE_REQUEST, OUTER, SHOES, WEAR_END, WEAR_REQUEST, cleanNote, cleanPieceText, logName, readStory } from './wardrobe-story.js';
 import { hairColour, restyleEntry } from './wardrobe-hair.js';
 import { hasConfiguredAppearanceViews, visibleAppearanceRanges } from './appearance-visibility.js';
-import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, backPieces, cosmeticOf, hairLength, hasBack, hasClothes, isOwnSlot, isPaint, isPaintSlot, knowOwn, onlyFringe, paintOutfit, placesOf, shortPaint, spoken, wornKind, fingerNails, onNails, onHands } from './wardrobe-paint.js';
+import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, backPieces, cosmeticOf, hairLength, hasBack, hasClothes, isOwnSlot, isPaint, isPaintSlot, knowOwn, onlyFringe, paintOutfit, placesOf, shortPaint, spoken, wornKind, fingerNails, onNails, wornNails } from './wardrobe-paint.js';
 export { cleanPieceText };
 
 export const CLOSET_FOLDER = 'sp-imagen-wardrobe';
@@ -337,8 +337,7 @@ function englishOf(text, words) {
 /** The garments as the artist gets them. What has no translation yet stays as it is: the director translates it. */
 export const englishPieces = (pieces, words = {}) => knowOwn(pieces.map(piece => {
     // The one way into every picture: false nails from the shelf are the nails of the person there.
-    const worn = piece.slot === 'nails' ? onHands : said => said;
-    const text = worn(englishOf(piece.text, words)), note = piece.note && cleanNote(englishOf(piece.note, words)), brief = piece.brief && worn(englishOf(piece.brief, words)), back = piece.back && englishOf(piece.back, words);
+    const text = wornNails({ slot: piece.slot, text: englishOf(piece.text, words) }), note = piece.note && cleanNote(englishOf(piece.note, words)), brief = piece.brief && wornNails({ slot: piece.slot, text: englishOf(piece.brief, words) }), back = piece.back && englishOf(piece.back, words);
     return text === piece.text && note === piece.note && brief === piece.brief && back === piece.back ? piece : { ...piece, text, ...(note ? { note } : {}), ...(brief ? { brief } : {}), ...(back ? { back } : {}) };
 }));
 export function untranslated(dressed, words = {}) {
@@ -760,8 +759,8 @@ function facePrompt({ subject, entry, known, pieces, backdrop }) {
 
 /** The | divides the scene from the person, so it cannot stay inside a backdrop. */
 export const backdropLine = text => String(text || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,.]+|[\s,.]+$/g, '');
-/** near: the portrait of the dressing table. A person of the wardrobe who has only the make-up left on is still drawn dressed. */
-export function tryOnPrompt({ entry: card, outfit, pieces: given, backdrop = '', behind = false, near: close = false }) {
+/** worn: the try-on of the wardrobe. The nails are on the person there, even when all the clothes are taken off; false nails on a stand belong to the dressing table alone. near: the portrait of the dressing table. A person of the wardrobe who has only the make-up left on is still drawn dressed. */
+export function tryOnPrompt({ entry: card, outfit, pieces: given, backdrop = '', behind = false, near: close = false, worn = false }) {
     const all = given.map(piece => piece.slot === 'nails' && piece.text ? { ...piece, text: fingerNails(onNails(piece.text)) } : piece);
     // A face with raised hands shows no feet: painted toes in the words would only bend the picture.
     const hands = all.filter(piece => cosmeticOf(piece) !== 'toes'), front = hands.length && !hasClothes(all) ? hands : all;
@@ -772,18 +771,18 @@ export function tryOnPrompt({ entry: card, outfit, pieces: given, backdrop = '',
     const subject = /^(?:girl|boy|cat|dog|other)$/i.test(String(entry?.subject || '').trim()) ? entry.subject.trim().toLowerCase() : '';
     const known = String(entry?.base || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/[\s,]+$/, '').trim(), appearance = behind ? eyeless(known) : known;
     // Make-up alone is looked at from near, everything else shows the whole figure with short words for the face.
-    const face = pieces.length > 0 && !hasClothes(pieces), nails = pieces.some(piece => piece.slot === 'nails'), only = nails && pieces.every(piece => piece.slot === 'nails');
+    const face = pieces.length > 0 && !hasClothes(pieces), nails = pieces.some(piece => piece.slot === 'nails'), only = nails && pieces.every(piece => piece.slot === 'nails'), feet = worn && only && pieces.every(piece => cosmeticOf(piece) === 'toes');
     // A tattoo on the ankle is not seen on a portrait: the framing follows the place of the thing.
     const mine = pieces.filter(piece => isOwnSlot(piece.slot)), places = mine.flatMap(piece => placesOf(piece.text)), at = name => places.includes(name);
-    const shot = !mine.length || !face ? '' : at('legs') || at('feet') ? 'legs' : at('back') && !at('head') && !at('front') ? 'back' : places.length && places.every(place => place === 'head') ? '' : mine.length === pieces.length && places.length && places.every(place => place === 'hands') ? 'hands' : 'upper';
+    const shot = feet ? 'legs' : !mine.length || !face ? '' : at('legs') || at('feet') ? 'legs' : at('back') && !at('head') && !at('front') ? 'back' : places.length && places.every(place => place === 'head') ? '' : mine.length === pieces.length && places.length && places.every(place => place === 'hands') ? 'hands' : 'upper';
     // A close view would cut long hair at the shoulders.
     if (face && pieces.every(piece => piece.slot === 'hair')) return hairPrompt({ subject, appearance, pieces, backdrop, behind });
-    if (only) return nailsPrompt({ pieces, backdrop });
+    if (only && !worn) return nailsPrompt({ pieces, backdrop });
     if (close && onlyFace(pieces)) return facePrompt({ subject, entry, known, pieces, backdrop });
     const wear = { legs: ', plain white tank top, plain knee-length shorts, barefoot', back: ', plain white open-back top', upper: ', plain white sleeveless top' }[shot] || ', plain white t-shirt';
     const near = { legs: 'full body, standing, ', back: 'upper body, from behind, looking back over the shoulder, ', upper: 'upper body, ', hands: 'portrait, close-up, hands raised near face, ' }[shot];
     const clothes = wornText({ ...outfit, partial: false }, face ? pieces : farPieces(pieces)) + (face ? wear : '');
     return 'solo, ' + (subject && subject !== 'other' ? '1' + subject + ', ' : '')
-        + (near ? near + (nails && shot !== 'hands' ? 'hands visible, ' : '') : face ? 'portrait, close-up, ' + (nails ? 'hand near face, ' : '') : 'full body, standing, ') + (behind ? 'from behind, facing away, back view, ' : 'looking at viewer, ') + (backdropLine(backdrop) || 'simple background') + ' | '
+        + (near ? near + (nails && !feet && shot !== 'hands' ? 'hands visible, ' : '') : face ? 'portrait, close-up, ' + (nails ? 'hand near face, ' : '') : 'full body, standing, ') + (behind ? 'from behind, facing away, back view, ' : 'looking at viewer, ') + (backdropLine(backdrop) || 'simple background') + ' | '
         + [subject || 'other', appearance, clothes].filter(Boolean).join(', ');
 }
