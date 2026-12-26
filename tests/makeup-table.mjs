@@ -167,9 +167,9 @@ test('Make-up is read without the nails unless the player names them; the manicu
     assert.deepEqual(kinds(parseLook(both, 'x', 'makeup', false)), ['makeup']); assert.deepEqual(kinds(parseLook(both, 'x', 'makeup', true)), ['makeup', 'nails']);
     assert.throws(() => parseLook(answer(['nails', 'black nails']), 'x', 'makeup', false), /Маникюр/);
     const nails = parseLook(answer(['nails', 'glossy cherry red with thin gold lines'], ['nails', 'tiny silver rhinestones'], ['makeup', 'red lipstick'], ['acc', 'gold ring'], ['nails', '']), 'x', 'nails');
-    assert.deepEqual(nails.pieces.map(piece => [piece.slot, piece.text]), [['nails', 'glossy cherry red nails with thin gold lines'], ['nails', 'tiny silver rhinestones nails']], 'the artist must know that these are nails');
+    assert.deepEqual(nails.pieces.map(piece => [piece.slot, piece.text]), [['nails', 'glossy cherry red fingernails with thin gold lines'], ['nails', 'tiny silver rhinestones fingernails']], 'the artist must know that these are nails');
     assert.match(photoMessages('data:x')[0].content[0].text, /leave them out/); assert.doesNotMatch(photoMessages('data:x', 'и ногти тоже')[0].content[0].text, /leave them out/);
-    assert.match(wordsMessages('готика, острые ногти')[0].content, /"nails" for fingernails/); assert.match(photoMessages('data:x', '', '', 'nails')[0].content[0].text, /nail artist[\s\S]+slot":"nails"/);
+    assert.match(wordsMessages('готика, острые ногти')[0].content, /"nails" for fingernails/); assert.match(photoMessages('data:x', '', '', 'nails')[0].content[0].text, /Describe the manicure[\s\S]+slot":"nails"/);
     for (const key of ['nails_photo', 'nails_words']) { assert.ok(CODE_PROMPT_LABELS[key]); assert.ok(CODE_PROMPT_DEFAULTS[key].length > 100); }
     for (const text of ['без ногтей', 'лаком', 'красный лак', 'маникюр', 'long nails']) assert.ok(aboutNails(text), text);
     for (const text of ['лаковые губы', 'помада', 'snails', 'лакомый']) assert.ok(!aboutNails(text), text);
@@ -196,12 +196,12 @@ test('A photo of hands on the shelf of make-up is not paid for in vain, and a po
     assert.deepEqual(parseLook(nails, 'x', 'makeup', 'alone').pieces.map(piece => piece.slot), ['nails']); assert.deepEqual(parseLook(both, 'x', 'makeup', 'alone').pieces.map(piece => piece.slot), ['makeup']);
     assert.throws(() => parseLook(nails, 'x', 'makeup', false), /Маникюр/);
     const entry = { name: 'M', subject: 'girl', base: 'brown hair' }, draw = pieces => tryOnPrompt({ entry, outfit: { partial: true }, pieces }), hands = P('1', 'nails', 'cherry nails'), toes = P('2', 'nails', 'white toenails');
-    assert.doesNotMatch(draw([hands, toes]), /toenails/); assert.match(draw([hands, toes]), /cherry nails/); assert.match(draw([toes]), /white toenails/); assert.match(draw([P('3', 'full', 'long dress'), hands, toes]), /full body[\s\S]*toenails/);
+    assert.doesNotMatch(draw([hands, toes]), /toenails/); assert.match(draw([hands, toes]), /DESIGN: cherry$/); assert.match(draw([toes]), /DESIGN: white$/, 'the miniature shows the colour alone'); assert.match(draw([P('3', 'full', 'long dress'), hands, toes]), /full body[\s\S]*toenails/);
 });
 
 test('Other names of the nails in the answer, and a varnish that is not for nails', async () => {
     const answer = (...items) => JSON.stringify({ name: 'a', items: items.map(([slot, en]) => ({ slot, en, ru: en })) });
-    for (const slot of ['fingernails', 'Manicure', 'nail', '']) assert.deepEqual(parseLook(answer([slot, 'glossy red almond']), 'x', 'nails').pieces.map(piece => piece.text), ['glossy red almond nails'], slot);
+    for (const slot of ['fingernails', 'Manicure', 'nail', '']) assert.deepEqual(parseLook(answer([slot, 'glossy red almond']), 'x', 'nails').pieces.map(piece => piece.text), ['glossy red almond fingernails'], slot);
     assert.deepEqual(parseLook(answer(['fingernails', 'red'], ['makeup', 'red lipstick']), 'x', 'makeup', true).pieces.map(piece => piece.slot), ['nails', 'makeup']);
     assert.deepEqual(parseLook(answer(['fingernails', 'red'], ['makeup', 'red lipstick']), 'x', 'makeup', false).pieces.map(piece => piece.slot), ['makeup']);
     for (const text of ['long fingernails', 'black toenails', 'острые когти', 'в чёрном лаке']) assert.ok(aboutNails(text), text);

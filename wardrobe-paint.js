@@ -64,6 +64,26 @@ export const aboutNails = text => /\b(?:finger|toe)?nails?\b|manicure|pedicure|(
 export const onNails = text => String(text ?? '')
     .replace(/\b(thumb|index|pointer|middle|ring|little|pinky|pinkie) finger(s?)(?![\w-]| ?nail|'s)/gi, (all, name, many) => name + (/^thumb$/i.test(name) ? ' nail' : ' fingernail') + many)
     .replace(/\b(on|across|around|over|along) ((?:(?:the|each|every|both|all|one|two|three|four|of|her|his|their|some|other|a|few) )+)(thumb|pinky|pinkie|finger)(s?)(?![\w-]| ?nail|'s| (?:side|tip|pad|joint))/gi, (all, place, which, name, many) => place + ' ' + which + (/^finger$/i.test(name) ? 'fingernail' : name + ' nail') + many);
+/**
+ * The artist draws "nails" on feet as gladly as on hands, so they are called fingernails. But only once: every
+ * repetition brings more nails and more hands. Later on it is a short "nail" or "them". Words about the toes stay.
+ */
+export function fingerNails(text) {
+    const words = String(text ?? '');
+    if (!words.trim() || TOES.test(words) || /\b(?:toes?|foot|feet)\b/i.test(words)) return words;
+    let named = false;
+    const said = words.replace(/\b(?:(of|on|across|along|around|over|under|past|at) (?:(?:the|her|his|their) |(all|both) (?:the )?)?)?((?:finger|thumb)[ -]?)?nail(s?)\b(?![ -]?(?:polish|varnish|lacquer|art|paint)\b)/gi, (all, place, every, whose, many, at) => {
+        if (/^thumb/i.test(whose || '')) return all;
+        const before = all.slice(0, all.length - ((whose || '') + 'nail' + many).length);
+        if (!named) { named = true; return before + 'fingernail' + many.toLowerCase(); }
+        // "On the nails of the ring finger" and "the nails' edges" need the word itself.
+        return place && many && !/^(?:'| of\b)/.test(words.slice(at + all.length)) ? place + (every ? ' ' + every + ' of them' : ' them') : before + 'nail' + many;
+    });
+    if (named) return said;
+    // "Red nail polish": the fingers are not named yet.
+    const at = said.search(/ with /i), head = at < 0 ? said : said.slice(0, at);
+    return /\bnail\b|manicure|polish|varnish|lacquer/i.test(head) && !/\bthumb|[а-яё]/i.test(head) ? head + ' on the fingernails' + (at < 0 ? '' : said.slice(at)) : said;
+}
 /** "Cherry red with a gold line" says nothing to the artist without the word itself. */
 export function nailWords(text) {
     const words = onNails(String(text ?? '').trim()), head = paintHead(words);
@@ -169,7 +189,7 @@ export const awayForAll = text => String(text || '').split(/[,.;:()]/).some(part
 /** Whether they say the opposite. */
 export const facesUs = text => /\b(?:facing (?:the )?(?:viewer|camera|us\b)|front view|(?:seen|shown|view) from the front)\b/i.test(String(text || ''));
 
-const HANDS = /\b(?:hands?|fingers?|fingertips?|palms?|fists?|nails?|manicure|knuckles|holding|holds|clutch\w*|clasp\w*|grip\w*|cupping|pinch\w*)\b/i;
+const HANDS = /\b(?:hands?|fingers?|fingertips?|palms?|fists?|(?:finger)?nails?|manicure|knuckles|holding|holds|clutch\w*|clasp\w*|grip\w*|cupping|pinch\w*)\b/i;
 const FEET = /\b(?:barefoot|bare feet|foot|feet|toes?)\b/i;
 const FACE = /\b(?:face|lips?|mouth|eyes?|eyelids?|eyelash\w*|lashes|cheeks?|make-?up|lipstick)\b/i;
 const HEAD = /\b(?:hair\w*|head|neck|nape|braids?|pony ?tails?|buns?|locks)\b/i;
@@ -384,7 +404,7 @@ const FRINGE = /\b(?:(?!(?:and|with|hair|hairstyle|waves|curls|locks|braids?|\w*
 export const beyondFringe = text => /\b(?:hair|hairstyle|waves|curls|locks|braids?|\w*tails?|bob|cut|buns?)\b/i.test(paintHead(String(text || '').replace(/_/g, ' ')).replace(FRINGE, ' '));
 export const onlyFringe = piece => cosmeticOf(piece) === 'bangs' && !beyondFringe(piece.text);
 /** Long, but not the hair. */
-const OTHER = /\blong (?:legs?|arms?|neck|nails|fingers|lashes|eyelashes|face|ears?|tail)\b/gi;
+const OTHER = /\blong (?:legs?|arms?|neck|(?:finger|toe)?nails|fingers|lashes|eyelashes|face|ears?|tail)\b/gi;
 /** How far down the hair goes: 'floor' far below the waist, 'long' to the shoulders and lower, '' above. The hairstyle says it first, then the card. */
 export function hairLength(pieces, card = '') {
     const plain = text => String(text || '').replace(/_/g, ' '), said = pieces.map(piece => plain(piece.text).replace(FRINGE, ' '));

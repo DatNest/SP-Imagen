@@ -4,7 +4,7 @@ import { realThing } from './nothing-on.js';
 import { normalizeTextApiSettings, generateTextCompletion, isTokenLimit } from './text-api.js';
 import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { CLOSET_SLOTS, CLOSET_TYPES, cleanPieceText, needsEnglish, normalizePiece, looksPartial } from './wardrobe-closet.js';
-import { PAINT_SLOTS, isOwnSlot, isPaint, paintKind, spoken } from './wardrobe-paint.js';
+import { PAINT_SLOTS, fingerNails, isOwnSlot, isPaint, paintKind, spoken } from './wardrobe-paint.js';
 import { guessSlot } from './wardrobe-story.js';
 
 const plainWords = text => String(text || '').replace(/\s+/g, ' ').trim();
@@ -28,7 +28,7 @@ const PAINT_FORMAT = [
     'MAKE-UP AND NAILS',
     'Besides the clothes, look at the make-up and the nails of the same person, even if the text above says to ignore the face. Add them to "items" as separate things:',
     '{"slot":"makeup","en":"glossy deep berry lipstick with a darker outline and soft blurred edges","short":"berry lipstick","ru":"ягодная глянцевая помада"}',
-    'slot "makeup": one item for each of these that is clearly put on: lipstick, eyeliner, eyeshadow, false lashes, blush, highlighter, brows, face gems, face paint. slot "nails": one item for the fingernails with their colour, length, shape and design, and also the zones when they differ (the nail bed on the finger, the part past it, the tip; a gradient in order from the cuticle to the tip and where it begins), what shows through, the colour of the back side if it differs, and any design as lying on a fingernail, never on a finger, and one for painted toenails.',
+    'slot "makeup": one item for each of these that is clearly put on: lipstick, eyeliner, eyeshadow, false lashes, blush, highlighter, brows, face gems, face paint. slot "nails": one item for the fingernails with their length, shape, finish, colour and design in a few words, at most five short details and only for the most complicated design, any drawing as lying on a nail and never on a finger, and one for painted toenails. Write the word fingernails once in the item and never just nails in its place.',
     'en: the effect (matte, satin, glossy, wet-look, liquid metal, metallic, shimmer, glitter, duochrome or any other), the colour and the name of the thing first, then "with" and its shape, place and details. For eyeshadow and lipstick always name the effect that can be seen. When the face is large enough: one item for each shade of eyeshadow with its place on the eye and how it is blended, the thickness, length and direction of the eyeliner wing, and how the edge of the lipstick looks. Face paint and character make-up: one item for each painted detail, named face paint, with its exact place, side, number and size: black face paint with a small rounded patch on the tip of the nose, white face paint with three tiny dots right under the lower lash line of both eyes. short: the same thing in 2 to 4 words for a picture where the face or the hand is small. Leave short empty when nobody would notice it from a few steps away.',
     'Describe only what is painted or glued on, never the face, its features, the skin, the colour of the eyes or the age. Natural-looking lips, eyes and nails are not items: if there is no visible make-up, add nothing. The colour of make-up and nails is the exact shade in two or three words before the name of the thing, never a bare red or pink: dusty greyish mauve eyeshadow and so on, any shade there is. For a skin-like shade write which beige it is: rosy beige, peach beige, caramel beige and so on.',
     '"complete" and "type" are still decided by the clothes alone. If the image shows only make-up or only nails, return only them and "complete": false.',
@@ -104,7 +104,7 @@ export function parseVisionOutfit(raw, makeup = true, tags = false, types = []) 
             if (named && !text) continue; // "no shoes" is not a thing
             // "acc" is the shelf for everything else: a lipstick there is still a lipstick.
             const listed = Object.hasOwn(CLOSET_SLOTS, asked), slot = listed && asked !== 'acc' ? asked : paintKind(text) || (listed ? asked : shelfOf(asked, text));
-            const piece = normalizePiece({ slot, text, label: item?.ru, ...(typeof item?.short === 'string' ? { brief: english(item.short) } : {}) });
+            const piece = normalizePiece({ slot, text: slot === 'nails' ? fingerNails(text) : text, label: item?.ru, ...(typeof item?.short === 'string' ? { brief: english(item.short) } : {}) });
             const key = piece?.text.toLowerCase();
             if (!piece || seen.has(key) || !makeup && isPaint(piece) || slot === 'hair') continue; // a hairstyle is taken to the dressing table on purpose, never by the way
             seen.add(key); pieces.push(piece);

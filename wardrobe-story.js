@@ -122,7 +122,7 @@ function splitGarments(text) {
 const FACE_WORDS = [
     ['hair', /^(?:(?:the |her |his |their )?(?:hair|hair ?(?:style|do|cut))|волосы|прич[её]ска|укладка)$/i],
     ['makeup', /^(?:(?:the |her |his |their )?(?:(?:all )?make-?up|face)|макияж|мейк(?:ап)?|лицо)$/i],
-    ['nails', /^(?:(?:the |her |his |their )?(?:nails|nail polish|manicure)|ногти|маникюр|лак)$/i],
+    ['nails', /^(?:(?:the |her |his |their )?(?:(?:finger[ -]?)?nails|nail polish|manicure)|ногти|маникюр|лак)$/i],
 ];
 /** Which thing a condition of the whole make-up is about. */
 const SMUDGES = [[/lip|помад|губ/i, /\blip|помад|губ/i], [/mascara|eye|tear|cry|туш|глаз|сл[её]з|плак|стрелк/i, /mascara|liner|lash|shadow|туш|стрелк|подводк|ресниц|тен/i]];
@@ -289,16 +289,17 @@ function sameKind(name, item, strict) {
 }
 /** strict: the garment itself must be named, not only something of the same sort. */
 export function matchGarment(name, pieces, strict = false) {
-    const wanted = fold(name);
+    // "Black nails" of the story are the "black fingernails" of the wardrobe.
+    const plainly = text => fold(text).replace(/(^| )finger ?nail(s?)(?= |$)/g, '$1nail$2'), wanted = plainly(name);
     if (!wanted) return null;
-    const all = piece => [piece.label, piece.text].map(fold).filter(Boolean);
+    const all = piece => [piece.label, piece.text].map(plainly).filter(Boolean);
     const names = piece => all(piece).filter(item => sameKind(wanted, item, strict));
     const only = found => found.length === 1 ? found[0] : null;
     const exact = pieces.filter(piece => all(piece).includes(wanted));
     if (exact.length) return exact[0];
     const part = only(pieces.filter(piece => names(piece).some(item => (' ' + item + ' ').includes(' ' + wanted + ' ') || (' ' + wanted + ' ').includes(' ' + item + ' '))));
     if (part) return part;
-    const words = stems(name);
+    const words = stems(wanted);
     const scored = pieces.map(piece => ({ piece, score: Math.max(...names(piece).map(item => {
         const own = stems(item), shared = own.filter(word => words.includes(word)).length;
         return shared / Math.max(1, Math.min(own.length, words.length));

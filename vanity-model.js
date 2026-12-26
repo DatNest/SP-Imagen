@@ -4,7 +4,7 @@ import { realThing } from './nothing-on.js';
 import { generateTextCompletion } from './text-api.js';
 import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { cleanPieceText, normalizePiece } from './wardrobe-closet.js';
-import { aboutNails, isOwnSlot, isPaint, nailWords, paintKind } from './wardrobe-paint.js';
+import { aboutNails, fingerNails, isOwnSlot, isPaint, nailWords, paintKind } from './wardrobe-paint.js';
 import { askVision, jsonCandidates, visionReady, visionSettings } from './wardrobe-vision.js';
 
 /** Always added after the instruction the user may edit: the table reads the answer by this form. */
@@ -25,12 +25,13 @@ const makeupFormat = nails => [
 const NAILS_FORMAT = [
     'ANSWER FORMAT',
     'Return one JSON object and nothing else:',
-    '{"name":"name of the manicure in Russian","items":[{"slot":"nails","en":"long almond glossy sheer smoky lilac nails with a bare rosy nail bed ending in a soft curve exactly at the end of the finger and a milky lilac free edge past it and a deep plum back side of the nails in a different colour from the front and thin gold lines painted across the ring fingernails","ru":"дымчато-сиреневый миндаль с золотом"}]}',
+    '{"name":"name of the manicure in Russian","items":[{"slot":"nails","en":"long almond glossy sheer smoky lilac fingernails with milky tips and thin gold lines on the ring nail","ru":"дымчато-сиреневый миндаль с золотом"}]}',
     'The example only shows the form. Take none of its details.',
     'The first item is the whole manicure. The second one is only for the toenails, leave it out when there are none: begin its details after the word toenails. No other items.',
-    'en: one phrase in English, as long as its details need and no longer: the length, the shape, the finish, how much shows through and the main colour first, then the word nails, then "with" and everything else: the zones of the nail and where one colour goes over into the next, the back side of the nails, the edges, the design and the nails it is painted on. A gradient goes in order: a milky white base at the cuticle that begins to fade in the middle of the nail into dusty blue and ends in navy tips. A design is on a fingernail and never on a finger: a small silver moon painted on the ring fingernails near the cuticle. Natural nails are called natural: long almond glossy natural sheer rosy pink nails with a cool rosy pink nail bed up to the end of the finger and a translucent milky beige free edge past it. No commas, semicolons or brackets inside it: join details with "and". Do not use the words no, not, without, or.',
+    'The word fingernails is written once in an item, as the name of the whole. The plain word nails in its place is drawn on the feet, a repeated one brings extra hands. After it say "on the ring nail", "at the cuticle", "the back side" and leave the word out wherever it is clear.',
+    'en: one short phrase in English: the length, the shape, the finish and the main colour first, then the word fingernails, then "with" and the details joined by "and". Only the details that are seen first, a few words for each: none for a plain manicure, one or two for a usual one, five for the most complicated design and never more. What the wish of the player names stays all the same. A gradient is one detail: a gradient from milky white at the cuticle to navy at the tips. No commas, semicolons or brackets inside it. Do not use the words no, not, without, or.',
     'name and ru: in Russian, named as the instruction above says. If it says nothing about names, keep them short.',
-    'The colour in en is the exact shade in two or three words and stands before the word nails: brown-toned raspberry nails and so on, any shade there is. Never a bare red, pink, brown or purple. For a skin-like shade write which beige it is: rosy beige, peach beige, caramel beige and so on.',
+    'The colour in en is the exact shade in two or three words and stands before the word fingernails: brown-toned raspberry fingernails and so on, any shade there is. Never a bare red, pink, brown or purple. For a skin-like shade write which beige it is: rosy beige, peach beige, caramel beige and so on.',
 ].join('\n');
 const HAIR_FORMAT = [
     'ANSWER FORMAT',
@@ -99,7 +100,7 @@ export function parseLook(raw, nothing, part = 'makeup', nails = true) {
             // "Silver gems" among the nails are not the gems of a face.
             const slot = isOwnSlot(part) ? part : part === 'nails' ? kind === 'nails' || asked === 'nails' ? 'nails' : '' : (kind === 'hair') === (part === 'hair') ? kind : '';
             const list = part === 'makeup' && slot === 'nails' && nails !== true ? spare : pieces;
-            const said = part === 'nails' ? nailWords : words => words;
+            const said = words => slot === 'nails' ? fingerNails(part === 'nails' ? nailWords(words) : words) : words;
             const piece = slot && text ? normalizePiece({ slot, text: said(text), label: item?.ru, ...(typeof item?.short === 'string' ? { brief: said(realThing(english(item.short))) } : {}) }) : null;
             const key = piece?.text.toLowerCase();
             if (!piece || seen.has(key)) continue;

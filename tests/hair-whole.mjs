@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NAILS_NEGATIVE, farPieces, fromBehind, lookPictures, normalizeLook, skinOf, tryOnPrompt } from '../wardrobe-closet.js';
+import { NAILS_NEGATIVE, farPieces, fromBehind, lookPictures, nailParts, normalizeLook, skinOf, tryOnPrompt, withoutWeights } from '../wardrobe-closet.js';
 import { readFileSync } from 'node:fs';
-import { framePaint, hairLength, hasFar, onlyFringe, onNails, paintKind, paintWords } from '../wardrobe-paint.js';
+import { fingerNails, framePaint, hairLength, hasFar, onlyFringe, onNails, paintKind, paintWords } from '../wardrobe-paint.js';
 import { restyleEntry } from '../wardrobe-hair.js';
 import { needsTranslation } from '../wardrobe-vision.js';
-import { parseLook } from '../vanity-model.js';
+import { parseLook, photoMessages } from '../vanity-model.js';
 import { resolveCodePrompt } from '../code-prompts.js';
 
 const hair = text => ({ id: text, slot: 'hair', text, label: text });
@@ -24,7 +24,7 @@ test('hair and nails are told in full from any distance, make-up keeps its short
     assert.equal(framePaint(BRAID.text, { view: 'legs', words }), ''); assert.equal(framePaint(NAILS.text, { view: 'head', words }), '');
     assert.equal(framePaint(LIPS.text, { view: 'full_front', sure: true, words }), 'berry lipstick');
     assert.deepEqual(['hair', 'nails', 'makeup', 'own-1'].map(hasFar), [false, false, true, true]);
-    assert.ok(draw([{ id: 'd', slot: 'full', text: 'red dress', label: 'x' }, BRAID, NAILS]).endsWith(['red dress', BRAID.text, NAILS.text].join(', ')));
+    assert.ok(draw([{ id: 'd', slot: 'full', text: 'red dress', label: 'x' }, BRAID, NAILS]).endsWith(['red dress', BRAID.text, fingerNails(NAILS.text)].join(', ')));
 });
 
 test('the frame of the portrait is as tall as the hair is long', () => {
@@ -41,7 +41,7 @@ test('the frame of the portrait is as tall as the hair is long', () => {
 test('from behind: the back of the head, no fringe, and nothing else is turned', () => {
     const back = draw([BRAID, hair('wispy curtain bangs')], true);
     assert.match(back, /upper body, from behind, facing away/); assert.doesNotMatch(back, /looking at viewer|bangs/); assert.ok(back.includes(BRAID.text));
-    assert.match(draw([NAILS], true), /^hand focus/); assert.doesNotMatch(draw([LIPS], true), /behind/);
+    assert.match(draw([NAILS], true), /^6::nails::/); assert.doesNotMatch(draw([LIPS], true), /behind/);
 });
 
 test('the view from behind lies beside the portrait and can hang on the shelf', () => {
@@ -81,12 +81,12 @@ test('short words left from before are not sent to be translated', () => {
     assert.equal(needsTranslation([{ slot: 'makeup', text: 'red lipstick', brief: 'алая' }]), true);
 });
 
-test('a manicure is drawn as hands alone: no face, no hair, no eyes, only the skin of the card', () => {
+const OPENING = '6::nails::, 6::exactly two false nails::, 6::one neat row::, -5::skin, fingers, hands::, nail-shape, still life, solid white plastic stand, extreme close-up, evenly spaced separate tips, pointing up, very aesthetic nail design, simple background,';
+test('a manicure is a miniature: two false nails on a stand, nothing of the person, the weights stand first', () => {
     const say = (base, subject = 'girl') => tryOnPrompt({ entry: { name: 'M', base, subject }, outfit: { partial: false }, pieces: [NAILS] });
-    const hands = say('long black hair, green eyes, fair skin, freckles, slim');
-    assert.match(hands, /^hand focus, close-up of two feminine hands of one person, only the two hands/); assert.ok(hands.includes('fair skin, ' + NAILS.text));
-    assert.doesNotMatch(hands, /hair|eyes|freckles|face|viewer|1girl|solo|portrait|t-shirt|\|/);
-    assert.match(say('tan, short hair', 'boy'), /masculine hands[\s\S]*tan skin/); assert.doesNotMatch(say('brown hair', ''), /skin|undefined|, ,/);
+    for (const said of [say('long black hair, green eyes, fair skin, freckles, slim'), say('tan, short hair', 'boy'), say('', '')]) assert.equal(said, OPENING + '\nFORM: long almond-shaped;\nDESIGN: glossy cherry, thin gold lines');
+    // Nothing is known of the form or of the design: no empty line.
+    assert.equal(draw([{ ...NAILS, text: 'cherry nails' }]), OPENING + '\nDESIGN: cherry'); assert.equal(draw([{ ...NAILS, text: 'long nails' }]), OPENING + '\nFORM: long;');
     // Together with a lipstick the face is needed.
     assert.match(draw([NAILS, LIPS]), /portrait, close-up, hand near face/);
 });
@@ -134,16 +134,19 @@ test('the model is asked about every part, the number of braids, the rest of the
     for (const part of ['hair_photo', 'hair_words']) { const text = resolveCodePrompt({}, part); for (const word of [/every part/i, /exact number/, /sleek/, /tousled/, /baby hairs/]) assert.match(text, word); }
 });
 
-test('a manicure told by zones is kept whole, and an underside is turned to the viewer', () => {
+test('a long description is kept whole, and a back side is turned to the viewer', () => {
     const nude = 'long almond natural sheer rosy pink nails with a pink nail bed that ends in a soft curve exactly at the end of the finger and a translucent milky beige free edge past it';
     const below = 'very long stiletto opaque glossy jet black nails with a deep blood red underside and a thin blood red rim around the edge';
     const got = text => parseLook(JSON.stringify({ name: 'x', items: [{ slot: 'nails', en: text, ru: 'ногти' }] }), 'nothing', 'nails').pieces;
     for (const text of [nude, below]) {
-        const [piece] = got(text); assert.equal(piece.text, text); assert.ok(draw([piece]).includes(text));
+        const [piece] = got(text), said = text.replace(' nails ', ' fingernails '); assert.equal(piece.text, said);
         for (const view of ['arms', 'full_front']) assert.equal(framePaint(text, { view, sure: view !== 'arms' }), text);
     }
-    assert.match(draw(got(below)), /undersides of the nails are seen/); assert.doesNotMatch(draw(got(nude)), /underside/);
-    assert.equal(got('long stiletto claws that curve down')[0].text, 'long stiletto claw nails that curve down');
+    // A long design is asked to be short, but what is there is never cut.
+    assert.ok(draw(got(below)).endsWith('\nFORM: very long stiletto-shaped;\nDESIGN: opaque glossy jet black, a deep blood red underside and a thin blood red rim around the edge'));
+    assert.match(draw(got(nude)), /DESIGN: natural sheer rosy pink, a pink nail bed that ends in a soft curve in the middle and a translucent milky beige free edge past it$/);
+    assert.match(draw(got(below)), /one of them turned around to show its back side/); assert.doesNotMatch(draw(got(nude)), /back side/);
+    assert.equal(got('long stiletto claws that curve down')[0].text, 'long stiletto claw fingernails that curve down');
     assert.equal(paintKind('glossy natural nail bed in sheer pink'), 'nails');
     for (const part of ['nails_photo', 'nails_words']) { const text = resolveCodePrompt({}, part); for (const word of [/nail bed/, /free edge/, /sheer/, /back side/, /natural/, /not a menu/]) assert.match(text, word); }
 });
@@ -157,20 +160,57 @@ test('a design lies on the nail and not on the finger, a gradient has an order, 
         ['pink nails with a moon on the ring fingernails and on the ring finger nail', 'pink nails with a moon on the ring fingernails and on the ring finger nail'],
     ]) assert.equal(onNails(text), want);
     const nails = text => ({ ...NAILS, text }), snake = draw([nails('dark cherry nails with a raised snake on the ring finger')]);
-    assert.match(snake, /only on the nail plates/); assert.match(snake, /snake on the ring fingernail$/); for (const plain of ['glossy black nails', 'matte dusty rose nails', 'pearl white nails']) assert.doesNotMatch(draw([nails(plain)]), /nail art|plates/);
-    assert.match(draw([nails('glossy black nails with a back side of the nails in a different colour which is blood red')]), /undersides of the nails are seen/);
-    for (const part of ['nails_photo', 'nails_words']) { const text = resolveCodePrompt({}, part); for (const word of [/from the cuticle to the tip: which colour comes first/, /different colour from the front/, /never "on the ring finger"/]) assert.match(text, word); }
+    assert.match(snake, /DESIGN: dark cherry, a raised snake on one nail$/);
+    assert.match(draw([nails('glossy black nails with a back side of the nails in a different colour which is blood red')]), /turned around to show its back side/);
+    for (const part of ['nails_photo', 'nails_words']) { const text = resolveCodePrompt({}, part); for (const word of [/from the cuticle to the tip: which colour comes first/, /different colour from the front/, /never "on the ring finger"/, /only the most complicated design has five\. Never more/]) assert.match(text, word); }
+    // Asked for even when the player keeps an instruction of their own.
+    for (const form of [photoMessages('data:x', '', 'MY OWN', 'nails')[0].content[0].text]) { assert.match(form, /five for the most complicated design and never more/); assert.match(form, /What the wish of the player names stays all the same/); }
 });
 
-test('a manicure has two hands: the number in the prompt, extra hands in the negative of that picture alone', () => {
-    const hands = tryOnPrompt({ entry: { name: 'M', base: 'fair skin', subject: 'girl' }, outfit: { partial: false }, pieces: [NAILS] });
-    assert.match(hands, /close-up of two feminine hands of one person/);
-    assert.match(NAILS_NEGATIVE, /extra hands/);
-    assert.doesNotMatch(NAILS_NEGATIVE, /two hands/, 'the words of the prompt are not in the negative');
+test('nails are fingernails, said once: a plain word brings feet, a repeated one brings extra hands', () => {
+    for (const [text, want] of [
+        ['long black nails with a moon on the ring fingernails', 'long black fingernails with a moon on the ring nails'],
+        ['pink nails with a deep plum back side of the nails and gold lines across the nails', 'pink fingernails with a deep plum back side of them and gold lines across them'],
+        ['red nail polish with gold dots', 'red nail polish on the fingernails with gold dots'],
+        ['black nails with silver nail art', 'black fingernails with silver nail art'], ['finger nails', 'fingernails'],
+        ['white toenails', 'white toenails'], ['white polish on the nail of the big toe', 'white polish on the nail of the big toe'],
+        ['thumb nail with a star', 'thumb nail with a star'], ['a snail on a thumbnail', 'a snail on a thumbnail'], ['красные ногти', 'красные ногти'], ['', ''],
+        ['black nails with a star on all nails', 'black fingernails with a star on all of them'], ['NAILS', 'fingernails'],
+        ['black nails with gold on the nails of the ring finger', 'black fingernails with gold on the nails of the ring finger'],
+    ]) { assert.equal(fingerNails(text), want); assert.equal(fingerNails(want), want, 'the second time changes nothing'); }
+    // A manicure saved long ago is drawn the new way too.
+    for (const text of ['long almond lilac nails with a rosy nail bed and a plum back side of the nails and gold lines on the ring fingernails and a snake on the middle finger', 'glossy cherry nails and matching toenails', 'cherry polish on hands and feet', 'red nail polish', 'red nails and toes', 'red polish on fingers and toes', 'cherry nails and matching white toenails', 'white pedicure', 'white polish on both big toes', 'long red claws', 'tiny rhinestones']) {
+        const said = draw([{ ...NAILS, text }]);
+        assert.match(said, /^6::nails::/); assert.doesNotMatch(said.slice(said.indexOf('simple background')), /\b(?:toe\w*|feet|foot|fingers?|finger ?nails?|hands?|thumbs?)\b/, said);
+    }
+    // The same on a portrait with a hand near the face.
+    assert.match(draw([{ ...NAILS, text: 'black nails' }, LIPS]), /hand near face[\s\S]*black fingernails/);
+    assert.match(NAILS_NEGATIVE, /feet, toes/);
+    const pieces = [{ slot: 'nails', en: 'black nails' }, { slot: 'nails', en: 'white toenails' }], read = part => parseLook(JSON.stringify({ name: 'x', items: pieces }), 'nothing', part).pieces.map(piece => piece.text);
+    for (const part of ['nails', 'makeup']) assert.deepEqual(read(part), ['black fingernails', 'white toenails']);
+    assert.equal(framePaint('cherry fingernails', { view: 'full_front', sure: true, detail: 'close-up of her fingernails' }), framePaint('cherry fingernails', { view: 'full_front', sure: true, detail: 'close-up of her nails' }));
+});
+
+test('the words of a manicure are divided into its form and its design', () => {
+    for (const [text, form, design] of [
+        ['long almond glossy deep cherry fingernails', 'long almond-shaped', 'glossy deep cherry'], ['medium square matte black nails', 'medium square-shaped', 'matte black'], ['medium pink nails', '', 'medium pink'],
+        ['medium-length coffin nude pink nails with a star on all nails', 'medium-length coffin-shaped', 'nude pink, a star'], ['red nail polish with gold dots', '', 'red nail polish, gold dots'],
+        ['glossy gradient nails from dusty pink to violet with small gold stars and tiny gold and silver beads', '', 'glossy gradient from dusty pink to violet, small gold stars and tiny gold and silver beads'],
+        ['black nails with gold on the nails of the ring finger', '', 'black, gold on one nail'], ['{{long black nails}}', 'long', '{{black}}'], ['black nails (chipped)', '', 'black (chipped)'],
+        ['French manicure with white nail tips', '', 'French manicure, white nail tips'], ['long red claws', 'long', 'red claws'], ['long black fingernails with a deep plum back side of them and a star on all of them', 'long', 'black, a deep plum back side and a star'], ['white pedicure', '', 'white manicure'], ['', '', ''],
+    ]) assert.deepEqual(nailParts(text), { form, design }, text);
+});
+
+test('the miniature of a manicure: a plain copy for other artists, no hands in the negative of that picture alone', () => {
+    const said = tryOnPrompt({ entry: { name: 'M', base: 'fair skin', subject: 'girl' }, outfit: { partial: false }, pieces: [NAILS] });
+    // Another artist gets the same words without the signs of NovelAI, and the signs of the card stay.
+    assert.equal(withoutWeights(said + ', {{gold}}'), said.replace('6::nails::, 6::exactly two false nails::, 6::one neat row::, -5::skin, fingers, hands::', 'nails, exactly two false nails, one neat row, no skin, no fingers, no hands') + ', {{gold}}');
+    assert.equal(withoutWeights('{{fair skin}}, 1.2::smile::'), '{{fair skin}}, 1.2::smile::');
+    assert.match(NAILS_NEGATIVE, /fingers, hands/);
     const vanity = readFileSync(new URL('../vanity-window.js', import.meta.url), 'utf8'), index = readFileSync(new URL('../index.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
     assert.match(vanity, /name: 'hands', names: \['hands'\], outfit: '', off: \[\], negative: NAILS_NEGATIVE/);
     // The negative is not a part of the look that goes to the references, and it is added to the style, never put in its place.
-    assert.match(index, /drawImage:async\(prompt,signal,\{negative='',\.\.\.look\}/);
+    assert.match(index, /drawImage:async\(prompt,signal,\{negative='',(?:mini=null,)?\.\.\.look\}/);
     const from = index.indexOf("if(config.spImagenNegative&&provider!=='universal'){"), to = index.indexOf('\n    }\n', from);
     assert.ok(from > 0 && to > from);
     const add = new Function('config', 'provider', 'requestSettings', index.slice(from, to + 6) + 'return requestSettings.negativePrompt;');
