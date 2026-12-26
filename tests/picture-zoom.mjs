@@ -136,9 +136,9 @@ test('a lost file is not enlarged, and nothing is left behind', () => {
 test('every picture of the wardrobe leads to the big view, and a card keeps its own tap', () => {
     const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
     const window = read('wardrobe-window.js'), show = read('wardrobe-show.js');
-    for (const key of ['zoom-worn', 'zoom-edit', "'zoom-' + outfit.id"]) assert.ok(window.includes(key), key);
-    for (const key of ['bag-zoom-', 'pick-zoom-', 'col-zoom', 'dummy-zoom']) assert.ok(show.includes(key), key);
-    assert.match(window, /zoomable\(card, [^\n]+corner: true/);
-    // The button that draws stands with the mannequin, above its settings.
-    assert.ok(show.indexOf("key: 'dummy-draw'") < show.indexOf("mannequinOptions(right, outfit"));
+    for (const key of ['zoom-worn', 'zoom-edit', "key: 'card-zoom'"]) assert.ok(window.includes(key), key);
+    for (const key of ["key: 'bag-zoom'", 'pick-zoom-', 'col-zoom', 'draw-zoom']) assert.ok(show.includes(key), key);
+    assert.ok(window.includes("hang.addEventListener('click', () => who && toggleOutfit(who, outfit));"), 'a tap on a hanger dresses');
+    // The button that draws stands with the picture, above the settings.
+    assert.ok(show.indexOf("key: 'draw-go'") > 0 && show.indexOf("key: 'draw-go'") < show.lastIndexOf('mannequinOptions(el('));
 });

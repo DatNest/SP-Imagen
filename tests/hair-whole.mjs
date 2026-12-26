@@ -257,6 +257,11 @@ test('a manicure is the nails of the person on every way out of the wardrobe, wh
             }
             const table = draw([{ id: 'n', slot: 'nails', text }]); assert.match(table, /^6::nails::[\s\S]*DESIGN: .*glossy cherry/, text); assert.doesNotMatch(table.split('DESIGN: ')[1], /\btips?\b|nail_|fake|false|set of/i, text);
         }
+    // The thing is named first and its details follow.
+    for (const slot of ['nails', 'acc', 'own_abcd1234']) for (const text of ['false nails, long, cherry', 'nail tips, long, glossy, cherry red', 'press-on nails, black', 'red false nails, almond shape']) {
+        const said = englishPieces([{ id: 'n', slot, text }])[0].text; assert.match(said, /fingernails/, slot + ': ' + text + ' => ' + said); assert.doesNotMatch(said, /\btips?\b|false|press/i, slot + ': ' + text + ' => ' + said);
+    }
+    for (const text of ['gloves with cut tips, black', 'ring, nail-shaped', 'necklace with a nail charm, silver']) assert.equal(englishPieces([{ id: 'x', slot: 'acc', text }])[0].text, text);
     // Clothes with such words are clothes.
     for (const text of ['boots with steel tips', 'white top with a nail polish print', 'gloves with cut tips', 'set of three silver rings', 'false pearl necklace', 'faux fur coat', 'set of nail scissors charms']) assert.equal(englishPieces([{ id: 'x', slot: 'acc', text }])[0].text, text);
 });

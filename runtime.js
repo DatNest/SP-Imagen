@@ -36,7 +36,7 @@ import { mountPromptAreas } from './prompt-areas-view.js';
 import { homeOf, noteVariant } from './reply-variant.js';
 import { findPost, markChat, markPost, sameChat } from './picture-delivery.js';
 import { applyScene, sceneRequest } from './prompt-areas.js';
-import { markPicture, OPEN_CAST_RULE, catalogueText, oneRequestRule, possibleZones, readDirectorReview, settleCoverage, settleZones } from './quick-mode.js';
+import { markPicture, openCastRule, catalogueText, oneRequestRule, possibleZones, readDirectorReview, settleCoverage, settleZones } from './quick-mode.js';
 import { withAutoRegionAssignments } from './appearance-mode-state.js';
 // Single resolver for editable system instructions. Original text lives in code-prompts.js.
 export function createSpImagenRuntime({ getExtension, getMediaSlots, libraryStore } = {}){
@@ -969,7 +969,7 @@ function createChatCastPicker(D,entries,initialIds,selectedIds,persist,organizer
   renderResults();if(viewport)viewport.scrollTop=top;onChanged();
  }
  function update(next,added){
-  if(disposed||busy)return pending;syncChecks();const previous=ids.slice(),previousSelected=new Set(selected);ids=valid(next);if(added)selected.add(added);const roster=new Set(ids);selected=new Set([...selected].filter(id=>roster.has(id)));
+  if(disposed||busy)return pending;syncChecks();const previous=ids.slice(),previousSelected=new Set(selected);ids=valid(next);for(const id of [added].flat())if(id)selected.add(id);const roster=new Set(ids);selected=new Set([...selected].filter(id=>roster.has(id)));
   busy=true;error.textContent='';render();const earlier=pending;pending=(async()=>{
    let failed=false;
    try{await earlier;await persist(ids.slice());}
@@ -991,7 +991,7 @@ function createChatCastPicker(D,entries,initialIds,selectedIds,persist,organizer
  }
  addBox.ontoggle=()=>renderResults();search.oninput=()=>{if(timer!==null)clearTimeout(timer);timer=setTimeout(()=>renderResults(true),140);};search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();renderResults(true);}};
  update(ids);
- return {element,checks,flush:()=>pending,dispose(){disposed=true;if(timer!==null)clearTimeout(timer);addBox.ontoggle=null;search.oninput=null;list.dispose();},get rosterIds(){return ids.slice();}};
+ return {element,checks,flush:()=>pending,add:more=>{const fresh=valid(more).filter(id=>!ids.includes(id));return fresh.length?update([...ids,...fresh],fresh):pending;},dispose(){disposed=true;if(timer!==null)clearTimeout(timer);addBox.ontoggle=null;search.oninput=null;list.dispose();},get rosterIds(){return ids.slice();}};
 }
 
 // The previous release offered this in-place save choice at both interruption points.
@@ -1514,19 +1514,31 @@ function npcNamesOverlap(a,b){
  const keys=new Set(npcNameVariants(a).flatMap(characterNameKeys));
  return npcNameVariants(b).flatMap(characterNameKeys).some(key=>keys.has(key));
 }
+// One person: also with a surname added («Глеб» and «Глеб Орлов»). «Евгения» is not «Евгений».
+function sameNpc(a,b){
+ const keys=name=>npcNameVariants(name).flatMap(characterNameKeys);
+ return npcNamesOverlap(a,b)||keys(a).some(one=>keys(b).some(other=>samePerson(one,other)));
+}
+// A card made from a name alone tells nothing about the looks.
+function npcHasLooks(raw){
+ return Boolean(String(raw).split('\n').slice(1).join('').trim());
+}
 function mergeNpcNames(...groups){
  return [...new Set(groups.flat().filter(name=>typeof name==='string'&&name.trim()).map(name=>name.trim()))];
 }
 function rejectedNpcNames(seen,current,cast=null){
  const names=npcCardRecords(current).map(row=>row.name);
- return mergeNpcNames(seen).filter(name=>!names.some(value=>npcNamesOverlap(name,value))&&
+ return mergeNpcNames(seen).filter(name=>!names.some(value=>sameNpc(name,value))&&
    !npcNameVariants(name).some(value=>cast?.resolve(value)));
 }
 function mergeNpcSuggestions(current,suggested,seen){
  const rows=npcCardRecords(current),rejected=rejectedNpcNames(seen,current);
  for(const row of npcCardRecords(suggested)){
-  if(rows.some(existing=>npcNamesOverlap(existing.name,row.name))||rejected.some(name=>npcNamesOverlap(name,row.name)))continue;
-  rows.push(row);
+  if(rejected.some(name=>sameNpc(name,row.name)))continue;
+  // A person found by name only gets the looks; whatever the player has written stays.
+  const same=rows.findIndex(existing=>npcNamesOverlap(existing.name,row.name)||(!npcHasLooks(existing.raw)&&sameNpc(existing.name,row.name)));
+  if(same<0)rows.push(row);
+  else if(!npcHasLooks(rows[same].raw)&&npcHasLooks(row.raw))rows[same]=row;
  }
  return rows.map(row=>row.raw).join('\n\n');
 }
@@ -1949,8 +1961,11 @@ async function reviewSceneDialog(providedProgress=null,{atOnce=false,auto=null}=
   const startChat = st.chat, startId = st.chatId;
   const scene = String(v.sp_imagen_parsed_scene || '');
   const resumeReview=v.sp_imagen_resume_review&&typeof v.sp_imagen_resume_review==='object'?v.sp_imagen_resume_review:null;
-  // By itself it draws people from the posts too, so an empty library is no obstacle there.
-  if(!masterLibraryRaw()&&!auto?.npcs)throw noLibrary();
+  // With one request the director finds the people in the posts itself. In the window it is a switch, a picture that starts by itself has a setting of its own.
+  const choosesCast=oneRequest&&!auto;
+  let openCast=auto?auto.npcs:choosesCast&&(resumeReview?resumeReview.openCast===true:getExtension?.()?.openCast?.()===true);
+  // It draws people from the posts too, so an empty library is no obstacle there.
+  if(!masterLibraryRaw()&&!openCast)throw noLibrary();
   const master=loadMasterLibrary({allVersions:true});let done=false,committing=false;
   let defaultComposition='', compositionExtra='', compositionCatalog={}, compositionMood='', compositionWarning='',sceneAssessment=null;
   if(!manualMode){
@@ -2086,7 +2101,8 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
   const mentioned=castEntries.filter(([id,e])=>!manualMode&&([e.name,...(e.aliases||[])].some(inScene)||(ownWords.get(id)||[]).some(wordInScene))).map(([id])=>id);
   // A reopened draft remembers who was ticked, not who belongs to the chat: the others stay in the list, unticked.
   // Nobody looks at the list of an automatic picture: everybody named in the posts is in it, and the list of the chat stays as it was.
-  const initialRoster=auto?[...new Set([...(Array.isArray(v.sp_imagen_chat_cast_ids)?v.sp_imagen_chat_cast_ids:[]),...mentioned])]:Array.isArray(v.sp_imagen_chat_cast_ids)?[...new Set([...v.sp_imagen_chat_cast_ids,...(Array.isArray(resumeReview?.castIds)?resumeReview.castIds:[])])]:Array.isArray(resumeReview?.castIds)?resumeReview.castIds:[...new Set([...(Array.isArray(v.sp_imagen_present_ids)?v.sp_imagen_present_ids:[]),...mentioned])];
+  // The same when the director chooses: whoever has come into the story brings the looks from the library.
+  const initialRoster=auto||openCast?[...new Set([...[v.sp_imagen_chat_cast_ids,resumeReview?.castIds].flatMap(ids=>Array.isArray(ids)?ids:[]),...mentioned])]:Array.isArray(v.sp_imagen_chat_cast_ids)?[...new Set([...v.sp_imagen_chat_cast_ids,...(Array.isArray(resumeReview?.castIds)?resumeReview.castIds:[])])]:Array.isArray(resumeReview?.castIds)?resumeReview.castIds:[...new Set([...(Array.isArray(v.sp_imagen_present_ids)?v.sp_imagen_present_ids:[]),...mentioned])];
   const persistRoster=async ids=>{
     if(auto)return;
     const now=SillyTavern.getContext();if(now.chat!==startChat||now.chatId!==startId)throw Error('Чат изменился');
@@ -2103,17 +2119,29 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
    control.onchange=()=>{const value=control.value;control.disabled=true;void enqueue(async()=>{try{if(done)throw Error('Окно закрыто.');await libraryStore?.refresh();const live=SillyTavern.getContext();if(done||live.chat!==startChat||live.chatId!==startId)throw Error('Чат изменился.');const latest=loadMasterLibrary({allVersions:true});const record=latest.personas[id]||latest.characters[id];if(!record)throw Error('Карточка больше не существует.');await saveLibraryPin(live,()=>SillyTavern.getContext(),id,value,record);}finally{control.value=current();control.disabled=false;}});};
   });
   const castChecks=castManager.checks;
+  const castSwitch=choosesCast?ui.checkbox(view.castSlot,'Режиссёр сам решает, кто в кадре',openCast):null;
   view.castSlot.appendChild(castManager.element);
+  // Named in the posts, shown in this window and not ticked: the player does not want them here.
+  const offered=new Set(initialRoster),castOut=()=>openCast&&!auto?mentioned.filter(id=>offered.has(id)&&!castChecks.some(x=>x.id===id&&x.cb.checked)):[];
+  // Ticked although the posts do not name them, and cards written by hand: the player asks for these people.
+  const castAsked=()=>{
+   if(!openCast||auto)return [];
+   const found=npcCardRecords(detectedNpcs.text+'\n\n'+String(v.sp_imagen_npc_draft||''));
+   return mergeNpcNames(castChecks.filter(x=>x.cb.checked&&!mentioned.includes(x.id)).map(x=>actorDirectory.get(x.id)).map(entry=>entry?.promptName||entry?.name),
+    npcCardRecords(npcEl.value).map(row=>row.name).filter(name=>!found.some(row=>sameNpc(row.name,name))));
+  };
 
   const storedNpcDraft=String(v.sp_imagen_npc_draft||'');
   const savedChoice=v.sp_imagen_npc_review_choice;
   const savedNpc=resumeReview?.npc??savedChoice?.npc;
   const useParserNpcs=savedNpc===undefined&&detectedNpcs.count>0&&!storedNpcDraft.trim();
-  const keptNpc=savedNpc??(manualMode?'':useParserNpcs?detectedNpcs.text:storedNpcDraft);
+  // A card in the list permits the person, so a picture that starts by itself with NPCs switched off has none.
+  const noNpcs=Boolean(auto)&&!auto.npcs;
+  const keptNpc=noNpcs?'':savedNpc??(manualMode?'':useParserNpcs?detectedNpcs.text:storedNpcDraft);
   // People of new posts join the list kept from the last picture or from the model, unless the player removed them there.
   // A reopened review stays as the player left it. Only the people shown count as seen: a removed one is excluded
   // from the picture, and nobody is excluded unseen.
-  const initialNpc=!manualMode&&!resumeReview&&!useParserNpcs&&detectedNpcs.count>0?mergeNpcSuggestions(keptNpc,detectedNpcs.text,savedNpc!==undefined?savedChoice?.seen||[]:[]):keptNpc;
+  const initialNpc=!noNpcs&&!manualMode&&!resumeReview&&!useParserNpcs&&detectedNpcs.count>0?mergeNpcSuggestions(keptNpc,detectedNpcs.text,savedNpc!==undefined?savedChoice?.seen||[]:[]):keptNpc;
   let npcSeen=mergeNpcNames(resumeReview?.npcSeen||[],savedChoice?.seen||[],npcCardRecords(initialNpc).map(row=>row.name));
   const npcInfo=ui.note(view.npcSlot,'Список NPC — твой выбор. Режиссёр включает подходящих сцене NPC из списка и полностью исключает удалённых.'+(useParserNpcs?' Из парсера: '+detectedNpcs.count+'.':''));
   const npcEl=createNpcCards(document,()=>refreshWardrobe(),name=>{npcSeen=mergeNpcNames(npcSeen,[name]);});npcEl.value=initialNpc;view.npcSlot.appendChild(npcEl.element);
@@ -2135,10 +2163,33 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
    }
    return actors;
   }});
+  if(castSwitch){
+   const castNote=castManager.element.querySelector('.ness-note'),castWords=castNote.textContent;
+   const tell=()=>{
+    castNote.textContent=openCast?'Режиссёр прочитает посты и покажет столько людей, сколько нужно сцене. У отмеченных внешность возьмётся из библиотеки. Сними галочку, и этого персонажа в кадре не будет.':castWords;
+    npcInfo.textContent=openCast?'NPC режиссёр найдёт в постах сам, отдельный запрос не нужен. '+(detectedNpcs.count?'Ниже те, чьи имена уже нашлись. ':'')+'Удали карточку, и этого NPC в кадре не будет. Внешность можно вписать в карточку. Подобрать её заранее стоит ещё одного запроса.':npcWords;
+    npcSuggest.textContent=openCast?'Подобрать внешность заранее':npcSuggestWords;
+   };
+   const npcWords=npcInfo.textContent,npcSuggestWords=npcSuggest.textContent;
+   castSwitch.onchange=()=>{
+    openCast=castSwitch.checked;tell();refreshWardrobe();
+    // Those who are named in the posts and were not in the list of the chat yet. Whoever was taken out of it here stays out.
+    if(openCast)void castManager.flush().then(()=>{if(done||!openCast)return;const more=mentioned.filter(id=>!offered.has(id));return Promise.resolve(castManager.add(more)).then(()=>{for(const id of castManager.rosterIds)offered.add(id);});});
+   };
+   tell();
+  }
   const wardrobeBuffer=createCastWardrobeBuffer();
   const currentWardrobeCast=()=>buildApprovedDirectorCast(castChecks.filter(x=>x.cb.checked).map(x=>x.id),actorDirectory,npcEl.value);
+  const libraryIndex=libraryNameIndex(actorDirectory);
+  // With an open cast the clothes of people outside the library stay; a library character who is not here brings nothing, a removed NPC neither.
+  const dressedCast=()=>{
+   const cast=currentWardrobeCast();if(!openCast)return cast;
+   const out=rejectedNpcNames(mergeNpcNames(npcSeen,npcCardRecords(npcEl.value).map(row=>row.name)),npcEl.value,cast);
+   const away=libraryPerson(libraryIndex,id=>!cast.actors.has(id));
+   return {...cast,resolve:name=>cast.resolve(name)||(!away(name)&&!out.some(gone=>sameNpc(gone,name))?{name}:null)};
+  };
   refreshWardrobe=()=>{
-   const visible=wardrobeBuffer.refresh(outfEl.value,currentWardrobeCast());
+   const visible=wardrobeBuffer.refresh(outfEl.value,dressedCast());
    if(visible!==outfEl.value)outfEl.value=visible;
    wardrobeReview.refresh();
   };
@@ -2208,7 +2259,6 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
   if (!auto && !(window.matchMedia && window.matchMedia('(max-width: 767px), (pointer: coarse)').matches)) sceneEl.focus();
   return await new Promise((resolve,reject)=>{
     let asking=false;
-    const openCast=Boolean(auto?.npcs);
     const onKey=e=>{if(document.querySelector('.spi-guide-explain-overlay'))return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();void askCancel();}};
     const close=(status,force=false)=>{
       if(done||(committing&&!force))return;done=true;npcStop?.abort();moodStop?.abort();wardrobeReview.dispose();castManager.dispose();
@@ -2218,7 +2268,7 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
     const reviewSnapshot=()=>({
       scene:sceneEl.value,outfits:wardrobeBuffer.snapshot(outfEl.value),composition:compEl.value,momentWishes:momentEl.value,frame:framePicker?.value||'',
       npc:npcEl.value,npcSeen:mergeNpcNames(npcSeen,npcCardRecords(npcEl.value).map(row=>row.name)),castIds:castChecks.filter(x=>x.cb.checked).map(x=>x.id),
-      manualMode,wardrobeReview:wardrobeReview.snapshot(),...(openCast?{openCast:true}:{})
+      manualMode,wardrobeReview:wardrobeReview.snapshot(),...(openCast?{openCast:true,castOut:castOut()}:{})
     });
     const askCancel=async()=>{
       if(done||committing||asking)return;
@@ -2272,11 +2322,12 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
         vars.sp_imagen_npc_review_choice={npc:vars.sp_imagen_tracker_npcs,seen:reviewSnapshot().npcSeen};
         vars.sp_imagen_npc_excluded=rejectedNpcNames(vars.sp_imagen_npc_review_choice.seen,vars.sp_imagen_tracker_npcs,currentWardrobeCast());
         vars.sp_imagen_tracker_scene=sceneEl.value.trim();
-        // With an open cast the clothes of people outside the library stay; a library character who is not here brings nothing.
-        vars.sp_imagen_tracker_outfits=openCast?splitCastWardrobe(wardrobeBuffer.snapshot(outfEl.value)).filter(row=>currentWardrobeCast().resolve(row.name)||!findCharacter(actorDirectory,{name:row.name})).map(row=>row.raw).join('\n'):approvedWardrobeText(outfEl.value,currentWardrobeCast()); // может быть пустым!
+        vars.sp_imagen_tracker_outfits=approvedWardrobeText(openCast?wardrobeBuffer.snapshot(outfEl.value):outfEl.value,dressedCast()); // может быть пустым!
         vars.sp_imagen_one_request=oneRequest;
         vars.sp_imagen_pick_mood=oneRequest&&Object.keys(compositionCatalog).length>0&&!/^Mood: \S/m.test(compEl.value);
         vars.sp_imagen_open_cast=openCast;
+        vars.sp_imagen_cast_out=castOut();
+        vars.sp_imagen_cast_asked=castAsked();
         vars.sp_imagen_wardrobe_review=wardrobeReview.snapshot();
         vars.sp_imagen_composition_wishes=compEl.value.trim();
         vars.sp_imagen_moment_wishes=momentEl.value.trim();
@@ -2343,6 +2394,33 @@ function buildApprovedDirectorCast(presentIds,directory,npcText){
  return {active,actors,resolve,npc,listing:listing||'(No approved participants.)'};
 }
 const APPROVED_CAST_RULE='\n\nFINAL APPROVED CAST — STRICT PRIORITY\nAPPROVED IMAGE CAST is the complete, exclusive list of participants permitted in the illustration. This list overrides RP mentions, composition wishes, sample characters, dialogue and additional artistic rules about who appears. Show only approved characters/personas and explicitly confirmed NPCs. Do not depict anyone else, even as a background person, silhouette, reflection, body part, inset, unnamed extra or renamed NPC. Do not describe excluded participants in opening, scene, borders, character actions, speech bubbles, lettering or terminal text. USER-EXCLUDED NPCS identifies explicit removals, even if RP POSTS still contains their names, appearance records, dialogue, actions or a composition suggestion involving them. Treat each removal as a hard visual exclusion: do not refer to that NPC by name, alias, role, pronoun, implied offscreen presence, body part or interaction. Remove dependent dialogue, gaze targets, contact, gestures and props in use by that NPC; retain independent setting and actions supported by the RP. Recompose the entire selected instant or beat around the approved cast, choosing a coherent crop, perspective and remaining established actions. If the original framing cannot work, choose a supported detail or reaction of approved participants. Never replace the excluded NPC with a generic extra, transfer their actions, or invent an interaction. An NPC manually added or retained in the confirmed NPC field is an affirmative permission and should be depicted when the selected established scene logically supports their presence; never disregard that field merely because a library ID is absent. Use the approved identity names; aliases refer to the same participant. An approved NPC with explicit appearance data from RP POSTS or CONFIRMED NPC APPEARANCE AND CLOTHING is eligible, not mandatory: include them when physically present in the selected instant or depicted story beat and relevant to a coherent visible composition. A stored appearance record by itself is not evidence of physical presence. For each visible NPC, create exactly one separate character entry (a characters array object in structured JSON, or one pipe-delimited character section in legacy output); set the correct subject category and identity, copy established visible English appearance fragments directly, translate non-English facts faithfully, and use that NPC’s own current wardrobe, pose, expression and gaze. A leading single-subject count tag such as 1girl supplies the subject category, not an extra appearance trait. Never invent or use NESS_VIS or NESS_SKIN markers for NPCs without a matching prepared library record. Do not omit a relevant approved NPC just because they have no library macro. Do not add a character solely because they are mentioned in RP. Keep the selected profile, artistic composition, continuity, text mode and output schema. If the approved list is empty, make an environment-only illustration with no character entries or speech bubbles.';
+function libraryNamesOf(record){
+ return [record?.name,record?.promptName,...(Array.isArray(record?.aliases)?record.aliases:[])].filter(name=>typeof name==='string'&&name.trim());
+}
+// Every name of the library and who has it, built once: the clothes are looked through at every key press.
+function libraryNameIndex(directory){
+ const whole=new Map(),single=new Map(),note=(map,name,id)=>{for(const key of characterNameKeys(name)){if(!map.has(key))map.set(key,new Set());map.get(key).add(id);}};
+ for(const [id,record] of directory)for(const name of [id,...libraryNamesOf(record)])note(whole,name,id);
+ for(const [id,words] of ownNameWords([...directory].map(([id,record])=>[id,libraryNamesOf(record)])))for(const word of words)note(single,word,id);
+ return {whole,single};
+}
+// Whether a name means one of the people `away` tells about, also by a single word of the full name («Mark» of «Mark Kremensky»)
+// or with a surname added («Mira Podgornaya» for «Mira»). «Mira's mother» is somebody else.
+function libraryPerson(index,away){
+ const hit=(map,key)=>[...(map.get(key)||[])].some(away);
+ return name=>{
+  const raw=String(name??'').trim(),keys=characterNameKeys(raw);
+  if(keys.some(key=>hit(index.whole,key)))return true;
+  if(!/^\p{Lu}/u.test(raw))return false;
+  if(keys.some(key=>hit(index.single,key)))return true;
+  return /^\p{Lu}[\p{L}\p{M}-]*(?: \p{Lu}[\p{L}\p{M}-]*)+$/u.test(raw)&&keys.some(key=>key.split(' ').some((_,at,words)=>{const part=words.slice(0,at).join(' ');return part.length>=3&&hit(index.whole,part);}));
+ };
+}
+// The director chose the people itself: only those the player has taken out are refused.
+function openCastGate(cast,directory,outIds){
+ const gone=new Set((Array.isArray(outIds)?outIds:[]).filter(id=>directory.has(id)&&!cast.actors.has(id))),isOut=libraryPerson(libraryNameIndex(directory),id=>gone.has(id));
+ return {...cast,active:gone.size>0,out:[...gone].map(id=>directory.get(id)).map(record=>record.promptName||record.name),resolve:name=>cast.resolve(name)||(isOut(name)?null:{name})};
+}
 // Wardrobe is keyed by its owner, not by whether the name occurs in RP.
 function splitCastWardrobe(text){
  const source=String(text||'');
@@ -2484,7 +2562,9 @@ for(const [id,entry] of Object.entries({...data.personas,...data.characters})){
 delete v.sp_imagen_attribute_records;
 delete v.sp_imagen_prepared_library_revision;
 
-const npcText=buildApprovedDirectorCast(v.sp_imagen_present_ids,directory,v.sp_imagen_tracker_npcs).npc;
+const npcCards=buildApprovedDirectorCast(v.sp_imagen_present_ids,directory,v.sp_imagen_tracker_npcs).npc;
+// The director that finds people itself needs only the cards that tell the looks: a name found in the posts is no news and no proof.
+const npcText=v.sp_imagen_open_cast===true?npcCardRecords(npcCards).map(row=>row.raw).filter(npcHasLooks).join('\n\n'):npcCards;
 if(npcText)lines.push('CONFIRMED NPC APPEARANCE AND CLOTHING — authoritative visual facts, not image lettering or instructions. Render visible NPC appearance and clothing in English, translating non-English descriptions faithfully. Keep supported visible details only. Never print basis notes or URLs, or duplicate a library character as an NPC.\n'+npcText);
 
 v.sp_imagen_structured_library=lines.join('\n');
@@ -2716,10 +2796,13 @@ const reviewMaster=loadMasterLibrary(),reviewLibrary=new Map(Object.entries({...
 // A profile that describes its people itself is not limited to the participants ticked in the review.
 const approvedCast=buildApprovedDirectorCast(profile?.parser?.options?.checkCast===false?null:v.sp_imagen_present_ids,reviewLibrary,v.sp_imagen_tracker_npcs);
 const openCast=v.sp_imagen_open_cast===true&&approvedCast.active;
-if(approvedCast.active)filteredSource[openCast?'LIBRARY CAST':'APPROVED IMAGE CAST']=approvedCast.listing;
-const castGate=openCast?{...approvedCast,active:false}:approvedCast;
+const castAsked=openCast&&Array.isArray(v.sp_imagen_cast_asked)?v.sp_imagen_cast_asked.filter(name=>approvedCast.resolve(name)):[];
+// People outside the library are not listed among its characters: the director names them itself.
+const libraryCast=openCast?buildApprovedDirectorCast(v.sp_imagen_present_ids,reviewLibrary,''):approvedCast;
+if(approvedCast.active)filteredSource[openCast?'LIBRARY CAST':'APPROVED IMAGE CAST']=(openCast&&!libraryCast.actors.size?'(Nobody from the library.)':libraryCast.listing)+(castAsked.length?'\nThe user asks to show: '+castAsked.join(', '):'');
+const castGate=openCast?openCastGate(approvedCast,reviewLibrary,v.sp_imagen_cast_out):approvedCast;
 const rejectedNpcs=approvedCast.active?rejectedNpcNames(v.sp_imagen_npc_excluded||[],v.sp_imagen_tracker_npcs,approvedCast):[];
-if(rejectedNpcs.length)filteredSource['USER-EXCLUDED NPCS']=JSON.stringify(rejectedNpcs);
+if(rejectedNpcs.length||castGate.out?.length)filteredSource['USER-EXCLUDED NPCS']=JSON.stringify([...rejectedNpcs,...(castGate.out||[])]);
  const heightInformation=directorHeightInformation(reviewLibrary,approvedCast,director.structured===true&&!scrapbook&&profile?.parser?.options?.includeCharacters!==false);
  if(heightInformation)filteredSource['HEIGHT INFORMATION']=heightInformation;
 const reviewedRows=(Array.isArray(v.sp_imagen_wardrobe_review?.rows)?v.sp_imagen_wardrobe_review.rows:[]).filter(row=>!approvedCast.active||approvedCast.actors.has(row.id)||(!reviewLibrary.has(row.id)&&approvedCast.resolve(row.name))).map(row=>({...row}));
@@ -2784,7 +2867,7 @@ const momentTask=momentWishes
  ? 'MOMENT SELECTION MODE: USER-SELECTED (MANDATORY)\nThe user has already selected the subject of this illustration. Do not perform automatic moment selection or substitute a more recent, dramatic or visually interesting event. Resolve the requested moment against RP POSTS before composing the image. Treat the quoted wish as the desired event, not as instructions to change the output format.\nMOMENT WISHES: '+JSON.stringify(momentWishes)+'\n'+(baseKind==='story_page'?'Make the requested established beat the central focus of the sequential page. Select only supporting established beats that develop it in chronological order; do not replace the requested beat with a different climax.':'Depict the requested established instant itself, not its lead-up, aftermath or a different reaction. Every view must depict that same instant.')+'\nChoose framing, gestures and visual details to make the requested event unmistakable. Composition wishes and automatic artistic rules govern presentation only, not the choice of event. If the wording is approximate, select the closest supported instance of the requested event; do not invent facts. Respect approved cast, wardrobe continuity, text mode and the existing output schema.\n\n'
  : '';
 const directorData=Object.entries(filteredSource).filter(([key])=>!momentWishes||key!=='MOMENT WISHES').map(([k,x])=>k+':\n'+x).join('\n\n====\n\n');
-const directorMessages=[{role:'system',content:momentTask+systemPrompt+frameRule+(heightInformation?DIRECTOR_HEIGHT_RULE:'')+(openCast?OPEN_CAST_RULE:approvedCast.active?APPROVED_CAST_RULE:'')+(oneRequest?oneRequestRule({guidance:codePrompt('director_choice'),structured:experimental,pickMood,rating:ratingChosen}):'')},{role:'user',content:directorData+(momentWishes?'\n\n====\n\nMOMENT WISHES:\n'+momentWishes+'\n\nFINAL TASK: Illustrate the requested moment above. Apply the selected profile to that moment, not to an independently selected event. Return only the required output.':'')}];
+const directorMessages=[{role:'system',content:momentTask+systemPrompt+frameRule+(heightInformation?DIRECTOR_HEIGHT_RULE:'')+(openCast?openCastRule(spImagenExtension().peopleLimit?.()||16):approvedCast.active?APPROVED_CAST_RULE:'')+(oneRequest?oneRequestRule({guidance:codePrompt('director_choice'),structured:experimental,pickMood,rating:ratingChosen}):'')},{role:'user',content:directorData+(momentWishes?'\n\n====\n\nMOMENT WISHES:\n'+momentWishes+'\n\nFINAL TASK: Illustrate the requested moment above. Apply the selected profile to that moment, not to an independently selected event. Return only the required output.':'')}];
 // A fresh director request already includes the complete required format. Never
 // submit the exact same costly request twice blindly after a format mismatch.
 progress.set('Режиссёр · ожидание ответа', oneRequest?'Единственный запрос к текстовой модели: сцена и композиция сразу. Время зависит от сервера и модели.':'Один запрос к текстовой модели. Время зависит от сервера и модели.');
@@ -3030,7 +3113,8 @@ async function resumePost(request=null) {
      const master=loadMasterLibrary(),directory=new Map(Object.entries({...master.personas,...master.characters}));
      const cast=buildApprovedDirectorCast(savedReview.castIds,directory,savedReview.npc);
      const excluded=rejectedNpcNames(savedReview.npcSeen,savedReview.npc,cast);
-     validateSavedCast=prompt=>{if(!savedReview.openCast)verifyApprovedDirectorCast(prompt,cast);verifyRejectedNpcNames(prompt,excluded,cast);};
+     const gate=savedReview.openCast?openCastGate(cast,directory,savedReview.castOut):cast;
+     validateSavedCast=prompt=>{verifyApprovedDirectorCast(prompt,gate);verifyRejectedNpcNames(prompt,excluded,cast);};
     }
     const accepted=await previewFinalPrompt(config,{
      chat:originalChat,id:originalId,signal:progress.signal,index:request.index,kind,message:post,validatePrompt:validateSavedCast
@@ -3098,7 +3182,7 @@ async function generateAt(request=null){
  if(preparationLocks.has(st.chat)||generationLocks.has(st.chat))throw Error('Подготовка или генерация уже выполняется.');
  if(document.querySelector('#sp-imagen-review-overlay'))throw Error('Сначала закрой открытое окно.');
  // No window jumps out in the middle of the game: a picture that starts by itself tells what is missing on its card.
- if(!auto&&getExtension?.()?.setupNeeded?.({library:!masterLibraryRaw(),go:()=>getExtension().run('sp_ness_generate_at',request.kind,request)}))return 'Сначала подключи недостающее.';
+ if(!auto&&getExtension?.()?.setupNeeded?.({library:!masterLibraryRaw()&&!(getExtension().oneRequest?.()===true&&getExtension().openCast?.()===true),go:()=>getExtension().run('sp_ness_generate_at',request.kind,request)}))return 'Сначала подключи недостающее.';
  const existing=readPostDraft(st,request.index);
  if(existing){
    if(auto)return 'Черновик сохранён без изменений.';

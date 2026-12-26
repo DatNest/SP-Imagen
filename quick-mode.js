@@ -12,6 +12,8 @@ export function normalizeQuickMode(raw) {
     const every = Math.floor(Number(auto.every));
     return {
         oneRequest: source.oneRequest === true,
+        // Who is in the picture of the ✧ button: the director by the posts, or only those who are ticked in the window.
+        openCast: source.openCast !== false,
         auto: {
             mode: oneOf(auto.mode, ['off', 'ask', 'draw']),
             when: oneOf(auto.when, ['every', 'word']),
@@ -114,4 +116,12 @@ export function settleZones(zones, coverage, mode) {
     return Object.fromEntries(Object.entries(zones || {}).filter(([part]) => (part.startsWith('upper_') ? coverage.upper : coverage.lower) !== 'covered'));
 }
 
-export const OPEN_CAST_RULE = '\n\nCAST OF THIS PICTURE\nLIBRARY CAST lists library characters whose names occur in the posts. It is not a list of who is present: show only those physically present at the depicted moment, using exactly the supplied names. Other people may be shown only if the posts establish them as physically present at that moment: give them their name from the posts or a short English role label, and describe only established looks in appearance. Do not invent participants. Never add a person who is only mentioned, remembered, written to or heard, and do not add lettering with their names. Spoken lines stay as they are. A person who is present but not drawn is not the viewer, unless a POV picture is asked for.';
+/** With one request nobody looks for people before the director, so it does that itself. `limit`: how many the image service takes. */
+export const openCastRule = (limit = 16) => '\n\nCAST OF THIS PICTURE\n' + [
+    'You decide who is in this picture and how many people it shows. Nobody has prepared a list of participants. Read RP POSTS yourself and find everybody who is physically present at the depicted moment, named or unnamed, also the people the library does not know. Then show those the moment needs: one person, a pair or the whole group. Do not leave out a present person who acts, speaks, touches somebody or is touched at that moment. At most ' + limit + ' characters.',
+    'LIBRARY CAST lists library characters the scene may need. It is not a list of who is present and it is not a limit: show only those physically present at the depicted moment, using exactly the supplied names. If it says that the user asks to show somebody, prefer a moment where they are present; if the posts do not name them, include them when the scene logically supports their presence.',
+    'PEOPLE OUTSIDE THE LIBRARY may be shown only if the posts establish them as physically present at that moment. Each of them is a separate character entry like all others. name: their name from the posts in Latin letters, or a short English role label. appearance: first every look the posts establish, in English. The posts often leave the rest open, and only for these people, as an exception to the ban on invented traits, complete it with a few plain visible traits that suit the story: age, build, hair, face. Never contradict the posts. wardrobe: the clothes from the posts or CURRENT WARDROBE; if there are none, two to five plain garments that suit the situation, unless the posts establish that the person is undressed. Never use NESS_VIS or NESS_SKIN markers for them.',
+    'CONFIRMED NPC APPEARANCE AND CLOTHING, when supplied, tells how these people look and overrides the looks you would choose. It is not proof that they are present.',
+    'USER-EXCLUDED NPCS, when supplied, are people the user has taken out of this picture. Do not show them or refer to them in any field, and choose a crop or a moment that works without them.',
+    'Do not invent participants. Never add a person who is only mentioned, remembered, written to or heard, and do not add lettering with their names. Spoken lines stay as they are. A person who is present but not drawn is not the viewer, unless a POV picture is asked for.',
+].join('\n');

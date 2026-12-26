@@ -358,7 +358,7 @@ export function slitSlide(focus, ratio) {
 
 export const FACES = Object.freeze({
     strips: ['Полосы', 'Все образы стоят рядом, до пяти.'],
-    fan: ['Веер', 'Один образ впереди, остальные выглядывают из-за него. Какой впереди, выбирают карандашом на коллекции.'],
+    fan: ['Веер', 'Один образ впереди, остальные выглядывают из-за него. Какой впереди, выбирают в «Изменить» у коллекции.'],
     ribbons: ['Ленты', 'Образы лежат полосами наискосок, до пяти.'],
 });
 /** The pictures in their order: the newest first, for the fan the chosen outfit before all. The same file is not shown twice. */

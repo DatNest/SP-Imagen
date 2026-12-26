@@ -235,7 +235,8 @@ test('The player chooses how a collection without a cover looks', () => {
 test('Collections cost nothing without a second click and never delete clothes', () => {
     const show = read('wardrobe-show.js'), view = read('wardrobe-window.js');
     assert.equal(show.match(/kit\.drawImage\(/g).length, 2);
-    assert.match(show, /'Нарисовать 1 картинку\?', \(\) => draw\(\)\)/); assert.match(show, /'Нарисовать 1 картинку\?', \(\) => void drawMannequin\(id, who, undefined, back\)\)/);
+    assert.match(show, /'Нарисовать 1 картинку\?', \(\) => draw\(\)\)/); // An outfit is drawn with one press: the price is written on that button.
+    assert.match(show, /'draw-go' \}\);\n\s+paintIt\.disabled = busy; if \(!busy\) el\('small', '', '1 картинка', paintIt\);/);
     const remove = show.slice(show.indexOf('async function remove('), show.indexOf('async function setCover('));
     assert.doesNotMatch(remove, /outfits\s*=|removeOutfit/);
     assert.match(view, /for \(const item of closet\(\)\.collections\) item\.outfits = item\.outfits\.filter/);

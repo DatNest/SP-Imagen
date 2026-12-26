@@ -1,6 +1,8 @@
 // Make-up, nails and the hairstyle of a person. They are not clothes: they cover nothing, and how much is said about
 // them depends on how close the camera is. Pure text rules: no DOM, no network, no model calls.
 
+import { worded } from './paint-note.js';
+
 export const PAINT_SLOTS = Object.freeze({ makeup: 'Макияж', hair: 'Причёска', nails: 'Ногти' });
 /** A category the player has added to the dressing table: tattoos, wings, glasses. It behaves as make-up does: over any clothes. */
 export const isOwnSlot = slot => /^own_[a-z\d]{4,40}$/.test(String(slot));
@@ -41,7 +43,7 @@ const NOT_HAIR = /^(?:[\w-]+\s+){0,4}?(?:ribbons?|bows?|veil|scarf|headscarf|hoo
 const NOT_HAIR_RU = /(?:^|[^а-яё])(?:заколк[аиу]|резинк[аиу]|лент[аыу]|ленточк[аиу]|ободок|ободки|плат(?:ок|ки)|повязк[аиу]|бант(?:ик)?и?|шпильк[аиу]|невидимк[аиу]|сетк[аиу]|гребень|гребни|крабик|диадем[аыу]|вен(?:ок|ки)|куртк[аиу]|топ|плать[ея]|рубашк[аиу]|кофт[аыу]|пальто|жакет|юбк[аиу]|плащ|шапк[аиу]|шляп[аыу]|капюшон|пиджак|свитер|блузк[аиу]|брюки|джинсы|футболк[аиу]|майк[аиу]|молни[яию]|бретел[ьи])(?![а-яё])/i;
 const TOES = /\b(?:toe ?nails?|pedicure)\b|педикюр|на ногах/i;
 /** Everything after these words is a detail of what stands before them. */
-const DETAILS = /\s(?:with|on|at|in|along|across|over|under|around|above|below|from|featuring|that|which|с|со|на|в|по|вдоль)\s/i;
+const DETAILS = /\s(?:with|without|on|at|in|along|across|over|under|around|above|below|from|featuring|that|which|с|со|на|в|по|вдоль)\s/i;
 
 /** "Стрелки на глазах" are named by the words after "на" as well. */
 const DETAILS_RU = /\s(?:с|со|в|по|вдоль)\s/i;
@@ -85,7 +87,11 @@ export function offStand(text) {
     return head + tail.replace(ONE_TIP, '$1 $2 nail$3').replace(/\b((?:back|front|under|lower|upper|inner)[ -]?sides?|undersides?|backs?|surface|edges?|outline|cent(?:er|re)|middle|base) of the (?:nail[ -])?tip(s?)\b/gi, '$1 of the nail$2');
 }
 /** A manicure is a manicure wherever it lies: among the accessories, in a category of the player's own. */
-export const wornNails = piece => piece.slot === 'nails' || paintKind(offStand(String(piece.text ?? '').replace(/::|[{}[\]()]|-?\d*\.?\d+(?=::)/g, ' ').trim())) === 'nails' ? onHands(piece.text) : piece.text;
+export const wornNails = piece => {
+    // "False nails, long, cherry": the thing is named first and its details follow.
+    const said = String(piece.text ?? '').replace(/::|[{}[\]()]|-?\d*\.?\d+(?=::)/g, ' ').trim();
+    return piece.slot === 'nails' || [said, said.split(',')[0]].some(text => paintKind(offStand(text)) === 'nails') ? onHands(piece.text) : piece.text;
+};
 /** The same for words the player has typed or that came from a translation: only what stands on a stand is changed. Words that still wait for a translation are found by their own text and stay. */
 export const onHands = text => { if (/[а-яё]/i.test(text)) return text; const said = offStand(text); return said === text ? text : fingerNails(said); };
 /**
@@ -323,7 +329,7 @@ export function paintOutfit(outfit, choice, looks) {
     if (!taken.length) return outfit;
     return { ...outfit, pieces: [
         ...outfit.pieces.filter(piece => !taken.includes(piece.slot)),
-        ...taken.flatMap(slot => { const { from, look } = sources[slot]; return look ? look.pieces.filter(piece => piece.slot === slot).map(piece => ({ ...piece, look: look.id, ...(from === 'now' ? { now: true } : {}) })) : []; }),
+        ...taken.flatMap(slot => { const { from, look } = sources[slot]; return look ? look.pieces.filter(piece => piece.slot === slot).map(piece => ({ ...worded(piece), look: look.id, ...(from === 'now' ? { now: true } : {}) })) : []; }),
     ] };
 }
 

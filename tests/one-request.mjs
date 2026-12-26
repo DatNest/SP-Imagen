@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { AUTO_MARK, markPicture, normalizeQuickMode, wantsPicture, repliesSincePicture, describeAuto, OPEN_CAST_RULE, oneRequestRule, readDirectorReview, settleCoverage, settleZones, catalogueText } from '../quick-mode.js';
+import { AUTO_MARK, markPicture, normalizeQuickMode, wantsPicture, repliesSincePicture, describeAuto, openCastRule, oneRequestRule, readDirectorReview, settleCoverage, settleZones, catalogueText } from '../quick-mode.js';
 import { parseExperimentalDirector } from '../experimental-director.js';
 import { createAutoDraw } from '../auto-draw.js';
 import { CODE_PROMPT_DEFAULTS } from '../code-prompts.js';
@@ -19,7 +19,7 @@ test('Nothing is switched on by itself, and broken settings do not switch it on'
         const quick = normalizeQuickMode(raw);
         assert.equal(quick.oneRequest, false); assert.equal(quick.auto.mode, 'off'); assert.equal(quick.auto.every, 1); assert.equal(quick.auto.words, '');
     }
-    const kept = { oneRequest: true, auto: { mode: 'ask', when: 'word', every: 250, words: 'снег', swipes: true, npcs: false, kind: 'comic' } };
+    const kept = { oneRequest: true, openCast: false, auto: { mode: 'ask', when: 'word', every: 250, words: 'снег', swipes: true, npcs: false, kind: 'comic' } };
     assert.deepEqual(normalizeQuickMode(kept), kept, 'the number of the player is not cut');
 });
 
@@ -92,7 +92,7 @@ test('Nobody is told to look at the viewer, and one category decides the camera'
     assert.match(rule, /nobody looks at the viewer or into the camera/); assert.match(rule, /for each panel and each inset/, 'a comic keeps a camera of its own in every panel');
     assert.match(rule, /no framing, angle or light from the other categories/); assert.match(rule, /All other fields that were asked for stay/); assert.doesNotMatch(rule, /only field/, 'the field "frame" is asked for, too');
     assert.match(rule, /or the directions above ask for it/, 'a profile may want a POV picture');
-    assert.match(OPEN_CAST_RULE, /present but not drawn is not the viewer/); assert.match(oneRequestRule({ structured: false, pickMood: true }), /nothing from the other categories/);
+    assert.match(openCastRule(), /present but not drawn is not the viewer/); assert.match(oneRequestRule({ structured: false, pickMood: true }), /nothing from the other categories/);
 });
 
 const wait = ms => new Promise(done => setTimeout(done, ms));

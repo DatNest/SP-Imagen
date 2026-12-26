@@ -58,6 +58,11 @@ export function resolveGenerationPreset(state,config,{reuseSnapshot=false,useAct
  const settings=provider==='naistera'?normalizeNaisteraSettings(merged):provider==='universal'?normalizeUniversalApiSettings({...state?.universalApi,...override}):normalizeNovelAISettings(merged);
  return {provider,settings,snapshot};
 }
+/** How many people one picture may have: the answer of the director holds 16, NovelAI before V5 takes 6, also through NAISTERA. */
+export const peopleLimit=state=>{
+    const {provider,settings}=resolveGenerationPreset(state);
+    return (provider==='novelai'&&!String(settings.model).startsWith('nai-diffusion-5-'))||(provider==='naistera'&&settings.model==='novelai-v4.5')?6:16;
+};
 /** The framing by name, a switch of the director window. `page`: comics and stories have one more switch. */
 export const namesFrame=(state,page=false)=>state?.frameByDirector!==false&&(!page||state?.frameOnPages!==false);
 // Every NAISTERA model is NovelAI too. Other services keep the clothes as the director wrote them.

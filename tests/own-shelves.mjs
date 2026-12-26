@@ -102,9 +102,9 @@ test('A thing described by hand says what it is', () => {
 
 test('The guide shows the dressing table itself', () => {
     const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8'), steps = guideRoutes(makeGuideSteps(true)).find(route => route.id === 'wardrobe').steps;
-    assert.deepEqual(steps.filter(step => step.view === 'wardrobe-table').map(step => step.title), ['Новый мейк', 'Свои категории']);
+    assert.deepEqual(steps.filter(step => step.view === 'wardrobe-table').map(step => step.title), ['Новый мейк', 'Собрать свой', 'Свои категории']);
     assert.match(read('index.js'), /view==='wardrobe-table'\?'tab-table':'tab-outfits'/); assert.ok(steps.some(step => /Промпты столика/.test(step.text)));
-    for (const key of ['add-photo', 'shelf-add']) assert.ok(read('vanity-window.js').includes("'" + key + "'"), key);
+    for (const key of ['add-photo', 'way-make', 'shelf-add']) assert.ok(read('vanity-window.js').includes("'" + key + "'"), key);
 });
 
 test('The prompts of the table are changed in the settings of the wardrobe', () => {
