@@ -154,6 +154,7 @@ export function planReferences({ looks, outfits, people, pictured, options, limi
         const off = new Set(list(look.off)), notes = plain(look.notes) ? look.notes : {};
         // The photo is a sample of the clothes, the face on it is somebody else's. Make-up goes in words.
         const clothes = outfit.pieces.filter(piece => !isPaint(piece)), worn = clothes.filter(piece => !off.has(piece.id) && !(behind && piece.back === ''));
+        if (clothes.length && !worn.length) continue; // nothing on the photo is drawn: it would only put the clothes back on
         plan.push({
             kind: 'clothes', name, source, partial: outfit.partial, ...(behind ? { side: source === outfit.photoBack ? 'back' : 'front' } : {}),
             worn: worn.map(say),

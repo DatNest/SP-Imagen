@@ -6,7 +6,7 @@ import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { jsonCandidates, visionReady, visionSettings } from './wardrobe-vision.js';
 import { backdropLine, farPieces, needsEnglish, wornText } from './wardrobe-closet.js';
 import { restyleEntry } from './wardrobe-hair.js';
-import { backPieces, hasClothes, isPaint, wornNails } from './wardrobe-paint.js';
+import { backPieces, hasClothes, isPaint, undressed, wornNails } from './wardrobe-paint.js';
 
 const list = value => Array.isArray(value) ? value : [];
 const oneLine = value => String(value ?? '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -100,11 +100,13 @@ export const normalizeMannequin = raw => Object.fromEntries(Object.entries(MANNE
 /** Underwear and revealing things are shown on grown-up mannequins only. */
 const GROWN = /\b(?:lingerie|under(?:wear|pants|garments?)|bras?|bralettes?|briefs|boxers|knickers|pant(?:y|ies)|thong|g-string|bikinis?|monokini|tankini|swim\w*|bodysuits?|teddy(?! (?:bear|coat|jacket|fleece))|night(?:gown|dress|shirt)s?|chemise|camisoles?|slip dress|nude|naked|corsets?|bustier|garters?|suspenders|fishnet|stockings?|negligee|nightie|babydoll|sheer|see-through|transparent|latex|harness|bodystocking|micro|topless|cleavage)\b/i;
 const GROWN_RU = /бель[её]|лифчик|бюстгальт|трус(?:ы|ик|ов|ах|ам)|плавк|боди(?![а-яё])|стринг|монокини|танкини|бикини|ночн[а-яё]+ (?:сорочк|рубаш)|комбинаци|пеньюар|обнаж[её]н|корсет|бюстье|подвязк|чул(?:ки|ок)|прозрачн|просвечива|латекс|портупе|купальн|декольте/i;
-export const grownOnly = outfit => outfit?.type === 'beach' || list(outfit?.pieces).some(piece => {
+export const grownOnly = outfit => outfit?.type === 'beach' || outfit?.bare === true || list(outfit?.pieces).some(piece => {
     if (isPaint(piece)) return false;
     const words = piece.text + ' ' + piece.label;
     return GROWN.test(words) || GROWN_RU.test(words) || (piece.slot === 'under' && !/\b(?:socks?|tights)\b|носк|гольф|колгот/i.test(words));
 });
+/** The outfit without the things that are not drawn this time. `bare`: nothing on the body is left, so the mannequin is a grown-up one. */
+export const lessThings = (outfit, without) => { const pieces = list(outfit?.pieces).filter(piece => !without.has(piece.id)); return { ...outfit, pieces, ...(undressed(list(outfit?.pieces), pieces) ? { bare: true } : {}) }; };
 export const mannequinFor = (raw, outfit) => { const look = normalizeMannequin(raw); return ['child', 'teen'].includes(look.age) && grownOnly(outfit) ? { ...look, age: 'adult' } : look; };
 
 export function mannequinWords(raw) {

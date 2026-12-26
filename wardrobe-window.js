@@ -7,10 +7,11 @@ import {
     englishPieces, markWorn, needsEnglish, outfitPicture, ownersOf, ownsOutfit, rememberEnglish, repairOutfits, setWorn, slotName, tryOnPrompt, visiblePieces, faceWorn, otherName, pictureNames, wornOutfit,
 } from './wardrobe-closet.js';
 import { anchorNow, cleanNote } from './wardrobe-story.js';
-import { backPieces, cleanPaint, hasClothes, hasFar, isOwnSlot, isPaint, paintHead, paintOutfit, spoken } from './wardrobe-paint.js';
+import { backPieces, cleanPaint, hasClothes, hasFar, isOwnSlot, isPaint, needsPlain, paintHead, paintOutfit, spoken, youngWear } from './wardrobe-paint.js';
 import { describeClothes, needsTranslation, translateWords, visionTokens } from './wardrobe-vision.js';
 import { importedOutfits, joinItems, nameOfPieces, nameless, roughPieces } from './wardrobe-import.js';
 import { normalizeCharacterName } from './character-identity.js';
+import { isYoung } from './prompt-import.js';
 import { CODE_PROMPT_DEFAULTS, resolveCodePrompt } from './code-prompts.js';
 import { isTokenLimit } from './text-api.js';
 import { FACES, randomOutfit } from './wardrobe-collections.js';
@@ -706,9 +707,10 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
 
     const keepDrawn = async source => storeImage(await shrinkPhoto(await (await fetch(source)).blob()));
     /** The outfit with English descriptions; null when it was deleted meanwhile. */
-    async function outfitInEnglish(id, signal) {
+    /** `wanted`: only the things that are drawn are translated, the others would cost a request for nothing. */
+    async function outfitInEnglish(id, signal, wanted = () => true) {
         // The note of a thing is translated in the common list only, so it is looked for there first.
-        const russian = russianWords({ pieces: englishPieces(painted(id)?.pieces || [], closet().words) });
+        const russian = russianWords({ pieces: englishPieces((painted(id)?.pieces || []).filter(wanted), closet().words) });
         if (russian.length) await translate(russian, signal);
         const outfit = painted(id);
         return outfit ? { ...outfit, pieces: englishPieces(outfit.pieces, closet().words) } : null;
@@ -817,25 +819,30 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         }
     }
 
-    const tryOn = (person, id, open = show.opened(), back = false) => job(id, 'Готовлю промпт', async signal => {
+    /** Everything a drawing of the outfit may show, and what of it is taken off in this chat. */
+    const drawable = (person, id) => { const now = person ? wearing(person) : null; return now?.outfit.id === id ? { pieces: now.outfit.pieces, off: now.off } : { pieces: painted(id)?.pieces || [], off: new Set() }; };
+    const tryOn = (person, id, open = show.opened(), back = false, without = null) => job(id, 'Готовлю промпт', async signal => {
         const library = await readLibrary(), entry = library.personas?.[person.card || person.key] || library.characters?.[person.card || person.key];
         if (!entry) throw new Error('Для примерки нужна внешность: добавь ' + person.name + ' в библиотеку.');
         let outfit = find(id);
+        const young = isYoung(String(entry.base || ''));
         // Asked anew after every wait: the words may have been translated, and the make-up of the table changed.
-        const pick = () => { const now = wearing(person); return now?.outfit.id === id ? now.outfit.pieces.filter(piece => !now.off.has(piece.id)) : painted(id).pieces; }, told = () => englishPieces(pick(), closet().words);
-        if (!outfit?.pieces.length || !pick().length) throw new Error('Сначала опиши вещи: рисовать пока нечего.');
+        // `without`: what the player has left out of this one picture. Then the list of the drawing window decides, not what is taken off in the chat.
+        const ticked = () => { const { pieces, off } = drawable(person, id); return pieces.filter(piece => !(without || off).has(piece.id)); }, pick = () => young ? youngWear(ticked()).pieces : ticked(), told = () => englishPieces(pick(), closet().words);
+        if (!outfit?.pieces.length || !ticked().length) throw new Error('Сначала опиши вещи: рисовать пока нечего.');
         if (needsTranslation(told())) {
             await translate(russianWords({ pieces: told() }), signal);
             outfit = find(id);
             if (!outfit) return;
         }
-        if (back && !backPieces(pick()).length) throw new Error('Сзади из этого ничего не видно, рисовать нечего.');
+        const covers = young && youngWear(ticked()).plain;
+        if (back && !covers && !backPieces(pick()).length) throw new Error('Сзади из этого ничего не видно, рисовать нечего.');
         const backdrop = await show.backdropWords(outfit, person, signal, open);
         outfit = find(id);
         if (!outfit) return;
         const worn = pick(), look = { ...(back ? { behind: true } : {}), name: person.name, names: [person.name, ...person.aliases], outfit: id, off: outfit.pieces.filter(piece => !worn.some(item => item.id === piece.id)).map(piece => piece.id) };
-        const onStep = drawingSteps(id, back ? 'Рисую со спины' : 'Рисую образ');
-        const source = await drawImage(tryOnPrompt({ entry, outfit, pieces: told(), backdrop, behind: back, worn: true }), signal, look, onStep);
+        const onStep = drawingSteps(id, back ? 'Рисую со спины' : 'Рисую образ'), plain = young ? youngWear(ticked()).plain : needsPlain(drawable(person, id).pieces, worn);
+        const source = await drawImage(tryOnPrompt({ entry, outfit, pieces: told(), backdrop, behind: back, worn: true, plain }), signal, look, onStep);
         onStep('save');
         const path = await keepDrawn(source);
         outfit = find(id);
@@ -845,7 +852,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
         if (!back) mirrorPhoto = id + '|tryon';
         save();
         if (old) await dropImage(old).catch(() => {});
-        say(back ? 'Вид сзади готов.' : 'Картинка готова.');
+        say((back ? 'Вид сзади готов.' : 'Картинка готова.') + (young && plain ? ' Герой юный, поэтому вместо белья простые футболка и шорты.' : ''));
     }, { count: 'шаг 1 из 4' });
 
     // Shared pieces of the view ----------------------------------------------
@@ -955,7 +962,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
     });
     const show = createShow({
         el, control, icon, askTwice, plural, picture, picturesOf, zoomable, enlarge, tag, busyNote, workLine, watchStops, shell, theme, closet, find, say, save, saveState, refresh, job, jobs, step, drawingSteps, pickFiles, addPhotos, wearRandom, wordsOf, searchField,
-        readLibrary, drawImage, storeImage, dropImage, shrinkPhoto, keepDrawn, inEnglish: outfitInEnglish, addWords, sideSwitch, backTools, tryOn, openMenu, askDelete, binButton, openLibrary: () => void openLibrary().then(() => view?.reload()).then(() => view?.child?.render()),
+        readLibrary, drawImage, storeImage, dropImage, shrinkPhoto, keepDrawn, inEnglish: outfitInEnglish, addWords, sideSwitch, backTools, tryOn, drawable, tile, openMenu, askDelete, binButton, openLibrary: () => void openLibrary().then(() => view?.reload()).then(() => view?.child?.render()),
         prompt: key => resolveCodePrompt(getState().codePrompts, key), textApi: () => getState().textApi, context: getContext,
         person: () => view?.roster?.find(item => item.key === showing) || view?.roster?.[0],
         showPerson: key => { showing = key; chose(view?.roster); mirrorPhoto = ''; noting = ''; view?.render(); }, view: () => view, render: () => view?.render(), focus: key => view?.focus(key), onShelf: () => tab === 'collections', toShelf: () => { tab = 'collections'; }, drawCards: (...row) => view?.cards(...row),
@@ -1373,7 +1380,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                 const label = el('div', 'spw-label', '', card), homes = show.homes(outfit, who, shelf);
                 const text = el('span', 'spw-title', '', label);
                 el('strong', '', outfit.name, text);
-                el('small', '', waiting.has(outfit.id) ? 'в очереди' : (!outfit.pieces.length ? 'не описан' : plural(outfit.pieces.length, 'вещь', 'вещи', 'вещей')) + (outfit.pieces.length && !outfit.owner ? ' · общий' : '') + (homes.length ? ' · ' + homes[0].name + (homes.length > 1 ? ' +' + (homes.length - 1) : '') : ''), text);
+                el('small', '', waiting.has(outfit.id) ? 'в очереди' : (!outfit.pieces.length ? 'не описан' : plural(outfit.pieces.length, 'вещь', 'вещи', 'вещей')) + (outfit.pieces.length && !outfit.owner ? ' · общий' : ''), text);
                 const loved = outfit.id === favourite;
                 if (loved) { const mark = el('span', 'spw-loved', '', label); mark.append(icon('star')); mark.title = 'Любимый образ: надевается сам в новых чатах'; mark.setAttribute('role', 'img'); mark.setAttribute('aria-label', 'Любимый образ'); }
                 const flipStar = () => {
@@ -1398,6 +1405,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                     ...homes.map(item => ({ label: 'Открыть «' + item.name + '»', note: 'Коллекция, где лежит образ', glyph: 'hanger', key: 'card-home', run: () => show.toCollection(item.id) })),
                 ]), { glyph: 'more', iconOnly: true, className: 'is-quiet spw-dots-btn', key: 'dots-' + outfit.id, title: 'Ещё' });
                 dots.setAttribute('aria-haspopup', 'dialog');
+                show.pills(card, outfit, homes);
                 binButton(card, 'Удалить образ «' + outfit.name + '»', 'bin-' + outfit.id, () => outfitQuestion(outfit.id, null, shelf));
             }
         }
@@ -1496,8 +1504,24 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
 
     // Editor -------------------------------------------------------------------
 
+    // Which long rows of chips were unfolded, until the page is reloaded.
+    const unfolded = new Set(), touched = new Set(), FEW = 3; // `touched`: chosen while the window is open, a tick taken off by mistake must not disappear under the finger
+    /** A long row of chips shows three of them. What is chosen is never hidden, otherwise nobody would know it is there. */
+    function foldChips(group, chips, key, name) {
+        if (chips.length <= FEW) return;
+        const more = control(group, 'Ещё', () => { if (!unfolded.delete(key)) unfolded.add(key); lay(); more.scrollIntoView({ block: 'nearest' }); }, { className: 'is-quiet spw-chips-more', key: 'more-' + key });
+        const lay = () => {
+            for (const chip of chips) if (chip.getAttribute('aria-pressed') === 'true') touched.add(chip.dataset.key);
+            const open = unfolded.has(key), stays = chip => touched.has(chip.dataset.key); let room = FEW - chips.filter(stays).length, away = 0;
+            for (const chip of chips) { const keep = open || stays(chip) || room-- > 0; chip.hidden = !keep; if (!keep) away++; }
+            more.hidden = !open && !away; more.querySelector('span').textContent = open ? 'Свернуть' : 'Ещё ' + away;
+            more.setAttribute('aria-expanded', String(open)); more.setAttribute('aria-label', name + ': ' + (open ? 'свернуть список' : 'показать ещё ' + away)); more.title = open ? 'Свернуть список' : 'Показать все';
+        };
+        lay();
+    }
     function openEditor(id, back = false) {
         if (!find(id) || !view || view.editor) return;
+        touched.clear();
         const { dialog, close, closed } = shell('Образ', 'spi-wardrobe spi-wardrobe-editor', { back: true, styles: true });
         theme(dialog);
         const body = el('div', 'spw-edit', '', dialog);
@@ -1621,9 +1645,11 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                         const on = !live.outfits.includes(id);
                         live.outfits = on ? [...live.outfits, id] : live.outfits.filter(other => other !== id);
                         chip.setAttribute('aria-pressed', String(on)); saveQuietly();
-                    }, { key: 'in-' + item.id });
+                    }, { key: 'in-' + item.id, className: 'spw-home-pick' });
+                    show.dye(chip, item.id);
                     chip.setAttribute('aria-pressed', String(item.outfits.includes(id)));
                 }
+                foldChips(group, [...group.children], 'bags', 'В каких коллекциях');
             }
 
             const looks = vanity.mine(holder || roster.find(item => item.key === showing)).filter(look => look.pieces.length);
@@ -1635,6 +1661,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
                     const on = Object.values(outfit.paint || {}).includes(look.id);
                     control(group, look.name, () => { const live = find(id), now = vanity.get(look.id); if (!live || !now) return; vanity.pin(live, now, !on); save(); }, { key: 'paint-' + look.id }).setAttribute('aria-pressed', String(on));
                 }
+                foldChips(group, [...group.children], 'table', 'Со столика');
                 if (loose.length) control(group, 'Отложить ' + loose.map(kind => kind === 'nails' ? 'маникюр' : 'макияж').join(' и ') + ' на столик', () => { vanity.take(find(id)); }, { glyph: loose[0] === 'nails' ? 'polish' : 'lipstick', key: 'to-table', title: 'Потом это подойдёт к любой одежде' }).disabled = busy;
                 if (outfit.paint) el('p', 'spw-hint', 'Включается вместе с образом' + (outfit.pieces.some(isPaint) ? ' и заменяет то, что было на фото.' : '.'), box);
             }

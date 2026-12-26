@@ -102,12 +102,13 @@ test('Whatever is gone for good is behind the bin and its question, and in no me
 });
 
 test('The price of a drawing is seen before the press, not after it', () => {
-    const show = read('wardrobe-show.js'), draw = show.slice(show.indexOf('function openDraw('), show.indexOf('return {', show.indexOf('function openDraw(')));
+    const show = read('wardrobe-show.js'), draw = show.slice(show.indexOf('function openDraw('), show.indexOf('openDraw, openCollection'));
     // The picture, the choices beside it, the buttons under them: nothing stands on its own.
     for (const part of ['pic', 'set', 'acts', 'more']) assert.ok(draw.includes("'spw-draw-" + part + "'"), part);
+    assert.match(draw, /pickBox = el\('div', 'spw-draw-things'[^\n]*acts = /, 'what to draw is chosen above the button');
     assert.match(draw, /control\(go, on \? 'Вернуть фото на вешалку'/);
     assert.match(draw, /key: 'draw-go'/); assert.match(draw, /'1 картинка', paintIt/);
-    assert.match(draw, /paintIt\.disabled = true; void \(onHero \? kit\.tryOn\(who, id, undefined, back\) : drawMannequin\(id, who, undefined, back\)\)/, 'one press, one picture');
+    assert.match(draw, /paintIt\.disabled = true; void \(onHero \? kit\.tryOn\(who, id, undefined, back, chosen\.without\) : drawMannequin\(id, who, undefined, back, chosen\.without\)\)/, 'one press, one picture');
     assert.equal(draw.match(/kit\.tryOn\(|drawMannequin\(/g).length, 2, 'nothing is drawn by itself');
 });
 

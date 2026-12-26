@@ -161,7 +161,7 @@ test('What the review has found stays fixed', () => {
     assert.equal(withNote('round glasses', 'cracked', 'own_glasses1'), 'round glasses cracked');
     const table = readFileSync(new URL('../vanity-window.js', import.meta.url), 'utf8'), room = readFileSync(new URL('../wardrobe-window.js', import.meta.url), 'utf8');
     assert.match(table, /Object\.keys\(look\.tryOns\)\.length/); assert.match(table, /bag\.leave\(\); sweepDraft\(\); bare = making/); assert.match(table, /if \(chosen === look\.id && !bare\) part = partOf\(look\)/);
-    assert.match(room, /putAway\(\); vanity\.closed\(\)/); assert.match(room, /russianWords\(\{ pieces: englishPieces\(painted\(id\)/);
+    assert.match(room, /putAway\(\); vanity\.closed\(\)/); assert.match(room, /russianWords\(\{ pieces: englishPieces\(\(painted\(id\)/);
 });
 
 test('An English note joins the thing as a phrase', () => {
