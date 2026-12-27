@@ -7,6 +7,7 @@ import {
 } from '../wardrobe-closet.js';
 import { describeClothes, needsTranslation, parseVisionOutfit, translateWords, visionMessages, visionSettings } from '../wardrobe-vision.js';
 import { CODE_PROMPT_DEFAULTS, CODE_PROMPT_LABELS, userCodePrompts } from '../code-prompts.js';
+import { normalizeTextApiSettings } from '../text-api.js';
 import { readReviewedWardrobe, wardrobeCoverage } from '../wardrobe-state.js';
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
@@ -159,6 +160,47 @@ test('Vision answers: fences, thinking, trailing commas and prefaces', () => {
     assert.throws(() => parseVisionOutfit('{"items":[]}'), /не нашла/);
     assert.throws(() => parseVisionOutfit('Я не вижу картинку.'), /не списком вещей: «Я не вижу картинку/);
     assert.throws(() => parseVisionOutfit(''), /не списком/);
+});
+
+test('The jailbreak reaches the wardrobe only with its own tick, on every connection of the wardrobe', async () => {
+    const director = { mode: 'st', profileId: 'p', jailbreak: true, jailbreakText: 'OWN RULE' };
+    const sent = [];
+    const context = { ConnectionManagerRequestService: {
+        getProfile: () => ({}), validateProfile: () => ({ selected: 'openai' }),
+        sendRequest: async (_id, messages) => { sent.push(messages); return '{"complete":true,"items":[{"slot":"full","en":"red dress","ru":"красное платье"}]}'; },
+    } };
+    const ask = textApi => describeClothes({ imageDataUrl: 'data:image/jpeg;base64,AA', vision: { mode: 'director' }, textApi, context });
+    await ask(director);
+    assert.equal(sent.pop().some(m => m.content === 'OWN RULE'), false, 'without the tick the wardrobe asks without it');
+    await ask({ ...director, jailbreakWardrobe: true });
+    const withRule = sent.pop();
+    assert.deepEqual(withRule[0], { role: 'system', content: 'OWN RULE' });
+    assert.equal(withRule.filter(m => m.content === 'OWN RULE').length, 1);
+    await ask({ ...director, jailbreak: false, jailbreakWardrobe: true });
+    assert.equal(sent.pop().some(m => m.content === 'OWN RULE'), false, 'the main tick still rules');
+    // A separate connection of the wardrobe and the translation of the things follow the same tick.
+    const own = visionSettings({ mode: 'st', profileId: 'eye' }, { ...director, jailbreakWardrobe: true });
+    assert.deepEqual([own.jailbreak, own.jailbreakText, own.profileId], [true, 'OWN RULE', 'eye']);
+    assert.equal(visionSettings(null, { ...director, jailbreakWardrobe: true, jailbreakText: '  ' }).jailbreak, false, 'an empty text never stops the wardrobe');
+    await translateWords({ texts: ['красное платье'], textApi: { ...director, jailbreakWardrobe: true }, context: { ConnectionManagerRequestService: {
+        getProfile: () => ({}), validateProfile: () => ({ selected: 'openai' }),
+        sendRequest: async (_id, messages) => { sent.push(messages); return '["red dress"]'; },
+    } } });
+    assert.equal(sent.pop()[0].content, 'OWN RULE');
+    // The appearance of a person by a photo in the library asks through the same door.
+    const { describePerson } = await import('../appearance-photo.js');
+    await describePerson({ imageDataUrl: 'data:image/jpeg;base64,AA', vision: { mode: 'director' }, textApi: { ...director, jailbreakWardrobe: true }, context }).catch(() => null);
+    assert.equal(sent.pop()[0].content, 'OWN RULE');
+    // The text of the hint names every place the tick reaches.
+    const hint = read('index.js').match(/'Jailbreak и в гардеробе',jailbreakWardrobe,'([^']+)'/)?.[1] || '';
+    for (const word of ['гардероба', 'столика', 'библиотеки', 'внешность персонажа по фото', 'Работает только вместе с Jailbreak'])
+        assert.ok(hint.includes(word), word);
+    // It lies in one card with the jailbreak itself, on a branch under it.
+    assert.match(read('index.js'), /formField\(jailbreakSet,'Jailbreak и в гардеробе'/);
+    assert.match(read('index.js'), /jailbreakWardrobe\.parentElement\.classList\.add\('is-under'\)/);
+    assert.match(read('style.css'), /\.spi-field-set > \.spi-field\.is-under::before/);
+    assert.equal(normalizeTextApiSettings({}).jailbreakWardrobe, false);
+    assert.equal(normalizeTextApiSettings({ jailbreakWardrobe: 'yes' }).jailbreakWardrobe, false);
 });
 
 test('The photo request is one plain multimodal message on the chosen connection', async () => {
