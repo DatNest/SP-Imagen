@@ -311,6 +311,44 @@ export function normalizeExperimentalDirectorSlots(source){
   data.lettering=Array.isArray(data.signs)?data.signs:[];
   note();
  }
+ // A page number written as a string, and a sign written as bare words: ["14"]. Neither is worth a paid answer.
+ const panelOf=item=>{
+  const number=typeof item.panel==='string'&&item.panel.match(/^\s*(?:panel\s*)?(\d+)\s*$/iu)?.[1];
+  return number?{...item,panel:Number(number)}:item;
+ };
+ const plainObject=item=>item&&typeof item==='object'&&!Array.isArray(item);
+ const tidy=items=>items.map(item=>{
+  if(!plainObject(item))return item;
+  const next=panelOf(item);if(next!==item)note();return next;
+ });
+ if(Array.isArray(data.bubbles))data.bubbles=tidy(data.bubbles);
+ for(const field of ['bubbles','lettering'])if(data[field]===null){data[field]=[];note();}
+ if(['string','number'].includes(typeof data.lettering)||plainObject(data.lettering)&&(data.lettering.words||data.lettering.text)){data.lettering=[data.lettering];note();}
+ else if(plainObject(data.lettering)&&!Object.keys(data.lettering).length){data.lettering=[];note();}
+ if(Array.isArray(data.lettering)){
+  const scene=String(data.scene||''),marks=numberedPanels(scene)?.panels||[];
+  // The panel whose description names the sign: «the door of room 14». Without panels there is one picture.
+  const holds=(text,words)=>new RegExp('(?<![\\p{L}\\p{N}])'+words.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\p{L}\\p{N}])','iu').test(text);
+  const signs=[],bareSeen=new Set();
+  for(const item of tidy(data.lettering)){
+   const bare=!plainObject(item),source=bare?{words:item}:item;
+   const raw=[source.words,source.text].find(value=>['string','number'].includes(typeof value)&&String(value).trim());
+   // A sign in two lines is still one sign.
+   const words=raw===undefined?'':String(raw).trim().replace(/\s*[\r\n]+\s*/gu,' ');
+   // Something else in place of the words is still reported by the check of the answer.
+   if(!words&&!bare){signs.push(item);continue;}
+   const design=[source.design,source.object,source.placement,source.location].find(value=>typeof value==='string'&&value.trim())||'';
+   const panel=source.panel??(marks.length?marks.find(mark=>holds(mark.description,words))?.panel:1);
+   if(!bare&&words===String(source.words??'').trim()&&design===source.design&&panel===source.panel){signs.push(item);continue;}
+   note();
+   if(bare&&bareSeen.has(words))continue;
+   if(bare)bareSeen.add(words);
+   // Nobody knows where it belongs: the picture is drawn without this sign.
+   if(!words||panel===undefined){console.warn('[SP Imagen] a sign without a place is left out:',words);continue;}
+   signs.push({...(bare?{}:source),panel,design:design||'as described in this panel',words});
+  }
+  data.lettering=signs;
+ }
  return {data,repaired};
 }
 
