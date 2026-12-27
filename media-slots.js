@@ -32,7 +32,10 @@ export async function installSpImagenMediaSlots(options) {
       : base[kind],
   });
   const validCustomId=id=>/^custom_[a-z0-9_-]{3,75}$/i.test(String(id||''));
-  const generationProfiles=()=>getExtension?.()?.getGenerationProfiles?.()||KINDS.map(k=>({id:k,name:LABEL[k],visible:true}));
+  // While the chat is painted the kinds of pictures are the same for every post.
+  let painting=false,kindsNow=null;
+  const generationProfiles=()=>painting?kindsNow||=readProfiles():readProfiles();
+  const readProfiles=()=>getExtension?.()?.getGenerationProfiles?.()||KINDS.map(k=>({id:k,name:LABEL[k],visible:true}));
   const availableKinds=slots=>[...new Set([...KINDS,...generationProfiles().map(x=>x.id).filter(validCustomId),...Object.keys(slots||{}).filter(validCustomId)])];
   const validKind=id=>KINDS.includes(id)||generationProfiles().some(x=>x.id===id&&validCustomId(id));
   // Every post with pictures costs time each time the chat is drawn, so the player chooses how many there are. null: all of them.
@@ -1317,6 +1320,10 @@ export async function installSpImagenMediaSlots(options) {
   }
 
   function paint() {
+    painting=true;
+    try { paintPosts(); } finally { painting=false; kindsNow=null; }
+  }
+  function paintPosts() {
     const current = context();
     const chat = current?.chat;
     const chatElement = doc.getElementById('chat');

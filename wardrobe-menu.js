@@ -1,10 +1,11 @@
 // The menu behind «⋯» and «Добавить»: rare actions with their names written out, one step away from the picture.
 
 import { control, el, icon } from './wardrobe-window.js';
+import { showOnTop } from './top-layer.js';
 
 /**
  * `items`: { label, glyph, note, key, run }; empty ones are skipped.
- * Beside the button on a wide screen, a sheet at the bottom on a phone. `dialog` gives the focus, Escape and the closing for free.
+ * Beside the button on a wide screen, a sheet at the bottom on a phone. The focus, Escape and the closing are in top-layer.js.
  */
 export function openMenu(anchor, title, items) {
     const { box, list, sheet, shut, open } = sheetOf(anchor, title), rows = items.filter(Boolean);
@@ -34,19 +35,26 @@ function sheetOf(anchor, label) {
         if (to === undefined) return;
         event.preventDefault(); all[(to + all.length) % all.length].focus();
     });
+    // A finished picture draws the window again under the open menu: the same button is a new one then.
+    const again = () => anchor.isConnected ? anchor : [...host.querySelectorAll('[data-key]')].find(node => node.dataset.key === anchor.dataset.key);
     box.addEventListener('close', () => {
         box.remove(); anchor.setAttribute('aria-expanded', 'false');
-        // A finished picture draws the window again under the open menu: the same button is a new one then.
-        const again = anchor.isConnected ? anchor : [...host.querySelectorAll('[data-key]')].find(node => node.dataset.key === anchor.dataset.key);
-        if (again && (document.activeElement === document.body || document.activeElement === host || !document.activeElement)) again.focus({ preventScroll: true });
+        const to = again();
+        if (to && (document.activeElement === document.body || document.activeElement === host || !document.activeElement)) to.focus({ preventScroll: true });
     });
-    const open = () => {
-        anchor.setAttribute('aria-expanded', 'true'); box.showModal();
-        if (sheet) return;
-        const at = anchor.getBoundingClientRect(), { offsetWidth: w, offsetHeight: h } = list, big = at.height > 90;
+    const place = () => {
+        const at = (again() || anchor).getBoundingClientRect(), { offsetWidth: w, offsetHeight: h } = list, big = at.height > 90;
         const x = big ? at.left + (at.width - w) / 2 : at.right - w, y = big ? at.top + at.height * .45 : at.bottom + 6;
         list.style.left = Math.max(10, Math.min(innerWidth - w - 10, x)) + 'px';
-        list.style.top = Math.max(10, y + h > innerHeight - 10 ? (big ? innerHeight - h - 10 : at.top - h - 6) : y) + 'px';
+        list.style.top = Math.max(10, y + h > innerHeight - 10 ? Math.min(innerHeight - h - 10, big ? Infinity : at.top - h - 6) : y) + 'px';
+    };
+    const open = () => {
+        anchor.setAttribute('aria-expanded', 'true'); showOnTop(box);
+        if (sheet) return;
+        place();
+        // A phone turned round would leave the menu beyond the edge of the screen.
+        const turned = () => { if (box.isConnected) place(); else globalThis.removeEventListener?.('resize', turned); };
+        globalThis.addEventListener?.('resize', turned); box.addEventListener('close', () => globalThis.removeEventListener?.('resize', turned));
     };
     return { box, list, sheet, shut, open };
 }

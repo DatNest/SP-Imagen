@@ -131,15 +131,13 @@ export function createVanity(kit) {
     async function put(who, ids, clean = []) {
         const st = kit.context();
         if (!st?.chatMetadata || !st.chatId) { say('Открой чат: столик работает отдельно в каждом чате.', true); return false; }
-        const now = st.chatMetadata.variables ??= {}, chat = st.chatId;
+        const now = st.chatMetadata.variables ??= {};
         now[FACE_KEY] = setFace(now[FACE_KEY], who, ids, kit.here());
         // A lipstick once unticked in the wardrobe is put on anew.
         const entry = storedChoice(now[WORN_KEY], who), fresh = new Set([...clean, ...Object.values(ids).flatMap(id => get(id)?.pieces.map(piece => piece.id) || [])]);
         if (entry && (Object.keys(entry.marks || {}).some(id => fresh.has(id)) || (entry.off || []).some(id => fresh.has(id))))
             now[WORN_KEY] = setWorn(now[WORN_KEY], who, { ...entry, off: (entry.off || []).filter(id => !fresh.has(id)), marks: Object.fromEntries(Object.entries(entry.marks || {}).filter(([id]) => !fresh.has(id))) });
-        kit.refresh(); kit.onWornChange();
-        try { await st.saveMetadata?.(); }
-        catch (error) { if (kit.context().chatId === chat) say('Чат не сохранился: ' + String(error?.message || error), true); }
+        kit.refresh(); kit.onWornChange(); kit.saveChatSoon();
         return true;
     }
     /** What is on: { wear, outfit, sources }. `outfit` is the stored one, without the table. */

@@ -27,6 +27,7 @@ import { savePicture } from './picture-save.js';
 import { createVersions } from './wardrobe-versions.js';
 import { keepWishes, openWishes, wishLine, wishWords } from './wardrobe-wishes.js';
 import { askDelete, binButton, leafButton, openMenu, rise } from './wardrobe-menu.js';
+import { createChatSaver } from './chat-save.js';
 
 const ICONS = {
     swap: '<path d="M4 8.500h14M14.500 5l3.500 3.500-3.500 3.500M20 15.500H6M9.500 12 6 15.500 9.500 19"/>',
@@ -179,7 +180,7 @@ export async function photoSheet(blobs, limit = 1536) {
 /** What the model must know about such a sheet. */
 export const sheetHint = outfit => outfit?.sheet > 1 ? 'The image is a sheet of ' + outfit.sheet + ' separate photos. Together they are ONE outfit of one person: list the garments and accessories from every photo.' : '';
 
-export function createWardrobe({ shell, theme, getState, saveState, getContext, readLibrary, presentPeople, faceOf = () => '', portraitOf = person => person.icon, openLibrary, drawImage, storeImage, dropImage, approveOrigin, listProfiles, pictureSources, referenceTarget, openConnection, onWornChange, openMover, toast, viewImage = () => {}, cards = () => null, pinVersion = async () => {} }) {
+export function createWardrobe({ shell, theme, getState, getCloset = () => getState().closet, saveState, getContext, readLibrary, presentPeople, faceOf = () => '', portraitOf = person => person.icon, openLibrary, drawImage, storeImage, dropImage, approveOrigin, listProfiles, pictureSources, referenceTarget, openConnection, onWornChange, openMover, toast, viewImage = () => {}, cards = () => null, pinVersion = async () => {} }) {
     // Requests outlive the window: a photo keeps being described after the window is closed.
     const jobs = new Map();
     let view = null;
@@ -194,7 +195,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
     let tab = 'outfits'; // or 'collections', 'table'
     let showing = '', filter = 'all', search = '', mirrorPhoto = '', noting = '', artistWords = false, lastChat;
 
-    const closet = () => getState().closet;
+    const closet = getCloset;
     const find = id => closet().outfits.find(item => item.id === id);
     const wornState = () => getContext()?.chatMetadata?.variables?.[WORN_KEY];
     // The story may have torn or changed the clothes since they were put on.
@@ -216,17 +217,14 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
     // From a field of the editor: redrawing it on blur would swallow the click that caused the blur.
     function saveQuietly() { saveState(); onWornChange(); if (tab !== 'table') view?.render(); }
 
-    async function wear(person, value) {
+    const chatSaver = createChatSaver({ getContext, failed: message => say('Чат не сохранился: ' + message, true) });
+
+    function wear(person, value) {
         const st = getContext();
         if (!st?.chatMetadata || !st.chatId) { say('Открой чат: образ надевается отдельно в каждом чате.', true); return; }
         const vars = st.chatMetadata.variables ??= {}, before = vars[WORN_KEY];
         vars[WORN_KEY] = setWorn(before, person, value);
-        refresh(); onWornChange();
-        try { await st.saveMetadata?.(); }
-        catch (error) {
-            // Another change may have landed meanwhile; undo only our own.
-            if (getContext().chatId === st.chatId) say('Чат не сохранился: ' + String(error?.message || error), true);
-        }
+        refresh(); onWornChange(); chatSaver.soon();
     }
     function wearRandom(person, outfits) {
         if (!chatOpen()) { say('Открой чат: образ надевается отдельно в каждом чате.', true); return; }
@@ -957,7 +955,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
     const vanity = createVanity({
         el, control, icon, askTwice, plural, picture, zoomable, busyNote, workLine, closet, find, jobs, job, say, save, saveQuietly, refresh, wearing, here, keepIds,
         faceWorn: person => faceWorn(closet(), wornState(), person, story()), windowOpen: () => Boolean(view), translate, drawingSteps, pickFiles, wordsOf, searchField,
-        readLibrary, openLibrary, drawImage, storeImage, dropImage, shrinkPhoto, photoData, keepDrawn, toast, onWornChange, turns, sideSwitch, backTools, backFields, removeBackPhoto, step, pictureSources, portraitOf,
+        readLibrary, openLibrary, drawImage, storeImage, dropImage, shrinkPhoto, photoData, keepDrawn, toast, onWornChange, saveChatSoon: chatSaver.soon, turns, sideSwitch, backTools, backFields, removeBackPhoto, step, pictureSources, portraitOf,
         prompt: key => resolveCodePrompt(getState().codePrompts, key), textApi: () => getState().textApi, context: getContext,
     });
     const show = createShow({
@@ -1495,7 +1493,7 @@ export function createWardrobe({ shell, theme, getState, saveState, getContext, 
             }, closed, roster, editor: null, options: false,
             say: (text, error) => { status.textContent = text; status.classList.toggle('is-error', error); if (view?.editor) view.editor.say(text, error); view?.child?.say(text, error); },
         };
-        void closed.then(() => { document.removeEventListener('paste', paste, true); putAway(); vanity.closed(); view = null; refresh(); });
+        void closed.then(() => { document.removeEventListener('paste', paste, true); putAway(); vanity.closed(); view = null; refresh(); void chatSaver.flush(); });
         await load();
         if (create && view && person()?.key === wantedPerson) createFromStory(person());
         if (queue) view?.toQueue(); else if (queued() && !create) view?.toQueue(false);

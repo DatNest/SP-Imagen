@@ -1,5 +1,6 @@
 // Standing wishes for the model that describes clothes: what it always writes and what it never does. One for a hero and one for everybody.
 import { cardOf, ownsOutfit } from './wardrobe-closet.js';
+import { showOnTop } from './top-layer.js';
 
 const mine = (closet, card) => String(closet.wishes?.people?.[card] || '').trim();
 const everybody = closet => String(closet.wishes?.all || '').trim();
@@ -63,7 +64,7 @@ export function openWishes(kit, person, anchor) {
     control(list, 'Готово', () => box.close(), { className: 'is-main', key: 'wish-done' });
 
     box.addEventListener('close', () => { box.remove(); kit.focus('add-photo'); const line = wishLine(closet(), person); say(line ? 'Пожелания записаны.' : 'Пожеланий к описанию нет.'); });
-    box.showModal();
+    showOnTop(box);
     if (!sheet) own.area.focus();
     return box;
 }
