@@ -143,19 +143,25 @@ export function createPictureGallery({ shell, slots, jump, notify, onChange = ()
             grid.dataset.empty = String(!items.length);
             sync();
         }
+        /** The keyboard goes on from a picture that is seen now: the list never jumps to its beginning. */
+        const stay = () => {
+            const edge = window.dialog.querySelector('.spi-dialog-head')?.getBoundingClientRect().bottom || 0;
+            const ready = [...grid.querySelectorAll('.spp-open:not(:disabled)')];
+            (ready.find(node => node.getBoundingClientRect().bottom > edge) || ready.at(-1) || window.dialog.querySelector('.spi-close'))?.focus({ preventScroll: true });
+        };
         all.addEventListener('click', () => {
             if (picked.size === items.length) picked.clear();
             else for (const item of items) picked.add(item.src);
             sync();
         });
-        clear.addEventListener('click', () => { picked.clear(); sync(); all.focus(); });
+        clear.addEventListener('click', () => { picked.clear(); sync(); stay(); });
         erase.addEventListener('click', async () => {
             erase.disabled = clear.disabled = true;
             const done = await remove([...picked]);
             erase.disabled = clear.disabled = false;
             if (!window.dialog.isConnected) return;
             draw(done || '');
-            if (done) (grid.querySelector('.spp-open:not(:disabled)') || window.dialog.querySelector('.spi-close'))?.focus();
+            if (done) stay();
         });
         draw();
         return window.closed;

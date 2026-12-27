@@ -3676,6 +3676,8 @@ button.spw-send { cursor:pointer; }
 .spp-top { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; }
 .spp-total { margin:0!important; font:500 14px/1.4 var(--st-font); font-variant-numeric:tabular-nums; }
 .spi-dialog .menu_button.spp-all { flex:none; width:auto; margin:0; white-space:nowrap; }
+/* Themes of the Tavern dress its buttons with !important: next to the pictures they looked like strangers. */
+.spi-dialog.spi-pictures :is(.spp-top,.spp-bar) .menu_button { border-radius:11px!important; font-family:var(--st-font)!important; }
 /* One height in a row, every picture keeps its own shape: square, wide or tall. */
 .spp-grid { --row:180px; display:flex; flex-wrap:wrap; gap:16px 12px; padding:8px 0 16px; }
 .spp-grid::after { content:''; flex:1e7 1 0; }
@@ -5202,7 +5204,8 @@ label.spi-import-move[hidden] { display:none; }
 .spp-modes { display:flex; flex-wrap:wrap; gap:8px; }
 .spi-wardrobe .spp-modes .spw-btn { min-height:44px; }
 .spi-wardrobe .spp-modes .spw-btn[aria-pressed=true] { border-color:var(--spw-accent); background:var(--spw-tint); }
-.spp-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); align-content:start; gap:16px 12px; min-height:0; margin:-5px; padding:5px; overflow:hidden auto; overscroll-behavior:contain; }
+/* Only the places: the gallery of the chat has a grid of the same name, and it must not become a scroller of its own. */
+.spp-side > .spp-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); align-content:start; gap:16px 12px; min-height:0; margin:-5px; padding:5px; overflow:hidden auto; overscroll-behavior:contain; }
 .spp-card { display:grid; align-content:start; gap:6px; min-width:0; }
 .spi-wardrobe :is(.spp-face,.spp-add) { position:relative; display:grid; width:100%; aspect-ratio:16/10.5; margin:0; padding:0; box-sizing:border-box; overflow:hidden; border:0; border-radius:14px; background:var(--spw-soft); color:var(--spw-text); font:inherit; cursor:pointer; transition:scale .15s var(--spw-ease),box-shadow .15s var(--spw-ease); }
 .spp-face img { grid-area:1/1; width:100%; height:100%; min-height:0; object-fit:cover; transition:scale .5s var(--spw-ease); }
@@ -5231,7 +5234,7 @@ label.spi-import-move[hidden] { display:none; }
   .spp-room { display:block; overflow:hidden auto; overscroll-behavior:contain; margin:-5px; padding:5px; }
   .spp-stage { margin-block-end:22px; }
   .spp-side { display:grid; grid-template-rows:auto auto; }
-  .spp-grid { grid-template-columns:repeat(2,minmax(0,1fr)); overflow:visible; }
+  .spp-side > .spp-grid { grid-template-columns:repeat(2,minmax(0,1fr)); overflow:visible; }
   .spp-edit { grid-template-columns:minmax(0,1fr); }
   .spw-take-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .spw-take-grid.is-collections { grid-template-columns:minmax(0,1fr); }
