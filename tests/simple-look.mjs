@@ -69,6 +69,20 @@ test('The window was drawn again under the open menu: the focus goes to the new 
     box.close(); assert.equal(page.activeElement, fresh);
 });
 
+test('A phone turned round under the open menu: the menu stays on the screen, and listens no more when it is closed', () => {
+    const { host, anchor } = room(), heard = new Set(), was = [globalThis.innerWidth, globalThis.innerHeight, anchor.getBoundingClientRect];
+    globalThis.addEventListener = (name, run) => { if (name === 'resize') heard.add(run); }; globalThis.removeEventListener = (name, run) => heard.delete(run);
+    try {
+        anchor.getBoundingClientRect = () => ({ left: 900, right: 940, top: 700, bottom: 740, width: 40, height: 40 });
+        const box = openMenu(anchor, 'x', [{ label: 'y', glyph: 'pencil', run() {} }]), list = box.children[0]; box.isConnected = true;
+        Object.assign(list, { offsetWidth: 260, offsetHeight: 300 }); Object.assign(globalThis, { innerWidth: 390, innerHeight: 740 });
+        for (const run of [...heard]) run();
+        assert.ok(parseFloat(list.style.left) + 260 <= 380, list.style.left); assert.ok(parseFloat(list.style.top) + 300 <= 730, list.style.top);
+        box.close(); assert.equal(heard.size, 0);
+        openMenu(anchor, 'x', [{ label: 'y', glyph: 'pencil', run() {} }]); const lost = host.children.at(-1); lost.isConnected = false; for (const run of [...heard]) run(); assert.equal(heard.size, 0, 'gone with its window');
+    } finally { delete globalThis.addEventListener; delete globalThis.removeEventListener; [globalThis.innerWidth, globalThis.innerHeight, anchor.getBoundingClientRect] = was; }
+});
+
 test('The red bin asks first, says that there is no way back, and habit deletes nothing', () => {
     const { host, by } = room(); let name = 'Осень', gone = 0;
     const row = new Node('div'); host.append(row);

@@ -97,16 +97,35 @@ function raiseWindow(overlay) {
     for (const [node, top, left] of scrolled) { node.scrollTop = top; node.scrollLeft = left; }
 }
 function syncModalBackground() {
+    hideChat(expandedDialogs.size > 0);
     if (!expandedDialogs.size) {
         for (const [node, wasInert] of originalBackgroundInert) if (node.isConnected) node.inert = wasInert;
         originalBackgroundInert.clear();
         return;
     }
     for (const node of document.body.children) {
+        if (node.id === 'sheld') continue;
         if (!originalBackgroundInert.has(node)) originalBackgroundInert.set(node, node.inert);
         node.inert = true;
     }
 }
+// The chat is not made inert: that restyles every post of it, at every window opened and closed. The window covers it,
+// `aria-hidden` hides it from a screen reader, and the focus is sent back by hand.
+function hideChat(hide) {
+    const chat = document.getElementById('sheld');
+    if (!chat || hide === chat.hasAttribute('data-spi-behind')) return;
+    if (hide && chat.contains(document.activeElement)) document.activeElement.blur();
+    chat.toggleAttribute('data-spi-behind', hide);
+    if (hide) chat.setAttribute('aria-hidden', 'true'); else chat.removeAttribute('aria-hidden');
+}
+document.addEventListener?.('focusin', event => {
+    if (!expandedDialogs.size || !event.target?.closest?.('#sheld')) return;
+    const from = event.relatedTarget, dialog = [...expandedDialogs].at(-1).querySelector('.spi-dialog');
+    if (from?.isConnected && from.closest?.('.spi-overlay')) from.focus({ preventScroll: true });
+    // That button may have been switched off or hidden meanwhile.
+    if (dialog && document.activeElement === event.target) { dialog.tabIndex = -1; dialog.focus({ preventScroll: true }); }
+    if (document.activeElement === event.target) event.target.blur?.();
+}, true);
 
 const clone = value => JSON.parse(JSON.stringify(value));
 
@@ -230,6 +249,12 @@ function settings() {
     if(migrated||promoted||scrapbookUpdated)context().saveSettingsDebounced?.();
     exposePhoneSettings(value);
     return value;
+}
+
+/** The wardrobe alone. Its window asks for it hundreds of times per drawing, and `settings()` puts every style in order each time. */
+function closetNow() {
+    const value = context().extensionSettings[EXTENSION_KEY];
+    return value?.closet ? ensureCloset(value) : settings().closet;
 }
 
 function saveSettings() {
@@ -2185,7 +2210,7 @@ function pictureSources({style='now',model=''}={}){
 const styledState=(state,style)=>style==='now'||!state.novelai.styles.some(item=>item.id===style)?state:{...state,novelai:{...state.novelai,activeStyleId:style}};
 const wardrobe=createWardrobe({
     shell,theme:dialog=>applyNessTheme(dialog,loadNessTheme()||activeNessThemeForEditor()),
-    getState:settings,saveState:saveSettings,getContext:context,presentPeople,faceOf:tavernFace,portraitOf:person=>withPortrait(person).portrait||person.icon,openLibrary,
+    getState:settings,getCloset:closetNow,saveState:saveSettings,getContext:context,presentPeople,faceOf:tavernFace,portraitOf:person=>withPortrait(person).portrait||person.icon,openLibrary,
     readLibrary:async()=>{const raw=await libraryStore.refresh();return raw?activeLibraryForChat(JSON.parse(raw),context(),message=>toastr.warning(message,'SP Imagen')):{};},
     drawImage:async(prompt,signal,{negative='',mini=null,...look},onStep,ratio='2:3')=>(await generateImage({prompt:settings().imageProvider==='universal'?withoutWeights(prompt):prompt,aspect_ratio:ratio,kind:'snapshot',spImagenLooks:[look],...(negative?{spImagenNegative:negative}:{}),...(mini?{spImagenMini:mini}:{})},{signal,pictured:[look.name],onStep})).src,
     pictureSources,referenceTarget,openConnection:()=>openNovelAISettings({back:true,tab:'universal'}),

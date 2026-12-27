@@ -2,6 +2,7 @@
 import { MAX_OUTFITS, asVersion, closetId, collectionsFor, isCommonFor, lookPictures, normalizeOutfit, outfitPicture, outfitPictures, outfitsFor, ownsOutfit } from './wardrobe-closet.js';
 import { isPaint } from './wardrobe-paint.js';
 import { garmentFigure } from './garment-art.js';
+import { showOnTop } from './top-layer.js';
 
 export function createVersions(kit) {
     const { el, control, icon, plural, picture, closet, say } = kit;
@@ -64,7 +65,7 @@ export function createVersions(kit) {
         const hint = el('p', 'spw-hint', kit.chatOpen() ? 'Картинки в этом чате будут с выбранной версией: её внешность и её вещи.' : 'Открой чат, чтобы выбрать версию для него.', list);
         if (others(person).some(one => outfitsOf(one).length || looksOf(one).length)) control(list, 'Взять вещи в «' + labelOf(person) + '»', () => { box.close(); take(person); }, { glyph: 'bag', key: 'cabinet-take' });
         if (sheet) { const no = el('button', 'spw-menu-no', 'Закрыть', list); no.type = 'button'; no.addEventListener('click', () => box.close()); }
-        anchor.setAttribute('aria-expanded', 'true'); box.showModal();
+        anchor.setAttribute('aria-expanded', 'true'); showOnTop(box);
         if (!sheet) { const at = anchor.getBoundingClientRect(); list.style.left = Math.max(10, Math.min(innerWidth - list.offsetWidth - 10, at.left)) + 'px'; list.style.top = at.bottom + 8 + 'px'; }
     }
     async function choose(person, item) {

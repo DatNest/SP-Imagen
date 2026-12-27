@@ -61,7 +61,8 @@ export function mountViewportOverlay(overlay, win = window) {
     return () => {
         if (disposed) return;
         disposed = true;
-        shieldTaps(doc, win);
+        // After the window itself is taken out: a shield put in while it is still there makes the browser restyle the whole chat.
+        queueMicrotask(() => { shieldTaps(doc, win); });
         if (frame !== null) win.cancelAnimationFrame?.(frame);
         win.removeEventListener('resize', queueFit);
         visual?.removeEventListener('resize', queueFit);
