@@ -92,6 +92,13 @@ export function nameFinder(text, skip = []) {
 /** Whether a name occurs in the text in any of its forms. */
 export const nameInText = (text, name) => nameFinder(text)(name);
 
+/** Whether the word is this single name in another case: «Тимура» of «Тимур», «Аду» of «Ада». Not the name itself. */
+export function isFormOf(word, name) {
+  const key = normalizeCharacterName(word), base = normalizeCharacterName(name);
+  if (!key || key === base || base.includes(' ')) return false;
+  return !key.includes(' ') && formsOf(base)?.test.test(key) === true;
+}
+
 /** Titles that stand beside a name and tell nothing about the person. */
 export const TITLES = new Set(('мисс миссис мистер леди лорд сэр доктор профессор капитан господин госпожа мадам месье мадемуазель '
   + 'принц принцесса король королева граф графиня князь княгиня княжна герцог герцогиня барон баронесса император императрица '

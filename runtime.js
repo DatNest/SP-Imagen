@@ -10,7 +10,7 @@ import { hairInRecord, restyleEntry } from './wardrobe-hair.js';
 import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe, partitionRegionalAppearance, normalizeCoverage, filterWardrobeForCoverage, deriveReviewMode, parseReviewAssessment } from './wardrobe-state.js';
 import { findCharacter, normalizeCharacterName, characterNameKeys } from './character-identity.js';
 import { nameFinder, sameName, samePerson, namePair, ownNameWords, wordFinder } from './name-forms.js';
-import { findNpcNames } from './npc-finder.js';
+import { findNpcNames, isTown } from './npc-finder.js';
 import { stripWear } from './wardrobe-story.js';
 import { shortenHudScene } from './hud-summary.js';
 import { loadNessTheme, applyNessTheme, normalizeNessTheme, activeNessThemeForEditor, themeSettingsLocation, NESS_THEME_MODE_KEY, NESS_CUSTOM_THEME_KEY } from './theme-runtime.js';
@@ -1549,7 +1549,8 @@ function verifyRejectedNpcNames(prompt,rejected,cast=null){
  const invalid=[];
  for(const name of rejected||[]){
   for(const variant of npcNameVariants(name)){
-   if(cast?.resolve(variant)||generic.test(variant))continue;
+   // A town once taken for a person and removed by the player may still be named: «Boston harbor».
+   if(cast?.resolve(variant)||generic.test(variant)||isTown(variant))continue;
    const keys=characterNameKeys(variant);
    if(keys.some(key=>key.includes(' ')&&normalized.includes(' '+key+' '))){invalid.push(name);break;}
    const first=variant.trim().split(/\s+/u)[0];

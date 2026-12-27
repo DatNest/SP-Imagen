@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nameInText, nameFinder, sameName, samePerson, namePair, ownNameWords, wordFinder } from '../name-forms.js';
-import { findNpcNames } from '../npc-finder.js';
+import { findNpcNames, isTown } from '../npc-finder.js';
 
 test('A library name is found in every Russian case, and only whole', () => {
   for (const text of ['Он ждал Марка.', 'Она написала Марку.', 'С Марком было тихо.', 'Думала о Марке.', 'Марк пришёл.'])
@@ -175,4 +175,53 @@ test('A full library name is found by one of its words, unless two people share 
   assert.deepEqual(ticked('Грей сегодня не пришёл.'), []);
   assert.deepEqual(ticked('С Анной было тихо, а Льву хотелось спать.'), ['anna', 'lev']);
   assert.deepEqual(ticked('Это была марка чая, остров вдали.'), []);
+});
+
+test('Towns, pronouns and ordinary words are nobody, in any case and in any place of a sentence', () => {
+  const nobody = [
+    'А для всех глаз в Сан-Франциско и Бостоне ответ был один.',
+    'Они жили в Бостоне, Кембридже было тихо. Потом Кембридж проснулся, и Бостон утонул в огнях.',
+    'Они приехали в Лондон, Большой зал сиял. Рядом, Третий терминал, Финансовый квартал.',
+    'Он спросил прямо, Кому это нужно. — Кому, скажи?',
+    'Он выдохнул: «Секунду, стой!» — Знаешь, я устал. — Подъем, дамы!',
+    'Он знал, что Гильдия понимает всё: гильдия платила, и гильдия ждал.',
+  ];
+  for (const scene of nobody) assert.deepEqual(findNpcNames(scene, []), [], scene);
+  assert.deepEqual(['Бостоне', 'Кембридж', 'Кому', 'Boston', 'Нью-Йорке', 'Тимур', 'Франциско'].map(isTown), [true, true, false, true, true, false, false]);
+});
+
+test('A person found in another case is offered in the nominative, once', () => {
+  assert.deepEqual(findNpcNames('Рядом Тимур, Тимура увидел Глеб. — Стой, — окликнула Тимура Злата, и Злата улыбнулась. Потом Тимур кивнул.', ['Глеб']), ['Тимур', 'Злата']);
+  // The library knows him: «Тимура» is not somebody new, though «Станислава» may be a woman.
+  assert.deepEqual(findNpcNames('Она обернулась. — Стой, — окликнула Тимура.', ['Тимур']), []);
+  assert.deepEqual(findNpcNames('Все ждали, и Станислава улыбнулась. Вошёл Станислав.', ['Станислав']), ['Станислава']);
+  // Nobody acts here: something happens to them.
+  for (const scene of ['Он видел, что Тимура трясло.', 'Он знал, что Тимуру кажется иначе.', 'Он знал, что Тимура ударил ветер.', 'Все ушли, Тимуру остаётся ждать.', '— Привет, — сказала Лиане.'])
+    assert.deepEqual(findNpcNames(scene, []), [], scene);
+  assert.deepEqual(findNpcNames('Все сели, а Никита улыбнулся. — Да, — ответил Савва.', []), ['Никита', 'Савва'], 'men in «-а»');
+});
+
+test('A removed town does not stop a prompt that names it, a removed person does', async () => {
+  const fs = await import('node:fs');
+  const { characterNameKeys, normalizeCharacterName } = await import('../character-identity.js');
+  const source = fs.readFileSync(new URL('../runtime.js', import.meta.url), 'utf8');
+  const cut = (from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
+  const verify = new Function('characterNameKeys', 'normalizeCharacterName', 'isTown', cut('function npcNameVariants', 'function npcNamesOverlap') + cut('function verifyRejectedNpcNames', 'function createNpcCards') + ';return verifyRejectedNpcNames;')(characterNameKeys, normalizeCharacterName, isTown);
+  assert.doesNotThrow(() => verify('Boston harbor at night', ['Бостон']));
+  assert.throws(() => verify('Timur at the harbor', ['Тимур']), /исключённые NPC: Тимур/u);
+});
+
+test('Rare names, nicknames and namesakes are not lost', () => {
+  const cases = [
+    ['Все сели, и Злата пила чай, а Тимур берёт чашку.', ['Злата', 'Тимур']], ['Он знал, что Злата нравится ему.', ['Злата']],
+    ['Все ждали, и Сатору улыбнулся, а Каору молча кивнул.', ['Сатору', 'Каору']], ['Все ждали, и Мэрилу засмеялась.', ['Мэрилу']],
+    ['Все ждали, и Шота улыбнулся.', ['Шота']], ['Все ждали, и Юта кивнул. Рядом с Ютой было тепло.', ['Юта']],
+    ['Все ждали, и Данте закурил.', ['Данте']], ['— Держи, — сказал Малыш. — Да, — буркнул Белый.', ['Малыш', 'Белый']],
+    ['— Малыш, подожди. Она знала, что Малыш, конечно, ждёт.', []],
+    ['— Да, — сказала Станислава. Все ждали, и Станислав кивнул.', ['Станислава', 'Станислав']],
+    ['[HUD_SUMMARY] 25.12 · 14:00 | Станислава — кухня; Станислав — кухня [/HUD_SUMMARY]', ['Станислава', 'Станислав']],
+    ['— Да, — спросила Богдана. Рядом был Богдан, и Богдан кивнул. С Богданой было тепло.', ['Богдана', 'Богдан']],
+    ['Все ждали, и Вера улыбнулась. Она теряла веру.', ['Вера']],
+  ];
+  for (const [scene, names] of cases) assert.deepEqual(findNpcNames(scene, []), names, scene);
 });
