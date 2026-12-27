@@ -10,6 +10,8 @@ import { worded } from './paint-note.js';
 import { chatMinis, dropThing, findThing, hasBag, keepThings, miniOf, oneOfEach, thingKey } from './vanity-bag.js';
 import { createBag } from './vanity-bag-view.js';
 import { thingFigure } from './paint-art.js';
+import { autoReason, createViewPill, hairFrame } from './draw-view.js';
+import { hairLength } from './wardrobe-paint.js';
 import { askDelete, binButton, leafButton, openMenu, rise } from './wardrobe-menu.js';
 
 /** A look without a picture: its own cosmetics laid out together. Nobody's face is drawn here. */
@@ -366,7 +368,9 @@ export function createVanity(kit) {
         if (part === id) toShelf('makeup');
         kit.save(); await Promise.all(files); say('Категория «' + shelf.name + '» удалена.');
     }
-    const portrait = (who, id, behind = false) => job(id, 'Готовлю промпт', async signal => {
+    // «Ракурс» of a hairstyle chosen by hand, look → frame. '' is «Авто»: the length of the hair decides. Forgotten with the page.
+    const hairViews = new Map();
+    const portrait = (who, id, behind = false, view = '') => job(id, 'Готовлю промпт', async signal => {
         const library = await kit.readLibrary(), entry = library.personas?.[who.card || who.key] || library.characters?.[who.card || who.key];
         if (!entry) throw new Error('Для портрета нужна внешность: добавь ' + who.name + ' в библиотеку.');
         if (!get(id)?.pieces.length) throw new Error('Пока пусто: рисовать нечего.');
@@ -374,7 +378,7 @@ export function createVanity(kit) {
         const look = get(id);
         if (!look) return;
         const hands = partOf(look) === 'nails', drawnWith = look.pieces.map(({ slot, text, how }) => ({ slot, text, how })), near = onlyFace(english(look)), onStep = kit.drawingSteps(id, behind ? 'Рисую вид со спины' : hands ? 'Рисую маникюр' : 'Рисую портрет');
-        const source = await kit.drawImage(tryOnPrompt({ entry, outfit: { partial: false }, pieces: english(look), behind, near }), signal,
+        const source = await kit.drawImage(tryOnPrompt({ entry, outfit: { partial: false }, pieces: english(look), behind, near, view }), signal,
             // The photo of the person is not sent with the hands: the face on it would come back.
             behind ? { behind: true, name: who.name, names: [who.name, ...who.aliases], outfit: '', off: [] } : hands ? { name: 'hands', names: ['hands'], outfit: '', off: [], negative: NAILS_NEGATIVE } : { name: who.name, names: [who.name, ...who.aliases], outfit: '', off: [], ...(near ? { near } : {}) }, onStep,
             // A tall picture of a face alone is filled up with the neck.
@@ -460,7 +464,12 @@ export function createVanity(kit) {
             if (!person.inLibrary) control(acts, 'Добавить в библиотеку', () => void kit.openLibrary().then(load), { key: 'to-library', title: 'Для портрета нужна внешность персонажа' });
             else {
                 const paint = control(acts, back ? drawn ? 'Со спины заново' : 'Нарисовать со спины' : 'Нарисовать', () => {}, { glyph: 'brush', key: back ? 'portrait-back' : 'portrait', title: back ? 'Коса, пучок и длина лучше видны сзади. Портрет останется. Тратит одну генерацию' : hands ? 'Только руки, крупно, без лица. Тратит одну генерацию' : 'Как ' + person.name + ' выглядит с ' + words.drawn.slice(2) + '. Тратит одну генерацию' });
-                askTwice(paint, 'Нарисовать 1 картинку?', () => void portrait(person, look.id, back)); paint.disabled = jobs.has(look.id);
+                // Hair down to the tailbone is cut by a portrait: the player may step back or come nearer. «Авто» is drawn as the pill says it.
+                const auto = partOf(look) === 'hair' ? hairFrame(hairLength(english(look), { floor: 'floor-length hair', long: 'long hair' }[person.hairCard] || '')) : '';
+                askTwice(paint, 'Нарисовать 1 картинку?', () => void portrait(person, look.id, back, hairViews.get(look.id) || auto)); paint.disabled = jobs.has(look.id);
+                if (partOf(look) === 'hair') {
+                    parent.insertBefore(createViewPill(document, { value: hairViews.get(look.id) || '', auto: { frame: auto, why: autoReason(auto, true) }, key: 'hair-view', pick: value => { if (value) hairViews.set(look.id, value); else hairViews.delete(look.id); render(); } }), acts);
+                }
             }
             return acts;
         }

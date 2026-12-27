@@ -6,6 +6,7 @@ import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { jsonCandidates, visionReady, visionSettings } from './wardrobe-vision.js';
 import { backdropLine, farPieces, needsEnglish, wornText } from './wardrobe-closet.js';
 import { restyleEntry } from './wardrobe-hair.js';
+import { frameClothes, isDrawView } from './draw-view.js';
 import { backPieces, hasClothes, isPaint, undressed, wornNails, youngWear } from './wardrobe-paint.js';
 import { bareThings, bareWords, youngWords } from './wardrobe-bare.js';
 import { isYoung } from './prompt-import.js';
@@ -122,11 +123,14 @@ const clothesOf = (outfit, painted = true) => wornText({ ...outfit, partial: fal
 /** Light named in the backdrop. "Light blue" and "light snow" are not light. */
 const OWN_LIGHT = /\b(?:(?:side|back|rim|moon|sun|candle|lamp|spot|flood|street|torch|under)[ -]?light\w*|lighting|lights|lit|\w+ light(?=$|[,.;]| (?:from|on|at|behind|through|of|and)\b)|glow\w*|neon|sunset|sunrise|dusk|dawn|twilight|golden hour|night\w*|shadows?|low[ -]key|chiaroscuro)\b/i;
 /** The user may edit the text. What the picture cannot do without is added even if the slot is gone. */
-export function mannequinPrompt({ template = '', mannequin, outfit, backdrop = '', back = false }) {
+/** `view`: the «Ракурс» of the drawing window. The whole figure is the old picture, a closer one takes the place of "full body" and of the clothes it cuts off. */
+export function mannequinPrompt({ template = '', mannequin, outfit, backdrop = '', back = false, view = '' }) {
     const turned = back ? backPieces(outfit.pieces.filter(piece => !isPaint(piece))) : [];
-    const body = mannequinWords(mannequinFor(mannequin, outfit)), clothes = clothesOf(turned.length ? { ...outfit, pieces: turned } : outfit, false); // a faceless head wears no make-up
+    const frame = isDrawView(view) && view !== 'full body' ? view : '';
+    const body = mannequinWords(mannequinFor(mannequin, outfit)), clothes = frameClothes(clothesOf(turned.length ? { ...outfit, pieces: turned } : outfit, false), frame); // a faceless head wears no make-up
     let text = String(template || '').trim() || CODE_PROMPT_DEFAULTS.wardrobe_mannequin;
     const ours = text === CODE_PROMPT_DEFAULTS.wardrobe_mannequin;
+    if (frame) text = /\bfull[ -]body\b/i.test(text) ? text.replace(/\bfull[ -]body\b/gi, frame) : frame + ', ' + text;
     const behind = backdropLine(backdrop);
     if (back) text = /\bfront view\b/i.test(text) ? text.replace(/\bfront view\b/gi, 'from behind, back view') : 'from behind, back view, ' + text;
     // Our boutique light would argue with the light of the backdrop. A text edited by the user stays as it is.

@@ -8,6 +8,7 @@ import { filterWardrobeForCoverage, wardrobeCoverage } from './wardrobe-state.js
 import { FACE_REQUEST, OUTER, SHOES, WEAR_END, WEAR_REQUEST, cleanNote, cleanPieceText, logName, readStory } from './wardrobe-story.js';
 import { hairColour, restyleEntry } from './wardrobe-hair.js';
 import { hasConfiguredAppearanceViews, visibleAppearanceRanges } from './appearance-visibility.js';
+import { FRAME_WORDS, cardLook, frameClothes, hairFrame, handWords, isDrawView, withoutHands } from './draw-view.js';
 import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, backPieces, cosmeticOf, hairLength, hasBack, hasClothes, isOwnSlot, isPaint, isPaintSlot, knowOwn, onlyFringe, paintOutfit, placesOf, shortPaint, spoken, wornKind, fingerNails, onNails, hasFar, wornNails, trinket, trinketHead } from './wardrobe-paint.js';
 import { plainShape, worded } from './paint-note.js';
 import { isYoung } from './prompt-import.js';
@@ -469,7 +470,7 @@ export function closetPeople({ library = {}, present = [], outfits = [], cards =
             people.push({
                 ...versionsOf(cards, group, id), name: String(entry.name).trim(), role, icon: entry.libraryIconData || '', photo: libraryPhoto(entry), shown: photoShown(entry),
                 aliases: [entry.promptName, ...list(entry.aliases)].filter(Boolean).map(String),
-                inLibrary: true, active: false, young: isYoung(String(entry.base || '')), boy: String(entry.subject || '').trim().toLowerCase() === 'boy',
+                inLibrary: true, active: false, young: isYoung(String(entry.base || '')), hairCard: hairLength([], String(entry.base || '')), boy: String(entry.subject || '').trim().toLowerCase() === 'boy',
             });
         }
     // The name itself says more than an alias. Several cards with one name are all here: dressedPeople() picks one.
@@ -786,11 +787,12 @@ const EYES = /^(?!.*hair)[\s\w-]*[\s_]eyes\s*$/i;
 /** The eyes in the words turn the head to the viewer. Only a tag of its own goes, a sentence stays as it is. */
 const eyeless = appearance => appearance.split(',').filter(part => !EYES.test(part)).join(',').trim();
 /** One hairstyle on a person, near enough to see it and far enough to see all of it. */
-function hairPrompt({ subject, appearance, pieces, backdrop, behind, dress = '' }) {
-    const length = hairLength(pieces, appearance), view = { floor: 'full body, standing, ', long: 'upper body, ' }[length] || 'portrait, close-up, ';
-    return 'solo, ' + (subject && subject !== 'other' ? '1' + subject + ', ' : '') + view + (behind ? 'from behind, facing away, back of head, focus on hair, ' : 'looking at viewer, ')
+/** `frame`: the «Ракурс» the player chose, otherwise the length of the hair decides. `seen(frame)`: the words of the card for that crop. */
+function hairPrompt({ subject, appearance, pieces, backdrop, behind, dress = '', frame = '', seen = null }) {
+    const chosen = frame || hairFrame(hairLength(pieces, appearance)), words = seen ? seen(chosen) : appearance;
+    return 'solo, ' + (subject && subject !== 'other' ? '1' + subject + ', ' : '') + FRAME_WORDS[chosen] + (behind ? 'from behind, facing away, back of head, focus on hair, ' : 'looking at viewer, ')
         + (backdropLine(backdrop) || 'simple background') + ' | '
-        + [subject || 'other', appearance, pieces.map(pieceWords).join(', '), ...(dress ? [dress] : ['plain white t-shirt', length === 'floor' ? 'plain long trousers' : ''])].filter(Boolean).join(', ');
+        + [subject || 'other', words, pieces.map(pieceWords).join(', '), ...(dress ? [dress] : ['plain white t-shirt', chosen === 'full body' || chosen === 'cowboy shot' ? 'plain long trousers' : ''])].filter(Boolean).join(', ');
 }
 
 /** The tone of the skin out of a card, for a picture that shows only the hands: "fair skin", "dark skin". Nothing else of the person is in it. */
@@ -881,7 +883,7 @@ function facePrompt({ subject, entry, known, pieces, backdrop }) {
 export const backdropLine = text => String(text || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s,.]+|[\s,.]+$/g, '');
 /** worn: the try-on of the wardrobe. The nails are on the person there, even when all the clothes are taken off; false nails on a stand belong to the dressing table alone. near: the portrait of the dressing table. A person of the wardrobe who has only the make-up left on is still drawn dressed. */
 /** bare: the words of bareWords() for the parts of a grown-up person whose clothes were left out of the picture. */
-export function tryOnPrompt({ entry: card, outfit, pieces: given, backdrop = '', behind = false, near: close = false, worn = false, plain: simple = false, bare = '' }) {
+export function tryOnPrompt({ entry: card, outfit, pieces: given, backdrop = '', behind = false, near: close = false, worn = false, plain: simple = false, bare = '', view = '' }) {
     // On a bare body a belt is only a belt: "belt on jeans" would bring the jeans back.
     const all = given.map(piece => piece.slot === 'nails' && piece.text ? { ...piece, text: fingerNails(onNails(piece.text)) } : (bare || simple) && trinket(piece) ? { ...piece, text: trinketHead(piece.text) } : piece);
     // A face with raised hands shows no feet: painted toes in the words would only bend the picture.
@@ -895,20 +897,33 @@ export function tryOnPrompt({ entry: card, outfit, pieces: given, backdrop = '',
     const entry = restyleEntry(card, front);
     const subject = /^(?:girl|boy|cat|dog|other)$/i.test(String(entry?.subject || '').trim()) ? entry.subject.trim().toLowerCase() : '';
     const known = String(entry?.base || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/[\s,]+$/, '').trim(), appearance = behind ? eyeless(known) : known;
+    // «Ракурс»: only the words of the card that this crop shows, as in the chat. A card without angles of its own gives all of it.
+    // A portrait shows no hands: their words leave, unless the nails are drawn (`hands`): then the words of the card for the hands come, without any pose.
+    const frame = isDrawView(view) ? view : '', prose = card?.appearanceFormat === 'prose', seen = (crop, hands = false) => {
+        const said = crop ? cardLook(card, crop, behind, front) : null;
+        let words = said === null ? known : said.replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+        if (crop === 'portrait') words = [withoutHands(words, prose), hands ? handWords(card) : ''].filter(Boolean).join(prose ? ' ' : ', ');
+        return behind ? eyeless(words) : words;
+    };
     // Make-up alone is looked at from near, everything else shows the whole figure with short words for the face.
     const face = pieces.length > 0 && !hasClothes(pieces), nails = pieces.some(piece => piece.slot === 'nails'), only = nails && pieces.every(piece => piece.slot === 'nails'), feet = worn && only && pieces.every(piece => cosmeticOf(piece) === 'toes');
     // A tattoo on the ankle is not seen on a portrait: the framing follows the place of the thing.
     const mine = pieces.filter(piece => isOwnSlot(piece.slot)), places = mine.flatMap(piece => placesOf(piece.text)), at = name => places.includes(name);
     const shot = feet ? 'legs' : !mine.length || !face ? '' : at('legs') || at('feet') ? 'legs' : at('back') && !at('head') && !at('front') ? 'back' : places.length && places.every(place => place === 'head') ? '' : mine.length === pieces.length && places.length && places.every(place => place === 'hands') ? 'hands' : 'upper';
     // A close view would cut long hair at the shoulders.
-    if (face && pieces.every(piece => piece.slot === 'hair')) return hairPrompt({ subject, appearance, pieces, backdrop, behind, dress });
+    if (face && pieces.every(piece => piece.slot === 'hair')) return hairPrompt({ subject, appearance, pieces, backdrop, behind, dress, frame, seen });
     if (only && !worn) return nailsPrompt({ pieces, backdrop });
     if (close && onlyFace(pieces)) return facePrompt({ subject, entry, known, pieces, backdrop });
-    const wear = dress ? ', ' + dress : { legs: ', plain white tank top, plain knee-length shorts, barefoot', back: ', plain white open-back top', upper: ', plain white sleeveless top' }[shot] || ', plain white t-shirt';
+    const tall = frame === 'full body' || frame === 'cowboy shot';
+    const wear = dress ? ', ' + dress : tall && (!shot || shot === 'upper') ? ', plain white t-shirt, plain knee-length shorts' : { legs: ', plain white tank top, plain knee-length shorts, barefoot', back: ', plain white open-back top', upper: ', plain white sleeveless top' }[shot] || ', plain white t-shirt';
     const near = { legs: 'full body, standing, ', back: 'upper body, from behind, looking back over the shoulder, ', upper: 'upper body, ', hands: 'portrait, close-up, hands raised near face, ' }[shot];
     // Without the words for a bare part the artist puts trousers on by itself.
-    const clothes = wornText({ ...outfit, partial: false }, face ? pieces : farPieces(pieces)) + (face ? wear : simple ? (pieces.length ? ', ' : '') + 'plain white t-shirt, plain knee-length shorts' : dress ? (pieces.length ? ', ' : '') + dress : '');
+    // What the crop does not show leaves the words: the artist would step back to show the shoes.
+    const auto = face ? { legs: 'full body', upper: 'upper body' }[shot] || (shot ? '' : 'portrait') : 'full body', crop = frame || auto;
+    const told = wornText({ ...outfit, partial: false }, face ? pieces : farPieces(pieces));
+    const clothes = (face || !frame ? told : frameClothes(told, frame)) + (face ? wear : simple ? (pieces.length ? ', ' : '') + 'plain white t-shirt, plain knee-length shorts' : dress ? (pieces.length ? ', ' : '') + dress : '');
     return 'solo, ' + (subject && subject !== 'other' ? '1' + subject + ', ' : '')
-        + (near ? near + (nails && !feet && shot !== 'hands' ? 'hands visible, ' : '') : face ? 'portrait, close-up, ' + (nails ? 'hand near face, ' : '') : 'full body, standing, ') + (behind ? 'from behind, facing away, back view, ' : 'looking at viewer, ') + (backdropLine(backdrop) || 'simple background') + ' | '
-        + [subject || 'other', appearance, clothes].filter(Boolean).join(', ');
+        + (frame ? FRAME_WORDS[frame] + (nails && !feet && frame !== 'portrait' ? 'hands visible, ' : '') : near ? near + (nails && !feet && shot !== 'hands' ? 'hands visible, ' : '') : face ? 'portrait, close-up, ' : 'full body, standing, ') + (behind ? 'from behind, facing away, back view, ' : 'looking at viewer, ') + (backdropLine(backdrop) || 'simple background') + ' | '
+        // A portrait with a manicure on the fingers keeps the words of the hands: the nails are on them. Toes bring no hands.
+        + [subject || 'other', seen(crop, pieces.some(piece => piece.slot === 'nails' && cosmeticOf(piece) !== 'toes')), clothes].filter(Boolean).join(', ');
 }

@@ -251,7 +251,7 @@ test('What arrives late stays with the collection it was meant for', () => {
     assert.ok(photos.indexOf('show.opened()') > 0 && photos.indexOf('show.opened()') < photos.indexOf('for (const'), 'the collection is remembered before the first upload');
     assert.match(photos, /show\.adopt\(outfit, bag\)/);
     // The backdrop on the screen is the one that is drawn, whatever is opened meanwhile.
-    assert.match(view, /tryOn = \(person, id, open = show\.opened\(\), back = false, without = null\)/); assert.match(show, /drawMannequin = \(id, who, open = inside, back = false, without = new Set\(\)\)/);
+    assert.match(view, /tryOn = \(person, id, open = show\.opened\(\), back = false, without = null, view = ''\)/); assert.match(show, /drawMannequin = \(id, who, open = inside, back = false, without = new Set\(\), view = ''\)/);
     // Typed words are kept before the rail is drawn again.
     assert.ok(show.indexOf('child.leave?.()') > 0 && show.indexOf('child.leave?.()') < show.indexOf('kit.render(); if (!kit.view().editor)'));
 });

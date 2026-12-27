@@ -7,6 +7,7 @@ import { cardOf,
     englishPieces, markWorn, needsEnglish, outfitPicture, ownersOf, ownsOutfit, rememberEnglish, repairOutfits, setWorn, slotName, tryOnPrompt, visiblePieces, faceWorn, otherName, pictureNames, wornOutfit,
 } from './wardrobe-closet.js';
 import { anchorNow, cleanNote } from './wardrobe-story.js';
+import { autoFrame } from './draw-view.js';
 import { backPieces, cleanPaint, hasClothes, hasFar, isOwnSlot, isPaint, paintHead, paintOutfit, spoken, youngWear } from './wardrobe-paint.js';
 import { bareWords, stripped, youngWords } from './wardrobe-bare.js';
 import { describeClothes, needsTranslation, translateWords, visionTokens } from './wardrobe-vision.js';
@@ -842,7 +843,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
 
     /** Everything a drawing of the outfit may show, and what of it is taken off in this chat. */
     const drawable = (person, id) => { const now = person ? wearing(person) : null; return now?.outfit.id === id ? { pieces: now.outfit.pieces, off: now.off } : { pieces: painted(id)?.pieces || [], off: new Set() }; };
-    const tryOn = (person, id, open = show.opened(), back = false, without = null) => job(id, 'Готовлю промпт', async signal => {
+    const tryOn = (person, id, open = show.opened(), back = false, without = null, view = '') => job(id, 'Готовлю промпт', async signal => {
         const library = await readLibrary(), entry = library.personas?.[person.card || person.key] || library.characters?.[person.card || person.key];
         if (!entry) throw new Error('Для примерки нужна внешность: добавь ' + person.name + ' в библиотеку.');
         let outfit = find(id);
@@ -867,7 +868,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         // A grown-up person without the top or the bottom is drawn so, with the marks and the anatomy of the card; a young one gets plain clothes for what is left out.
         const onStep = drawingSteps(id, back ? 'Рисую со спины' : 'Рисую образ'), plain = young && youngWear(ticked()).plain;
         const bare = young ? (plain ? '' : youngWords(entry, drawable(person, id).pieces, worn)) : bareWords(entry, drawable(person, id).pieces, worn, { behind: back });
-        const source = await drawImage(tryOnPrompt({ entry, outfit, pieces: told(), backdrop, behind: back, worn: true, plain, bare }), signal, look, onStep);
+        const source = await drawImage(tryOnPrompt({ entry, outfit, pieces: told(), backdrop, behind: back, worn: true, plain, bare, view: view || autoFrame(worn, bare) }), signal, look, onStep);
         onStep('save');
         const path = await keepDrawn(source);
         outfit = find(id);
