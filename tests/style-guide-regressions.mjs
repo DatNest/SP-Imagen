@@ -386,6 +386,22 @@ test('Exit handlers preserve the draft on a failed or invalid save, and skip wri
  h=harness({photo:false});await h.closeLibrary();assert.deepEqual(h.events,['photo']);
 });
 
+test('The gallery of the chat scrolls as one window: its grid is no scroller of its own',()=>{
+ const rules=[...read('style.css').matchAll(/(?:^|\n)\s*([^{}\n]*\.spp-grid\b[^{}\n]*)\{([^}]*)\}/g)].filter(([,,body])=>/overflow|overscroll/.test(body));
+ assert.ok(rules.length>0,'the places have a grid that scrolls');
+ for(const [,selector] of rules)assert.match(selector,/\.spp-side > \.spp-grid/,'only the places: '+selector);
+});
+
+test('The gallery stays where it is after deleting and unmarking, a text that is only typed is not lost with the page',()=>{
+ const gallery=read('picture-gallery.js'),lib=read('library-runtime.js'),board=read('appearance-board.js');
+ assert.doesNotMatch(gallery,/all\.focus\(\)/);
+ assert.match(gallery,/if \(done\) stay\(\);/);
+ assert.match(gallery,/focus\(\{ preventScroll: true \}\)/);
+ assert.match(lib,/visibilityState==='hidden'&&\(dirty\|\|unapplied\(\)\)/);
+ assert.match(lib,/if\(\(dirty\|\|unapplied\(\)\)&&!done\)/);
+ assert.match(board,/unapplied:\(\)=>Boolean\(textDraft\)/);
+});
+
 test('Mobile search folds after click dispatch rather than moving the tapped target on pointerdown',()=>{
  const lib=read('library-runtime.js'),board=read('appearance-board.js');
  assert.match(lib,/panel\.addEventListener\('click',e=>\{if\(!searchToggle\.contains/);

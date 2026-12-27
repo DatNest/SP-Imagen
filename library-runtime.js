@@ -1578,7 +1578,7 @@ async function openLibraryEditor(){
       skin:inlineBoard.getSkin(),sections:inlineBoard.getSections(),
       catalog:inlineBoard.getCatalog(),nsfw:nsfwState
     };},
-    flushPending:()=>{commitBase();return inlineBoard.flushPending();},closeBoard:()=>{inlineBoard.closeBoard();drawers.dispose();},refresh:()=>inlineBoard.refresh()
+    flushPending:()=>{commitBase();return inlineBoard.flushPending();},unapplied:()=>inlineBoard.unapplied(),closeBoard:()=>{inlineBoard.closeBoard();drawers.dispose();},refresh:()=>inlineBoard.refresh()
   };
   let baseTyped=false,emptied=null;
   fields.base.oninput=()=>{baseTyped=true;markAppearanceEdited();};
@@ -1896,8 +1896,10 @@ async function openLibraryEditor(){
   }catch(e){if(!was)amend=false;if(!done){saveFailed=true;if(!busy)view.saveState('dirty');status('Не удалось сохранить: '+e.message);view.revealActions();}}
   finally{quiet=null;settled();if(done)dropUnsavedPhotos();}
  }
- const onHide=()=>{if(document.visibilityState==='hidden'&&dirty&&!busy&&!done&&!held&&!pendingEntryTransfer&&!recoveryPending&&!document.querySelector('[data-spi-tour]')){try{flushEditor();}catch{return;}void publishDraft(true);}}; // an unfinished card is left alone
- const onUnload=e=>{if(dirty&&!done){e.preventDefault();e.returnValue='';}};
+ // A text that is typed but not put into the tags yet is lost with the page too.
+ const unapplied=()=>Boolean(editor?.visibility?.unapplied?.());
+ const onHide=()=>{if(document.visibilityState==='hidden'&&(dirty||unapplied())&&!busy&&!done&&!held&&!pendingEntryTransfer&&!recoveryPending&&!document.querySelector('[data-spi-tour]')){try{flushEditor();}catch{return;}if(dirty)void publishDraft(true);}}; // an unfinished card is left alone
+ const onUnload=e=>{if((dirty||unapplied())&&!done){e.preventDefault();e.returnValue='';}};
  document.addEventListener('visibilitychange',onHide);window.addEventListener('beforeunload',onUnload);
  return await new Promise(resolve=>{
   const finish=()=>{if(done)return;done=true;clearTimeout(quietTimer);
