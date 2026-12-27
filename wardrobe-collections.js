@@ -6,7 +6,9 @@ import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { jsonCandidates, visionReady, visionSettings } from './wardrobe-vision.js';
 import { backdropLine, farPieces, needsEnglish, wornText } from './wardrobe-closet.js';
 import { restyleEntry } from './wardrobe-hair.js';
-import { backPieces, hasClothes, isPaint, undressed, wornNails } from './wardrobe-paint.js';
+import { backPieces, hasClothes, isPaint, undressed, wornNails, youngWear } from './wardrobe-paint.js';
+import { bareThings, bareWords, youngWords } from './wardrobe-bare.js';
+import { isYoung } from './prompt-import.js';
 
 const list = value => Array.isArray(value) ? value : [];
 const oneLine = value => String(value ?? '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -190,7 +192,9 @@ const COVER_BACKDROP = [
     'Its place, light, time of day, weather, colours and mood are in ALL the sketches and in the finished "scene", in English. The sketches differ in the corner of that place, the camera, the pose and the objects.',
     'It was written for calm pictures of clothes. If it names only a plain wall or a colour, keep the colour, the light and the mood, and build the cover out of them.',
 ];
-export function ideaMessages({ prompt = '', name, wish = '', backdrop = '', outfits, outfit, past = [], number = 1 + Math.floor(Math.random() * SKETCHES) }) {
+// After the wish: no wish makes the scene of a young person sensual.
+const YOUNG_COVER = 'THE MODEL ON THE COVER IS UNDER 18. This is stronger than everything above, also than the wish. The scene is wholesome and everyday, as in a family catalogue: no sensual, seductive or suggestive pose, no bed, bedroom, bath or boudoir, nothing about underwear or bare skin.';
+export function ideaMessages({ prompt = '', name, wish = '', backdrop = '', outfits, outfit, past = [], young = false, number = 1 + Math.floor(Math.random() * SKETCHES) }) {
     const say = item => oneLine(item.name) + ': ' + item.pieces.map(inWords).join('; ');
     const described = list(outfits).filter(item => item.pieces.length), drawn = list(past).map(oneLine).filter(Boolean);
     return [{ role: 'user', content: [
@@ -203,6 +207,7 @@ export function ideaMessages({ prompt = '', name, wish = '', backdrop = '', outf
             + (oneLine(wish) || oneLine(backdrop) ? ' Only what the client names in the ' + [oneLine(wish) && 'wish', oneLine(backdrop) && 'backdrop'].filter(Boolean).join(' and in the ') + ' stays, however often it has been drawn.' : '')] : []),
         ...(oneLine(backdrop) ? ['', ...COVER_BACKDROP, ...(oneLine(wish) ? ['Where the wish and the backdrop disagree, the wish wins.'] : [])] : []),
         ...(oneLine(wish) ? ['', COVER_WISH] : []),
+        ...(young ? ['', YOUNG_COVER] : []),
     ].join('\n') }];
 }
 export function cleanIdea(answer) {
@@ -240,11 +245,11 @@ export function promptStamp(text) {
 }
 /** The director works at a low temperature to be exact. An invention needs its own one; null: as the director has it. */
 export const inventive = (settings, heat) => heat === null || heat === undefined ? settings : { ...settings, temperature: heat, stTemperature: heat };
-export async function coverIdea({ prompt, name, wish, backdrop, outfits, outfit, past, heat, textApi, context, signal, generate = generateTextCompletion }) {
+export async function coverIdea({ prompt, name, wish, backdrop, outfits, outfit, past, heat, young = false, textApi, context, signal, generate = generateTextCompletion }) {
     const settings = inventive(visionSettings(null, textApi), heat);
     if (!visionReady(settings)) return plainIdea({ name, wish, backdrop, outfits });
     let answer;
-    try { answer = await generate(settings, ideaMessages({ prompt, name, wish, backdrop, outfits, outfit, past }), signal, context); }
+    try { answer = await generate(settings, ideaMessages({ prompt, name, wish, backdrop, outfits, outfit, past, young }), signal, context); }
     catch (error) {
         if (signal?.aborted) throw error;
         throw new Error('Текстовая модель не придумала сцену: ' + String(error?.cause?.message || error?.message || error) + ' Картинка не рисовалась.', { cause: error });
@@ -378,8 +383,22 @@ export function ribbons(count) {
     });
 }
 
-export function coverPrompt({ entry: card = null, mannequin = null, outfit, idea = '' }) {
-    const entry = restyleEntry(card, outfit?.pieces);
+// A scene is kept for the collection and may have been invented for a grown-up: on a young person its sensual parts are left out.
+const SENSUAL = /\b(?:sensual\w*|seduct\w*|sultr\w*|sexy|sexual\w*|erotic\w*|provocativ\w*|alluring|lust\w*|flirt\w*|suggestiv\w*|intimate|boudoir|bedrooms?|beds?|bedsheets?|sheets|pillows?|lingerie|underwear|negligees?|nightgowns?|bathtubs?|bathrooms?|bathing|showers?|nude|naked|topless|bottomless|cleavage|reclin\w*|lounging|undress\w*|kiss\w*|moan\w*|arous\w*|parted lips|bit(?:es|ing)? (?:her|his|their) lips?|bare (?:skin|shoulders?|legs?|back|chest|body))\b|чувствен|соблазн|эрот|сексу|будуар|постел|кроват|бель[её]|белья|ванн|душ(?![а-яё])|обнаж|голы[йем]|голая/i;
+const YOUNG_SCENE = 'wholesome, casual everyday pose';
+/** The parts of a scene that are fine for a young person, and a wholesome pose. The parts are split at commas and full stops, brackets kept. */
+export function youngScene(idea) {
+    // No lookbehind: older Safari cannot read it, and the whole wardrobe would not open.
+    const parts = (String(idea || '').match(/[^,.;]+[,.;]*/g) || []).map(part => part.trim()).filter(part => part && !SENSUAL.test(part));
+    return [parts.join(' ').replace(/[\s,.;]+$/, ''), YOUNG_SCENE].filter(Boolean).join(', ');
+}
+export function coverPrompt({ entry: card = null, mannequin = null, outfit: whole, idea: scene = '' }) {
+    const entry = restyleEntry(card, whole?.pieces);
+    // On a person: a young one is never drawn in underwear alone or without clothes, a grown-up one in an outfit without clothes
+    // (a watch, a belt, stockings) is drawn as such, with the card. The mannequin has its own rules.
+    const young = !mannequin && isYoung(String(card?.base || '')), all = list(whole?.pieces), worn = young ? youngWear(all).pieces : all;
+    const dress = mannequin ? '' : young ? (youngWear(all).plain ? 'plain white t-shirt, plain knee-length shorts' : youngWords(card, all, worn)) : bareWords(card, all, worn);
+    const outfit = dress ? { ...whole, pieces: bareThings(worn) } : { ...whole, pieces: worn }, idea = young ? youngScene(scene) : scene;
     const subject = /^(?:girl|boy|cat|dog|other)$/i.test(String(entry?.subject || '').trim()) ? entry.subject.trim().toLowerCase() : '';
     const appearance = oneLine(entry?.base).replace(/[\s,]+$/, '');
     const who = mannequin ? ['other', mannequinWords(mannequinFor(mannequin, outfit))] : [subject || 'other', appearance];
@@ -387,5 +406,5 @@ export function coverPrompt({ entry: card = null, mannequin = null, outfit, idea
     const framed = /\b(?:full[- ]body|upper[- ]body|cowboy shot|portrait|close[- ]?up|(?:long|wide|medium|low|high|dutch|bird'?s|worm'?s)[- ](?:eye[- ])?(?:full[- ])?(?:angle|shot|view)|from (?:above|below|behind|the side|side))\b/i.test(idea);
     return [mannequin ? 'no humans' : 'solo', !mannequin && subject && subject !== 'other' ? '1' + subject : '',
         'high-end fashion editorial composition', framed ? '' : mannequin ? 'three-quarter view' : 'cowboy shot', 'one strong focal point', 'clean image without any lettering', oneLine(idea)].filter(Boolean).join(', ')
-        + ' | ' + [...who, clothesOf(outfit, !mannequin)].filter(Boolean).join(', ');
+        + ' | ' + [...who, clothesOf(outfit, !mannequin), dress].filter(Boolean).join(', ');
 }

@@ -103,7 +103,7 @@ export function createVanity(kit) {
         begin: thing => { sitDown(); layOut(null, [thing]); },
         open: id => { standUp(); const look = get(id), person = view?.who(); if (look && look.owner && !(person && ownsOutfit(person, look))) { redraw(); say('«' + look.name + '» есть только у: ' + ownersOf(look).map(one => one.name).filter(Boolean).join(', ') + '.'); return; } choose(id); redraw(); },
         extra: look => look && looks().some(other => other !== look && partOf(other) === partOf(look) && other.pieces.length) && { label: wordsFor(look).other, note: 'Без запроса к модели', glyph: 'lipstick', key: 'more-look', run: () => { item = 'from'; called = 'opened'; redraw(); } },
-        field: (...row) => view.field(...row), focus: key => view?.focus(key), render: redraw,
+        field: (...row) => view.field(...row), focus: key => view?.focus(key), render: redraw, stops: () => view?.stops(),
     });
 
     /**
@@ -978,7 +978,7 @@ export function createVanity(kit) {
             } else { drawHead(look); if (part === 'hair') drawSwap(person, look); if (bagged(part)) drawInside(person, look); else drawDrawer(look); drawPins(person, look); }
             lineOf(look);
         }
-        const lineOf = look => workLine(work, look && jobs.has(look.id) ? look.id : looks().find(one => jobs.has(one.id))?.id || bag.job());
+        const lineOf = look => workLine(work, [look?.id, ...looks().map(one => one.id), bag.job()]);
         /** What has just come is brought into view, after the window has put its own scroll back. */
         function settleView() {
             const target = landed ? byKey('thing-' + landed) : null, opened = called ? table.querySelector('.spv-opened > .spv-edit') : null; landed = called = '';
@@ -1029,7 +1029,7 @@ export function createVanity(kit) {
         let unsaved = null;
         const typed = event => { unsaved = event.type === 'input' ? event.target : null; };
         host.addEventListener('input', typed); host.addEventListener('change', typed);
-        view = { render, more: false, who, field: fieldOf, focus: key => byKey(key)?.focus({ preventScroll: true }) };
+        view = { render, more: false, who, field: fieldOf, stops: () => lineOf(get(chosen)), focus: key => byKey(key)?.focus({ preventScroll: true }) };
         if (!undo && !orphans) bag.sweep();
         return { render, drop: files => void (making ? bag.readPhotos(files) : fromPhotos(who(), files)), leave: () => { const last = unsaved; unsaved = null; last?.dispatchEvent(new Event('change')); host.removeEventListener('input', typed); host.removeEventListener('change', typed); view = null; if (born && !get(born)?.pieces.length) sweepDraft(); host.replaceChildren(); } };
     }

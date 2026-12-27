@@ -5,7 +5,7 @@ import { createPhoneConnect } from '../phone-adapter.js';
 import { normalizeNovelAISettings, defaultNovelAISettings } from '../novelai.js';
 import { normalizeNaisteraSettings } from '../naistera.js';
 import { normalizeStylePresets } from '../generation-presets.js';
-import { extBlocksTransfer, fillPromptMacros, isExtBlocks, personEntry, profilePeople, profileWithLibrary, promptPeople, promptWithoutPeople, readExtBlocks, readTransferText } from '../prompt-import.js';
+import { extBlocksTransfer, fillPromptMacros, isExtBlocks, isYoung, personEntry, profilePeople, profileWithLibrary, promptPeople, promptWithoutPeople, readExtBlocks, readTransferText } from '../prompt-import.js';
 import { applyEntryImport, validateEntryData } from '../library-entry-transfer.js';
 import { SP_IMAGEN_PROMPTS } from '../official-prompts.js';
 import { scrapbookDirectorPrompt } from '../experimental-director.js';
@@ -309,4 +309,19 @@ test('The scene keeps the text under <thinking> that was never closed and the bl
     assert.equal(clean('Nora waits.\n\n[HUD_OFF:ab12][/HUD_OFF]'), 'Nora waits.');
     assert.equal(clean('Nora waits.\n\n[HUD_SUMMARY] 16:35 | Nora [/HUD_SUMMARY]'), 'Nora waits.\n\n[HUD_SUMMARY] 16:35 | Nora [/HUD_SUMMARY]');
     assert.equal(clean('Nora waits.\n[MOOD] calm'), 'Nora waits.\n calm', 'other service tags are removed as before');
+});
+
+test('The past of a grown-up does not make the person young; a hint of youth without a grown age stays', () => {
+    const grown = ['adult woman, 30, has loved music since her teenage years', 'взрослая, с подросткового возраста любит музыку', 'adult, 19 years old, in her late teens',
+        'woman, 27, as a child she lived by the sea', 'взрослая, 25 лет, с 15 лет занимается танцами', 'мужчина, когда был подростком, сломал руку', 'adult man, since age 12 he plays guitar',
+        'woman, 24, since she was 16 years old she paints', 'взрослая, будучи школьницей, увлекалась рисованием', 'adult woman, high school teacher', 'взрослая женщина, в детском возрасте переехала',
+        'man, in his childhood he lived in a village', 'adult woman, petite, short, slim, flat chest', 'взрослая, миниатюрная, низкого роста, юное лицо'];
+    const young = ['girl, 15 years old, since age 5 she dances', '15 лет, с 10 лет занимается танцами', 'girl, in her late teens', 'young woman in her late teens', 'woman in her teens',
+        'adult woman, body like a teen', 'взрослая, тело как у подростка', 'adult woman, childlike figure', 'woman, 16 years old', 'girl, since her teenage years', 'мальчик, когда был ребёнком',
+        'adult, 17 years old', 'взрослая, но ещё ребёнок', 'несовершеннолетняя, с 12 лет поёт', 'woman, 20s, schoolgirl', 'high school student', 'girl, since she was 6 she dances, 12 years old'];
+    for (const base of grown) assert.equal(isYoung(base), false, base);
+    for (const base of young) assert.equal(isYoung(base), true, base);
+    // The card keeps its details for the bare body.
+    const made = personEntry({ name: 'Mira', subject: 'girl', description: 'adult woman, 28 years old, has danced since her teenage years, red hair, pink nipples' });
+    assert.deepEqual([made.hidden, made.dropped], [1, 0]);
 });

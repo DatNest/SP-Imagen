@@ -2781,11 +2781,11 @@ button.spw-home:focus-visible { outline:2px solid var(--spw-accent); outline-off
 /* The window of drawing: the picture, beside it what to draw, all controls of one width */
 .spi-dialog.spw-draw-window { width:min(700px,100%); }
 /* A tall picture stretches the row of the buttons only; all the free height goes under everything. */
-.spw-edit.spw-draw-room { grid-template:"name name" auto "pic set" auto "pic things" auto "pic acts" minmax(min-content,.001fr) "more more" 1fr / minmax(0,46fr) minmax(0,54fr); gap:12px 16px; }
+.spw-edit.spw-draw-room { grid-template:"name name" auto "pic set" auto "pic acts" auto "pic things" minmax(min-content,.001fr) "more more" 1fr / minmax(0,46fr) minmax(0,54fr); gap:12px 16px; }
 .spi-wardrobe .spw-draw-name { grid-area:name; margin:0; font-size:18px; line-height:1.25; overflow-wrap:anywhere; text-wrap:balance; }
 .spw-draw-pic { grid-area:pic; align-self:start; }
 .spw-draw-pic .spw-stage { width:100%; }
-.spw-draw-set { grid-area:set; display:grid; align-content:start; gap:12px; min-width:0; }
+.spw-draw-room > .spw-draw-set { grid-area:set; align-content:start; gap:12px; }
 .spw-draw-acts { grid-area:acts; min-width:0; }
 .spw-draw-more { grid-area:more; display:grid; align-content:start; gap:16px; min-width:0; }
 :is(.spw-draw-more,.spw-draw-things):empty { display:none; }
@@ -2821,8 +2821,8 @@ button.spw-home:focus-visible { outline:2px solid var(--spw-accent); outline-off
 
 /* Moving in from another wardrobe */
 .spw-strip { display:flex; flex:none; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:8px 8px 8px 14px; border:1px solid var(--spw-line); border-radius:14px; background:var(--spw-soft); font-size:13px; line-height:1.4; }
-/* The stop button of a long queue stays in sight while the photos are scrolled. */
-.spw-strip.is-queue { position:sticky; inset-block-start:0; z-index:3; background:linear-gradient(var(--spw-soft),var(--spw-soft)),var(--spw-bg); }
+/* The stop button of a long queue stays in sight while the photos are scrolled: above the frame of a card that is being worked on (4). */
+.spw-strip.is-queue { position:sticky; inset-block-start:0; z-index:6; background:linear-gradient(var(--spw-soft),var(--spw-soft)),var(--spw-bg); }
 .spw-strip > svg { flex:none; width:22px; height:22px; color:var(--spw-accent); }
 .spw-strip > .spw-thread { flex:none; width:36px; }
 .spw-strip > span:not(.spw-thread,.spi-wait-scene) { flex:1 1 170px; min-width:0; }
@@ -2973,6 +2973,8 @@ button.spw-send { cursor:pointer; }
   .spw-pick { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .spw-edit-photo .spw-bag.is-still,.spw-stage { width:min(230px,100%); justify-self:center; }
   .spw-bag.is-still .spw-bag-cloth { height:auto; }
+  /* Half a screen: a smaller cover, so that the buttons under it are seen at once. */
+  @media (max-height:560px) { .spw-edit-photo .spw-bag.is-still { width:min(180px,100%); } }
   .spw-dummy-set { grid-template-columns:76px minmax(0,1fr); gap:12px; }
   .spw-choice .spw-chips { flex-wrap:wrap; overflow:visible; }
 }
@@ -3996,6 +3998,12 @@ label.spi-import-move[hidden] { display:none; }
   .spi-wait-photo,.spi-wait-photo .spi-wait-lens { --lens:46cqw; --rim:2.5px; }
   .is-photo .spi-wait-time { padding:2px 7px; }
 }
+/* The mirror of a phone is the only frame of its picture: the stop button fits in without the words. */
+@container (min-width:72px) and (min-height:96px) and ((max-width:112px) or (max-height:132px)) {
+  .spi-wardrobe .spv-mirror .spi-wait-in { gap:3px; padding:3px; }
+  .spv-mirror .spi-wait-scene,.spv-mirror .spi-wait-scene.is-sheet { --u:.5px; }
+  .spi-wardrobe .spv-mirror .spi-wait .spw-btn { display:inline-flex; min-height:32px; padding:2px 3px; font-size:12px; }
+}
 @container (max-width:90px) { .spi-wait-scene { --u:.46px; } }
 
 @media (prefers-reduced-motion:no-preference) {
@@ -4047,7 +4055,7 @@ label.spi-import-move[hidden] { display:none; }
 .spw-scene-wait .spi-wait-time { grid-column:1; justify-self:center; }
 .spw-scene-wait .spi-wait-plate { grid-area:1/2; max-width:none; }
 .spi-wardrobe .spw-scene-wait .spw-btn { grid-area:2/2; justify-self:center; min-height:40px; }
-/* Its own stop button is on the screen: the same line at the bottom would only take the room. */
+/* The frame of the picture has its own stop button: a second one is not needed. */
 .spw-work.is-doubled { display:none!important; }
 .spw-card > .spw-busy { inset:46px 0 auto; aspect-ratio:4/5; border-radius:14px; }
 .spw-card.is-worn > .spw-busy { translate:0 8px; }
@@ -4372,7 +4380,7 @@ label.spi-import-move[hidden] { display:none; }
   .spv-side:has(> .spw-sides) > .spv-mirror { grid-row:span 2; }
   .spv-side > .spw-sides { grid-column:2; grid-row:span 2; align-self:center; }
   .spi-wardrobe .spv-side > .spw-sides .spw-btn { padding-inline:4px; }
-  .spv-side:has(> .spw-sides) > .spv-acts { grid-column:1 / -1; }
+  .spv-side:has(> .spw-sides) > .spv-acts { grid-column:1 / -1; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); }
   .spv-side:not(:has(> .spv-acts > *)) > .spv-mirror { grid-column:1 / -1; justify-self:center; width:148px; }
   .spv-side .spv-bulb { inset-inline-start:7px; width:11px; height:11px; }
   .spv-side .spv-bulb:nth-child(n + 6) { inset-inline:auto 7px; }
@@ -4534,7 +4542,7 @@ label.spi-import-move[hidden] { display:none; }
 @container spw (max-width:700px) {
   /* The mirror and the chosen things stay in sight while the bag is scrolled under them. */
   .spv-room.is-making > .spv-side { display:contents; }
-  .spv-seat { position:sticky; inset-block-start:0; z-index:4; grid-template-columns:122px minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; gap:0 10px; margin:0 -6px 16px; padding:2px 6px 8px; background:var(--spw-bg); box-shadow:0 1px 0 var(--spw-line); }
+  .spv-seat { position:sticky; inset-block-start:0; z-index:6; grid-template-columns:122px minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; gap:0 10px; margin:0 -6px 16px; padding:2px 6px 8px; background:var(--spw-bg); box-shadow:0 1px 0 var(--spw-line); }
   .spv-seat > .spv-mirror { grid-row:1 / -1; box-sizing:border-box; align-self:start; padding:8px 17px; border-radius:16px; }
   .spv-seat .spv-glass { aspect-ratio:3/4; height:auto; border-radius:11px; box-shadow:0 0 0 1px rgb(0 0 0 / .22),0 0 0 2px var(--spw-bg); }
   .spv-seat .spv-bulb { inset-inline-start:4px; width:9px; height:9px; }
@@ -4809,7 +4817,24 @@ label.spi-import-move[hidden] { display:none; }
   .spi-dialog.spi-wardrobe .spw-now-acts > .spw-btn > svg { width:14px; height:14px; }
   .spi-dialog.spi-wardrobe .spw-now-acts > .spw-btn { font-size:13px!important; }
 }
-@media (max-width:480px) { .spw-edit.spw-draw-room { grid-template:"name name" auto "pic set" auto "things things" auto "acts acts" auto "more more" 1fr / minmax(0,46fr) minmax(0,54fr); gap:12px; } }
+/* A wide window: the wish and its scene on the left, who is on the cover on the right. */
+@media (min-width:1000px),(max-height:480px) and (min-width:640px) {
+  .spw-draw.is-cover { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-rows:auto auto 1fr; align-items:start; }
+  .spw-draw.is-cover > h3 { grid-column:1/-1; }
+  .spw-draw.is-cover > :is(.spw-field,.spw-scene) { grid-column:1; }
+  .spw-draw.is-cover > .spw-draw-set { grid-area:2/2/span 2; }
+  .spw-draw.is-cover:has(> .spw-field[hidden]) > .spw-draw-set { grid-column:1/-1; }
+}
+/* A phone lying on its side: the buttons stand beside the picture, a cover is small. */
+@media (max-height:480px) and (min-width:640px) {
+  .spw-edit.spw-draw-room { grid-template:"name name name" auto "pic set acts" auto "things things things" auto "more more more" 1fr / minmax(0,3fr) minmax(0,5fr) minmax(0,4fr); }
+  .spw-draw-acts { align-self:center; }
+  .spw-edit-photo .spw-bag.is-still { width:min(104px,100%); justify-self:center; }
+  .spi-wardrobe .spw-bag.is-still .spw-headline { inset-inline:0; padding-inline:6px; }
+  .spi-wardrobe .spw-bag.is-still .spw-headline h3 { font-size:15px; }
+  .spi-wardrobe .spw-bag.is-still .spw-home { padding-inline:7px; font-size:12px; white-space:nowrap; }
+}
+@media (max-width:480px) { .spw-edit.spw-draw-room { grid-template:"name name" auto "pic set" auto "acts acts" auto "things things" auto "more more" 1fr / minmax(0,46fr) minmax(0,54fr); gap:12px; } }
 .spi-wardrobe .spw-draw-acts > .spw-draw-go > .is-main { flex-wrap:wrap; row-gap:0; }
 .spi-wardrobe .spw-draw-acts > .spw-draw-go > .is-main > span { white-space:nowrap; }
 .spi-dialog.spi-wardrobe .spw-draw-acts > .spw-draw-go > .is-main small { flex-basis:auto; }
