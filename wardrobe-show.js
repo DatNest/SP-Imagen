@@ -4,6 +4,7 @@
 import { untilStopped } from './operation-timeout.js';
 import { MAX_COLLECTIONS, NEW_COLLECTION, ON_MANNEQUIN, backdropFor, backdropsFor, closetId, collectionHues, collectionOutfits, collectionsFor, fromBehind, needsEnglish, normalizeCollection, outfitPicture, outfitsFor, ownsOutfit } from './wardrobe-closet.js';
 import { backPieces, hasClothes, isPaint, youngWear } from './wardrobe-paint.js';
+import { autoFrame, autoReason, createViewPill } from './draw-view.js';
 import { bareParts, stripped } from './wardrobe-bare.js';
 import { repeatCover, COLOURS, FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, keepPast, lessThings, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, pastScenes, personAt, promptStamp, randomOutfit, ribbons, slitSlide, turnCover } from './wardrobe-collections.js';
 
@@ -260,7 +261,7 @@ export function createShow(kit) {
         tell('Обложка готова. На ней «' + outfit.name + '».');
         } finally { painting.delete(id); }
     }, { kind: 'covers', count: 'шаг 1 из 4', pictures: coversOf(id, who) }); };
-    const drawMannequin = (id, who, open = inside, back = false, without = new Set()) => kit.job(id, 'Готовлю промпт', async signal => {
+    const drawMannequin = (id, who, open = inside, back = false, without = new Set(), view = '') => kit.job(id, 'Готовлю промпт', async signal => {
         if (!find(id)?.pieces.length) throw new Error('Сначала опиши вещи: рисовать пока нечего.');
         if (!hasClothes(find(id).pieces)) throw new Error('Здесь только макияж, а у манекена нет лица. Выбери героя вместо манекена.');
         let outfit = await kit.inEnglish(id, signal, piece => !isPaint(piece) && !without.has(piece.id));
@@ -271,7 +272,7 @@ export function createShow(kit) {
         if (back && !backPieces(outfit.pieces).some(piece => !isPaint(piece))) throw new Error('Сзади из этого ничего не видно, рисовать нечего.');
         const backdrop = await backdropWords(outfit, who, signal, open);
         const onStep = kit.drawingSteps(id, back ? 'Рисую манекен сзади' : 'Рисую на манекене');
-        const source = await kit.drawImage(mannequinPrompt({ template: kit.prompt('wardrobe_mannequin'), mannequin: look(), outfit, backdrop, back }), signal, { ...(back ? { behind: true } : {}), name: 'mannequin', names: ['mannequin'], outfit: id, off }, onStep);
+        const source = await kit.drawImage(mannequinPrompt({ template: kit.prompt('wardrobe_mannequin'), mannequin: look(), outfit, backdrop, back, view }), signal, { ...(back ? { behind: true } : {}), name: 'mannequin', names: ['mannequin'], outfit: id, off }, onStep);
         onStep('save');
         const path = await kit.keepDrawn(source);
         outfit = find(id);
@@ -824,6 +825,8 @@ export function createShow(kit) {
     // What was left in or out by hand in this window: outfit → thing → { drawn, off }. What is worn in the chat does not change.
     // `off`: whether it was taken off in the chat at that moment. Once that changes, the newer word counts and the pick is forgotten.
     const drawPicks = new Map();
+    // «Ракурс» chosen by hand for an outfit: '' is «Авто». Forgotten with the page, like the picks.
+    const drawViews = new Map();
     function openDraw(id, backKey, back = false) {
         if (!find(id) || !kit.view() || kit.view().child) return;
         const { dialog, body, close, child } = childWindow('Нарисовать образ', 'spi-wardrobe-editor spw-draw-window', backKey);
@@ -903,13 +906,16 @@ export function createShow(kit) {
             busyNote(stage, id);
             if (hasClothes(outfit.pieces)) kit.sideSwitch(choice('С какой стороны'), back, value => { back = value; turnTo(); }, 'draw-side');
             if (outfit.pieces.length) drawBackdrop(set, outfit, who, 'draw');
+            // «Авто» goes by the lowest thing that is drawn: without shoes nobody needs the feet.
+            const auto = autoFrame(chosen.on, chosen.naked ? 'nude' : ''), view = drawViews.get(id) || '', frame = view || auto;
+            if (outfit.pieces.length && (onHero || hasClothes(outfit.pieces))) pickBox.append(createViewPill(document, { value: view, auto: { frame: auto, why: autoReason(auto) }, key: 'draw-view', pick: value => { if (value) drawViews.set(id, value); else drawViews.delete(id); turnTo(); } }));
             if (chosen.all.length) thingList(pickBox, chosen);
             // On a person everything may be left out (the hint says what comes then); an empty mannequin is nothing to draw.
             const go = el('div', 'spw-draw-go is-near', '', acts), nothing = chosen.all.length > 0 && !chosen.on.length && !chosen.naked;
             if (!outfit.pieces.length) el('p', 'spw-hint is-warn', 'Вещи не описаны, рисовать пока нечего. Открой «Изменить» и опиши их.', go);
             else {
                 // The price stands on the button itself, so it does not have to ask once more.
-                const paintIt = control(go, busy ? 'Рисую…' : ready ? 'Нарисовать заново' : 'Нарисовать', () => { paintIt.disabled = true; void (onHero ? kit.tryOn(who, id, undefined, back, chosen.without) : drawMannequin(id, who, undefined, back, chosen.without)); }, { glyph: 'brush', className: 'is-main', key: 'draw-go' });
+                const paintIt = control(go, busy ? 'Рисую…' : ready ? 'Нарисовать заново' : 'Нарисовать', () => { paintIt.disabled = true; void (onHero ? kit.tryOn(who, id, undefined, back, chosen.without, frame) : drawMannequin(id, who, undefined, back, chosen.without, frame)); }, { glyph: 'brush', className: 'is-main', key: 'draw-go' });
                 paintIt.disabled = busy || nothing; if (!busy) el('small', '', nothing ? 'отметь хотя бы одну вещь' : '1 картинка', paintIt);
             }
             if (ready && outfit.photo) {

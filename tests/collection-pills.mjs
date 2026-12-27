@@ -35,7 +35,7 @@ test('One colour everywhere: hangers, the rail, the cover, the page and the edit
 
 test('What is left out of a drawing goes to the artist as left out, and the outfit itself is not touched', () => {
     const show = read('wardrobe-show.js'), view = read('wardrobe-window.js');
-    assert.match(show, /kit\.tryOn\(who, id, undefined, back, chosen\.without\) : drawMannequin\(id, who, undefined, back, chosen\.without\)/);
+    assert.match(show, /kit\.tryOn\(who, id, undefined, back, chosen\.without, frame\) : drawMannequin\(id, who, undefined, back, chosen\.without, frame\)/);
     assert.match(view, /pieces\.filter\(piece => !\(without \|\| off\)\.has\(piece\.id\)\)/, 'without a choice the chat decides, as before');
     assert.match(show, /outfit: id, off \}, onStep\)/, 'the photo of the clothes knows about it too');
     assert.match(show, /pick\.off === off \? pick\.drawn : !off/, 'a thing taken off in the chat later is a newer word');

@@ -462,7 +462,8 @@ const UP = /\b(?:buns?|up-?dos?|chignons?|top[ -]?knots?|crown braids?|braided c
 export const DOWN = /\bhalf[ -]?(?:up|down|bun|pony)|\b(?:long|loose|flowing|remaining)\b(?:(?! (?:buns?|knots?|up-?dos?|chignons?|twists?|crown|braids?|strands?|wisps?|tendrils?|locks?|pieces?)\b)[\w -])*\bhair\b|\bhair (?:is |worn |left |falling |flowing )*(?:down|loose)\b|\b(?:rest|remainder|half|ends?|lengths?) of (?:(?:the|her|his|their) )?hair (?:[\w-]+ ){0,3}?(?:loose|down|free|falling|hanging|flowing|cascading|spilling)\b/i;
 const LONG = /\b(?:long|(?:waist|back|chest|elbow|shoulder|medium|collarbone)[ -]length|medium hair|braids?|braided|plaits?|pony ?tails?|pigtails?|twin ?tails?)\b/i;
 export const WAIST = /\b(?:to|past|below|reach\w*|over) (?:just )?(?:past )?(?:(?:her|his|their|the) )?(?:(?:left|right) )?(?:waist|chest|shoulders?|shoulder blades|back(?! of\b)|elbows?)\b/i;
-export const FLOOR = /\b(?:hip|thigh|knee|calf|ankle|floor|foot|ground)[ -]length\b|\b(?:very|extremely|absurdly|super|extra) long\b|\b(?:to|past|below|reach\w*) (?:(?:her|his|their|the) )?(?:hips?|thighs?|knees?|ankles?|feet|floor|ground)\b/i;
+// Hair down to the tailbone or the bottom is cut by a picture to the waist, so it counts as the longest.
+export const FLOOR = /\b(?:hip|thigh|knee|calf|ankle|floor|foot|ground|tailbone|butt|bum)[ -]length\b|\b(?:very|extremely|absurdly|super|extra) long\b|\b(?:to|past|below|reach\w*|over) (?:(?:her|his|their|the) )?(?:hips?|thighs?|knees?|ankles?|feet|floor|ground|tailbone|coccyx|butt|buttocks|bum|lower back|small of (?:her|his|their|the) back)\b|\b(?:to|past|below|reach\w*|over) (?:her|his|their) bottom\b|копчик|ягодиц|поясниц|до бёдер|до бедер|до колен|до пят|до пола/i;
 /** "Long bangs" say nothing about the rest of the hair. */
 const FRINGE = /\b(?:(?!(?:and|with|hair|hairstyle|waves|curls|locks|braids?|\w*tails?|bob|cut|buns?)\b)[\w-]+ )*(?:bangs|fringe)\b/gi;
 /** "Long hair and blunt bangs" is more than a fringe. */

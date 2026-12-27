@@ -136,7 +136,7 @@ test('photos, mannequins and try-ons', () => {
     assert.deepEqual([...outfitColours({ pieces: [SHOES, { slot: 'makeup', text: 'red lipstick', label: 'красная помада' }] })], ['black']);
     const tryOn = pieces => tryOnPrompt({ entry: { subject: 'girl', base: 'brown hair' }, outfit, pieces });
     assert.match(tryOn(ALL), /full body[\s\S]*black ankle boots, berry lipstick, sheer peach blush, long almond black fingernails with thin silver crescents$/);
-    assert.match(tryOn([LIPS, NAILS]), /portrait, close-up, hand near face[\s\S]*soft blurred edges[\s\S]*plain white t-shirt$/);
+    assert.match(tryOn([LIPS, NAILS]), /portrait, close-up, looking at viewer[\s\S]*soft blurred edges[\s\S]*plain white t-shirt$/);
     assert.equal(nameOfPieces([LIPS, DRESS]), 'Платье');
 });
 

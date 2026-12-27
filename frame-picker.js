@@ -22,6 +22,8 @@ const SHAPES = Object.freeze([
 const SVG = 'http://www.w3.org/2000/svg';
 let serial = 0;
 
+/** The small figure behind a crop. The wardrobe shows the same one in «Ракурс». */
+export function frameFigure(document, box, director) { return figure(document, box, director); }
 function figure(document, box, director) {
     const svg = document.createElementNS(SVG, 'svg');
     for (const [name, value] of [['viewBox', box], ['preserveAspectRatio', 'xMidYMax meet'], ['aria-hidden', 'true'], ['focusable', 'false']]) svg.setAttribute(name, value);
