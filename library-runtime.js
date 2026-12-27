@@ -550,7 +550,7 @@ function createLibraryView(D){
  const close=button(getExtension?.()?.hubChildOpen?'← Назад':'Закрыть',actions),save=button('✓ Сохранить',actions,undefined,'primary');save.setAttribute('data-library-save','');
  function saveState(state){if(save.dataset.saveState!==state){save.dataset.saveState=state;libraryIcon(save,state==='busy'?'loading':state==='saved'?'saved':'save',state==='busy'?'Сохранение…':state==='saved'?'Все изменения сохранены':'Сохранить',true);}save.disabled=state==='busy';}
  saveState('saved');
- let editorDrawers=null; // revealActions waits a moment: the click that asked for it would fold the drawer again
+ let editorDrawers=null;
  function mountActions(){
   syncTransferScope();
   const target=mobile?.matches?(panel.getAttribute('data-view')==='list'?filters:editorDrawers?.tools||panel):panel;
@@ -719,6 +719,7 @@ async function openLibraryEditor(){
  // Opening a library after an extension update must never write to storage.
  const origin=SillyTavern.getContext(),originChat=origin.chat,originId=origin.chatId,selected=new Set();
  let appearanceHintPinned=false;
+ let openedDrawer=''; // the compass or the wrench stays unfolded until its own button is pressed, also when the card is drawn anew
  try{appearanceHintPinned=window.localStorage?.getItem('sp-imagen-figure-pinned')==='1';}catch{}
  const view=createLibraryView(document);
  const {overlay,panel,el,clear,input,area,field,button,choice,section,search,bulkActions,list,form,message,save,close}=view;
@@ -1537,24 +1538,27 @@ async function openLibraryEditor(){
   navDrawer.id='spi-editor-navigation';toolsDrawer.id='spi-editor-tools';
   navToggle.setAttribute('aria-controls',navDrawer.id);toolsToggle.setAttribute('aria-controls',toolsDrawer.id);
   let drawer='',appearanceActive=true;
-  function setDrawer(next){
+  function setDrawer(next,keep=false){
+   if(!keep)openedDrawer=next;
    if(drawer==='nav')inlineBoard.rememberRibbon();
    drawer=view.isMobile()?next:'';
    navDrawer.hidden=drawer!=='nav';toolsDrawer.hidden=drawer!=='tools';
    navToggle.setAttribute('aria-expanded',String(drawer==='nav'));toolsToggle.setAttribute('aria-expanded',String(drawer==='tools'));
    if(drawer==='nav')inlineBoard.restoreRibbon();
   }
-  navToggle.onclick=()=>setDrawer(drawer==='nav'?'':'nav');toolsToggle.onclick=()=>setDrawer(drawer==='tools'?'':'tools');
+  // With the keyboard up the unfolded panel gives way to the text (style.css): then its button brings it back and does not fold it.
+  let covered=false;
+  bookmarks.onpointerdown=()=>{covered=Boolean(drawer)&&!(drawer==='nav'?navDrawer:toolsDrawer).getClientRects().length;};
+  const press=name=>{setDrawer(drawer===name&&!covered?'':name);covered=false;};
+  navToggle.onclick=()=>press('nav');toolsToggle.onclick=()=>press('tools');
   syncDrawerTab=index=>{appearanceActive=index===0;controls.hidden=view.isMobile()&&!appearanceActive;toolBar.hidden=view.isMobile()&&!appearanceActive;};
   const syncDrawers=()=>{
    const mobile=view.isMobile();bookmarks.hidden=!mobile;
    if(mobile){navDrawer.append(tabs.bar,controls);toolsDrawer.prepend(toolBar);}
    else{pages.insertBefore(tabs.bar,tabs.viewport);inlineBoard.element.insertBefore(controls,headingBar);controls.prepend(toolBar);}
-   syncDrawerTab(appearanceActive?0:1);setDrawer('');
+   syncDrawerTab(appearanceActive?0:1);setDrawer(openedDrawer,true);
   };
-  const outside=e=>{if(!drawer||bookmarks.contains(e.target)||navDrawer.contains(e.target)||toolsDrawer.contains(e.target)||e.target.closest?.('dialog,[data-ness-child-dialog]'))return;setDrawer('');};
-  panel.addEventListener('click',outside);
-  const drawers={tools:toolsDrawer,sync:syncDrawers,close:()=>setDrawer(''),reveal:target=>{if(!view.isMobile())return;if(navDrawer.contains(target))setDrawer('nav');else if(toolsDrawer.contains(target))setDrawer('tools');else setDrawer('');},dispose:()=>panel.removeEventListener('click',outside)};
+  const drawers={tools:toolsDrawer,sync:syncDrawers,close:()=>setDrawer(''),reveal:target=>{if(!view.isMobile())return;if(navDrawer.contains(target))setDrawer('nav');else if(toolsDrawer.contains(target))setDrawer('tools');else setDrawer('');},dispose:()=>{}};
   headingBar.hidden=true;
   inlineBoard.element.insertBefore(proseWrap,editorBody.parentElement);
   runUndo=()=>inlineBoard.undo();runRedo=()=>inlineBoard.redo();

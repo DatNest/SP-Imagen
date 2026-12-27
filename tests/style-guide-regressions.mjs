@@ -386,10 +386,8 @@ test('Exit handlers preserve the draft on a failed or invalid save, and skip wri
  h=harness({photo:false});await h.closeLibrary();assert.deepEqual(h.events,['photo']);
 });
 
-test('Mobile disclosures fold after click dispatch rather than moving the tapped target on pointerdown',()=>{
+test('Mobile search folds after click dispatch rather than moving the tapped target on pointerdown',()=>{
  const lib=read('library-runtime.js'),board=read('appearance-board.js');
- assert.match(lib,/panel\.addEventListener\('click',outside\)/);
- assert.match(lib,/panel\.removeEventListener\('click',outside\)/);
  assert.match(lib,/panel\.addEventListener\('click',e=>\{if\(!searchToggle\.contains/);
  assert.match(board,/frame\.addEventListener\('click',e=>\{\s*if\(!mobile\(\)\|\|!tagSearchOpen\)return/);
 });
@@ -483,7 +481,7 @@ test('Hub redesign retains real navigation actions, guide anchors and all settin
  const document={createElement:tag=>new Node(tag),createElementNS:(ns,tag)=>new Node(tag),createTextNode:text=>({textContent:text})};
  const events=[],dialog=new Node('dialog'),overlay=new Node('overlay'),heading=new Node('h2'),backButton=new Node('button');
  const run= new Function('document','events','dialog','overlay','heading','backButton',
- 'const decorateHub=()=>{},afterPress=(node,draw)=>draw,addPictureFilesSwitch=()=>{};let activeHub=null,hubChildOpen=false;const migratePreviousChatData=()=>{},shell=()=>({overlay,dialog,heading,backButton,close(){},setCollapsed(){}}),button=(label,parent,action)=>{const n=document.createElement("button");n.click=action;parent.append(n);return n;},hasNew=()=>true,applyNessTheme=()=>events.push("theme"),loadNessTheme=()=>null,activeNessThemeForEditor=()=>({}),openPromptCenter=()=>events.push("profiles"),openAllCodePrompts=()=>events.push("all"),openLastPrompt=()=>events.push("last"),openLibrary=()=>events.push("library"),getRuntime=()=>Promise.resolve({openSettings:()=>events.push("generation")}),openTextApiSettings=()=>events.push("text"),openNovelAISettings=()=>events.push("novelai"),launchQuickGuide=()=>events.push("guide"),places={line:()=>"",open(){}};'+body+';openHub();');
+ 'const decorateHub=()=>{},afterPress=(node,draw)=>draw,addPictureFilesSwitch=()=>{},addChatDiet=()=>{};let activeHub=null,hubChildOpen=false;const migratePreviousChatData=()=>{},shell=()=>({overlay,dialog,heading,backButton,close(){},setCollapsed(){}}),button=(label,parent,action)=>{const n=document.createElement("button");n.click=action;parent.append(n);return n;},hasNew=()=>true,applyNessTheme=()=>events.push("theme"),loadNessTheme=()=>null,activeNessThemeForEditor=()=>({}),openPromptCenter=()=>events.push("profiles"),openAllCodePrompts=()=>events.push("all"),openLastPrompt=()=>events.push("last"),openLibrary=()=>events.push("library"),getRuntime=()=>Promise.resolve({openSettings:()=>events.push("generation")}),openTextApiSettings=()=>events.push("text"),openNovelAISettings=()=>events.push("novelai"),launchQuickGuide=()=>events.push("guide"),places={line:()=>"",open(){}};'+body+';openHub();');
  run(document,events,dialog,overlay,heading,backButton);
  const walk=n=>[n,...(n.children||[]).flatMap(walk)],find=id=>walk(dialog).find(n=>n.dataset?.spiAction===id);
  assert.deepEqual(['prompts','styles','library','settings','all-prompts','last-prompt'].map(id=>!!find(id)),[true,true,true,true,true,true]);

@@ -29,6 +29,7 @@ import { pageTextEnabled, verifyTextlessImagePrompt } from './page-text-mode.js'
 import { createSpImagenProgress } from './progress-ui.js';
 import { savePostDraft, readPostDraft, discardPostDraft, clearDraftsForOtherPost, postFingerprint } from './post-drafts.js';
 import { rememberPostPrompts } from './post-prompt-state.js';
+import { rollScenes } from './chat-diet.js';
 import { normalizeAppearanceRules, normalizeAppearanceRanges, normalizeAppearanceSelections, appearanceVisibilityInstruction, insertVisibleAppearance, createFinalAppearanceVisibility, removeDirectorHeightFromCharacterSections, hasConfiguredAppearanceViews, resolveScrapbookAppearance } from './appearance-visibility.js';
 import { hasSkinSelections, skinAppearanceInstruction, insertSkinAppearance } from './appearance-board.js';
 import { prepareBodyAppearance } from './legacy-body-migration.js';
@@ -1828,6 +1829,7 @@ includeText=configuredPageTextEnabled(kind,includeText);
   // Store the processed scene before opening the review window; no extra LLM call.
   if(targetIndex!==null){
    rememberPostPrompts(st,targetIndex,{kind,parsedScene:v.sp_imagen_parsed_scene,directorRaw:'',finalPrompt:''},{reset:true});
+   rollScenes(st.chat,getExtension?.()?.scenesKept,targetIndex);
    savePostDraft(st,targetIndex,{
     kind,includeText,stage:'parsed',parser:parserDraftFromVariables(v)
    },{replace:true});
@@ -3077,6 +3079,6 @@ const promptTools={
   return applyScene(prompt,await requestNessText(kind,sceneRequest(prompt,{mood,techniques,wish,map}),signal),map);
  },
 };
-return {promptTools,generateAt,resumePost,prepareRp,reviewScene,prepareLibrary,manualPrepare,prepareNpc,selectComposition,renderImage,openLibrary,openSettings,utilities:{cleanRpVisualText,normalizeImagePrompt,parseImageHtml,getVisibleRpText,loadGen2Settings,validateGen2Settings,readConfiguredWardrobe,collectConfiguredRp,cleanConfiguredRp,saveGen2Settings,configuredDirectorPrompt,createGen2SettingsPanel,loadMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw}};
+return {isWorking:chat=>generationLocks.has(chat)||preparationLocks.has(chat),promptTools,generateAt,resumePost,prepareRp,reviewScene,prepareLibrary,manualPrepare,prepareNpc,selectComposition,renderImage,openLibrary,openSettings,utilities:{cleanRpVisualText,normalizeImagePrompt,parseImageHtml,getVisibleRpText,loadGen2Settings,validateGen2Settings,readConfiguredWardrobe,collectConfiguredRp,cleanConfiguredRp,saveGen2Settings,configuredDirectorPrompt,createGen2SettingsPanel,loadMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw}};
 
 }

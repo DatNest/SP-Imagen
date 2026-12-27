@@ -73,7 +73,7 @@ export function jsonCandidates(raw) {
 }
 
 /** A model that thinks in tags writes them as a list all the same: "black_dress, long_sleeves" → "black dress with long sleeves". */
-const tagPhrase = text => {
+export const tagPhrase = text => {
     const [first = '', ...rest] = String(text || '').replace(/(\w)_(?=\w)/g, '$1 ').split(/\s*[,;]+\s*/).filter(Boolean);
     return first + (rest.length ? (/\swith\s/i.test(first) ? ' and ' : ' with ') + rest.map(part => part.replace(/^(?:with|and)\s+/i, '')).join(' and ') : '');
 };

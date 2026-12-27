@@ -16,6 +16,8 @@ export function rememberPostPrompts(ctx,index,changes,{reset=false}={}){
  if(!message) return null;
  const old=reset?null:readPostPrompts(message);
  const next={...old};
+ // Scenes kept since they began to give way to the newer ones (chat-diet.js). Those from before wait for the player.
+ if(changes?.parsedScene||!reset&&message.extra?.[POST_PROMPT_FIELD]?.rolling===true)next.rolling=true;
  if(typeof changes?.kind==='string')next.kind=changes.kind;
  for(const key of ['parsedScene','directorRaw','finalPrompt']){
   if(typeof changes?.[key]==='string')next[key]=changes[key];

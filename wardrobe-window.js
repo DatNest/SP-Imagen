@@ -1,7 +1,7 @@
 // The "Гардероб" window: a rail with outfits, a mirror with what is worn now, an outfit editor.
 // Everything is saved at once, there is no Save button to forget.
 import { cleanPause, createTurns, pauseTime, photoReport } from './photo-turns.js';
-import {
+import { cardOf,
     CLOSET_SLOTS, FACE_KEY, MAX_OUTFITS, ON_MANNEQUIN, WORN_KEY,
     closetId, closetPeople, collectionsFor, followedBy, goodHeat, isOwnType, knownType, looksPartial, looseOwnerKey, normalizeOutfit, normalizePiece, outfitFiles, outfitPictures, fromBehind, sideOfKey, outfitTypes, outfitsFor, personaFirst, whoFirst,
     englishPieces, markWorn, needsEnglish, outfitPicture, ownersOf, ownsOutfit, rememberEnglish, repairOutfits, setWorn, slotName, tryOnPrompt, visiblePieces, faceWorn, otherName, pictureNames, wornOutfit,
@@ -353,8 +353,17 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         if (!response.ok) throw new Error('Файл фото не найден на диске Таверны.');
         return shrinkPhoto(await response.blob(), limit);
     }
-    const ask = (imageDataUrl, hint, signal, whose = '') => describeClothes({
-        imageDataUrl, hint: [hint, wishWords(closet(), whose)].filter(Boolean).join('\n'), signal, makeup: closet().options.readMakeup, tags: closet().options.tagWords, types: closet().types, prompt: resolveCodePrompt(getState().codePrompts, 'wardrobe_photo'), vision: closet().vision, textApi: getState().textApi, context: getContext(),
+    /** The standing wishes for the owner of these clothes. Without the window the heroes are read from the library. */
+    async function wishesFor(owner) {
+        let people = view?.roster || [];
+        if (!people.length && String(owner).startsWith('name:') && Object.keys(closet().wishes.people).length) {
+            try { people = closetPeople({ library: await readLibrary(), cards: cards() }); }
+            catch (error) { console.warn('[SP Imagen] library for the wishes:', error); }
+        }
+        return wishWords(closet(), owner, people);
+    }
+    const ask = async (imageDataUrl, hint, signal, whose = '') => describeClothes({
+        imageDataUrl, hint: [hint, await wishesFor(whose)].filter(Boolean).join('\n'), signal, makeup: closet().options.readMakeup, tags: closet().options.tagWords, types: closet().types, prompt: resolveCodePrompt(getState().codePrompts, 'wardrobe_photo'), vision: closet().vision, textApi: getState().textApi, context: getContext(),
     });
     /** A garment with the same id keeps its on/off state, so ids survive a new look at the photo. */
     function keepIds(before, after) {
@@ -434,7 +443,10 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         say('Переведено. Дальше это описание не меняется само.');
     }, { kind: 'words' });
     const addPiecesFrom = (id, file) => job(id, 'Смотрю на вещь…', async signal => {
-        const seen = await ask(await shrinkPhoto(file, 896), 'Only add the garments' + (closet().options.readMakeup ? ', the make-up and the nails' : '') + ' from this photo.', signal);
+        const whose = find(id)?.owner || '', has = (find(id)?.pieces || []).map(piece => piece.text).filter(Boolean);
+        // "Always add glasses": they are in the outfit since its first photo.
+        const kept = has.length && await wishesFor(whose) ? ' The outfit already has these things, never add them again because of a wish: ' + has.join('; ') + '.' : '';
+        const seen = await ask(await shrinkPhoto(file, 896), 'Only add the garments' + (closet().options.readMakeup ? ', the make-up and the nails' : '') + ' from this photo.' + kept, signal, whose);
         const outfit = find(id);
         if (!outfit || signal.aborted) return;
         const known = new Set(outfit.pieces.map(piece => piece.text.toLowerCase()));
@@ -734,7 +746,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         // Without a photo only what has no words yet is worked out: what is written there may be the player's own.
         const pieces = structuredClone(!byPhoto && bare.length ? bare : withBack(owner.pieces));
         if (!pieces.length) throw new Error('Сначала опиши вещи спереди: пока непонятно, что искать сзади.');
-        const found = await describeBacks({ pieces, imageDataUrl: photo ? await photoData(photo) : '', tags: closet().options.tagWords, hint: wishWords(closet(), owner.owner), prompt: resolveCodePrompt(getState().codePrompts, 'wardrobe_back'),
+        const found = await describeBacks({ pieces, imageDataUrl: photo ? await photoData(photo) : '', tags: closet().options.tagWords, hint: await wishesFor(owner.owner), prompt: resolveCodePrompt(getState().codePrompts, 'wardrobe_back'),
             vision: closet().vision, textApi: getState().textApi, context: getContext(), signal });
         if (signal.aborted) throw new Error('Остановлено');
         const live = ownerOf(id);
@@ -1341,7 +1353,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
                 { label: 'С фото', note: 'Можно сразу несколько, вещи опишутся сами', glyph: 'camera', key: 'add-files', run: () => pickFiles({ multiple: true }, files => addPhotos(files, person())) },
                 { label: 'Словами', note: 'Напишешь, что надето, фото не нужно', glyph: 'words', key: 'add-words', run: () => addWords(person()) },
                 person()?.versions?.length > 1 && { label: 'Взять из другой версии', note: versions.offer(person()), glyph: 'doors', key: 'add-take', run: () => versions.take(person()) },
-                person() && { label: 'Пожелания к описанию', note: wishLine(closet(), person()) || 'Что писать всегда, а чего никогда', glyph: 'pencil', key: 'add-wish', run: () => openWishes({ el, control, icon, closet, saveState, say, focus: key => view?.focus(key) }, person(), photo) },
+                person() && { label: 'Пожелания ко всем фото', note: wishLine(closet(), person()) || 'Что писать всегда, а чего никогда. У каждого героя свои', glyph: 'pencil', key: 'add-wish', run: () => openWishes({ ...wishKit, focus: key => view?.focus(key) }, person(), photo) },
             ]));
 
             // An empty wardrobe of a version: the clothes are in the one beside it.
@@ -1612,6 +1624,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
                 backTools(left, outfit, 'edit-back');
                 if (outfit.photoBack) askTwice(control(el('div', 'spw-actions', '', left), 'Убрать фото сзади', () => {}, { glyph: 'cross', className: 'is-quiet', key: 'edit-back-drop' }), 'Точно убрать?', () => void removeBackPhoto(id)).disabled = busy;
             }
+            let standing = null;
             const photoActions = back ? el('div') : el('div', 'spw-actions', '', left);
             const swap = control(photoActions, outfit.photo ? 'Заменить фото' : 'Добавить фото', () => pickFiles({}, ([file]) => newPhoto(file)), { glyph: 'camera', key: 'photo' });
             swap.disabled = busy;
@@ -1624,6 +1637,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
                     if (await describe(id, hint) && replaced.has(id)) { undo = replaced.get(id); render(); }
                 }, { glyph: 'eye', className: outfit.pieces.length ? '' : 'is-main', key: 'look' });
                 look.disabled = busy;
+                standing = wishRow(left, () => { const people = view?.roster || [], now = find(id); return people.find(item => ownsOutfit(item, now)) || people.find(item => now?.owner && cardOf(item) === now.owner.split('@')[0]) || null; }, 'edit-wish');
             }
             const undone = el('div', 'spw-back');
             const drawUndo = () => {
@@ -1644,7 +1658,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
             owner.addEventListener('change', () => {
                 const next = roster.find(item => item.key === owner.value), current = find(id);
                 if (current.owner === (next?.key || '')) return;
-                current.owner = next?.key || ''; current.ownerName = next?.name || ''; saveQuietly();
+                current.owner = next?.key || ''; current.ownerName = next?.name || ''; saveQuietly(); standing?.();
             });
 
             const kind = el('fieldset', 'spw-kind', '', right);
@@ -1795,7 +1809,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
             for (const grow of growers) grow(); // the width is known only when everything is in place
             if (key) dialog.querySelector('[data-key="' + CSS.escape(key) + '"]')?.focus({ preventScroll: true });
         }
-        view.editor = { render, say: (text, error) => { status.textContent = text; status.classList.toggle('is-error', error); } };
+        view.editor = { render, forget: () => { undo = null; }, say: (text, error) => { status.textContent = text; status.classList.toggle('is-error', error); } };
         void closed.then(() => {
             if (view) view.editor = null;
             unsaved?.dispatchEvent(new Event('change'));
@@ -1811,6 +1825,20 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
             view?.focus('edit-' + id);
         });
         render();
+    }
+
+    const wishKit = { el, control, icon, closet, saveState, say, roster: () => view?.roster || [], textApi: () => getState().textApi, context: getContext, busy: id => jobs.has(id) || waiting.has(id), changed: () => { replaced.clear(); view?.editor?.forget?.(); save(); } };
+    /** The standing wishes in sight: what the model is told about this hero with every photo, and a way to change it. Returns how to draw it anew. */
+    function wishRow(parent, who, key) {
+        const row = el('button', 'spw-standing', '', parent); row.type = 'button'; row.dataset.key = key; row.setAttribute('aria-haspopup', 'dialog');
+        const draw = () => {
+            const person = who(), line = wishLine(closet(), person), copy = el('span');
+            el('strong', '', 'Пожелания ко всем фото' + (person ? ': ' + person.name : ''), copy); el('small', '', line || 'Что писать об одежде всегда, а чего никогда', copy);
+            row.replaceChildren(icon('pencil'), copy); row.classList.toggle('is-set', Boolean(line));
+        };
+        row.addEventListener('click', () => openWishes({ ...wishKit, focus: () => [...document.querySelectorAll('[data-key="' + key + '"]')].at(-1)?.focus({ preventScroll: true }), done: () => { if (row.isConnected) draw(); else refresh(); } }, who(), row));
+        draw();
+        return draw;
     }
 
     // Options ------------------------------------------------------------------
@@ -1864,6 +1892,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
 
         const wording = el('fieldset', '', '', body); el('legend', '', 'Как описывать вещи', wording);
         el('p', 'spw-hint', 'По этой инструкции модель превращает фото в подробные описания на английском. Их и получает художник.', wording);
+        wishRow(wording, () => { const people = view?.roster || []; return people.find(item => item.key === showing) || people[0] || null; }, 'options-wish');
         const fold = el('details', 'spw-prompt', '', wording), foldHead = el('summary', '', '', fold);
         el('span', '', 'Промпт для фото', foldHead);
         const badge = el('small', '', '', foldHead), prompt = el('textarea', '', '', fold);
