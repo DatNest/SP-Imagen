@@ -119,7 +119,7 @@ test('The price of a drawing is seen before the press, not after it', () => {
     const show = read('wardrobe-show.js'), draw = show.slice(show.indexOf('function openDraw('), show.indexOf('openDraw, openCollection'));
     // The picture, the choices beside it, the buttons under them: nothing stands on its own.
     for (const part of ['pic', 'set', 'acts', 'more']) assert.ok(draw.includes("'spw-draw-" + part + "'"), part);
-    assert.match(draw, /pickBox = el\('div', 'spw-draw-things'[^\n]*acts = /, 'what to draw is chosen above the button');
+    assert.match(draw, /acts = el\('div', 'spw-draw-acts'[^\n]*pickBox = /, 'the buttons are above the long list of things');
     assert.match(draw, /control\(go, on \? 'Вернуть фото на вешалку'/);
     assert.match(draw, /key: 'draw-go'/); assert.match(draw, /'1 картинка', paintIt/);
     assert.match(draw, /paintIt\.disabled = true; void \(onHero \? kit\.tryOn\(who, id, undefined, back, chosen\.without\) : drawMannequin\(id, who, undefined, back, chosen\.without\)\)/, 'one press, one picture');
@@ -164,4 +164,12 @@ test('the way up reaches the top through redraws, and a finger stops it', async 
         rise(room); rise(room); play(1000); assert.equal(room.scrollTop, 0); assert.equal(frames.length, 0);
         calm = true; room.scrollTop = 500; rise(room); assert.equal(room.scrollTop, 0); assert.equal(frames.length, 0);
     } finally { [globalThis.matchMedia, globalThis.requestAnimationFrame] = was; }
+});
+
+test('the wish of a cover stands right under its heading, and the grid of the drawing window stays in that window', () => {
+    const show = read('wardrobe-show.js'), at = words => { const place = show.indexOf(words); assert.ok(place > 0, words); return place; };
+    assert.ok(at("'Что на обложке', paper") < at("'col-wish'") && at("'col-wish'") < at("'spw-scene', '', paper") && at("'spw-scene', '', paper") < at("setup = el('div', 'spw-draw-set', '', paper)"));
+    // A bare `.spw-draw-set { grid-area:set }` split the settings of a cover into two broken columns.
+    const css = read('style.css').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const [, rule] of css.matchAll(/([^{}]+)\{[^{}]*grid-area:set\b/g)) assert.match(rule, /\.spw-draw-room/);
 });

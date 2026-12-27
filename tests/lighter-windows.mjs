@@ -94,3 +94,21 @@ test('A browser without popovers opens a usual dialog, and Escape closes only it
     showOnTop(box); box.isConnected = false; key('Escape'); assert.equal(win.count(), 0, 'gone together with its window');
     [globalThis.addEventListener, globalThis.removeEventListener] = had;
 });
+
+test('One stop button for one picture: the line at the bottom only stands in for a job without a button', async () => {
+    const { readFileSync } = await import('node:fs'), source = readFileSync(new URL('../wardrobe-window.js', import.meta.url), 'utf8');
+    const body = source.match(/function stopSeen\(line, id\) \{([\s\S]*?)\n    \}/)[1];
+    const run = (stops, looking = '') => { let asked; const line = { parentElement: { querySelectorAll: words => { asked = words; return stops; } } }; return [new Function('line', 'id', 'looking', 'CSS', 'getComputedStyle', body)(line, 'gown', looking, { escape: String }, node => ({ visibility: node.visibility || 'visible' })), asked]; };
+    const stop = (more = {}) => ({ closest: () => null, getClientRects: () => [1], ...more });
+    assert.equal(run([stop()])[0], true); assert.equal(run([])[0], false);
+    assert.equal(run([stop({ visibility: 'hidden' })])[0], false, 'a closed collection'); assert.equal(run([stop({ getClientRects: () => [] })])[0], false, 'a tiny frame'); assert.equal(run([stop({ closest: () => ({}) })])[0], false, 'a folded box');
+    assert.match(run([], 'gown')[1], /queue-stop/, 'the queue of photos has its own button'); assert.doesNotMatch(run([], 'other')[1], /queue-stop/);
+    // Two jobs at once: the one without a frame is still shown.
+    const text = source.match(/    function workLine\(line[\s\S]*?\n    \}\n/)[0], seen = new Set(['a']), jobs = new Map(['a', 'b'].map(id => [id, { label: id, views: new Set(), controller: { abort() {} } }]));
+    let drawn = [], hidden; const line = { isConnected: true, parentElement: { querySelectorAll: () => [] }, firstChild: { classList: { add() {} } }, append() {}, replaceChildren() { drawn = []; }, classList: { toggle: (name, on) => { hidden = on; } } };
+    const lines = new WeakMap(), workLine = new Function('jobs', 'lines', 'stopSeen', 'el', 'control', 'waitingScene', 'waitingTime', 'document', 'ResizeObserver', text + ';return workLine')(jobs, lines, (row, id) => seen.has(id), () => ({ append() {} }), (row, label, run, { key }) => drawn.push(key), () => 0, () => 0, {}, undefined);
+    workLine(line, ['none', 'a', 'b']); await null; await null; assert.deepEqual([drawn, hidden], [['work-b'], false]);
+    seen.add('b'); lines.get(line)(); assert.deepEqual([drawn, hidden], [[], true]);
+    seen.clear(); lines.get(line)(); assert.deepEqual([drawn, hidden], [['work-a'], false], 'the frame has become too small');
+    workLine(line, 'b'); await null; await null; assert.deepEqual(drawn, ['work-b'], 'a window of one thing');
+});

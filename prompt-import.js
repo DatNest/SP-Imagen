@@ -147,7 +147,7 @@ export function promptPeople(value) {
 // Parts that must not show through the clothes of an ordinary picture. Size and shape of the figure stay in the main description.
 const INTIMATE = /\b(?:nipples?|areol(?:a|ae|as)|labia|labium|vulva|vulvar|clit(?:oris)?|pubic|genitals?|genitalia|pussy|vagina|vaginal|penis|cock|dick|glans|foreskin|testicles?|scrotum|anus|anal|asshole)\b|соск|ареол|вульв|половы[ех]|лобк|клитор|влагалищ|(?:^|[^а-яё])член(?![а-яё]{3})|мошонк|анус/i;
 const YOUNG = new RegExp([
-    String.raw`\b(?:child(?:ish|like)?|kid|toddler|teen(?:s|age|aged|ager)?|preteen|minor(?!\s+(?:scar|wound|injur|detail|freckle|burn|wrinkle|imperfection))|underage|loli|shota|schoolgirl|schoolboy|(?:high|middle|elementary|primary)[ -]?school(?:er)?)\b`,
+    String.raw`\b(?:child(?:ish|like)?|kid|toddler|teen(?:s|age|aged|ager)?|preteen|minor(?!\s+(?:scar|wound|injur|detail|freckle|burn|wrinkle|imperfection))|underage|loli|shota|schoolgirl|schoolboy|(?:high|middle|elementary|primary)[ -]?school(?:er)?(?![ -]*(?:teachers?|principal|coach|nurse|counsell?or|graduate|diploma)\b))\b`,
     String.raw`\bage[ds]?\s*[:=]?\s*(?:\d|1[0-7])\b(?![.,]?\d)`, String.raw`возраст[^\d]{0,4}(?:\d|1[0-7])(?!\d)`,
     String.raw`(?:^|[^\d.,])(?:\d|1[0-7])[ -]?(?:years?[ -]old|y\.?\/?o\b|лет(?![а-яё])|летн|года?(?![а-яё]))`,
     String.raw`\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)[ -]years?[ -]old`,
@@ -156,7 +156,41 @@ const YOUNG = new RegExp([
 ].join('|'), 'i');
 /** «twenty-six», «двадцать шесть» end with a small number: the whole number counts. */
 const GROWN = /\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[ -][a-z]+|(?:двадцат|тридцат|сорок|пятьдесят|шестьдесят|семьдесят|восемьдесят)[а-яё]{0,2}[ -][а-яё]+/gi;
-export const isYoung = text => YOUNG.test(text.replace(/_/g, ' ').replace(GROWN, ' '));
+// The past of a grown-up: «since her teenage years», «as a child», «с 15 лет», «с подросткового возраста». It says nothing about the age now.
+// It is left out only when the text itself says the person is grown: a description with no age keeps every hint of youth.
+const SMALL_EN = String.raw`(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)`;
+const SMALL_RU = String.raw`(?:\d{1,2}(?:-?(?:ти|и|х))?|(?:пят|шест|сем|восьм|восем|девят|десят|одиннадцат|двенадцат|тринадцат|четырнадцат|пятнадцат|шестнадцат|семнадцат)[а-яё]{0,2})`;
+const YOUTH_EN = String.raw`(?:teen(?:age)?[ -]?years|teens|teenhood|adolescence|childhood|(?:high|middle|elementary|primary)?[ -]?school[ -]?(?:days|years)|(?:high|middle|elementary|primary)[ -]?school)`;
+const PAST = new RegExp([
+    // «In her teens» may be now: only «since», «during» and the like are surely the past.
+    String.raw`\b(?:ever\s+since|since|from|during|throughout|back\s+in)\s+(?:(?:her|his|their|my|our|the|its)\s+)?(?:(?:early|late|own)\s+)?${YOUTH_EN}\b`,
+    String.raw`\bin\s+(?:her|his|their|my|our)\s+childhood\b`,
+    String.raw`\b(?:as|when\s+(?:she|he|they|i|we)\s+(?:was|were))\s+(?:an?\s+)?(?:(?:little|young|small)\s+)?(?:teen(?:ager)?|child|kid|minor|schoolgirl|schoolboy|preteen|toddler)\b`,
+    String.raw`\b(?:since|when|until|till|before|after)\s+(?:she|he|they|i|we)\s+(?:was|were|turned)\s+${SMALL_EN}(?:[ -]years?[ -]old)?\b`,
+    String.raw`\b(?:since|from|at|until|till|before|after|by)\s+(?:the\s+)?age(?:\s+of)?\s+${SMALL_EN}\b`,
+    String.raw`(?:^|[^а-яё])(?:с|со|до|после|в|начиная\s+с)\s+${SMALL_RU}[ -]?(?:лет|года?)(?![а-яё])`,
+    String.raw`(?:^|[^а-яё])(?:с|со|в|во)\s+(?:подростков|детск|школьн|юношеск)[а-яё]*\s+(?:возраст|лет|год|пор)[а-яё]*`,
+    String.raw`(?:^|[^а-яё])когда\s+(?:(?:она|он|они|я|мы)\s+)?был[аио]?\s+(?:ещё\s+|еще\s+)?(?:реб[её]нк|подростк|школьни|маленьк)[а-яё]*`,
+    String.raw`(?:^|[^а-яё])(?:будучи|ещё|еще)\s+(?:реб[её]нком|подростком|школьни(?:цей|ком))`,
+].join('|'), 'gi');
+/** An age of eighteen or more, or «adult»: sure enough to count the late teens as grown. */
+const ADULT_SURE = new RegExp([
+    String.raw`\b(?:adult|mature|grown[ -]?up|middle[ -]aged|elderly)\b|взросл|зрел(?:ая|ый|ой|ого|ые|ым)|(?:^|[^а-яё])совершеннолетн`,
+    String.raw`(?:^|[^\d.,])(?:1[89]|[2-9]\d)[ -]?(?:years?[ -]old|y\.?\/?o\b|лет(?![а-яё])|летн|года?(?![а-яё]))`,
+    String.raw`\bage[ds]?\s*[:=]?\s*(?:1[89]|[2-9]\d)\b(?![.,]?\d)`, String.raw`возраст[^\d]{0,4}(?:1[89]|[2-9]\d)(?!\d)`,
+    String.raw`\b(?:eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -][a-z]+)?[ -]years?[ -]old`,
+    String.raw`(?:восемнадцат|девятнадцат|двадцат|тридцат|сорок|пятьдесят|шестьдесят|семьдесят|восемьдесят)[а-яё]{0,2}(?:[ -][а-яё]+)?[ -]?(?:лет|год)`,
+    String.raw`\b(?:in\s+(?:her|his|their)\s+)?(?:20|30|40|50|60|70)s\b|\b(?:twenties|thirties|forties|fifties|sixties)\b`,
+].join('|'), 'i');
+/** Words of a grown person: enough to read the past as the past. */
+const ADULT = new RegExp(ADULT_SURE.source + String.raw`|\b(?:woman|man|women|men|lady|gentleman|wife|husband)\b|женщин|мужчин`, 'i');
+const LATE_TEENS = /\b(?:in\s+(?:her|his|their)\s+)?late[ -]teens\b/gi;
+export const isYoung = text => {
+    let words = String(text ?? '').replace(/_/g, ' ');
+    if (ADULT.test(words)) words = words.replace(PAST, ' ');
+    if (ADULT_SURE.test(words)) words = words.replace(LATE_TEENS, ' ');
+    return YOUNG.test(words.replace(GROWN, ' '));
+};
 
 /**
  * A card for the library. Intimate details go to their own fields, which are used only when the body is bare.

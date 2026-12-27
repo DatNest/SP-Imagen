@@ -244,7 +244,7 @@ test('false nails belong to the dressing table alone: the wardrobe and the colle
     }
     const toes = tryOnPrompt({ entry: card, outfit: { partial: false }, pieces: [{ id: 't', slot: 'nails', text: 'white toenails' }], worn: true });
     assert.match(toes, /full body, standing, [\s\S]*white toenails/); assert.doesNotMatch(toes, /hand/);
-    assert.match(readFileSync(new URL('../wardrobe-window.js', import.meta.url), 'utf8'), /tryOnPrompt\(\{ entry, outfit, [^\n]*worn: true, plain \}\)/);
+    assert.match(readFileSync(new URL('../wardrobe-window.js', import.meta.url), 'utf8'), /tryOnPrompt\(\{ entry, outfit, [^\n]*worn: true, plain, bare \}\)/);
 });
 
 test('a manicure is the nails of the person on every way out of the wardrobe, whatever it is called and wherever it lies', () => {

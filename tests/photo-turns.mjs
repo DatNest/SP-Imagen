@@ -106,3 +106,33 @@ test('The main menu is not redrawn under a finger', async () => {
     node.fire('pointerdown'); refresh(); node.isConnected = false; root.fire('pointercancel'); later.shift()(); assert.equal(drawn, 3, 'the window is closed');
     assert.match(read('index.js'), /activeHub\.refresh = afterPress\(dialog,/);
 });
+
+test('A deleted outfit is not counted any more, whichever place in the queue it had', () => {
+    const source = readFileSync(new URL('../wardrobe-window.js', import.meta.url), 'utf8');
+    const body = source.slice(source.indexOf('    function ahead(of) {'), source.indexOf('    /** The photo that is being looked at says which one it is'));
+    let outfits = ['a', 'b', 'c'].map(id => ({ id, pieces: [] })); const waiting = new Set(['b', 'c']), same = outfit => !outfit.pieces.length;
+    const run = { done: 0, turns: ['a', 'b', 'c'].map(id => ({ id, same })) }; run.now = run.turns[0];
+    const count = new Function('closet', 'waiting', 'run', body + ';return photoCount')(() => ({ outfits }), waiting, run);
+    assert.equal(count(), 'фото 1 из 3');
+    outfits = outfits.filter(outfit => outfit.id !== 'b'); waiting.delete('b'); assert.equal(count(), 'фото 1 из 2');
+    run.now = null; run.turns.shift(); run.done = 1; assert.equal(count(), 'фото 2 из 2', 'the deleted one is not a step either');
+    outfits[1].pieces.push('a skirt written by hand'); assert.equal(count(), '', 'nobody will look at this photo');
+    assert.match(source.slice(source.indexOf('async function removeOutfit('), source.indexOf('const keepDrawn')), /waiting\.delete\(id\);[^]*save\(\);/);
+});
+
+test('A bar that sticks lies above the frame of a card at work', () => {
+    const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8'), layer = rule => Number(css.match(rule)[1]);
+    const frame = layer(/\n\.spw-busy \{[^}]*z-index:(\d+)/);
+    for (const bar of [/\.spw-strip\.is-queue \{[^}]*z-index:(\d+)/, /\.spv-seat \{ position:sticky[^}]*z-index:(\d+)/]) assert.ok(layer(bar) > frame);
+});
+
+test('A thing thrown out of the bag leaves the queue of miniatures without a pause', () => {
+    const source = readFileSync(new URL('../vanity-bag-view.js', import.meta.url), 'utf8'), at = source.indexOf('    const total = () => run.done');
+    const body = source.slice(at, source.indexOf('    const progress = ', at)), shelf = { makeup: ['a', 'b'] }; let read = 0;
+    const queue = ['a', 'b', 'c'].map(text => ({ slot: 'makeup', text })), run = { done: 0 };
+    const total = new Function('queue', 'run', 'closet', 'bagThings', 'thingKey', 'inEnglish', body + ';return total')(queue, run, () => ({}),
+        (closet, slot, off) => { read++; return off ? [] : shelf[slot].map(text => ({ key: slot + '|' + text })); }, row => row.slot + '|' + row.text, row => row.slot + '|' + row.text);
+    assert.equal(total(), 2); assert.equal(read, 2, 'the bag is read once, not for every thing');
+    shelf.makeup.pop(); assert.equal(total(), 1);
+    assert.match(source, /alive: \(\) => !signal\.aborted && stillThere\(\)\(row\)/); assert.match(source, /return drawn !== 'gone' && drawn;/);
+});

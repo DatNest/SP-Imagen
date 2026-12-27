@@ -26,7 +26,7 @@ export function createBag(kit, table) {
     const photos = []; // photos to look at: { file, slot }
     let back = null; // { label, run }: brings the last removed thing back
     const queue = []; // miniatures to draw: { slot, text, chat }
-    const run = { total: 0, done: 0, now: '', made: new Set() };
+    const run = { done: 0, now: '', made: new Set() };
     const turns = createTurns({ pause: () => closet().options.photoPause });
 
     const all = slot => bagThings(closet(), slot);
@@ -64,8 +64,19 @@ export function createBag(kit, table) {
         }
         for (const note of document.querySelectorAll('.spi-vanity [data-minis]')) note.textContent = progress();
     }
-    const progress = () => 'Рисую ' + Math.min(run.done + 1, run.total) + ' из ' + run.total;
-    const countLabel = () => run.total > 1 ? Math.min(run.done + 1, run.total) + ' из ' + run.total : '';
+    /** What was thrown out of the bag or described anew meanwhile will not be drawn, so it is not counted. */
+    const total = () => run.done + queue.filter(stillThere()).length;
+    /** The bag is read once for the whole queue: it may hold hundreds of things. */
+    function stillThere() {
+        const shelves = new Map();
+        return row => {
+            if (!shelves.has(row.slot)) shelves.set(row.slot, new Set([false, true].flatMap(off => bagThings(closet(), row.slot, off)).map(thing => thing.key)));
+            const keys = shelves.get(row.slot);
+            return keys.has(thingKey(row)) || keys.has(inEnglish(row));
+        };
+    }
+    const progress = () => { const all = Math.max(1, total()); return 'Рисую ' + Math.min(run.done + 1, all) + ' из ' + all; };
+    const countLabel = () => { const all = total(); return all > 1 ? Math.min(run.done + 1, all) + ' из ' + all : ''; };
     async function drawOne(row, signal) {
         const words = { slot: row.slot, text: row.text }, own = row.chat ? chatMinis(table.vars()).skin.trim() : '';
         if (row.chat && (chatId() !== row.chat || !own)) return 'left';
@@ -105,41 +116,43 @@ export function createBag(kit, table) {
             const texts = [...new Set(queue.map(row => row.text).filter(text => needsEnglish(englishOf(text, closet().words))))];
             if (texts.length) { kit.step(DRAWING, 'Перевожу названия', ''); await kit.translate(texts, signal); }
             while (queue.length) {
-                const row = queue[0];
+                const row = queue[0]; let gone = false;
                 kit.step(DRAWING, 'Рисую миниатюры', countLabel());
                 try {
                     const result = await turns.take(async () => {
                         for (let again = 0; ; again++) {
                             if (signal.aborted) return false;
-                            try { return await drawOne(row, signal); }
+                            // Nothing was sent for a thing that is gone, so there is nothing to pause after.
+                            try { const drawn = await drawOne(row, signal); return drawn !== 'gone' && drawn; }
                             catch (error) {
                                 // Another picture of the same account is being drawn right now. It is not a failure, only a queue.
                                 if (error?.status !== 429 || again >= 3 || signal.aborted) throw error;
                                 kit.step(DRAWING, 'NovelAI занят, жду', countLabel()); await wait(15000, signal);
                             }
                         }
-                    }, { alive: () => !signal.aborted, tick: seconds => { if (seconds) kit.step(DRAWING, 'Пауза ' + seconds + ' сек.', countLabel()); } });
+                    }, { alive: () => !signal.aborted && stillThere()(row), tick: seconds => { if (seconds) kit.step(DRAWING, 'Пауза ' + seconds + ' сек.', countLabel()); } });
                     if (signal.aborted) throw new Error('Остановлено');
+                    gone = result === false;
                     if (result === 'done') good++; else if (result === 'late') late++;
-                    if (result === 'left') for (let at = queue.length - 1; at > 0; at--) if (queue[at].chat === row.chat && row.chat) { queue.splice(at, 1); run.total--; }
+                    if (result === 'left') for (let at = queue.length - 1; at > 0; at--) if (queue[at].chat === row.chat && row.chat) queue.splice(at, 1);
                     bad = 0;
                 } catch (error) {
                     if (signal.aborted) throw error;
                     failed.push(String(error?.message || error));
                     if (++bad >= 2) { const left = queue.length - 1; throw new Error(failed.at(-1) + (left > 0 ? ' После двух ошибок подряд остановилась, не нарисовано ещё: ' + left + '.' : '')); }
                 }
-                queue.shift(); run.done++; const last = run.now; run.now = ''; repaint(last);
+                queue.shift(); if (!gone) run.done++; const last = run.now; run.now = ''; repaint(last);
             }
             const told = (good ? 'Миниатюр готово: ' + good + '.' : late ? '' : 'Рисовать было нечего.') + (late ? (good ? ' ' : '') + 'Не пригодились: ' + late + '. Эти вещи изменили или убрали, пока они рисовались.' : '');
             if (failed.length) throw new Error(told + ' Не получилось: ' + failed.length + '. ' + failed[0]);
             say(told); if (!kit.windowOpen()) kit.toast({ title: 'Миниатюры готовы!', lines: [told], key: 'wardrobe' });
-        } finally { const last = run.now; queue.length = 0; run.total = run.done = 0; run.now = ''; if (last) repaint(last); }
+        } finally { const last = run.now; queue.length = 0; run.done = 0; run.now = ''; if (last) repaint(last); }
     }
     function draw(things) {
         const chat = chatMinis(table.vars()).skin.trim() ? chatId() : '', slotted = things.map(({ piece }) => ({ slot: piece.slot, text: piece.text, chat }));
         const fresh = slotted.filter(row => !queue.some(other => inEnglish(other) === inEnglish(row) && other.chat === row.chat));
         if (!fresh.length) return;
-        queue.push(...fresh); run.total += fresh.length;
+        queue.push(...fresh);
         if (jobs.has(DRAWING)) { say('Добавила в очередь: ' + fresh.length + '.'); repaint(); return; }
         void job(DRAWING, 'Рисую миниатюры', work, { kind: 'makeup', count: countLabel() });
     }
@@ -302,10 +315,20 @@ export function createBag(kit, table) {
     function drawSkins(parent, things) {
         const set = closet().mini = normalizeMini(closet().mini), chat = chatMinis(table.vars()), own = chat.skin.trim(), { missing, stale } = minisLeft(closet(), table.vars(), things), source = kit.pictureSources?.(set) || {}, running = jobs.has(DRAWING);
         const box = el('details', 'spw-fold spv-skins', '', parent), head = el('summary', '', '', box), about = el('span', '', '', head); box.open = skins; head.dataset.key = 'skins';
-        head.addEventListener('click', () => { skins = !box.open; });
+        head.addEventListener('click', () => { skins = !box.open; }); box.addEventListener('toggle', () => { if (jobs.has(DRAWING)) table.stops(); });
         el('strong', '', running ? progress() : 'Миниатюры: ' + (things.length - missing.length) + ' из ' + things.length, about); if (running) about.firstChild.dataset.minis = '';
         el('small', '', own ? 'кожа этого чата: ' + own : 'кожа: ' + toneName(set), about);
         const inside = el('div', 'spv-edit', '', box);
+        // The buttons come first, what they draw with is under them.
+        const cost = source.provider !== 'novelai' ? 'Каждая картинка идёт отдельным запросом к твоему сервису и может быть платной.' : !source.free ? 'Защита Anlas выключена: каждая картинка может их потратить.' : source.limited ? 'Сейчас ' + source.modelName + ': эти картинки входят в бесплатный лимит V5 подписки Opus. У V4.5 такого лимита нет.' : 'Сейчас ' + source.modelName + ': на подписке Opus Anlas не тратятся.';
+        const acts = el('div', 'spw-actions', '', inside);
+        if (running) control(acts, 'Остановить', () => jobs.get(DRAWING)?.controller.abort(), { key: 'minis-stop' }).dataset.stops = DRAWING;
+        else {
+            if (missing.length) askTwice(control(acts, 'Нарисовать все миниатюры: ' + missing.length, () => {}, { glyph: 'brush', className: 'is-main', key: 'minis-all' }), 'Нарисовать ' + plural(missing.length, 'картинку', 'картинки', 'картинок') + '?', () => draw(missing));
+            if (stale.length) askTwice(control(acts, 'Перерисовать прежние: ' + stale.length, () => {}, { glyph: 'brush', key: 'minis-anew', title: 'Те, что остались от другого тона кожи или прежнего описания' }), 'Перерисовать ' + plural(stale.length, 'картинку', 'картинки', 'картинок') + '?', () => draw(stale));
+            if (!missing.length && !stale.length) el('p', 'spw-hint', 'Все миниатюры нарисованы.', acts);
+        }
+        el('p', 'spw-hint', 'Рисуются строго по одной, с паузой ' + closet().options.photoPause + ' сек. ' + cost, inside);
         const change = part => { Object.assign(closet().mini, part); kit.saveQuietly(); table.render(); };
         const swatches = el('div', 'spv-tones', '', inside); swatches.setAttribute('role', 'group'); swatches.setAttribute('aria-label', 'Тон кожи на миниатюрах');
         const at = UNDERTONES.findIndex(([id]) => id === set.under);
@@ -327,15 +350,6 @@ export function createBag(kit, table) {
         // A redraw sends "change" to the field in focus: without the check of the value the window would draw itself for ever.
         if (source.styles?.length) choice('Стиль миниатюр', 'mini-style', set.style, [['now', 'Тот, что выбран сейчас'], ...source.styles.map(({ id, name }) => [id, name])]).addEventListener('change', event => { const { value } = event.target; if (value !== event.target.dataset.now) queueMicrotask(() => change({ style: value })); });
         if (source.models?.length) choice('Модель для миниатюр', 'mini-model', set.model, [['', 'Как в стиле'], ...source.models.map(({ id, name }) => [id, name])]).addEventListener('change', event => { const { value } = event.target; if (value !== event.target.dataset.now) queueMicrotask(() => change({ model: value })); });
-        const cost = source.provider !== 'novelai' ? 'Каждая картинка идёт отдельным запросом к твоему сервису и может быть платной.' : !source.free ? 'Защита Anlas выключена: каждая картинка может их потратить.' : source.limited ? 'Сейчас ' + source.modelName + ': эти картинки входят в бесплатный лимит V5 подписки Opus. У V4.5 такого лимита нет.' : 'Сейчас ' + source.modelName + ': на подписке Opus Anlas не тратятся.';
-        const acts = el('div', 'spw-actions', '', inside);
-        if (running) control(acts, 'Остановить', () => jobs.get(DRAWING)?.controller.abort(), { key: 'minis-stop' });
-        else {
-            if (missing.length) askTwice(control(acts, 'Нарисовать все миниатюры: ' + missing.length, () => {}, { glyph: 'brush', className: 'is-main', key: 'minis-all' }), 'Нарисовать ' + plural(missing.length, 'картинку', 'картинки', 'картинок') + '?', () => draw(missing));
-            if (stale.length) askTwice(control(acts, 'Перерисовать прежние: ' + stale.length, () => {}, { glyph: 'brush', key: 'minis-anew', title: 'Те, что остались от другого тона кожи или прежнего описания' }), 'Перерисовать ' + plural(stale.length, 'картинку', 'картинки', 'картинок') + '?', () => draw(stale));
-            if (!missing.length && !stale.length) el('p', 'spw-hint', 'Все миниатюры нарисованы.', acts);
-        }
-        el('p', 'spw-hint', 'Рисуются строго по одной, с паузой ' + closet().options.photoPause + ' сек. ' + cost, inside);
     }
 
     /** The bag beside the mirror. `look`: what is being put together, null while nothing is chosen. A press puts a thing before the hero; in `tidy` it opens the thing. */

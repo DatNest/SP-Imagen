@@ -3,7 +3,8 @@
 // the jobs and the hangers come from wardrobe-window.js through `kit`.
 import { untilStopped } from './operation-timeout.js';
 import { MAX_COLLECTIONS, NEW_COLLECTION, ON_MANNEQUIN, backdropFor, backdropsFor, closetId, collectionHues, collectionOutfits, collectionsFor, fromBehind, needsEnglish, normalizeCollection, outfitPicture, outfitsFor, ownsOutfit } from './wardrobe-closet.js';
-import { backPieces, hasClothes, isPaint, needsPlain } from './wardrobe-paint.js';
+import { backPieces, hasClothes, isPaint, youngWear } from './wardrobe-paint.js';
+import { bareParts, stripped } from './wardrobe-bare.js';
 import { repeatCover, COLOURS, FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, keepPast, lessThings, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, pastScenes, personAt, promptStamp, randomOutfit, ribbons, slitSlide, turnCover } from './wardrobe-collections.js';
 
 // wall, hair, dress, skin
@@ -198,7 +199,7 @@ export function createShow(kit) {
         return chosen;
     };
     /** One text request. The scene always follows the words as they are at the end, never the ones from before. */
-    async function inventScene(id, pool, outfit, signal) {
+    async function inventScene(id, pool, outfit, signal, young = false) {
         thinking.add(id); kit.refresh();
         try {
             for (let first = true; ; first = false) {
@@ -209,7 +210,7 @@ export function createShow(kit) {
                 const request = new AbortController(), stop = () => request.abort();
                 signal.addEventListener('abort', stop, { once: true }); requests.set(id, request);
                 let idea = '';
-                try { idea = await untilStopped(coverIdea({ prompt, name, wish, backdrop: backdrop && get(id).backdropEnglish || backdrop, outfits: pool, outfit, past: pastScenes(closet().collections, id), heat: closet().options.coverHeat, textApi: kit.textApi(), context: kit.context(), signal: request.signal }), request.signal); }
+                try { idea = await untilStopped(coverIdea({ prompt, name, wish, backdrop: backdrop && get(id).backdropEnglish || backdrop, outfits: pool, outfit, past: pastScenes(closet().collections, id), heat: closet().options.coverHeat, young, textApi: kit.textApi(), context: kit.context(), signal: request.signal }), request.signal); }
                 catch (error) { if (signal.aborted || !request.signal.aborted) throw error; }
                 finally { signal.removeEventListener('abort', stop); requests.delete(id); }
                 if (signal.aborted) throw new Error('Остановлено');
@@ -226,9 +227,10 @@ export function createShow(kit) {
         } finally { thinking.delete(id); }
     }
     /** Only the scene: it can be read before a picture is spent on it. */
-    const thinkScene = (id, { who, outfitId }) => { hush(); return kit.job(id, 'Придумываю сцену', async signal => {
+    const thinkScene = (id, { who, outfitId, onMannequin = false }) => { hush(); return kit.job(id, 'Придумываю сцену', async signal => {
+        const young = !onMannequin && Boolean(who?.young);
         const pool = wearable(id, who), outfit = frontOf(pool, outfitId, get(id).shot?.outfit);
-        if (!await inventScene(id, pool, outfit, signal)) return;
+        if (!await inventScene(id, pool, outfit, signal, young)) return;
         fronts.set(id, outfit.id);
         tell('Сцена готова. Картинка ещё не рисовалась.');
     }, { kind: 'scene' }); };
@@ -241,7 +243,7 @@ export function createShow(kit) {
         const outfit = await kit.inEnglish(chosen.id, signal);
         if (!outfit || !get(id)) return;
         // The words may have changed while the clothes were being translated.
-        const idea = scene || (get(id).ideaDrawn ? '' : sceneFor(get(id))) || await inventScene(id, pool, outfit, signal);
+        const idea = scene || (get(id).ideaDrawn ? '' : sceneFor(get(id))) || await inventScene(id, pool, outfit, signal, !onMannequin && Boolean(who?.young));
         if (!idea) return;
         if (!scene) fronts.set(id, outfit.id); // another scene may be waiting for its own picture
         const onStep = kit.drawingSteps(id, 'Рисую обложку');
@@ -631,13 +633,12 @@ export function createShow(kit) {
             const hidden = item.outfits.length - outfitsOf(item, who).length;
             repaint(); say((next ? 'Коллекция теперь у ' + next.name + '.' : 'Коллекция теперь общая.') + (hidden > 0 ? ' Не видно образов: ' + hidden + '. Это личные образы других героев, они остались в коллекции и видны у своих хозяев.' : '')); });
 
-        const paper = el('section', 'spw-draw', '', right);
+        const paper = el('section', 'spw-draw is-cover', '', right);
         el('h3', '', 'Что на обложке', paper);
-        const setup = el('div', 'spw-draw-set', '', paper);
         const wish = field(paper, 'Пожелание (необязательно)', growing(el('textarea')), 'col-wish'); wish.placeholder = 'Например: заснеженный лес и золотой свет'; wish.value = get(id).wish;
         const keepWish = () => { const item = get(id), next = wish.value.replace(/\s+/g, ' ').trim(); if (item && next !== item.wish) { const had = Boolean(item.idea); item.wish = next; retire(item); kit.saveState(); noScene(had); } };
         wish.addEventListener('change', keepWish);
-        const scene = el('div', 'spw-scene', '', paper);
+        const scene = el('div', 'spw-scene', '', paper), setup = el('div', 'spw-draw-set', '', paper);
 
         // One quiet background makes the pictures of the outfits look like one series.
         const fold = el('details', 'spw-fold spw-wall-fold', '', right), foldHead = el('summary', '', '', fold), about = el('span', '', '', foldHead); foldHead.dataset.key = 'col-wall';
@@ -694,7 +695,7 @@ export function createShow(kit) {
         const draw = (how = {}) => { commit(); keepWish(); keepBehind(); settled = true; void drawCover(id, { who, onMannequin, outfitId, ...how }); };
         const think = async () => {
             commit(); keepWish(); keepBehind(); settled = true; changed = false;
-            const over = thinkScene(id, { who, outfitId });
+            const over = thinkScene(id, { who, outfitId, onMannequin });
             scene.querySelector('.spw-scene-wait button')?.focus({ preventScroll: true });
             await over;
             if (dialog.isConnected && document.activeElement === document.body) scene.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
@@ -702,7 +703,7 @@ export function createShow(kit) {
         /** What stands under the wish always says whether something is going on now. */
         function paintScene() {
             const item = get(id);
-            clearTimeout(later); scene.replaceChildren(); queueMicrotask(() => watchStops(child.work, jobs.has(id) ? id : ''));
+            clearTimeout(later); scene.replaceChildren(); queueMicrotask(() => watchStops(child.work));
             if (!item) return;
             if (thinking.has(id)) { changed = false; busyNote(el('div', 'spw-scene-wait', '', scene), id); return; }
             const busy = jobs.has(id), ready = sceneFor(item);
@@ -838,15 +839,34 @@ export function createShow(kit) {
             const without = new Set(whole.pieces.filter(piece => !taken(piece)).map(piece => piece.id));
             // From behind only what is seen from there is offered; if nothing is, the drawing itself says so.
             const seen = back ? whole.pieces.filter(piece => backPieces([piece]).length) : whole.pieces;
-            return { all: seen, on: seen.filter(piece => !without.has(piece.id)), without, off: whole.off, plain: hero() && needsPlain(whole.pieces, whole.pieces.filter(taken)) };
+            const left = whole.pieces.filter(taken), young = hero() && Boolean(who?.young);
+            const plain = young && youngWear(left).plain;
+            return { all: seen, on: seen.filter(piece => !without.has(piece.id)), without, off: whole.off, plain, naked: hero() && stripped(whole.pieces, left), bare: !hero() || plain ? '' : young ? youngHint(bareParts(whole.pieces, youngWear(left).pieces), who?.boy) : bareHint(bareParts(whole.pieces, left)) };
         }
-        function thingList(parent, { all, on, without, off, plain }) {
+        /** The same for a young person: plain clothes come instead of what is left out, a boy may stay with a bare torso. */
+        function youngHint({ upper, lower, chest, all, none }, boy) {
+            if (all || none) return (all ? 'Снято всё' : 'В образе нет одежды') + '. Герой юный, поэтому на картинке будут простые белая майка и шорты.';
+            const vest = upper && !chest && !boy;
+            if (!vest && !lower) return upper ? 'Верх снят: мальчик будет с голым торсом.' : '';
+            return 'Герой юный, поэтому вместо снятого ' + (vest && lower ? 'будут простые белая майка и шорты' : vest ? 'верха будет простая белая майка' : 'низа будут простые шорты') + (upper && boy ? ', торс останется голым' : '') + '.';
+        }
+        /** What the artist is told of a grown-up person whose top or bottom is left out. */
+        function bareHint({ upper, lower, chest, hips, open: coat, all, none }) {
+            if (all || none) return (all ? 'Снято всё' : 'В образе нет одежды') + ', поэтому персонаж будет обнажён. Из карточки добавятся теги «Под одеждой» и NSFW, если они там есть.';
+            if (!upper && !lower) return '';
+            const what = upper && lower ? 'Верх и низ сняты' : upper ? 'Верх снят' : 'Низ снят', intimate = upper && !chest || lower && !hips;
+            const told = upper && lower && !chest && !hips && !coat ? ['герой будет без одежды']
+                : [upper ? (chest ? 'сверху останется бельё' : coat ? 'под верхней одеждой будет голое тело' : 'кофта не дорисуется') : '', lower ? (hips ? 'снизу останется бельё' : 'штаны не дорисуются') : ''].filter(Boolean);
+            return what + ': ' + told.join(', ') + '. Из карточки добавятся теги «Под одеждой»' + (intimate ? ' и NSFW' : '') + ', если они там есть.';
+        }
+        function thingList(parent, { all, on, without, off, plain, bare }) {
             const fold = el('details', 'spw-fold', '', parent), head = el('summary', '', '', fold), about = el('span', '', '', head); head.dataset.key = 'draw-things';
             el('strong', '', 'Что рисовать: ' + (on.length === all.length ? 'всё' : on.length + ' из ' + all.length), about);
             el('small', '', on.map(piece => piece.label).join(', ') || 'ничего не отмечено', about);
             fold.open = thingsOpen; fold.addEventListener('toggle', () => { thingsOpen = fold.open; });
             const set = (list, value) => { const picks = drawPicks.get(id) || new Map(); for (const piece of list) picks.set(piece.id, { drawn: value, off: off.has(piece.id) }); drawPicks.set(id, picks); repaint(); };
-            if (plain) el('p', 'spw-hint', 'Из одежды ничего не осталось, поэтому на картинке будут простые белая футболка и шорты.', parent);
+            if (plain) el('p', 'spw-hint', 'Герой юный, поэтому без одежды не рисуется: на картинке будут простые белая футболка и шорты.', parent);
+            else if (bare) el('p', 'spw-hint', bare, parent);
             const grid = el('div', 'spw-draw-list', '', fold); grid.setAttribute('role', 'group'); grid.setAttribute('aria-label', 'Что рисовать на этой картинке');
             for (const piece of all) {
                 const taken = !without.has(piece.id), node = el('button', 'spw-piece', '', grid);
@@ -867,9 +887,9 @@ export function createShow(kit) {
             const chosen = things(), ready = drawn(outfit), busy = jobs.has(id), onHero = hero(), cover = (onHero ? 'tryon' : 'mannequin') + (back ? '-back' : ''), title = outfit.name + ': ' + (onHero ? who.name : 'манекен') + (back ? ', сзади' : '');
             if (ready !== had) { had = ready; figure = false; }
             body.replaceChildren();
-            // The picture, what to draw beside it, and the buttons under that: every control of one width.
+            // The picture, whom and how to draw beside it, then the buttons. The long list of things is under them: nobody scrolls past it to draw.
             el('h3', 'spw-draw-name', outfit.name, body);
-            const left = el('div', 'spw-draw-pic', '', body), set = el('div', 'spw-draw-set', '', body), pickBox = el('div', 'spw-draw-things', '', body), acts = el('div', 'spw-draw-acts', '', body), more = el('div', 'spw-draw-more', '', body);
+            const left = el('div', 'spw-draw-pic', '', body), set = el('div', 'spw-draw-set', '', body), acts = el('div', 'spw-draw-acts', '', body), pickBox = el('div', 'spw-draw-things', '', body), more = el('div', 'spw-draw-more', '', body);
             const choice = text => { const row = el('div', 'spw-choice', '', set); el('span', '', text, row); return row; };
             const whom = el('div', 'spw-source-pick is-two', '', choice('На ком')); whom.setAttribute('role', 'group'); whom.setAttribute('aria-label', 'На ком рисуем');
             for (const [value, text] of [['hero', who?.name || 'Герой'], ['dummy', 'Манекен']]) {
@@ -884,7 +904,8 @@ export function createShow(kit) {
             if (hasClothes(outfit.pieces)) kit.sideSwitch(choice('С какой стороны'), back, value => { back = value; turnTo(); }, 'draw-side');
             if (outfit.pieces.length) drawBackdrop(set, outfit, who, 'draw');
             if (chosen.all.length) thingList(pickBox, chosen);
-            const go = el('div', 'spw-draw-go is-near', '', acts), nothing = chosen.all.length > 0 && !chosen.on.length;
+            // On a person everything may be left out (the hint says what comes then); an empty mannequin is nothing to draw.
+            const go = el('div', 'spw-draw-go is-near', '', acts), nothing = chosen.all.length > 0 && !chosen.on.length && !chosen.naked;
             if (!outfit.pieces.length) el('p', 'spw-hint is-warn', 'Вещи не описаны, рисовать пока нечего. Открой «Изменить» и опиши их.', go);
             else {
                 // The price stands on the button itself, so it does not have to ask once more.

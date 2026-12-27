@@ -10,7 +10,22 @@ export const isPaintSlot = slot => Object.hasOwn(PAINT_SLOTS, String(slot)) || i
 export const isPaint = piece => isPaintSlot(piece?.slot);
 /** Whether anything here is really worn, and not only painted on. */
 const BODY_SLOTS = ['outer', 'full', 'top', 'bottom'], SOCKS = /\b(?:socks?|tights)\b|носк|гольф|колгот/i;
-const covered = pieces => pieces.some(piece => BODY_SLOTS.includes(piece.slot));
+// A belt "on the jeans" may land among the bottoms, a watch or a tie among the tops: the thing is named by the last word
+// before its details ("leather belt on jeans", "кожаный ремень на джинсах"), and such a thing covers nothing.
+const TRINKET_END = /^(?:belts?|(?:wrist|smart|pocket)?watch(?:es)?|suspenders|braces|garters?|(?:neck|bow)?ties?|cravats?|ascots?|gloves?|mittens?|mitts|gauntlets?|harness(?:es)?|sash(?:es)?|obi|chains?|chokers?|collars?|necklaces?|pendants?|lockets?|bracelets?|bangles?|cuffs?|rings?|earrings?|brooch(?:es)?|pins?|badges?|scarf|scarves|shawls?|stoles?|bandanas?|bags?|purses?|handbags?|backpacks?|clutch(?:es)?|holsters?|(?:sun|eye)?glasses|goggles|hats?|caps?|berets?|headbands?|masks?|wristbands?|armbands?|warmers|buckles?|straps?|jewel(?:le)?ry|accessor(?:y|ies)|umbrellas?|fans?|wallets?|beads)$/i;
+const TRINKET_RU = /^(?:ремен|ремн|ремеш|пояс|кушак|час(?:ы|ики)$|подтяжк|галстук|бабочк|перчат|варежк|митенк|портупе|цепоч|цеп(?:ь|и|ью)$|чокер|ожерел|колье|кулон|подвеск|медальон|браслет|кольц|серьг|брош|значок|шарф|плат(?:ок|ки|очек|ком)$|палантин|сумк|сумочк|рюкзак|клатч|кобур|очк(?:и|ах|ами|ов)$|шляп|кепк|берет|ободок|ободк|маск(?:а|и|у|ой)$|напульсник|бусы)/i;
+const THING_HEAD = /\s(?:with|without|on|over|under|around|across|at|in|from|for|featuring|that|which|worn|tucked|threaded|through|and|с|со|на|поверх|под|для|вокруг|и)\s|[,;(:]/i;
+const headOf = text => String(text ?? '').replace(/_/g, ' ').split(THING_HEAD)[0].trim().split(/\s+/).filter(Boolean);
+/** A belt, a watch, a tie or a scarf, wherever it was put: it is no garment and covers no part of the body. */
+export const trinket = piece => [piece?.text, piece?.label].some(text => {
+    const words = headOf(text).map(word => word.replace(/^[^\p{L}]+|[^\p{L}-]+$/gu, '')).filter(Boolean);
+    return words.length > 0 && (TRINKET_END.test(words.at(-1)) || [words[0], words.at(-1)].some(word => /[а-яё]/i.test(word) && TRINKET_RU.test(word)));
+});
+/** "Black leather belt on jeans" → "black leather belt": on a bare body the details would bring the jeans back. */
+export const trinketHead = text => headOf(text).join(' ') || String(text ?? '');
+/** Whether a piece really covers the body. */
+export const garment = piece => BODY_SLOTS.includes(piece?.slot) && !trinket(piece);
+const covered = pieces => pieces.some(garment);
 /** Things were left out of a picture and nothing that covers the body remains. Shoes and a belt are not clothes for anybody. */
 export const undressed = (all, left) => covered(all) && !covered(left);
 /** The same for a person. Lingerie that is still ticked was meant to be seen, socks were not. */
