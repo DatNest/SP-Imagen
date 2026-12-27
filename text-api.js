@@ -2,7 +2,7 @@ import { shortenHudMessages } from './hud-summary.js';
 import { directTextOrigin, requireTrustedDirectEndpoint, credentialRequestOptions, hideSecrets, httpHint } from './security-network.js';
 
 export function defaultTextApiSettings() {
-    return { mode: 'st', profileId: '', endpoint: '', approvedOrigin: '', apiKey: '', model: '', temperature: 0.2, stTemperature: null, topP: null, frequencyPenalty: null, presencePenalty: null, maxTokens: 16000, waitMinutes: 3, streaming: false, jsonMode: false, jailbreak: false, jailbreakText: '', reasoningMode: 'inherit', reasoningProtocol: 'auto', reasoningEffort: 'medium', reasoningBudget: 4096 };
+    return { mode: 'st', profileId: '', endpoint: '', approvedOrigin: '', apiKey: '', model: '', temperature: 0.2, stTemperature: null, topP: null, frequencyPenalty: null, presencePenalty: null, maxTokens: 16000, waitMinutes: 3, streaming: false, jsonMode: false, jailbreak: false, jailbreakText: '', jailbreakWardrobe: false, reasoningMode: 'inherit', reasoningProtocol: 'auto', reasoningEffort: 'medium', reasoningBudget: 4096 };
 }
 
 /** Any whole number the player has chosen: the extension has no ceiling of its own. */
@@ -75,6 +75,8 @@ export function normalizeTextApiSettings(value) {
     settings.jsonMode = settings.jsonMode === true;
     settings.jailbreak = settings.jailbreak === true;
     settings.jailbreakText = String(settings.jailbreakText || '');
+    // The wardrobe and the vanity get the same text only when the player asks for it.
+    settings.jailbreakWardrobe = settings.jailbreakWardrobe === true;
     if (!['inherit','off','effort','budget'].includes(settings.reasoningMode)) settings.reasoningMode = 'inherit';
     if (!['auto','openrouter','openai','none'].includes(settings.reasoningProtocol)) settings.reasoningProtocol = 'auto';
     if (!['minimal','low','medium','high','xhigh'].includes(settings.reasoningEffort)) settings.reasoningEffort = 'medium';

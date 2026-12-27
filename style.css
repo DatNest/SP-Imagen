@@ -3093,6 +3093,12 @@ button.spw-send { cursor:pointer; }
 .spi-dialog:not(.spi-wardrobe) input[type=checkbox]:disabled::after { background:var(--st-muted)!important; opacity:.6; }
 .spi-dialog:not(.spi-wardrobe) .spi-field:has(>input[type=checkbox]:disabled) { cursor:default; }
 .spi-dialog:not(.spi-wardrobe) .spi-field:has(>input[type=checkbox]:disabled) > :is(span,small) { opacity:.5; transition:opacity .15s var(--st-ease); }
+/* A main setting and what is built onto it: one card, the additions hang on a branch from the main one. */
+.spi-dialog:not(.spi-wardrobe) .spi-field-set { grid-column:1/-1; display:grid; min-width:0; border-radius:13px; background:var(--st-lift); overflow:hidden; }
+.spi-dialog:not(.spi-wardrobe) .spi-field-set > .spi-field:has(>input[type=checkbox]) { border-radius:0; background:none!important; }
+.spi-dialog:not(.spi-wardrobe) .spi-field-set > .spi-field:not(:has(>input[type=checkbox])) { padding:2px 14px 12px; }
+.spi-dialog:not(.spi-wardrobe) .spi-field-set > .spi-field.is-under { position:relative; padding-inline-start:44px; }
+.spi-dialog:not(.spi-wardrobe) .spi-field-set > .spi-field.is-under::before { content:''; position:absolute; top:0; inset-inline-start:22px; width:12px; height:24px; border:solid var(--st-edge); border-width:0 0 2px 2px; border-end-start-radius:9px; pointer-events:none; }
 .spi-dialog:not(.spi-wardrobe) .spi-field:has(>input[type=checkbox]) {
   grid-template-columns:minmax(0,1fr) auto auto; align-items:center; align-content:center; gap:3px 12px; padding:12px 14px; border-radius:13px; background:var(--st-raise); cursor:pointer;
 }

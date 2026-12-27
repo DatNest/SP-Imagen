@@ -133,7 +133,9 @@ const VISION_PLACE = 'Гардероб → Настройки гардероба
 export function visionSettings(vision, textApi) {
     const base = normalizeTextApiSettings(textApi);
     // These options belong to the director's text format and can break a picture request.
-    const quiet = { streaming: false, jsonMode: false, jailbreak: false, maxTokens: visionTokens(vision, textApi), waitMinutes: base.waitMinutes };
+    // The jailbreak goes along only when the player has ticked «Jailbreak и в гардеробе».
+    const jailbreak = base.jailbreak && base.jailbreakWardrobe && Boolean(base.jailbreakText.trim());
+    const quiet = { streaming: false, jsonMode: false, jailbreak, jailbreakText: jailbreak ? base.jailbreakText : '', maxTokens: visionTokens(vision, textApi), waitMinutes: base.waitMinutes };
     // The hint about a cut answer names the field the number has come from.
     if (isTokenLimit(vision?.maxTokens)) quiet.limitPlace = VISION_PLACE;
     if (vision?.mode === 'st') return normalizeTextApiSettings({ ...quiet, mode: 'st', profileId: vision.profileId });

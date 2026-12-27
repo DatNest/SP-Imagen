@@ -1396,9 +1396,14 @@ function openTextApiSettings({ back = false } = {}) {
     const jsonMode=input('','checkbox');jsonMode.checked=draft.jsonMode;
     formField(tune,'JSON Mode · прямой API',jsonMode,'Включай только если модель поддерживает response_format: json_object. Для профилей SillyTavern настройка не применяется.');
     const jailbreak=input('','checkbox');jailbreak.checked=draft.jailbreak;
-    formField(tune,'Jailbreak · дополнительная system-инструкция',jailbreak,'Необязательная собственная инструкция. Может повлиять на строгий формат HTML.');
+    // The jailbreak and what is built onto it lie in one card: the main switch, its text, then the additions on a branch.
+    const jailbreakSet=document.createElement('div');jailbreakSet.className='spi-field-set';tune.append(jailbreakSet);
+    formField(jailbreakSet,'Jailbreak · дополнительная system-инструкция',jailbreak,'Необязательная собственная инструкция. Может повлиять на строгий формат HTML.');
     const jailbreakText=document.createElement('textarea');jailbreakText.className='spi-short-area';jailbreakText.value=draft.jailbreakText;
-    const jailbreakControl=formField(tune,'Текст Jailbreak',jailbreakText,'Включается только галочкой.');
+    const jailbreakControl=formField(jailbreakSet,'Текст Jailbreak',jailbreakText,'Включается только галочкой.');
+    const jailbreakWardrobe=input('','checkbox');jailbreakWardrobe.checked=draft.jailbreakWardrobe===true;
+    formField(jailbreakSet,'Jailbreak и в гардеробе',jailbreakWardrobe,'Тот же текст уйдёт в запросы гардероба, столика и библиотеки: вещи, мейк и внешность персонажа по фото, мейк по словам, перевод вещей, спина, сцена и фон обложки. Работает только вместе с Jailbreak выше. Выключено: они идут без него. Некоторые модели из-за лишней инструкции хуже описывают фото.');
+    jailbreakWardrobe.parentElement.classList.add('is-under');
     const reasoningMode=select({inherit:'Как в профиле / по умолчанию',off:'Отключить (если модель поддерживает)',effort:'Уровень reasoning',budget:'Бюджет reasoning'},draft.reasoningMode);
     formField(tune,'Reasoning',reasoningMode);
     const reasoningProtocol=select({auto:'Определить по провайдеру',openrouter:'OpenRouter',openai:'OpenAI'},draft.reasoningProtocol);
@@ -1424,7 +1429,7 @@ function openTextApiSettings({ back = false } = {}) {
       return normalizeTextApiSettings({
       ...draft,...overrides,mode:mode.value,profileId:profile.value,endpoint:endpoint.value,apiKey:token.value,
       model:model.value,temperature:temperature.value===''?draft.temperature:Number(temperature.value),maxTokens:Number(maxTokens.value),waitMinutes:wait.value.trim()?Number(wait.value):null,
-      streaming:streaming.checked,jsonMode:jsonMode.checked,jailbreak:jailbreak.checked,jailbreakText:jailbreakText.value,
+      streaming:streaming.checked,jsonMode:jsonMode.checked,jailbreak:jailbreak.checked,jailbreakText:jailbreakText.value,jailbreakWardrobe:jailbreakWardrobe.checked,
       reasoningMode:reasoningMode.value,reasoningProtocol:reasoningProtocol.value,
       reasoningEffort:reasoningEffort.value,reasoningBudget:Number(reasoningBudget.value)
       });
@@ -1451,6 +1456,8 @@ function openTextApiSettings({ back = false } = {}) {
         for(const key of ['topP','frequencyPenalty','presencePenalty'])
           sampling[key].parentElement.hidden=mode.value==='direct'&&!directSampling;
         jailbreakControl.parentElement.hidden=!jailbreak.checked;
+        // Visible all the time, grey while the jailbreak itself is off: it is not sent then.
+        jailbreakWardrobe.disabled=!jailbreak.checked;
         protocolControl.parentElement.hidden=reasoningMode.value==='inherit';
         effortControl.parentElement.hidden=reasoningMode.value!=='effort';
         budgetControl.parentElement.hidden=reasoningMode.value!=='budget';
