@@ -2605,9 +2605,9 @@ button.spw-home:focus-visible { outline:2px solid var(--spw-accent); outline-off
 .spi-dialog.spi-style-window .spi-style-row > .menu_button:not(:nth-child(2)) { padding-inline:0; }
 .spi-dialog:focus { outline:none; }
 /* The number of posts with pictures stands on the same card as the switch under it. */
-.spi-hub .spi-field[data-spi-picture-posts] { margin-block-end:10px; padding:12px 14px; border-radius:13px; background:var(--st-raise); }
-.spi-hub .spi-field[data-spi-picture-posts] > .spi-guide-help { top:12px; right:14px; }
-.spi-hub .spi-field[data-spi-picture-posts] input { max-width:140px; margin-block:8px; }
+.spi-hub .spi-field:is([data-spi-picture-posts],[data-spi-scenes-kept]) { margin-block-end:10px; padding:12px 14px; border-radius:13px; background:var(--st-raise); }
+.spi-hub .spi-field:is([data-spi-picture-posts],[data-spi-scenes-kept]) > .spi-guide-help { top:12px; right:14px; }
+.spi-hub .spi-field:is([data-spi-picture-posts],[data-spi-scenes-kept]) input { max-width:140px; margin-block:8px; }
 .spi-open-line { margin:8px 0 0; padding:9px 12px; border-inline-start:3px solid #d9822b; border-radius:6px; background:rgb(217 130 43 / .14); font-size:13px; line-height:1.45; }
 .spi-open-line[hidden] { display:none; }
 .spw-looks { display:flex; gap:10px; margin:-4px; padding:4px 4px 8px; overflow:auto hidden; overscroll-behavior-x:contain; scrollbar-width:thin; }
@@ -3087,6 +3087,12 @@ button.spw-send { cursor:pointer; }
 }
 .spi-dialog:not(.spi-wardrobe) input[type=checkbox]:checked, #sp-imagen-review-panel .ness-settings-inline input[type=checkbox]:checked { background:var(--st-accent)!important; border-color:var(--st-accent)!important; }
 .spi-dialog:not(.spi-wardrobe) input[type=checkbox]:checked::after, #sp-imagen-review-panel .ness-settings-inline input[type=checkbox]:checked::after { translate:18px 0; background:var(--st-on-accent)!important; }
+/* A switch that depends on another one: grey while that one is off, its own position is kept. */
+.spi-dialog:not(.spi-wardrobe) input[type=checkbox]:disabled { cursor:default; }
+.spi-dialog:not(.spi-wardrobe) input[type=checkbox]:disabled:checked { background:var(--st-lift)!important; border-color:var(--st-edge)!important; }
+.spi-dialog:not(.spi-wardrobe) input[type=checkbox]:disabled::after { background:var(--st-muted)!important; opacity:.6; }
+.spi-dialog:not(.spi-wardrobe) .spi-field:has(>input[type=checkbox]:disabled) { cursor:default; }
+.spi-dialog:not(.spi-wardrobe) .spi-field:has(>input[type=checkbox]:disabled) > :is(span,small) { opacity:.5; transition:opacity .15s var(--st-ease); }
 .spi-dialog:not(.spi-wardrobe) .spi-field:has(>input[type=checkbox]) {
   grid-template-columns:minmax(0,1fr) auto auto; align-items:center; align-content:center; gap:3px 12px; padding:12px 14px; border-radius:13px; background:var(--st-raise); cursor:pointer;
 }
@@ -3291,6 +3297,15 @@ button.spw-send { cursor:pointer; }
 #sp-imagen-review-overlay #sp-imagen-review-panel .ness-button:active { scale:.96; }
 #sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-quiet { border-color:transparent!important; }
 #sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-primary { border-color:var(--st-accent)!important; }
+/* The text of the tags is put into the tags by a button that looks like one: bright while there is something to apply. */
+#sp-imagen-review-panel .ness-tags-apply { display:grid; gap:6px; margin-top:10px; }
+#sp-imagen-review-panel .ness-tags-apply .ness-note { margin:0; text-align:center; }
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-tags-apply .ness-button { width:100%; min-height:46px!important; margin:0!important; font-size:15px!important; font-weight:650!important; }
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-tags-apply .ness-button:not([data-waits=true]) { border-color:var(--st-line)!important; background:var(--st-tint)!important; color:var(--st-text)!important; }
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-tags-apply .ness-button[data-waits=done] { border-color:var(--st-accent)!important; }
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-editor-bookmark[aria-expanded=true] { color:var(--st-on-accent)!important; }
+/* Little height is left, as with the keyboard up: the unfolded panel makes room while something is typed and comes back by itself. */
+#sp-imagen-review-overlay[data-short] #sp-imagen-review-panel[data-dialog=library]:has(:is(.ness-tagboard-body,.ness-prose-editor) :is(textarea,input:not([type=checkbox]),.ness-tags-apply button,.ness-unified-add button,.ness-tagboard-section-add button):focus) .ness-editor-drawer { display:none!important; }
 #sp-imagen-review-overlay #sp-imagen-review-panel :is(.ness-input,.ness-section) { border-color:var(--st-line)!important; }
 #sp-imagen-review-overlay #sp-imagen-review-panel [data-review-actions]:not(.ness-library-tools *,.ness-editor-drawer *) { padding:12px 20px!important; border-top-color:var(--st-line); }
 
@@ -3641,6 +3656,55 @@ button.spw-send { cursor:pointer; }
 @media(max-width:430px) { .spp-grid { --row:132px; gap:14px 10px; } }
 @media(max-width:620px) { .spi-pictures { --spp-pad:16px; } }
 @media(max-width:350px) { .spp-grid { --row:112px; } }
+/* What is spare in the chat: a pile of sheets, the chosen ones slide out of it. */
+.spi-dialog.spi-diet { width:min(560px,100%); }
+.spd-room { display:grid; gap:16px; min-width:0; transition:opacity .15s var(--st-ease); }
+.spd-room[data-busy=true] { opacity:.55; }
+.spd-top { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); align-items:center; gap:24px; padding:18px; border-radius:16px; background:var(--st-raise); overflow:hidden; }
+.spd-pile { display:flex; flex-direction:column; gap:3px; min-width:0; padding-inline-end:14%; }
+.spd-sheet { --tone:var(--st-edge); display:block; height:calc(7px + var(--part)*92px); border-radius:5px; background:repeating-linear-gradient(color-mix(in srgb,var(--tone) 74%,var(--st-bg)) 0 3px,var(--tone) 3px 4px); transition:translate .35s var(--st-ease),opacity .35s var(--st-ease); }
+.spd-sheet[data-kind=scenes] { --tone:var(--st-accent); }
+.spd-sheet[data-kind=doubles] { --tone:color-mix(in srgb,var(--st-accent) 68%,var(--st-text)); }
+.spd-sheet[data-kind=drafts] { --tone:color-mix(in srgb,var(--st-accent) 55%,var(--st-edge)); }
+.spd-sheet[data-out=true] { translate:16% 0; opacity:.42; }
+.spd-scale { display:grid; grid-template-columns:auto auto; justify-content:start; align-items:end; gap:4px 22px; font-variant-numeric:tabular-nums; }
+.spd-scale>span { display:grid; gap:2px; }
+.spd-was b { font:600 18px/1.25 var(--st-font); color:var(--st-muted); }
+.spd-will { font:700 28px/1.1 var(--st-font); letter-spacing:-.02em; white-space:nowrap; }
+.spd-scale>small { grid-column:1/-1; }
+.spd-list { display:grid; gap:8px; }
+.spd-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:start; gap:4px 12px; padding:12px 14px; border-radius:13px; background:var(--st-raise); cursor:pointer; }
+.spd-row:has(input:disabled) { cursor:default; }
+.spd-row:has(input:disabled)>span { opacity:.5; }
+.spd-row>span { transition:opacity .15s var(--st-ease); }
+/* An addition to the row above: one card, and a branch from the switch of the main one. */
+.spd-set { border-radius:13px; background:var(--st-raise); overflow:hidden; }
+.spd-set>.spd-row { border-radius:0; background:none; }
+.spd-row.is-under { position:relative; padding-inline-start:58px; }
+.spd-row.is-under::before { content:''; position:absolute; inset-block:-6px auto; inset-inline-start:34px; width:14px; height:30px; border:solid var(--st-edge); border-width:0 0 2px 2px; border-end-start-radius:9px; pointer-events:none; }
+.spd-words { display:grid; gap:3px; min-width:0; }
+.spd-words strong { font:600 14px/1.4 var(--st-font); }
+.spd-weight { display:grid; justify-items:end; gap:3px; text-align:end; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.spd-weight[hidden] { display:none; }
+.spd-weight b { font:650 14px/1.4 var(--st-font); }
+.spi-dialog .spd-rest { margin:0!important; font-size:13px; }
+.spi-dialog.spi-diet .spi-dialog-actions { --pad:20px; position:sticky; bottom:calc(-1*var(--pad)); z-index:2; margin:0 calc(-1*var(--pad)) calc(-1*var(--pad))!important; padding:12px var(--pad) calc(12px + env(safe-area-inset-bottom)); border-top:1px solid var(--st-line); background:var(--st-bg); }
+.spi-dialog .spd-go { width:100%; min-height:46px; margin:0; }
+.spi-dialog .spd-done { margin:0!important; padding:12px 14px; border-radius:13px; background:var(--st-tint); color:var(--st-text)!important; overflow-wrap:anywhere; }
+.spi-dialog .spd-status { margin:12px 0 0!important; }
+.spd-empty { display:grid; justify-items:center; gap:6px; padding:36px 16px; text-align:center; color:var(--st-muted); }
+.spd-empty strong { color:var(--st-text); font:650 16px/1.4 var(--st-font); }
+/* The weight of the copy is a sentence of its own: it is added to the chat, not taken off it. */
+.spd-copy .spd-weight { grid-column:2/-1; justify-items:start; margin-top:4px; text-align:start; white-space:normal; }
+@media(hover:hover) { .spd-row:not(:has(input:disabled)):hover { background:var(--st-lift); } }
+@media(max-width:620px) { .spi-dialog.spi-diet .spi-dialog-actions { --pad:16px; } }
+@media(max-width:430px) {
+  .spd-top { grid-template-columns:minmax(0,1fr) auto; gap:16px; padding:14px; }
+  .spd-scale { grid-template-columns:auto; }
+  .spd-row { grid-template-columns:auto minmax(0,1fr); }
+  .spd-row:not(.spd-copy) .spd-weight { grid-column:2; display:flex; align-items:baseline; justify-content:start; gap:8px; }
+}
+@media(prefers-reduced-motion:reduce) { .spd-sheet { transition:opacity .15s; } .spd-sheet[data-out=true] { translate:none; } }
 .spi-dialog.spi-offer { width:min(440px,100%); }
 .spi-offer>p { margin:0 0 10px!important; font:400 15px/1.5 var(--st-font); text-wrap:pretty; }
 .spi-offer>.spi-dialog-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
@@ -4722,7 +4786,8 @@ label.spi-import-move[hidden] { display:none; }
 .spi-wardrobe .spw-menu:popover-open { display:block; }
 .spi-wardrobe .spw-menu::backdrop { background:rgb(0 0 0 / .18); }
 .spi-wardrobe .spw-menu.is-sheet::backdrop { background:rgb(0 0 0 / .55); }
-.spw-menu-list { position:absolute; display:grid; gap:2px; box-sizing:border-box; width:max-content; min-width:230px; max-width:min(340px,calc(100vw - 20px)); max-height:calc(100dvh - 20px); overflow-y:auto; overscroll-behavior:contain; padding:6px; border-radius:16px; background:var(--spw-bg); box-shadow:0 0 0 1px var(--spw-line),0 14px 40px rgb(0 0 0 / .45); }
+/* A picture instead of a colour: over a plain colour the browser forgets to draw what is behind the round corners of a scrolled list. */
+.spw-menu-list { position:absolute; display:grid; gap:2px; box-sizing:border-box; width:max-content; min-width:230px; max-width:min(340px,calc(100vw - 20px)); max-height:calc(100dvh - 20px); overflow-y:auto; overscroll-behavior:contain; padding:6px; border-radius:16px; background:linear-gradient(var(--spw-bg),var(--spw-bg)); box-shadow:0 0 0 1px var(--spw-line),0 14px 40px rgb(0 0 0 / .45); }
 .spw-menu-title { padding:8px 10px 6px; font:650 14px/1.3 system-ui,sans-serif; overflow-wrap:anywhere; }
 .spi-wardrobe .spw-menu-row { display:grid; grid-template-columns:20px minmax(0,1fr); align-items:center; gap:12px; width:100%; min-height:44px; margin:0; padding:7px 12px 7px 10px; box-sizing:border-box; border:0; border-radius:10px; background:none; color:var(--spw-text); font:inherit; text-align:start; cursor:pointer; transition:background-color .15s var(--spw-ease),scale .15s var(--spw-ease); }
 .spi-wardrobe .spw-menu-row svg { width:20px; height:20px; }
@@ -5027,6 +5092,28 @@ label.spi-import-move[hidden] { display:none; }
 .spi-wardrobe .spw-take-foot > .spw-btn { min-height:48px; font-size:15px; }
 
 /* Standing wishes. */
+.spi-wardrobe .spw-standing { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:10px; width:100%; min-height:48px; margin:0; padding:10px 12px; border:1px dashed var(--spw-line); border-radius:12px; background:none; color:var(--spw-text); text-align:start; cursor:pointer; transition:background-color .15s var(--spw-ease),border-color .15s var(--spw-ease); }
+.spi-wardrobe .spw-standing.is-set { border-style:solid; background:var(--spw-soft); }
+.spi-wardrobe .spw-standing svg { width:18px; height:18px; margin-top:1px; color:var(--spw-accent); }
+.spw-standing > span { display:grid; gap:2px; min-width:0; overflow-wrap:anywhere; }
+.spw-standing strong { font:600 14px/1.35 system-ui,sans-serif; }
+.spw-standing small { color:var(--spw-muted); font:400 13px/1.4 system-ui,sans-serif; }
+.spw-refit { display:grid; gap:8px; }
+.spw-refit:empty { display:none; }
+.spw-refit > strong { font:650 15px/1.35 system-ui,sans-serif; }
+.spw-refit small { color:var(--spw-muted); font:400 13px/1.4 system-ui,sans-serif; }
+.spw-refit > .spw-hint:empty { display:none; }
+.spi-wardrobe .spw-refit > .spw-btn { min-height:46px; }
+.spw-refit-list { display:grid; max-height:min(40vh,340px); overflow:auto; overscroll-behavior:contain; border:1px solid var(--spw-line); border-radius:12px; background:var(--spw-soft); }
+.spw-wish.is-plan .spw-menu-list > :not(.spw-refit) { display:none; }
+.spw-wish.is-plan .spw-refit-list { max-height:max(120px,calc(100dvh - 210px)); }
+.spw-refit-one { display:grid; gap:2px; padding:9px 12px; overflow-wrap:anywhere; }
+.spw-refit-one + .spw-refit-one { border-top:1px solid var(--spw-line); }
+.spw-refit-one b { font:600 14px/1.35 system-ui,sans-serif; }
+.spw-refit-one .is-new { color:var(--spw-accent); }
+.spw-refit-one.is-kept b { color:var(--spw-muted); }
+.spw-refit .spw-actions > .spw-btn { flex:1; min-height:46px; }
+@media (hover:hover) { .spi-wardrobe .spw-standing:hover { border-color:var(--spw-edge); background:var(--spw-soft); } }
 .spw-wish .spw-menu-list { gap:12px; padding:16px; }
 .spw-wish.is-middle .spw-menu-list { inset:0; width:min(480px,calc(100vw - 20px)); max-width:none; height:max-content; margin:auto; }
 .spw-wish .spw-menu-title { padding:0; font-size:16px; }

@@ -72,6 +72,21 @@ test('Wishes: one for all versions of a hero, one for everybody', () => {
     assert.equal(wishes.wishWords({ wishes: { all: ' ', people: {} } }, 'vera'), '');
     assert.equal(wishes.wishWords({}, undefined), '');
 });
+test('Clothes that hang under a name get the wishes of the card with that name', () => {
+    const state = { wishes: { all: '', people: { vera: 'обувь не писать' } } }, roster = [{ card: 'vera', key: 'vera@old', version: 'old', name: 'Вера', inLibrary: true }, { key: 'name:нора', name: 'Нора', inLibrary: false }];
+    assert.match(wishes.wishWords(state, 'name:вера', roster), /For this character: обувь не писать$/);
+    assert.equal(wishes.wishWords(state, 'name:нора', roster), '');
+    assert.equal(wishes.wishWords(state, 'name:вера'), '');
+    assert.equal(wishes.wishWords(state, '', roster), '');
+});
+test('Every request that describes clothes takes the standing wishes with it', () => {
+    const code = readFileSync(new URL('../wardrobe-window.js', import.meta.url), 'utf8');
+    assert.equal(code.match(/describeClothes\(/g).length, 1); assert.match(code, /hint: \[hint, await wishesFor\(whose\)\]/);
+    assert.match(code, /describeBacks\(\{[^\n]*hint: await wishesFor\(owner\.owner\)/);
+    // Each caller names the owner: a new one must not forget.
+    const calls = code.match(/await ask\([^\n]*/g); assert.equal(calls.length, 2);
+    for (const call of calls) assert.match(call, /owner|whose/);
+});
 test('Wishes written before the card go to the card and are not doubled', () => {
     const state = { wishes: { all: '', people: { 'name:вера': 'очки', 'name:нора': 'шляпа' } } }, roster = [{ card: 'vera', key: 'vera@old', name: 'Вера', inLibrary: true }];
     wishes.keepWishes(state, roster); wishes.keepWishes(state, roster);

@@ -873,6 +873,26 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
   return (preset===NESS_APPEARANCE_ALWAYS||configured?tags:state.base.trim())||'(нет тегов)';
  }
 
+ let applyText=null;
+ /** The button under the text. It is bright while there is something to put into the tags, and always says what came of the press. */
+ function applyTextButton(){
+  const field=textDraft,same=field.value,box=el('div',undefined,content,'ness-tags-apply'),hint='Теги пиши через запятую.';
+  const said=el('p',hint,box,'ness-note');said.setAttribute('role','status'); // above the button: under it the answer would be behind the edge of the window
+  const apply=button('Применить к тегам',box,()=>{
+   if(!textDraft)return;
+   const before=items().map(t=>t.text),keys=new Set(before.map(norm)),changed=textDraft.value!==before.join(', ');
+   if(!changed){tell('Менять нечего: в тегах уже то же самое.');return;}
+   if(!flushModeText()){tell('Сейчас идёт сохранение. Нажми ещё раз через секунду.');return;}
+   const after=items().map(t=>t.text),now=new Set(after.map(norm));
+   const added=after.filter(text=>!keys.has(norm(text))).length,gone=before.filter(text=>!now.has(norm(text))).length;
+   applyText.done('Тегов: '+after.length+'.'+(added?' Добавлено: '+added+'.':'')+(gone?' Убрано: '+gone+'.':''));
+  },'primary');
+  apply.title='Записать текст в теги этого режима';
+  const tell=text=>{said.textContent=text;};
+  const look=()=>{const waits=field.value!==same;apply.setAttribute('data-waits',String(waits));apply.textContent='Применить к тегам';tell(waits?'Есть изменения, в тегах их пока нет.':hint);};
+  field.addEventListener('input',look);look();
+  return {done(text){apply.textContent='✓ Применено';apply.setAttribute('data-waits','done');tell(text);apply.focus?.({preventScroll:true});}};
+ }
  function flushModeText(){
   if(!textDraft||layout!=='text'||mode==='base')return true;
   const source=textDraft.value,previous=items().slice();
@@ -1174,7 +1194,7 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
     textDraft=el('textarea',undefined,content,'ness-input ness-tagboard-textarea');
     textDraft.value=items().map(t=>t.text).join(', ');
     textDraft.setAttribute('aria-label','Текст тегов режима');
-    button('Применить к тегам',content,()=>flushModeText(),'quiet').title='Применить текст к тегам режима';
+    applyText=applyTextButton();
    }
    restore();return;
   }

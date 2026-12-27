@@ -286,6 +286,34 @@ test('Text editing of skin/NSFW keeps assignments and cannot change base prose f
  assert.equal(board.element.querySelectorAll('.ness-unified-chip').length,3,'Base is still in Tags mode');
 });
 
+test('The button under the text says whether there is something to apply and what came of it',()=>{
+ const ui=makeUI();let busy=false;
+ const board=createAppearanceBoard({ui,parent:ui.parent,initialSkin:skin,initialCatalog:{},readBaseState:()=>({base,ranges:[],selections:{}}),writeBaseState:()=>{},changed:()=>{},readOnly:()=>busy});
+ board.element.querySelectorAll('button').find(b=>b.textContent==='Под одеждой').onclick();
+ board.setModeLayout('prose');
+ const area=()=>board.element.querySelectorAll('textarea')[0],box=()=>board.element.querySelectorAll('.ness-tags-apply')[0];
+ const button=()=>box().querySelectorAll('button')[0],said=()=>box().querySelectorAll('.ness-note')[0].textContent;
+ assert.match(button().className,/primary/);
+ assert.equal(button().attributes['data-waits'],'false');
+ button().onclick();
+ assert.match(said(),/Менять нечего/);
+ area().value='scar on left arm, freckled shoulders, small mole';
+ busy=true;button().onclick();
+ assert.match(said(),/Нажми ещё раз/);
+ assert.equal(area().value,'scar on left arm, freckled shoulders, small mole','what was typed stays');
+ busy=false;button().onclick();
+ assert.equal(button().textContent,'✓ Применено');
+ assert.equal(said(),'Тегов: 3. Добавлено: 2.');
+ area().value='freckled shoulders';button().onclick();
+ assert.equal(said(),'Тегов: 1. Убрано: 2.');
+});
+
+test('The compass and the wrench of the library stay unfolded while the card is edited',()=>{
+ const code=readFileSync(new URL('../library-runtime.js',import.meta.url),'utf8');
+ assert.doesNotMatch(code,/panel\.addEventListener\('click',outside\)/,'a tap beside the panel folds nothing');
+ assert.match(code,/setDrawer\(openedDrawer,true\)/,'a card drawn anew keeps what was unfolded');
+});
+
 test('Move-mode arrows reorder actual base tags and preserve camera selections without a grip',()=>{
  const ui=makeUI(),preset=parseBaseTags(base);
  let state={base,ranges:[],selections:{face:[preset[0]],head:[preset[0]]}};

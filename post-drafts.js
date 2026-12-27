@@ -94,6 +94,14 @@ function notifyDraftChanged(ctx, index, message) {
         catch (error) { console.warn('[SP Imagen] Не удалось обновить кнопки черновика',error); }
     }
 }
+/** Two texts are one scene: a field of the window turns every line break into a plain one. */
+export const sameScene = (a, b) => typeof a === 'string' && typeof b === 'string' && a.replace(/\r\n?/g, '\n') === b.replace(/\r\n?/g, '\n');
+/** The scene that was not changed in the window is already in the draft: the window opens with that one. */
+function withoutDouble(draft) {
+    if (!draft.review || !sameScene(draft.review.scene, draft.parser?.parsedScene)) return draft;
+    const { scene, ...review } = draft.review;
+    return { ...draft, review };
+}
 const saving = new WeakMap();
 function saveChatSoon(ctx) {
     const chat = ctx?.chat;
@@ -110,10 +118,10 @@ export function savePostDraft(ctx, index, changes, { replace = false } = {}) {
     const message = ctx?.chat?.[index];
     if (!message) throw new Error('Не найден RP-пост для сохранения черновика.');
     const before = replace ? null : readPostDraft(ctx, index);
-    const draft = {
+    const draft = withoutDouble({
         ...(before || {}), ...changes, version: 1, index,
         fingerprint: postFingerprint(message), updatedAt: Date.now(),
-    };
+    });
     if (!validKind(draft.kind)) throw new Error('Неизвестный тип черновика.');
     message.extra ||= {};
     message.extra[DRAFT_FIELD] = draft;
@@ -128,9 +136,32 @@ export function discardPostDraft(ctx, index, home = null) {
     if (!message) return;
     const owner = home || message;
     if (owner.extra) delete owner.extra[DRAFT_FIELD];
+    // The Tavern keeps a copy of the shown swipe from the moment it was left: the draft is over there too.
+    const twin=owner === message ? message.swipe_info?.[message.swipe_id]?.extra : null;
+    if (twin) delete twin[DRAFT_FIELD];
     keepLocal(ctx.chatId,index,owner === message ? message : { name: message.name, send_date: owner.send_date },null);
     saveChatSoon(ctx);
     notifyDraftChanged(ctx,index,message);
+}
+/** The draft has been taken off the post: its copies in the browser would bring it back. Returns how to put them back. */
+export function forgetPostDraft(ctx, index) {
+    const message = ctx?.chat?.[index];
+    if (!message) return null;
+    // Every swipe has a time of its own, and the browser keeps the drafts by it.
+    const swipes=Array.isArray(message.swipe_info)?message.swipe_info:[];
+    const keys=[message,...swipes.map(info=>({name:message.name,send_date:info?.send_date}))].map(one=>storageKey(ctx.chatId,index,one)),kept=[];
+    try {
+        for (const key of new Set(keys)) {
+            const text=localStorage.getItem(key);
+            if (text!==null) { kept.push([key,text]);localStorage.removeItem(key); }
+        }
+    } catch {}
+    keepLocal(ctx.chatId,index,message,null);
+    notifyDraftChanged(ctx,index,message);
+    return () => {
+        try { for (const [key,text] of kept) localStorage.setItem(key,text); } catch {}
+        notifyDraftChanged(ctx,index,message);
+    };
 }
 export function clearDraftsForOtherPost(_ctx,_index) {
     // No-op for compatibility: switching RP posts must never delete a saved draft.

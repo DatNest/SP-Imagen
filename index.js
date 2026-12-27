@@ -61,6 +61,8 @@ import { chatPictures } from './gallery-file-cleanup.js';
 import { describePerson } from './appearance-photo.js';
 import { afterPress, choiceCards, glyph, formatGlyph, FORMAT_HINTS, paintStudio } from './studio-view.js';
 import { createPictureGallery } from './picture-gallery.js';
+import { createChatDiet } from './chat-diet-window.js';
+import { forgetDrafts, scenesKept, takeSpare, weighSpare } from './chat-diet.js';
 onCutAnswer(text=>globalThis.toastr?.warning(text,'SP Imagen',{timeOut:20000,extendedTimeOut:10000,preventDuplicates:true}));
 
 const EXTENSION_KEY = 'spImagen';
@@ -236,6 +238,8 @@ function settings() {
     normalizeStylePresets(value);
     value.textApi = normalizeTextApiSettings(value.textApi);
     if (value.picturePosts !== null && !(Number.isInteger(value.picturePosts) && value.picturePosts > 0)) value.picturePosts = PICTURE_POSTS;
+    value.scenesKept = scenesKept(value.scenesKept);
+    value.chatCopy ??= true;
     value.prompts ??= {};
     value.builtInDirectorOverrides ??= {};
     value.codePrompts ??= {};
@@ -2396,6 +2400,25 @@ function addPictureFilesSwitch(body){
     toggle.closest('.spi-field').dataset.spiCleanFiles='';
     toggle.addEventListener('change',()=>setCleanPostFiles(toggle.checked));
 }
+const diet=createChatDiet({
+    shell,getContext:context,settings,save:saveSettings,
+    isWorking:chat=>runtime?.isWorking?.(chat)===true,
+    notify:(kind,message)=>toastr[kind](message,'SP Imagen'),
+    onCleaned:()=>mediaSlots?.refresh?.(),
+});
+const SCENES_KEPT_LABEL='Хранить собранные посты у последних картинок';
+function addChatDiet(body,openChild){
+    const section=hubMenuGroup(body,'Очистка');
+    hubMenuAction(section,{id:'diet',title:'Очистить чат от лишнего',description:'Сколько весит чат и что из него можно убрать',icon:'diet'},()=>void openChild(()=>diet.open()));
+    const scenes=input(settings().scenesKept??'','number');scenes.min='0';scenes.step='1';scenes.inputMode='numeric';scenes.placeholder='У всех';
+    formField(section,SCENES_KEPT_LABEL,scenes,'К каждой картинке записывается текст истории, который читал режиссёр, и чат от этого быстро тяжелеет. Обычно он хранится у трёх последних постов с картинками. Пустое поле значит «у всех». Картинки, промпты и ответы режиссёра остаются в любом случае.');
+    scenes.closest('.spi-field').dataset.spiScenesKept='';
+    scenes.addEventListener('change',()=>{
+        const text=scenes.value.trim(),count=Number(text);
+        if(scenes.validity?.badInput||text&&!(Number.isInteger(count)&&count>=0)){scenes.value=settings().scenesKept??'';toastr.warning('Нужно целое число или пустое поле.','SP Imagen');return;}
+        settings().scenesKept=text?count:null;saveSettings();
+    });
+}
 /** Shown once in a lifetime, after the first picture deleted together with its file. */
 function offerPictureCleanup(){
     const state=settings();
@@ -2527,6 +2550,7 @@ const HUB_ICONS = Object.freeze({
     novelai: '<path d="M12 3.5c-5 0-8.5 3.6-8.5 8.2 0 4.8 3.8 8.8 8.3 8.8 1.4 0 2.1-.9 2.1-1.9 0-1.4-1.2-1.7-1.2-2.8 0-.9.7-1.5 1.8-1.5h2.2c2.300 0 3.800-1.600 3.800-3.900 0-4-3.700-6.900-8.500-6.900z"/><path d="M7.600 11.500h.01M10 7.900h.01M14.300 7.900h.01"/>',
     move: '<path d="M4 13.500V19a1.500 1.500 0 0 0 1.500 1.500h13A1.500 1.500 0 0 0 20 19v-5.500"/><path d="M12 3.500v11M7.500 10.200l4.500 4.500 4.500-4.500"/>',
     phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+    diet: '<path d="M14.500 3.500 11 10.500M7.500 9.800l7.200 3.600c.8 2.600-.2 5.300-1.700 7.100L4 16.600c1.700-1.700 2.800-4 3.500-6.800z"/><path d="m8.200 18.400 1.300-2.700M18 6.500h3M17 10h3.500"/>',
     guide: '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3h.01"/>',
     arrow: '<path d="m9 6 6 6-6 6"/>',
 });
@@ -2609,6 +2633,7 @@ function openHub(page = 'home') {
             hubMenuAction(tools,{id:'move',title:'Перенести из других расширений',description:'Наряды, персонажи и стили',icon:'move'},()=>void openRuntimeChild(()=>mover.open()));
             hubMenuAction(tools,{id:'connect',title:'Подключить телефон',description:'Кошка-телефон и Ness Fork',icon:'phone'},()=>render('connect'));
             addPictureFilesSwitch(body);
+            addChatDiet(body,openRuntimeChild);
         }
         const quick=document.createElement('button');
         quick.type='button';quick.className='spi-guide-link spi-hub-guide';
@@ -3253,6 +3278,7 @@ const extensionApi = {
     getActiveProfile: kind => experimentalProfileFor(kind)||profileById(settings(),kind),
     get cleanPostFiles(){return settings().cleanPostFiles===true;},
     get picturePosts(){return settings().picturePosts;},
+    get scenesKept(){return settings().scenesKept;},
     picturesDeleted: offerPictureCleanup,
     getProfileBaseKind: kind => baseKindFor(settings(),kind),
     getGenerationProfiles: () => generationFormats(settings()),
@@ -3275,6 +3301,20 @@ const extensionApi = {
     ignoresClothesTags: () => settings().closet.options.priority==='only',
     dressFromCloset: (records,{canonical,library,scene,everyone,until}={}) => applyClosetToWardrobe(records,inEnglish(dressedNow({library,scene,everyone,until})),{priority:settings().closet.options.priority,canonical,keepRecords:followedBy(settings().closet.options)==='chat'}),
 };
+
+// For the extensions that clean chats: they ask here and need not know how SP Imagen keeps its data.
+// measure(chat): { scenes, doubles, drafts }, each { bytes, posts }. trim(chat): takes the spare off the given messages
+// and returns { bytes, changed, undo }. Saving and a copy are the work of the one who calls.
+globalThis.SPImagenChatWeight=Object.freeze({
+    version:1,
+    measure:(chat=context().chat)=>weighSpare(chat,{keep:settings().scenesKept}),
+    trim:(chat=context().chat,{what=['scenes','doubles']}={})=>{
+        const done=takeSpare(chat,{what,keep:settings().scenesKept}),now=context();
+        if(what.includes('drafts')&&now.chat===chat)forgetDrafts(now,done.changed);
+        return done;
+    },
+    isWorking:(chat=context().chat)=>runtime?.isWorking?.(chat)===true,
+});
 
 // Publish a single module-independent compatibility entry point. The phone
 // imports src/*, never a second copy of this UI or runtime.

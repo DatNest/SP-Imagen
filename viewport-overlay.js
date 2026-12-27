@@ -46,6 +46,8 @@ export function mountViewportOverlay(overlay, win = window) {
             right: 'auto', bottom: 'auto',
             width: `${width}px`, height: `${height}px`,
         })) overlay.style.setProperty(property, value, 'important');
+        // The keyboard is up or the phone lies on its side: what is not needed for typing may give way.
+        overlay.toggleAttribute?.('data-short', height < 460);
     };
     const queueFit = () => {
         if (disposed || frame !== null) return;
