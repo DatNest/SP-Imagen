@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseExperimentalDirector } from '../experimental-director.js';
 import { validateImagePromptLayout } from '../image-prompt.js';
-import { splitPrompt, scenePieces, personPieces, cutPiece, replacePrinted, removePerson, mentions, sceneRequest, applyScene, headCount } from '../prompt-areas.js';
+import { splitPrompt, scenePieces, personPieces, byPanels, cutPiece, replacePrinted, removePerson, mentions, sceneRequest, applyScene, headCount } from '../prompt-areas.js';
 
 const slots = {
     schema: 'sp-imagen-slots-v1', aspect_ratio: '2:3', opening: 'single illustration, wide shot', scene: 'snowy bridge at dusk; lanterns glow, Mira leans to Oren', borders: '',
@@ -27,6 +27,30 @@ test('Every area is found and nothing between them is hidden', () => {
         ['opening', '1boy, 2girls, single illustration, wide shot'], ['scene', 'snowy bridge at dusk; lanterns glow, Mira leans to Oren']]);
     const pieces = personPieces(text, parts.people[0], { preset: 'head', view: 'brown hair, green eyes', wear: 'red coat; white scarf' });
     assert.deepEqual(pieces.map(piece => [piece.kind, words(text, piece)]), [['view', 'brown hair, green eyes'], ['wear', 'red coat; white scarf'], ['action', 'smiling, source#hug']]);
+});
+
+test('Every panel inside of an action is a part of its own, and the text stays the same', () => {
+    const cut = (action, known = { wear: 'red coat' }) => {
+        const text = '1girl, room | girl, Mira, green eyes; red coat; ' + action + ' | boy, Oren, waving', person = splitPrompt(text).people[0], undivided = personPieces(text, person, known), pieces = byPanels(text, undivided);
+        // Between the parts stand only separators: nothing is hidden, nothing is shown twice.
+        assert.ok(pieces.every((piece, i) => piece.to > piece.from && (!i || piece.from >= pieces[i - 1].to && /^[\s;,]*$/.test(text.slice(pieces[i - 1].to, piece.from)))), action);
+        assert.equal(pieces.at(-1).to, undivided.at(-1).to);
+        return { text, pieces, said: pieces.filter(piece => !['looks', 'wear'].includes(piece.kind)).map(piece => [piece.kind, piece.panels || '', words(text, piece)]) };
+    };
+    const page = 'Panel 1: splash panel, wide shot; holding an umbrella; Panel 2: inset panel, close-up of a teacup; Panel 3: portrait, eyes on Oren', { text, pieces, said } = cut(page);
+    assert.deepEqual(said, [['action', '1', 'Panel 1: splash panel, wide shot; holding an umbrella'], ['action', '2', 'Panel 2: inset panel, close-up of a teacup'], ['action', '3', 'Panel 3: portrait, eyes on Oren']]);
+    const second = pieces.find(piece => piece.panel === 2);
+    assert.equal(cutPiece(text, second.from, second.to), text.replace(' Panel 2: inset panel, close-up of a teacup;', ''));
+    assert.equal(cutPiece(text, pieces.at(-1).from, pieces.at(-1).to), text.replace('; Panel 3: portrait, eyes on Oren', ''));
+    // Other ways to write the same.
+    for (const [action, numbers] of [['smiling. Panel 1: a. Panel 2: b', ['', '1', '2']], ['Panel 1: a,\nPanel 2: b', ['1', '2']], ['Panel 1 (inset): a; panel 2 : b', ['1', '2']], ['Panel 1 — a; Panel 2 - b', ['1', '2']], ['Panel 1: a; Panels 2 and 3: b', ['1', '2, 3']], ['Panels 1-2: a; Panel 3: b', ['1–2', '3']], ['Panel 4: a', ['4']]]) assert.deepEqual(cut(action).said.map(row => row[1]), numbers, action);
+    // Only named somewhere, said aloud or inside of a weight: not a beginning of a part.
+    for (const action of ['smiling as in Panel 2: calm', 'looking at Panel 2, 3 girls behind', 'a wall panel 2 meters high', 'smiling, holding a sign "go; Panel 2: exit"', '1.2::Panel 1: a; Panel 2: b::', '{smiling; Panel 1: a}', 'smiling']) assert.equal(cut(action).said.length, 1, action);
+    // Without the memory of the picture the looks stay together, the panels are told apart all the same.
+    assert.deepEqual(cut('Panel 1: a; Panel 2: b', {}).said, [['whole', '', 'green eyes; red coat'], ['action', '1', 'Panel 1: a'], ['action', '2', 'Panel 2: b']]);
+    const old = cut('Panel 1: a', {}).pieces; assert.equal(old[0].lead, true); assert.equal(old[1].lead, undefined);
+    // What came from the library or the wardrobe is one part, whatever is written in it.
+    assert.equal(byPanels('x; Panel 1: a; Panel 2: b', [{ kind: 'wear', from: 0, to: 25 }]).length, 1);
 });
 
 test('An older picture gets the camera view from the library, an unknown one is not guessed', () => {

@@ -1,6 +1,6 @@
 // The prompt editor by areas. It lives above an ordinary text field and that field stays the truth:
 // drafts, checks and sending go on reading it as before.
-import { splitPrompt, scenePieces, personPieces, replacePiece, replacePrinted, removePerson, mentions, viewLabel, headCount, knownPerson } from './prompt-areas.js';
+import { splitPrompt, scenePieces, personPieces, byPanels, replacePiece, replacePrinted, removePerson, mentions, viewLabel, headCount, knownPerson } from './prompt-areas.js';
 import { matches } from './prompt-wardrobe.js';
 import { ROW_CSS, waitingRow } from './waiting-view.js';
 
@@ -144,7 +144,9 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
         return { from: piece.from, shift: field.value.length - before.length };
     }
     const about = (piece, person) => piece.kind === 'view' && viewLabel(piece.preset) ? 'Ракурс: ' + viewLabel(piece.preset) + '. Внешность из библиотеки.'
-        : piece.kind === 'looks' && person && library.get(person.name) ? 'Внешность. Ракурсы у этого персонажа в библиотеке не настроены, поэтому её записал режиссёр.' : KIND[piece.kind][1];
+        : piece.kind === 'looks' && person && library.get(person.name) ? 'Внешность. Ракурсы у этого персонажа в библиотеке не настроены, поэтому её записал режиссёр.'
+        : piece.kind === 'action' && piece.panel ? 'Поза и действия ' + (/\D/u.test(piece.panels || '') ? 'в этих панелях' : 'в этой панели') + '. Написал режиссёр.'
+        : piece.kind === 'whole' && piece.lead ? 'Описание персонажа до панелей. Для этой картинки не записано, что из него взято из библиотеки.' : KIND[piece.kind][1];
 
     function sheet(area, build) { const node = el('div', 'sheet', '', area); build(node); return node; }
     function pieceSheet(area, piece, words, person) {
@@ -320,7 +322,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
             const key = id + ':' + i, node = el('span', 'piece', '', body), label = piece.kind === 'view' && viewLabel(piece.preset) ? 'ракурс: ' + viewLabel(piece.preset).toLowerCase() : KIND[piece.kind][0];
             node.setAttribute('role', 'button'); node.tabIndex = 0; node.setAttribute('aria-expanded', String(open === key)); node.dataset.key = key; node.dataset.from = piece.from;
             node.title = about(piece, person) + ' Нажми, чтобы изменить.';
-            el('b', '', label + (piece.panel ? ', панель ' + piece.panel : ''), node); put(node, piece.from, piece.to);
+            el('b', '', label + (piece.panel ? (/\D/u.test(piece.panels || '') ? ', панели\u00a0' : ', панель\u00a0') + (piece.panels || piece.panel) : ''), node); put(node, piece.from, piece.to);
             const toggle = () => {
                 if (request || editing?.differs() && held()) return;
                 const was = open === key, moved = commit();
@@ -358,7 +360,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
         list.replaceChildren();
         const scene = block(SCENE, 'Сцена', map.mood ? 'композиция: ' + map.mood : 'фон и композиция'), change = button('Другая композиция', scene.head, () => { if (request || held()) return; commit(); open = open === 'scene' ? '' : 'scene'; focusOn = 'scene'; draw(); });
         change.dataset.key = 'scene'; change.setAttribute('aria-expanded', String(open === 'scene'));
-        fill(scene.area, base.from, base.to, scenePieces(text, map), 's', null, marks);
+        fill(scene.area, base.from, base.to, byPanels(text, scenePieces(text, map)), 's', null, marks);
         if (left.length) el('p', 'note', 'В промпте ещё упоминается ' + left.map(item => item.name).join(', ') + '. Эти места подчёркнуты: нажми на часть текста и поправь её или выбери «Другая композиция».', scene.area).style.margin = '10px 0 0';
         if (open === 'scene') sceneSheet(scene.area);
         people.forEach((person, i) => {
@@ -369,7 +371,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
                 remember(); gone = [...gone, person.name]; open = ''; focusOn = 'scene';
                 const saved = known(who, now); if (saved) map.people.splice(map.people.indexOf(saved), 1);
                 write(removePerson(field.value, i), false); note.textContent = person.name + ': персонаж убран' + (headCount(field.value)?.words !== count ? ', счёт людей исправлен.' : '. Счёт людей в промпте не изменился: если он там есть, поправь его в блоке «Сцена».'); }).setAttribute('aria-label', 'Убрать из кадра: ' + person.name);
-            fill(area, person.from, person.to, personPieces(text, person, known(person, people) || {}, view?.views || {}), 'p' + i, person, marks);
+            fill(area, person.from, person.to, byPanels(text, personPieces(text, person, known(person, people) || {}, view?.views || {})), 'p' + i, person, marks);
         });
         if (printed) fill(block(PRINTED, 'Надписи', 'эти слова появятся на картинке').area, printed.from, printed.to, [], 't', null);
         if (focusOn) { const target = [...list.querySelectorAll('[data-key]')].find(node => node.dataset.key === focusOn) || list.querySelector('[data-key]'); focusOn = ''; target?.focus({ preventScroll: true }); }

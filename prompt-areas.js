@@ -130,6 +130,29 @@ export function personPieces(value, person, known = {}, views = {}) {
     }
     return pieces.sort((a, b) => a.from - b.from);
 }
+const PANEL_HEAD = /(^|[;,.!?\r\n][^\S\r\n]*)Panels?\s+(\d{1,2}(?:\s*(?:,|&|and|to|[-–—])\s*\d{1,2})*)\s*(?:\([^()\r\n]*\)\s*)?(?::(?!:)|(?<=\s)[-–—]\s)/giu;
+const BY_MODEL = new Set(['scene', 'action', 'extra', 'looks', 'whole']);
+/** Inside of {…}, […] or 1.2::…:: nothing is divided: a part taken out of there would leave half of the brackets. */
+const closedBefore = text => [['{', '}'], ['[', ']']].every(([open, close]) => text.split(open).length === text.split(close).length) && text.split('::').length % 2 === 1;
+/**
+ * "Panel 1: …; Panel 2: …" inside of one piece: every panel becomes a piece of its own, to be read and changed alone.
+ * Only for the eyes: whoever reasons about the prompt goes on with the undivided pieces.
+ */
+export function byPanels(value, pieces) {
+    const text = String(value);
+    return pieces.flatMap(piece => {
+        if (!BY_MODEL.has(piece.kind)) return [piece];
+        const part = text.slice(piece.from, piece.to), free = new Set(outsideQuotes(part, (source, i) => /[Pp]/.test(source[i])));
+        const heads = [...part.matchAll(PANEL_HEAD)].map(match => ({ at: match.index + match[1].length, numbers: match[2] })).filter(head => free.has(head.at) && closedBefore(part.slice(0, head.at)));
+        if (!heads.length || !closedBefore(part)) return [piece];
+        const lead = trimmed(text, piece.from, piece.from + heads[0].at), rows = lead.to > lead.from ? [{ ...piece, ...lead, lead: true }] : [];
+        for (const [i, head] of heads.entries()) rows.push({
+            ...piece, kind: piece.kind === 'scene' ? 'scene' : 'action', ...trimmed(text, piece.from + head.at, i + 1 < heads.length ? piece.from + heads[i + 1].at : piece.to),
+            panel: Number(head.numbers.match(/\d+/u)[0]), panels: head.numbers.replace(/\s*(?:,|&|and)\s*/giu, ', ').replace(/\s*(?:to|[-–—])\s*/giu, '–'),
+        });
+        return rows;
+    });
+}
 /** What the code remembers about this person. Two people with one name are told apart by their order. */
 export function knownPerson(map, person, people) {
     const twins = people.filter(item => item.name === person.name), saved = (map.people || []).filter(item => item.name === person.name);
