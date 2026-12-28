@@ -1,5 +1,6 @@
 // The prompt editor by areas. It lives above an ordinary text field and that field stays the truth:
 // drafts, checks and sending go on reading it as before.
+import { frameWords } from './frame-picker.js';
 import { splitPrompt, scenePieces, personPieces, byPanels, replacePiece, replacePrinted, removePerson, mentions, viewLabel, headCount, knownPerson, phrases, withoutPhrase } from './prompt-areas.js';
 import { matches } from './prompt-wardrobe.js';
 import { ROW_CSS, waitingRow } from './waiting-view.js';
@@ -249,7 +250,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
         if (people.length) {
             const { chips } = line('В кадре', SCENE);
             people.forEach((person, i) => {
-                const saved = known(person, people), view = saved?.frame || viewLabel(saved?.preset).toLowerCase();
+                const saved = known(person, people), view = frameWords(saved?.frame) || viewLabel(saved?.preset).toLowerCase();
                 chip(chips, person.name || 'Без имени', view, () => dismiss(i, person.name), 'k' + n++).style.setProperty('--hue', HUES[i % HUES.length]);
             });
         }

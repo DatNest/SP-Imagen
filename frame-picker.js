@@ -1,6 +1,6 @@
 // «Кадр» in the preparation window: how much of the people the picture shows.
 // Every choice is the same small figure behind another crop, so the picture explains itself.
-import { FRAMES } from './frame-clothing.js';
+import { FRAMES, frameName } from './frame-clothing.js';
 
 const CHOICES = Object.freeze([
     ['', 'Режиссёр решит', '0 0 90 120', 'Режиссёр выберет кадр по сцене.'],
@@ -9,6 +9,12 @@ const CHOICES = Object.freeze([
     ['cowboy shot', 'По бедро', '11.6 1 66.8 89', 'До середины бедра.'],
     ['full body', 'В рост', '0 0 90 120', 'Вся фигура, с головы до обуви.'],
 ]);
+const NAMES = Object.freeze({ ...Object.fromEntries(CHOICES.filter(([id]) => id).map(([id, name]) => [id, name.toLowerCase()])), detail: 'деталь' });
+/** The framing of a person in words. A page has one for every panel: {"1":"upper body","2":"detail"}. */
+export function frameWords(frame) {
+    const all = frame && typeof frame === 'object' ? Object.values(frame).map(one => one?.frame ?? one) : [frame];
+    return [...new Set(all.map(one => NAMES[frameName(one)]).filter(Boolean))].join(', ');
+}
 const SHAPES = Object.freeze([
     ['hair', 'M45 6c-7 0-11 5-11 12 0 8-2 12-4 16h30c-2-4-4-8-4-16 0-7-4-12-11-12z'],
     ['skin', 'M42 26h6v7h-6zM45 10.5c4.500 0 7.500 3.500 7.500 8.500S49 28 45 28s-7.500-4-7.500-9 3-8.500 7.500-8.500z'],

@@ -112,3 +112,23 @@ test('One stop button for one picture: the line at the bottom only stands in for
     seen.clear(); lines.get(line)(); assert.deepEqual([drawn, hidden], [['work-a'], false], 'the frame has become too small');
     workLine(line, 'b'); await null; await null; assert.deepEqual(drawn, ['work-b'], 'a window of one thing');
 });
+
+test('The participants of the review: one save after the taps, none when the window saves by itself', async () => {
+    const { page, win, saved, chat } = stage(), quiet = () => createChatSaver({ getContext: () => chat, failed() {}, pause: 30, atOnce: false });
+    let saver = quiet();
+    for (let i = 0; i < 3; i++) { saver.soon(); assert.deepEqual(saved, [], 'a tap does not wait for the chat'); await wait(5); }
+    await wait(60); assert.equal(saved.length, 1);
+    saver.soon(); await saver.flush(); assert.equal(saved.length, 2, 'the window is closed');
+    saver.soon(); await saver.forget(); await wait(60); assert.equal(saved.length, 2, 'somebody else has saved the chat');
+    assert.equal(page.count() + win.count(), 0, 'nothing listens in vain');
+    let done; chat.saveMetadata = () => new Promise(ready => { done = ready; });
+    saver = quiet(); saver.soon(); const closed = saver.flush(); let waited = false; void saver.forget().then(() => { waited = true; });
+    await wait(5); assert.equal(waited, false, 'the save on its way is waited for'); done(); await closed; await wait(1); assert.equal(waited, true);
+});
+
+test('The review saves a long chat once before it is shown and never for a cross', () => {
+    const runtime = read('runtime.js'), roster = runtime.slice(runtime.indexOf('const persistRoster='), runtime.indexOf('let refreshWardrobe='));
+    assert.ok(roster.length > 100); assert.doesNotMatch(roster, /saveMetadata/); assert.match(roster, /rosterSaver\.soon\(\)/);
+    assert.match(runtime, /if \(manualMode && typeof st\.saveMetadata === 'function'\) await/);
+    assert.match(runtime, /castManager\.dispose\(\);document\.removeEventListener\('spi-window-folded',saveFolded\);void rosterSaver\.flush\(\)/); assert.match(runtime, /if\(rosterSaver\.forget\(\)\)rosterSaver\.soon\(\)/); assert.match(runtime, /await rosterSaver\.forget\(\)/);
+});

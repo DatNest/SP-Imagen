@@ -1,5 +1,6 @@
 import { dropNothing } from './nothing-on.js';
 import { frameSlots } from './frame-clothing.js';
+import { gatherLooseBubbles, isThought } from './loose-bubbles.js';
 import { SP_IMAGEN_PROMPTS } from './official-prompts.js';
 /** Built-in one-call JSON director. JS assembles all final NovelAI section separators. */
 export const EXPERIMENTAL_DIRECTOR_IDS=Object.freeze({custom_test_snapshot:'snapshot',custom_test_comic:'comic',custom_test_story_page:'story_page'});
@@ -358,7 +359,10 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
  const parsed=parseJSON(raw);
  const normalized=normalizeExperimentalDirectorSlots(parsed.data);
  normalized.repaired ||= parsed.repaired;
- const {data}=normalized;
+ // Lines written into the descriptions would be drawn as letters without a sense.
+ const loose=base==='snapshot'?{data:normalized.data,moved:0}:gatherLooseBubbles(normalized.data,{print:includeText});
+ normalized.repaired ||= loose.moved>0;
+ const {data}=loose;
  check(data&&typeof data==='object'&&!Array.isArray(data)&&data.schema==='sp-imagen-slots-v1','Требуется JSON со schema sp-imagen-slots-v1');
  check(RATIOS.has(data.aspect_ratio),'Неверный aspect_ratio');
  const rawOpening=dropNothing(stringField(data,'opening'),{own:ownWords,tails:true})||stringField(data,'opening');
@@ -409,6 +413,8 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
  const eligible=candidates.filter(item=>!Number.isInteger(maxWords)||typeof item?.words!=='string'||(item.words.match(/\S+/gu)||[]).length<=maxWords);
  const selected=eligible.slice(0,limit);
  if(selected.length!==candidates.length)normalized.repaired=true;
+ // The limits are a setting of the player: what they have left out is told, not swallowed.
+ const unprinted=candidates.filter(item=>!selected.includes(item)).map(item=>String(item?.words||'').trim()).filter(Boolean);
  const bubbles=selected.map((item,i)=>{
   const words=readPrinted(item,i,'bubbles'),speaker=stringField(item,'speaker'),design=stringField(item,'design');
   noSyntax(speaker,'speaker');noSyntax(design,'bubble.design');
@@ -427,9 +433,9 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
  const panelLocal=panels&&printedItems.every(x=>x.panel<=panels.length);
  const prefix=[[count,opening].filter(Boolean).join(', ')];
  if(panelLocal&&printedItems.length) {
-  const tags=bubbles.length?['text','speech bubble']:['text'];
+  const tags=['text',...(bubbles.some(x=>!isThought(x.design))?['speech bubble']:[]),...(bubbles.some(x=>isThought(x.design))?['thought bubble']:[])];
   const openingTags=new Set(opening.split(/[,;]/u).map(x=>x.trim().toLowerCase()));
-  const missing=tags.filter(tag=>!openingTags.has(tag)&&!(tag==='speech bubble'&&openingTags.has('speech bubbles')));
+  const missing=tags.filter(tag=>!openingTags.has(tag)&&!openingTags.has(tag+'s'));
   if(missing.length)prefix.push(missing.join(', '));
  }
  if(borders)prefix.push('panel borders: '+borders);
@@ -444,10 +450,12 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
   :[...prefix,scene,...lettering.map((x,i)=>letterText(x,i+1)),...bubbles.map((x,i)=>legacyBubble(x,i+1))]
  ).map(boundary).filter(Boolean).join('; ');
  const sameName=(a,b)=>a.trim().toLocaleLowerCase()===b.trim().toLocaleLowerCase();
+ // Somebody who only thinks keeps the mouth closed.
+ const cueOf=(name,panel)=>bubbles.some(b=>b.panel===panel&&sameName(b.speaker,name)&&!isThought(b.design))?'speaking, speech bubble':'thinking, thought bubble';
  const sections=characters.map(x=>{
   const unique=characters.filter(a=>sameName(a.name,x.name)).length===1;
   const spokenPanels=panelLocal&&unique?[...new Set(printedItems.filter(b=>b.type==='bubble'&&sameName(b.speaker,x.name)).map(b=>b.panel))]:[];
-  const cues=spokenPanels.map(n=>{const label=panels?.[n-1]?.description.match(/^([a-z -]+ panel),/i)?.[1];return 'Panel '+n+': '+(label?label+', ':'')+'speaking, speech bubble';});
+  const cues=spokenPanels.map(n=>{const label=panels?.[n-1]?.description.match(/^([a-z -]+ panel),/i)?.[1];return 'Panel '+n+': '+(label?label+', ':'')+cueOf(x.name,n);});
   const action=boundary(x.action);
   // Preserve the action description; place generated balloon cues before trailing Action Tags.
   const trailing=action.match(/(?:^|,\s*|;\s*)((?:source|target|mutual)#[^,;\r\n]+(?:,\s*(?:source|target|mutual)#[^,;\r\n]+)*)$/iu);
@@ -457,7 +465,7 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
   for(let i=0;i<cues.length;i++){
    const n=spokenPanels[i];
    const re=new RegExp('(^|;\\s*)(Panel '+n+':[^;]*)','iu');
-   if(re.test(body))body=body.replace(re,(_,prefix,entry)=>prefix+entry+(/\\bspeaking\\b/iu.test(entry)?', speech bubble':', speaking, speech bubble'));
+   if(re.test(body))body=body.replace(re,(_,prefix,entry)=>prefix+entry+', '+cueOf(x.name,n));
    else remaining.push(cues[i]);
   }
   return '| '+x.subject+', '+x.name
@@ -470,7 +478,7 @@ export function parseExperimentalDirector(raw,{kind='comic',includeText=true,max
  // Exact words are copied once, in the same panel reading order as the visual items.
  const printed=printedItems.map(x=>x.words);
  const prompt=[baseText,...sections].filter(Boolean).join(' ')+(printed.length?'\n\nText: '+printed.join('\n\n'):'');
- return {config:{prompt,aspect_ratio:data.aspect_ratio,image_size:'1K'},repaired:normalized.repaired,experimental:true,slots:{opening,borders,characters,frame:framing&&base==='snapshot'?data.frame:''}};
+ return {config:{prompt,aspect_ratio:data.aspect_ratio,image_size:'1K'},repaired:normalized.repaired,experimental:true,unprinted,slots:{opening,borders,characters,frame:framing&&base==='snapshot'?data.frame:''}};
 }
 
 export const SCRAPBOOK_PROFILE_MARKER='SCRAPBOOK COMPOSITION';

@@ -7,7 +7,7 @@ import { FRAMES } from './frame-clothing.js';
 
 const SUBJECTS = 'girl|boy|cat|dog|other';
 const COUNT = new RegExp('^\\d+\\s*(?:' + SUBJECTS + ')s?$', 'iu');
-const TAGS = /^(?:text|speech bubbles?)(?:\s*,\s*(?:text|speech bubbles?))*$/iu;
+const TAGS = /^(?:text|(?:speech|thought) bubbles?)(?:\s*,\s*(?:text|(?:speech|thought) bubbles?))*$/iu;
 const LOCKED = /^(?:speech bubble|lettering)\s+\d+\s*:/iu;
 const WORDY = /[\p{L}\p{N}]/u;
 const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -280,7 +280,7 @@ function hush(text, speaker, panel) {
     if (scenePieces(text).some(piece => piece.kind === 'bubble' && piece.panel === panel && says(text.slice(piece.from, piece.to)) === speaker)) return text;
     const person = splitPrompt(text).people.find(item => item.name.toLowerCase() === speaker);
     if (!person) return text;
-    const section = text.slice(person.body, person.to), mark = new RegExp('(^|[;,]\\s*)(Panel ' + panel + ':)([^;]*?)(,?\\s*speaking,\\s*speech bubble)', 'iu').exec(section);
+    const section = text.slice(person.body, person.to), mark = new RegExp('(^|[;,]\\s*)(Panel ' + panel + ':)([^;]*?)(,?\\s*(?:speaking,\\s*speech|thinking,\\s*thought) bubble)', 'iu').exec(section);
     if (!mark) return text;
     const rest = mark[3].trim().replace(/^[a-z -]+ panel$/iu, ''), from = person.body + mark.index + mark[1].length, to = person.body + mark.index + mark[0].length;
     return rest ? text.slice(0, person.body + mark.index + mark[0].length - mark[4].length) + text.slice(to) : cutPiece(text, from, to);
@@ -305,7 +305,7 @@ function dropPrinted(text, pieces) {
         const lines = printedLines(text, printed).filter(line => line.trim());
         text = text.slice(0, printed.from).trimEnd() + (lines.length ? '\n\nText: ' + lines.join('\n\n') : '');
         if (!lines.length) for (const piece of scenePieces(text).filter(piece => ['scene', 'tags'].includes(piece.kind)).reverse()) {
-            const tags = text.slice(piece.from, piece.to).match(/(^|;\s*)((?:text|speech bubble)(?:\s*,\s*(?:text|speech bubble))*)(?=\s*(?:;|$))/iu);
+            const tags = text.slice(piece.from, piece.to).match(/(^|;\s*)((?:text|(?:speech|thought) bubble)(?:\s*,\s*(?:text|(?:speech|thought) bubble))*)(?=\s*(?:;|$))/iu);
             if (tags) { const from = piece.from + tags.index + tags[1].length; text = cutPiece(text, from, from + tags[2].length); }
         }
     }

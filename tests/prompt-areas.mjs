@@ -193,3 +193,12 @@ test('Nothing in the parts is changed or lost silently while the picture is draw
     const view = readFileSync(new URL('../prompt-areas-view.js', import.meta.url), 'utf8');
     assert.match(view, /area2\.readOnly = held\(\)/); assert.match(view, /if \(request \|\| editing\?\.differs\(\) && held\(\)\) return;/); assert.match(view, /if \(request \|\| held\(\)\) return; commit\(\); open = open === 'scene'/);
 });
+
+test('The framing of a page is named in words, never as an object', async () => {
+    const { frameWords } = await import('../frame-picker.js');
+    assert.equal(frameWords({ 1: 'upper body', 2: 'detail' }), 'по пояс, деталь');
+    assert.equal(frameWords({ 1: 'upper body', 2: 'upper body' }), 'по пояс');
+    assert.equal(frameWords([{ panel: 1, frame: 'portrait' }, { panel: 2, frame: 'cowboy shot' }]), 'портрет, по бедро');
+    assert.equal(frameWords('full body'), 'в рост');
+    for (const odd of ['', null, undefined, {}, [], 7, { 1: null }, { 1: { 2: 'x' } }, 'wild']) assert.equal(frameWords(odd), '');
+});
