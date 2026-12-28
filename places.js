@@ -198,5 +198,11 @@ export function createPlaces({ shell, theme, getState, saveState, getContext, st
     const brief = ({ until } = {}) => { const here = now(until), text = placeText(here, prompt()); return text ? { text, id: here.place.id, name: here.place.name } : null; };
     /** The picture that goes to the artist as a sample. Read when the picture is ordered: a repeat takes the place as it is now. */
     const sample = id => { const place = all().find(item => item.id === id); return place?.photo && place.send !== false ? { name: place.name, source: place.photo } : null; };
-    return { open, line, now, brief, sample };
+    /** A place of another extension becomes a place here. `from` is its mark there. */
+    const take = async ({ name, words = [], about = '', from = '', blob = null }) => {
+        const place = { id: newId(), name, words, about, photo: blob ? await storeImage(await shrinkPhoto(blob, 1536)) : '', send: true, at: Date.now(), from };
+        all().push(place); saveState();
+        return place;
+    };
+    return { open, line, now, brief, sample, take, artist, list: () => [...all()] };
 }

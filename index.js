@@ -64,6 +64,7 @@ import { describePerson } from './appearance-photo.js';
 import { afterPress, choiceCards, glyph, formatGlyph, FORMAT_HINTS, paintStudio } from './studio-view.js';
 import { createPictureGallery } from './picture-gallery.js';
 import { createChatDiet } from './chat-diet-window.js';
+import { createStyleCopies } from './style-copies-window.js';
 import { forgetDrafts, scenesKept, takeSpare, weighSpare } from './chat-diet.js';
 onCutAnswer(text=>globalThis.toastr?.warning(text,'SP Imagen',{timeOut:20000,extendedTimeOut:10000,preventDuplicates:true}));
 
@@ -1842,7 +1843,10 @@ function openStyleLibrary({ back = false, host = null, style: wanted } = {}) {
     const heading = document.createElement('h3'); heading.textContent = 'Пресеты стилей'; header.append(heading);
     const controls = document.createElement('div'); controls.className = 'spi-style-controls'; header.append(controls);
     const rows = document.createElement('div'); rows.className = 'spi-style-rows';
-    library.append(header, rows);
+    const copies = styleCopies.line(() => novelai.styles);
+    library.append(header, copies.node, rows);
+    // A field that has been left may have made a copy or a style of its own.
+    editor.addEventListener('change', () => copies.refresh());
     const iconButton = (symbol, label, parent, action) => {
         const node = button(symbol, parent, action); node.classList.add('spi-style-icon');
         node.title = label; node.setAttribute('aria-label', label); return node;
@@ -1957,7 +1961,7 @@ function openStyleLibrary({ back = false, host = null, style: wanted } = {}) {
             position++; previous.delete(id);
         }
         for (const row of previous.values()) row.remove();
-        syncListState(); pictures.paint(); rows.scrollTop = scrollTop;
+        syncListState(); pictures.paint(); copies.refresh(); rows.scrollTop = scrollTop;
     };
     const saveEditor = () => {
         const style = current(); if (!style) return;
@@ -2213,6 +2217,12 @@ const stylePictureFiles={
     chat:()=>chatPictures(context().chat),
     zoom:(node,list,start)=>{const set=pictureSet(list,list[start].src),now=set.items[set.start];bigPicture(node,now.src,now.label,set);},
 };
+const styleCopies=createStyleCopies({
+    shell,settings,dropFiles:stylePictureFiles.drop,
+    labels:{provider:{novelai:'NovelAI',naistera:'NAISTERA',universal:'Универсальный API'},model:{...NAISTERA_MODELS,...NOVELAI_MODELS},mode:{anime:'Anime',furry:'Furry'},resolution:{small:'Small',normal:'Normal',big:'Big'},aspectPolicy:ASPECT_POLICIES,sampler:NOVELAI_SAMPLERS,qualityPreset:QUALITY_PRESETS,ucPreset:UC_PRESETS,complexity:{none:'не задано',low:'Low',medium:'Medium',high:'High',ultra:'Ultra'}},
+    saved:()=>{const state=settings();state.novelai=normalizeNovelAISettings(state.novelai);saveSettings();stylesChangedOutside();},
+    zoom:(node,id)=>{const {list,start}=bigStylePictures(settings().novelai.styles,id);if(list.length)stylePictureFiles.zoom(node,list,start);},
+});
 const toasts=createToasts({theme:node=>applyNessTheme(node,loadNessTheme()||activeNessThemeForEditor())});
 // Any picture on the whole screen, with zoom: the same view as under the posts.
 const bigPicture=(...view)=>mediaSlots?.viewImage?.(...view);
@@ -2280,16 +2290,46 @@ const mover=createMover({
         newId:(prefix,taken)=>{let id;do{id=prefix+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);}while(taken.has(id));return id;},
     },
     photos:{prepare:async blob=>await shrinkPhoto(blob),store:storeLibraryPhoto,drop:dropLibraryPhotos,describe:describeLibraryPhoto,format:libraryPhotoFormat},
+    places:{list:places.list,take:places.take,takesPictures:()=>places.artist().takes},
     styles:{
         list:()=>settings().novelai.styles,compose:importStyle,
+        // A picture out of another extension, kept like any other picture of a style.
+        picture:async(id,blob)=>{
+            const path=await stylePictureFiles.store(await stylePictureFiles.prepare(blob)),free=setStylePicture(settings().novelai.styles,id,path);
+            if(!free){void stylePictureFiles.drop([path]);throw Error('Такого стиля уже нет.');}
+            saveSettings();stylesChangedOutside();void stylePictureFiles.drop(free);
+        },
+        // `can`: a service of the player's own has no field for it. `deaf`: the model takes the text and does not look at it.
+        negatives:()=>{
+            const state=settings();
+            return state.novelai.styles.map(style=>{
+                const {provider,settings:own}=style.preset||presetFromSettings(state);
+                return {id:style.id,name:style.name,picture:style.picture,negative:String(own?.negativePrompt||''),can:provider!=='universal',deaf:provider==='novelai'?own?.model===MEDIUM_MODEL:own?.model==='novelai-v5-medium'};
+            });
+        },
+        /** Returns what stood there: the same call with it brings everything back. */
+        setNegatives:changes=>{
+            const state=settings(),before=[];
+            for(const {id,negative} of changes){
+                const style=state.novelai.styles.find(item=>item.id===id),preset=style&&(style.preset||presetFromSettings(state));
+                if(!style||preset.provider==='universal')continue;
+                before.push({id,negative:String(preset.settings?.negativePrompt||'')});
+                style.preset={...preset,settings:{...preset.settings,negativePrompt:negative}};
+            }
+            saveSettings();stylesChangedOutside();
+            return before;
+        },
         add:styles=>{
+            const ids=[];
             const state=settings(),{provider}=resolveGenerationPreset(state);
             for(const style of styles){
                 const own=String(state[provider]?.negativePrompt||'').trim();
                 const preset=presetFromSettings(state,provider,style.negative&&provider!=='universal'?{negativePrompt:[own,style.negative].filter(Boolean).join(', ')}:{});
-                state.novelai.styles.push({id:`spi-style-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,name:style.name,value:style.value,preset});
+                ids.push(`spi-style-${Date.now()}-${Math.random().toString(36).slice(2,8)}`);
+                state.novelai.styles.push({id:ids.at(-1),name:style.name,value:style.value,preset});
             }
             saveSettings();stylesChangedOutside();
+            return ids;
         },
     },
 });
@@ -2644,7 +2684,7 @@ function openHub(page = 'home') {
             hubMenuAction(tools,{id:'text-api',title:'Режиссёр · текстовая модель',description:'Подключение режиссёра',icon:'text'},()=>void openTextApiSettings({back:true}));
             hubMenuAction(tools,{id:'quick',title:'Быстрый режим',description:quickSummary(),icon:'quick'},()=>openQuickMode());
             hubMenuAction(tools,{id:'novelai',title:'Художник · кто рисует',description:'Художник и стили',icon:'novelai'},()=>void openNovelAISettings({back:true}));
-            hubMenuAction(tools,{id:'move',title:'Перенести из других расширений',description:'Наряды, персонажи и стили',icon:'move'},()=>void openRuntimeChild(()=>mover.open()));
+            hubMenuAction(tools,{id:'move',title:'Перенести из других расширений',description:'Наряды, персонажи, места и стили',icon:'move'},()=>void openRuntimeChild(()=>mover.open()));
             hubMenuAction(tools,{id:'connect',title:'Подключить телефон',description:'Кошка-телефон и Ness Fork',icon:'phone'},()=>render('connect'));
             addPictureFilesSwitch(body);
             addChatDiet(body,openRuntimeChild);

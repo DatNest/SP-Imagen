@@ -297,10 +297,12 @@ export function createVanity(kit) {
         look.owner = first?.key || ''; look.ownerName = first?.name || '';
         if (others.length) look.shared = others; else delete look.shared;
     }
+    /** A hairstyle that is only a photo so far may be pinned too: it begins to work as soon as it is described. */
     function pin(outfit, look, on) {
         const pins = { ...(outfit.paint || {}) };
         for (const [slot, id] of Object.entries(pins)) if (id === look.id) delete pins[slot];
-        if (on) for (const slot of slotsOf(look)) pins[slot] = look.id;
+        const slots = slotsOf(look);
+        if (on) for (const slot of slots.length ? slots : partOf(look) === 'hair' ? ['hair'] : []) pins[slot] = look.id;
         if (Object.keys(pins).length) outfit.paint = pins; else delete outfit.paint;
     }
     /** One press on a thing of the bag: into the look or out of it. */
@@ -1047,7 +1049,9 @@ export function createVanity(kit) {
     }
 
     return {
-        mount, get, lose, take, pin, adopt, mine, slotsOf, thingPicture, works: id => bag.works(id), takeable: outfit => ready(outfit),
+        /** A hairstyle of another extension. `from` is its mark there, so that it is not offered again. */
+        takeHair: (person, { name = '', photo = '', text = '', from = '', addedAt = 0 }) => create(person, { kind: 'hair', name, photo, from, pieces: text ? [{ slot: 'hair', text, label: name || text }] : [], ...(addedAt ? { createdAt: addedAt } : {}) }, false),
+        pictureOf, mount, get, lose, take, pin, adopt, mine, slotsOf, thingPicture, works: id => bag.works(id), takeable: outfit => ready(outfit),
         /** The window is closed, whatever tab was open: next time the table begins with the ready looks. */
         closed: () => { undo = null; orphans = null; bag.leave(); standUp(); },
         /** The shelves in their order, for a stroke of the finger from one tab to another. */

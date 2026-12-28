@@ -118,12 +118,12 @@ test('A style gets a free name and never comes twice', () => {
     assert.deepEqual(fresh.map(item => [item.id, item.name]), [[1, 'Ink 2']]);
 });
 
-test('SLAY outfits: rails, kinds, hairstyles stay there', () => {
+test('SLAY outfits: rails, kinds, hairstyles after the clothes', () => {
     const rails = slayOutfits({ items: [
         { id: 1, name: 'Shirt', description: 'white shirt', category: 'top', forWho: 'bot', tags: ['evening'], addedAt: 1 },
         { id: 2, name: 'Gown', imagePath: PIC, category: 'full', forWho: 'user' }, { id: 3, name: 'Bob', imagePath: PIC, category: 'hair', forWho: 'bot' }, { id: 1, description: 'again' }, null,
     ], wardrobes: { Mira: { bot: [{ id: 9, name: 'Old', description: 'grey coat' }] } } }, { persona: 'Alex' });
-    assert.deepEqual(rails.map(rail => [rail.key, rail.owner, rail.hair, rail.items.map(item => [item.name, item.type, item.single])]), [['slay:bot', '', 1, [['Shirt', 'formal', true]]], ['slay:user', 'Alex', 0, [['Gown', 'other', false]]], ['slay:bot:Mira', 'Mira', 0, [['Old', 'other', false]]]]);
+    assert.deepEqual(rails.map(rail => [rail.key, rail.owner, rail.items.map(item => [item.name, item.type, item.single, Boolean(item.hair)])]), [['slay:bot', '', [['Shirt', 'formal', true, false], ['Bob', 'other', false, true]]], ['slay:user', 'Alex', [['Gown', 'other', false, false]]], ['slay:bot:Mira', 'Mira', [['Old', 'other', false, false]]]]);
     const both = importedOutfits({ slay_wardrobe: { items: [{ id: 1, description: 'x y' }] }, silly_wardrobe: { sharedBotWardrobe: [{ id: '1', description: 'x y' }] } });
     assert.deepEqual(both.flatMap(rail => rail.items.map(item => item.from)), ['silly:1', 'slay:1']);
 });

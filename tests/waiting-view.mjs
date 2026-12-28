@@ -134,7 +134,7 @@ test('Each job of the wardrobe says what it looks like, and the motion can be sw
 test('Found in the review: a stop at the last thing, a sheet without one photo, two pictures at one post', () => {
     const wardrobe = read('wardrobe-window.js'), slots = read('media-slots.js'), show = read('wardrobe-show.js');
     // Otherwise the thing that was not moved would be taken for one left on purpose and never offered again.
-    assert.ok(wardrobe.indexOf("controller.signal.aborted && run.done < run.total) run.stopped") < wardrobe.indexOf('if (run.moved && !run.stopped) closet().moveSeen'));
+    assert.ok(wardrobe.indexOf("controller.signal.aborted && run.done < run.total) run.stopped") < wardrobe.indexOf('if ((run.moved || run.hair) && !run.stopped) closet().moveSeen'));
     assert.ok(wardrobe.includes("blobs.length === set.images.length ? '' : blobs.length ? 'some' : 'lost'"));
     // A new picture and one drawn again have squares of their own and do not end each other.
     assert.ok(slots.includes("again ? kind + ' again' : kind") && slots.includes('showWork(message, kind, null, null, again)'));

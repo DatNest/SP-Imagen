@@ -1,8 +1,13 @@
-// "Переезд в SP": outfits, people and styles of other picture extensions in one window.
+// "Переезд в SP": outfits, people, places and styles of other picture extensions in one window.
 // Everything is copied. The other extensions are only read, nothing there changes.
 import { waitingView } from './waiting-view.js';
 import { control, el, icon, pictureSet, plural, zoomButton } from './wardrobe-window.js';
-import { freshStyles, importedPeople, importedStyles, sameStyle, textFormat } from './people-import.js';
+import { IMAGEN_KEY, freshStyles, importedNegatives, importedPeople, importedStyles, ownerOf, plain, sameStyle, textFormat } from './people-import.js';
+import { importedPlaces, placesHere } from './places-import.js';
+import { readPacks } from './packs-import.js';
+import { packsPart, placesPart } from './move-places.js';
+import { negativesPart } from './move-negatives.js';
+import { stylePicture } from './style-pictures.js';
 import { cardsOf, newcomers, otherNames, putPeople, whoMark } from './move-people.js';
 import { cardPieces, newAliases } from './card-merge.js';
 import { createPiecePicker } from './card-merge-view.js';
@@ -13,24 +18,31 @@ import { libraryPhoto } from './library-photo.js';
 import { untilStopped } from './operation-timeout.js';
 
 const MAX_MARKS = 4000;
-const PARTS = [['outfits', 'Наряды'], ['people', 'Персонажи'], ['styles', 'Стили']];
+const PARTS = [['outfits', 'Наряды'], ['people', 'Персонажи'], ['places', 'Места'], ['styles', 'Стили']];
+/** Only for those who have them: they lie in the browser, not in the settings. */
+const PACKS = ['packs', 'Картинки'];
 const NOTHING = {
-    people: ['Персонажей из других расширений здесь нет', 'Смотрю референсы в SillyWardrobe, sillyimages, notsosillynotsoimages и SLAY Images этой Таверны.'],
-    styles: ['Стилей из других расширений здесь нет', 'Смотрю сохранённые стили в SillyWardrobe, sillyimages, notsosillynotsoimages и SLAY Images этой Таверны.'],
+    people: ['Персонажей из других расширений здесь нет', 'Смотрю референсы в SillyWardrobe, sillyimages, notsosillynotsoimages, SLAY Images и BB Comic Forge этой Таверны.'],
+    places: ['Мест из других расширений здесь нет', 'Смотрю места SLAY Images, лорбуки и списки референсов SillyWardrobe и sillyimages этой Таверны.'],
+    styles: ['Стилей из других расширений здесь нет', 'Смотрю сохранённые стили в SillyWardrobe, sillyimages, notsosillynotsoimages, SLAY Images и BB Comic Forge этой Таверны.'],
 };
+const NO_PLACES = { list: () => [], take: async () => {}, takesPictures: () => false };
 
 /**
  * wardrobe: the part of the wardrobe that moves outfits; library: { peek, open, save, newId };
- * photos: { prepare, store, drop, describe, format }; styles: { list, compose, add }.
+ * photos: { prepare, store, drop, describe, format }; places: { list, take, takesPictures };
+ * styles: { list, compose, add, picture, negatives, setNegatives }.
  */
-export function createMover({ shell, theme, getState, saveState, getContext, wardrobe, library, photos, styles, onMoved = () => {}, viewImage = () => {} }) {
+export function createMover({ shell, theme, getState, saveState, getContext, wardrobe, library, photos, styles, places = NO_PLACES, onMoved = () => {}, viewImage = () => {} }) {
     let opened = false, part = 'outfits', offered = null;
     const memory = () => {
         const state = getState(), saved = state.moveIn && typeof state.moveIn === 'object' && !Array.isArray(state.moveIn) ? state.moveIn : state.moveIn = {};
-        for (const key of ['people', 'styles']) if (!Array.isArray(saved[key])) saved[key] = [];
+        for (const key of ['people', 'styles', 'places', 'packs']) if (!Array.isArray(saved[key])) saved[key] = [];
         if (!saved.settled || typeof saved.settled !== 'object') saved.settled = {};
         // Settled means the cross of the menu. Earlier the first move set it too, and whatever appeared later looked lost: that is undone once.
         if (!Array.isArray(saved.seen)) { saved.seen = []; for (const key of ['people', 'styles']) if (saved[key].length) delete saved.settled[key]; }
+        // The cross of an earlier version knew nothing about places, but it meant everything.
+        if (saved.settled.people && saved.settled.styles) saved.settled.places ??= true;
         return saved;
     };
     const remember = (key, ids) => { const saved = memory(); saved[key] = [...new Set([...saved[key], ...ids])].slice(-MAX_MARKS); };
@@ -51,16 +63,20 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
         return value;
     }
     function lookForNews() {
-        const saved = memory(), counts = { outfits: 0, people: 0, styles: 0 };
+        const saved = memory(), counts = { outfits: 0, hair: 0, people: 0, places: 0, styles: 0 }, seen = key => new Set([...saved[key], ...saved.seen]);
         // A broken setting of a foreign extension must not break our menu.
         const count = (key, get) => { try { counts[key] = get(); } catch (error) { console.warn('SP Imagen: ' + key + ' of other extensions are unreadable', error); } };
-        count('outfits', () => wardrobe.left());
-        if (!saved.settled.people) count('people', () => newcomers(foundPeople(), library.peek(), new Set([...saved.people, ...saved.seen])).length);
-        if (!saved.settled.styles) count('styles', () => { const known = new Set([...saved.styles, ...saved.seen]); return freshOf(importedStyles(everything()).filter(style => !style.piece && !known.has(style.id))).length; });
-        const words = [counts.outfits && plural(counts.outfits, 'наряд', 'наряда', 'нарядов'), counts.people && plural(counts.people, 'персонаж', 'персонажа', 'персонажей'), counts.styles && plural(counts.styles, 'стиль', 'стиля', 'стилей')].filter(Boolean);
-        return words.length ? { text: words.join(', '), part: PARTS.find(([key]) => counts[key])[0] } : null;
+        count('outfits', () => { const left = wardrobe.left() || {}; counts.hair = left.hair || 0; return left.clothes || 0; });
+        if (!saved.settled.people) count('people', () => newcomers(foundPeople(), library.peek(), seen('people')).length);
+        if (!saved.settled.places) count('places', () => freshPlaces(seen('places')).length);
+        if (!saved.settled.styles) count('styles', () => { const known = seen('styles'); return freshOf(importedStyles(everything()).filter(style => !style.piece && !known.has(style.id))).length; });
+        const words = [counts.outfits && plural(counts.outfits, 'наряд', 'наряда', 'нарядов'), counts.hair && plural(counts.hair, 'причёска', 'причёски', 'причёсок'), counts.people && plural(counts.people, 'персонаж', 'персонажа', 'персонажей'), counts.places && plural(counts.places, 'место', 'места', 'мест'), counts.styles && plural(counts.styles, 'стиль', 'стиля', 'стилей')].filter(Boolean);
+        return words.length ? { text: words.join(', '), part: counts.hair ? 'outfits' : PARTS.find(([key]) => counts[key])[0] } : null;
     }
-    function forget() { offered = null; memory().settled = { people: true, styles: true }; wardrobe.settle(); saveState(); }
+    function forget() { offered = null; memory().settled = { people: true, places: true, styles: true }; wardrobe.settle(); saveState(); }
+
+    /** Places nobody has to think about: not the mixed lists, not what is here already. */
+    const freshPlaces = known => { const here = placesHere(places.list()); return importedPlaces(everything()).filter(place => !place.maybe && !known.has(place.id) && !here(place)); };
 
     /** The menu opens the window without naming a tab: photos the user has just stopped, then the news its line promises, then what is left to sort or to take, then whatever is there at all. */
     function bestPart() {
@@ -71,9 +87,10 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
         const saved = memory(), free = [
             ['outfits', () => wardrobe.rest() || wardrobe.found()],
             ['people', () => newcomers(foundPeople(), library.peek(), new Set(saved.people)).length],
+            ['places', () => freshPlaces(new Set(saved.places)).length],
             ['styles', () => freshOf(importedStyles(everything()).filter(style => !style.piece && !saved.styles.includes(style.id))).length],
-        ], there = [['outfits', () => wardrobe.any()], ['people', () => foundPeople().length], ['styles', () => importedStyles(everything()).length]];
-        return [...free, ...there].find(([, get]) => ask(get))?.[0] || 'outfits';
+        ], there = [['outfits', () => wardrobe.any()], ['people', () => foundPeople().length], ['places', () => importedPlaces(everything()).length], ['styles', () => importedStyles(everything()).length || importedNegatives(everything()).length]];
+        return [...free, ...there].find(([, get]) => ask(get))?.[0] || '';
     }
 
     async function open(options = {}) {
@@ -84,26 +101,41 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
             const { dialog, close, closed } = shell('Переезд в SP', 'spi-wardrobe spi-wardrobe-move', { back: true });
             theme(dialog);
             dialog.parentElement?.classList.add('spi-over-library'); // the library is a window of its own, above all the others
-            const tabs = el('div', 'spw-source-pick is-three spw-move-tabs', '', dialog), body = el('div', 'spw-move', '', dialog);
+            const tabs = el('div', 'spw-source-pick spw-move-tabs', '', dialog), body = el('div', 'spw-move', '', dialog);
             tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Что перенести');
             const status = el('p', 'spw-status', '', dialog); status.setAttribute('role', 'status');
             const foot = el('div', 'spw-actions spw-foot', '', dialog);
             const say = (text, error = false) => { status.textContent = text; status.classList.toggle('is-error', error); };
             let people = [], current = null, running = null, alive = true;
-            const host = { body, foot, dialog, close, say, toWardrobe: () => { toWardrobe = true; close(); }, get people() { return people; }, run: job => { running = job; paintTabs(); void job.finally(() => { running = null; if (alive) paintTabs(); }); }, repaint: () => paintTabs() };
-            const drawn = { outfits: () => wardrobe.part({ ...host, people }), people: () => peoplePart(host), styles: () => stylesPart(host) };
+            const kit = { wardrobe, places, styles, shell, theme, memory, remember, saveState, everything, nothing, thumb, shown, lostList, fetchPicture,
+                zoom: (cell, name, pictures, src) => zoomButton(cell, name, anchor => { const set = pictureSet(pictures, src); viewImage(anchor, set.items[set.start].src, set.items[set.start].label, set); }, { corner: true }) };
+            const host = { packs: { list: [], failed: '' }, go: (next, guests) => show(next, guests), body, foot, dialog, close, say, toWardrobe: () => { toWardrobe = true; close(); }, get people() { return people; }, run: job => { running = job; paintTabs(); void job.finally(() => { running = null; if (alive) paintTabs(); }); }, repaint: () => paintTabs() };
+            const drawn = { outfits: () => wardrobe.part({ ...host, people }), people: guests => peoplePart(host, guests), places: () => placesPart(host, kit), styles: () => stylesPart(host, kit), packs: () => packsPart(host, kit) };
             const paintTabs = () => { for (const node of tabs.children) { node.setAttribute('aria-pressed', String(node.dataset.part === part)); node.disabled = Boolean(running); } };
-            const show = next => { part = next; current?.leave(); body.replaceChildren(); foot.replaceChildren(); say(''); body.scrollTop = 0;
-                try { current = drawn[part](); }
+            const show = (next, guests = []) => { part = next; current?.leave(); body.replaceChildren(); foot.replaceChildren(); say(''); body.scrollTop = 0;
+                try { current = drawn[part](guests); }
                 catch (error) { console.warn('SP Imagen: ' + part + ' of other extensions are unreadable', error); current = { leave() {} }; body.replaceChildren(); foot.replaceChildren(); say('Записи другого расширения повреждены, прочитать их не получилось.', true); }
                 paintTabs();
             };
-            for (const [key, label] of PARTS) { const node = control(tabs, label, () => { if (part !== key) show(key); }, { key: 'part-' + key }); node.dataset.part = key; }
-            part = PARTS.some(([key]) => key === options.part) ? options.part : bestPart();
+            const addTab = ([key, label]) => { const node = control(tabs, label, () => { if (part !== key) show(key); }, { key: 'part-' + key }); node.dataset.part = key; };
+            PARTS.forEach(addTab);
+            const best = PARTS.some(([key]) => key === options.part) ? options.part : bestPart();
+            part = best || 'outfits';
             void closed.then(() => { alive = false; current?.leave(); });
             paintTabs();
-            try { people = await wardrobe.people(); } catch (error) { say('Библиотека не прочиталась: ' + String(error?.message || error), true); }
-            if (alive) show(part);
+            // The packs lie in the database of the browser: their tab comes when they are read, and nobody waits for it.
+            const imagen = everything()[IMAGEN_KEY], packs = (async () => {
+                try { if (plain(imagen)) host.packs.list = await readPacks(); }
+                // A message is only for those who may have packs at all.
+                catch (error) { console.warn('SP Imagen: image packs are unreadable', error); if (ownerOf(imagen, everything()) === 'notso') host.packs.failed = String(error?.message || error); }
+                if (alive && (host.packs.list.length || host.packs.failed)) { addTab(PACKS); paintTabs(); }
+            })();
+            let unread = '';
+            try { people = await wardrobe.people(); } catch (error) { unread = 'Библиотека не прочиталась: ' + String(error?.message || error); }
+            // Nothing in the settings: then the packs are all there may be.
+            if (alive && !best) { if (plain(imagen)) say('Смотрю наборы картинок в этом браузере…'); await packs; if (host.packs.list.length && !current) part = PACKS[0]; }
+            if (alive && !current) show(part);
+            if (alive && unread) say(unread, true);
             await closed;
             // The library is written once, at the very end: whoever opened this window must see the finished one.
             await running?.catch(() => {});
@@ -114,10 +146,15 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
 
     function nothing(body, key) {
         const box = el('div', 'spw-move-now', '', body);
-        box.append(icon(key === 'styles' ? 'brush' : 'eye'));
+        box.append(icon({ styles: 'brush', places: 'picture' }[key] || 'eye'));
         el('strong', '', NOTHING[key][0], box); el('p', 'spw-hint', NOTHING[key][1], box);
     }
-    const shown = src => /^data:/.test(src) ? src : '/' + src;
+    const shown = src => /^(?:data|blob):/.test(src) ? src : '/' + src;
+    async function fetchPicture(src, signal) {
+        const answer = await fetch(shown(src), { credentials: 'same-origin', signal });
+        if (!answer.ok) throw Error('файл фото не найден');
+        return await answer.blob();
+    }
     function thumb(parent, src) {
         const image = el('img', '', '', parent); image.alt = ''; image.loading = 'lazy'; image.decoding = 'async'; image.src = shown(src);
         image.addEventListener('error', () => image.replaceWith(el('span', 'spw-lost', 'Файл фото не найден')), { once: true });
@@ -125,8 +162,18 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
 
     // People -------------------------------------------------------------------
 
-    function peoplePart(host) {
-        const { body, foot, close } = host, found = foundPeople(), data = library.peek(), moved = new Set(memory().people);
+    /** `guests`: people out of image packs, their pictures are blobs. Whoever is known from the settings gets them as one more look. */
+    function withGuests(found, guests) {
+        const all = [...found];
+        for (const guest of guests) {
+            const known = all.findIndex(person => person.key === guest.key);
+            if (known < 0) all.push(guest); else all[known] = { ...all[known], maybe: false, looks: [...all[known].looks, ...guest.looks] };
+        }
+        return all;
+    }
+    function peoplePart(host, guests = []) {
+        const visitors = new Set(guests.flatMap(guest => guest.looks.map(look => look.id)));
+        const { body, foot, close } = host, found = withGuests(foundPeople(), guests), data = library.peek(), moved = new Set(memory().people);
         const fresh = [], known = [], chosen = new Set(), ways = new Map(), cards = new Map(), pickers = new Map();
         let left = false, format = photos.format();
         const isMoved = look => moved.has(look.id), wasHere = person => moved.has(whoMark(person)), homes = cardsOf(data, found);
@@ -137,8 +184,10 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
                 if (names.length || person.looks.some(look => !isMoved(look))) known.push({ person, card, names });
             }
             // Renamed or deleted here after the move: offered, but never chosen for the user a second time.
-            else { fresh.push(person); if (!person.maybe && !wasHere(person)) for (const look of person.looks) if (look.text && !isMoved(look)) chosen.add(look.id); }
+            else { fresh.push(person); if (!person.maybe && !wasHere(person)) for (const look of person.looks) if ((look.text || visitors.has(look.id)) && !isMoved(look)) chosen.add(look.id); }
         }
+        // The same record of a book may have become a place already.
+        const asPlace = new Set([...memory().places, ...places.list().map(place => place.from)].filter(Boolean).map(id => String(id).split(':').at(-1)));
         const needs = look => !look.text;
         const grid = (parent, list) => {
             const box = el('div', 'spw-move-grid', '', parent);
@@ -152,7 +201,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
                 if (look.image) thumb(photo, look.image); else el('i', '', look.text.slice(0, 90), el('span', 'spw-tag', '', photo));
                 el('span', 'spw-mark', '', node).append(icon('check'));
                 el('strong', '', person.name, node);
-                el('small', '', [look.label || (person.looks.length > 1 ? 'образ ' + (person.looks.indexOf(look) + 1) : ''), needs(look) ? 'без описания · 1 запрос' : person.sources[0], isMoved(look) || wasHere(person) ? 'уже переносили' : ''].filter(Boolean).join(' · '), node);
+                el('small', '', [look.label || (person.looks.length > 1 ? 'образ ' + (person.looks.indexOf(look) + 1) : ''), needs(look) ? 'без описания · 1 запрос' : person.sources[0], isMoved(look) || wasHere(person) ? 'уже переносили' : person.maybe && asPlace.has(look.id.split(':').at(-1)) ? 'забрано как место' : ''].filter(Boolean).join(' · '), node);
                 cards.set(look.id, node);
                 node.addEventListener('click', () => { if (!chosen.delete(look.id)) chosen.add(look.id); paint(); });
             }
@@ -226,7 +275,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
                     });
                 }
             }
-            group('Записи из лорбуков и списков', fresh.filter(person => person.maybe), 'Среди них могут быть места и вещи, поэтому заранее они не выбраны.');
+            group('Записи из лорбуков и списков', fresh.filter(person => person.maybe), 'Люди, места и вещи лежат там вперемешку. Отметь здесь только людей, а места забери на вкладке «Места».');
             formatRow = el('label', 'spw-field', '', body); el('span', '', 'Как описать тех, у кого есть только фото', formatRow);
             const kind = el('select', '', '', formatRow);
             for (const [id, label] of [['tags', 'Тегами, для NovelAI'], ['prose', 'Текстом, для nano banana и ChatGPT']]) { const option = el('option', '', label, kind); option.value = id; }
@@ -253,9 +302,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
                     let photo = '', image = '';
                     if (look.image) {
                         try {
-                            const answer = await fetch(/^data:/.test(look.image) ? look.image : '/' + look.image, { credentials: 'same-origin', signal: controller.signal });
-                            if (!answer.ok) throw Error('файл фото не найден');
-                            image = await photos.prepare(await answer.blob());
+                            image = await photos.prepare(await fetchPicture(look.image, controller.signal));
                         } catch (error) {
                             if (controller.signal.aborted) throw error;
                             if (way === 'photo' || way === 'card' && !look.text || way === 'more' && !add.items.length && !add.aliases.length) throw Error('фото не открылось');
@@ -300,7 +347,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
                     const { data: fresh, raw } = await library.open();
                     run.done = putPeople(fresh, ready, library.newId);
                     await library.save(fresh, raw);
-                    remember('people', run.done.ids);
+                    remember('people', run.done.ids); remember('packs', run.done.ids.filter(id => visitors.has(id)));
                     if (!run.stopped && !run.failed.length) remember('seen', found.map(whoMark)); // the rest was left there on purpose
                     saveState();
                 }
@@ -336,7 +383,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
         }
         let stop = () => {};
         choice();
-        return { leave: () => { left = true; stop(); } };
+        return { leave: () => { left = true; stop(); for (const guest of guests) for (const look of guest.looks) URL.revokeObjectURL(look.image); } };
     }
     function lostList(box, failed) {
         if (!failed.length) return;
@@ -347,12 +394,36 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
 
     // Styles -------------------------------------------------------------------
 
-    function stylesPart(host) {
-        const { body, foot, close, say } = host, found = importedStyles(everything()), free = new Set(freshOf(found).map(style => style.id)), before = new Set(memory().styles), chosen = new Set(found.filter(style => free.has(style.id) && !before.has(style.id) && !style.piece).map(style => style.id)), rows = new Map();
+    /** Their pictures come after them, one by one. Returns how many did not. */
+    async function dressStyles(list, tell = () => {}, alive = () => true) {
+        let lost = 0, done = 0;
+        for (const { id, image } of list) {
+            if (!alive()) break;
+            tell(++done);
+            try { await styles.picture(id, await fetchPicture(image)); } catch (error) { console.warn('SP Imagen: the picture of a style is lost', error); lost++; }
+        }
+        return lost;
+    }
+    function stylesPart(host, kit) {
+        let alive = true;
+        const leave = () => { alive = false; };
+        const { body, foot, close, say } = host, negatives = importedNegatives(everything()), found = importedStyles(everything()), free = new Set(freshOf(found).map(style => style.id)), before = new Set(memory().styles), chosen = new Set(found.filter(style => free.has(style.id) && !before.has(style.id) && !style.piece).map(style => style.id)), rows = new Map();
         // Under what name a style lives here already: otherwise it looks lost.
         const here = style => { const name = sameStyle(styles.compose(style), styles.list())?.name; return 'уже здесь' + (name && name !== style.name ? ': «' + name + '»' : ''); };
-        if (!found.length) { nothing(body, 'styles'); return { leave() {} }; }
-        el('p', 'spw-hint', 'Скопирую название и текст стиля. Выбранный сейчас стиль не поменяется.', body);
+        if (!found.length && !negatives.length) { nothing(body, 'styles'); return { leave }; }
+        if (!found.length) { negativesPart(body, negatives, kit); return { leave }; }
+        el('p', 'spw-hint', 'Скопирую название, текст и картинку стиля. Выбранный сейчас стиль не поменяется.', body);
+        // Styles moved before pictures could be moved, or without one: only the picture is still there.
+        const bare = [];
+        for (const style of found) if (style.image && !free.has(style.id)) { const own = sameStyle(styles.compose(style), styles.list()); if (own && !stylePicture(own) && !bare.some(item => item.id === own.id)) bare.push({ id: own.id, image: style.image }); }
+        if (bare.length) {
+            const strip = el('div', 'spw-strip', '', body), text = el('span', '', 'У стилей, которые уже здесь, там есть картинки: ' + bare.length, strip);
+            strip.prepend(icon('picture'));
+            const take = control(strip, 'Забрать картинки', () => {
+                take.disabled = true;
+                host.run(dressStyles(bare, n => { text.textContent = 'Забираю картинки: ' + n + ' из ' + bare.length; }, () => alive).then(lost => { if (!alive) return; take.remove(); text.textContent = 'Картинки забраны: ' + (bare.length - lost) + (lost ? '. Не открылись: ' + lost : '') + '.'; }));
+            }, { key: 'styles-pictures' });
+        }
         let box = el('div', 'spw-move-styles', '', body), pieces = false;
         for (const style of [...found.filter(item => !item.piece), ...found.filter(item => item.piece)]) {
             if (style.piece && !pieces) {
@@ -362,6 +433,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
             }
             const node = el('button', 'spw-move-style', '', box), open = !style.same && free.has(style.id); node.type = 'button'; node.disabled = !open;
             el('span', 'spw-mark', '', node).append(icon('check'));
+            if (style.image) thumb(el('span', 'spw-move-cover', '', node), style.image);
             const copy = el('span', 'spw-move-copy', '', node);
             el('strong', '', style.name, copy); el('span', '', style.value || 'Только негатив: ' + style.negative, copy);
             el('small', '', [style.source, style.piece.toLocaleLowerCase('ru').replace('novelai', 'NovelAI'), style.same ? 'тот же текст, что у «' + style.same + '»' : !open ? here(style) : before.has(style.id) ? 'уже переносили' : '', style.active ? 'там включён сейчас' : '', style.value && style.negative ? 'с негативом' : ''].filter(Boolean).join(' · '), copy);
@@ -369,17 +441,23 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
             rows.set(style.id, node);
             node.addEventListener('click', () => { if (!chosen.delete(style.id)) chosen.add(style.id); paint(); });
         }
-        if (!free.size) { el('p', 'spw-hint', 'Всё, что там есть, уже перенесено.', body); return { leave() {} }; }
+        if (!free.size) el('p', 'spw-hint', 'Все стили оттуда уже перенесены.', body);
+        negativesPart(body, negatives, kit);
+        if (!free.size) return { leave };
         const all = control(foot, 'Снять выбор', () => { if (chosen.size === free.size) chosen.clear(); else for (const id of free) chosen.add(id); paint(); }, { className: 'is-quiet', key: 'styles-all' });
         const go = control(foot, 'Перенести', () => {
             const ready = freshOf(found.filter(style => chosen.has(style.id)));
             if (!ready.length) return;
-            try { styles.add(ready); } catch (error) { say(String(error?.message || error), true); return; }
+            let ids;
+            try { ids = styles.add(ready); } catch (error) { say(String(error?.message || error), true); return; }
             remember('styles', ready.map(style => style.id)); remember('seen', found.map(style => style.id)); saveState();
             body.replaceChildren(); foot.replaceChildren(); body.scrollTop = 0;
             const done = el('div', 'spw-move-now', '', body); done.append(icon('check'));
             el('strong', '', 'Теперь здесь ' + plural(ready.length, 'новый стиль', 'новых стиля', 'новых стилей'), done);
             el('p', 'spw-hint', 'Выбрать стиль можно в меню SP Imagen → «Стили».', done);
+            const covers = ready.map((style, at) => ({ id: ids?.[at], image: style.image })).filter(item => item.id && item.image);
+            if (covers.length) { const note = el('p', 'spw-hint', '', done); host.run(dressStyles(covers, n => { note.textContent = 'Забираю картинки: ' + n + ' из ' + covers.length; }).then(lost => { note.textContent = lost ? 'Картинки не открылись: ' + lost + '. Сами стили на месте.' : 'Картинки стилей тоже здесь.'; })); }
+            if (negatives.length) control(foot, 'К негативам', () => host.go('styles'), { className: 'is-quiet', key: 'styles-more' });
             control(foot, 'Готово', () => close(), { key: 'styles-done' }).focus({ preventScroll: true });
         }, { glyph: 'bag', className: 'is-main', key: 'styles-go' });
         function paint() {
@@ -389,7 +467,7 @@ export function createMover({ shell, theme, getState, saveState, getContext, war
             go.disabled = !chosen.size;
         }
         paint();
-        return { leave() {} };
+        return { leave };
     }
 
     /** Is there anybody at all? The button in the library is shown only then. */

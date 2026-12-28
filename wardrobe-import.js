@@ -1,4 +1,4 @@
-// Outfits of the SillyWardrobe extension, read from its settings in the same SillyTavern.
+// Outfits and hairstyles of other picture extensions, read from their settings in the same SillyTavern.
 // Read only: nothing there is changed or deleted. Pure rules: no DOM, no network, no SillyTavern globals.
 import { CLOSET_TYPES } from './wardrobe-closet.js';
 import { cleanPieceText, guessSlot } from './wardrobe-story.js';
@@ -207,32 +207,102 @@ export function sillyOutfits(settings, { personas = {}, persona = '' } = {}) {
 export const SLAY_CLOTHES_KEY = 'slay_wardrobe';
 const SLAY_TAGS = { street: 'casual', home: 'home', sleep: 'home', evening: 'formal', sport: 'sport', beach: 'beach' };
 
-/** The same shape as `sillyOutfits`. There every garment is a card of its own, and hairstyles lie among the clothes. */
-export function slayOutfits(settings, { persona = '' } = {}) {
-    if (!plain(settings)) return [];
+const SINGLE = ['top', 'bottom', 'shoes', 'accessories', 'underwear'];
+const WHOSE = [['char', 'Для персонажей', '', ''], ['user', 'Для твоей персоны', null, 'persona'], ['npc', 'Для других героев', '', ''], ['all', 'Для всех', '', '']];
+
+/**
+ * The same shape as `sillyOutfits`, for extensions where every garment is a card of its own and hairstyles lie among the clothes.
+ * A hairstyle has `hair: true`: it goes not to the rail but to the dressing table.
+ */
+function singles(prefix, persona) {
     const rails = new Map(), seen = new Set();
     const add = (key, title, owner, role, outfits) => {
         for (const outfit of list(outfits)) {
             if (!plain(outfit)) continue;
-            const image = sillyImage(outfit), text = descriptionOf(outfit.description);
+            const image = sillyImage({ base64: outfit.base64, imagePath: outfit.imagePath || outfit.path }), text = descriptionOf(outfit.description);
             if (!image && !text) continue;
-            const name = line(outfit.name), addedAt = Number(outfit.addedAt) || 0, id = line(outfit.id, 80) || line(name + ' ' + addedAt + ' ' + image.length, 80);
+            const name = line(outfit.name), addedAt = Number(outfit.addedAt ?? outfit.createdAt) || 0, id = line(outfit.id, 80) || line(name + ' ' + addedAt + ' ' + image.length, 80);
             if (seen.has(id)) continue;
             seen.add(id);
-            if (!rails.has(key)) rails.set(key, { key, title, owner, role, hair: 0, items: [] });
-            const rail = rails.get(key);
-            if (outfit.category === 'hair') { rail.hair++; continue; }
+            const place = prefix + key;
+            if (!rails.has(place)) rails.set(place, { key: place, title, owner, role, items: [] });
+            const rail = rails.get(place), hair = outfit.category === 'hair';
             const type = list(outfit.tags).map(tag => Object.hasOwn(SLAY_TAGS, tag) ? SLAY_TAGS[tag] : '').find(Boolean) || 'other';
-            rail.items.push({ id, name: /^без имени$/i.test(name) ? '' : name, type, image, text, addedAt, twin: false, single: ['top', 'bottom', 'shoes', 'accessories'].includes(outfit.category) });
+            rail.items.push({ id, name: /^без имени$/i.test(name) ? '' : name, type, image, text, addedAt, twin: false, single: SINGLE.includes(outfit.category), ...(hair ? { hair } : {}) });
         }
     };
-    for (const [who, key, title, owner, role] of [['bot', 'slay:bot', 'Для персонажей', '', ''], ['user', 'slay:user', 'Для твоей персоны', persona, 'persona'], ['all', 'slay:all', 'Для всех', '', '']])
-        add(key, title, owner, role, list(settings.items).filter(item => plain(item) && (['bot', 'user'].includes(item.forWho) ? item.forWho : 'all') === who));
+    /** `whose(item)`: a key of WHOSE or the name of the only character it belongs to. */
+    const share = (items, whose) => {
+        const shelves = new Map();
+        for (const item of list(items)) if (plain(item)) { const who = whose(item), key = typeof who === 'string' ? who : JSON.stringify(who); if (!shelves.has(key)) shelves.set(key, []); shelves.get(key).push(item); }
+        for (const [who, title, owner, role] of WHOSE) add(who === 'char' ? 'bot' : who, title, owner ?? persona, role, shelves.get(who));
+        for (const [key, own] of shelves) if (key.startsWith('{')) { const { name } = JSON.parse(key); add('bot:' + name, name, name, 'character', own); }
+    };
+    // Clothes first, hairstyles after them.
+    const done = () => [...rails.values()].map(rail => ({ ...rail, items: rail.items.sort((a, b) => Number(Boolean(a.hair)) - Number(Boolean(b.hair)) || b.addedAt - a.addedAt) }));
+    return { add, share, done };
+}
+export function slayOutfits(settings, { persona = '' } = {}) {
+    if (!plain(settings)) return [];
+    const { add, share, done } = singles('slay:', persona);
+    share(settings.items, item => {
+        // Newer versions write down whose a thing is. One owner is a rail, several are not: an outfit here hangs on one.
+        const owners = [...new Set(list(item.owners).filter(name => typeof name === 'string').map(name => line(name)).filter(Boolean))];
+        return item.forWho === 'user' ? 'user' : owners.length === 1 ? { name: owners[0] } : item.forWho === 'bot' ? 'char' : 'all';
+    });
     for (const [name, value] of Object.entries(plain(settings.wardrobes) ? settings.wardrobes : {})) if (plain(value)) {
-        add('slay:bot:' + name, name, name, 'character', value.bot);
-        add('slay:user:' + name, 'Твоя персона в чате с ' + name, persona, 'persona', value.user);
+        add('bot:' + name, name, name, 'character', value.bot);
+        add('user:' + name, 'Твоя персона в чате с ' + name, persona, 'persona', value.user);
     }
-    return [...rails.values()].filter(rail => rail.items.length || rail.hair).map(rail => ({ ...rail, items: rail.items.sort((a, b) => b.addedAt - a.addedAt) }));
+    return done();
+}
+
+// BB Comic Forge -------------------------------------------------------------
+
+export function forgeOutfits(settings, { persona = '' } = {}) {
+    if (!plain(settings)) return [];
+    const { share, done } = singles('forge:', persona);
+    share([...list(settings.wardrobeItems), ...list(settings.wardrobe)], item => ['char', 'user', 'npc'].includes(item.target) ? item.target : 'all');
+    return done();
+}
+
+/**
+ * What is worn together there right now: [{ hair, clothes: [mark], who }], the marks are those of `importedOutfits`.
+ * It is all these extensions know about a hairstyle and an outfit: nothing there ties them for good.
+ * Shoes and jewellery go with everything, so only the clothes themselves count.
+ */
+export function wornTogether(all) {
+    const found = [], mark = (prefix, id) => (typeof id === 'string' || typeof id === 'number') && line(id, 80) ? (prefix + line(id, 80)).slice(0, 100) : '';
+    const add = (prefix, worn, mode, who) => {
+        if (!plain(worn)) return;
+        const hair = mark(prefix, worn.hair), clothes = (mode === 'parts' ? [worn.top, worn.bottom] : [worn.full]).map(id => mark(prefix, id)).filter(Boolean);
+        if (hair && clothes.length) found.push({ hair, clothes, who });
+    };
+    const slay = all?.[SLAY_CLOTHES_KEY], forge = all?.['BB-Comic-Forge'];
+    for (const [name, worn] of Object.entries(plain(slay) && plain(slay.activeOutfits) ? slay.activeOutfits : {})) if (plain(worn)) {
+        // A member of a group chat: "__group:12::Mira".
+        add('slay:', worn.bot, worn.botMode || worn.mode, line(name.replace(/^__group:.*?::/, '')));
+        add('slay:', worn.user, worn.userMode || worn.mode, '');
+    }
+    for (const worn of Object.values(plain(forge) && plain(forge.wardrobeAssignments) ? forge.wardrobeAssignments : {})) if (plain(worn)) add('forge:', worn, worn.mode, '');
+    return found;
+}
+
+/**
+ * Which moved hairstyles go with which outfits: [{ outfit, look }]. fresh: ids that have come just now.
+ * An outfit that has a hairstyle already keeps it, and two old acquaintances are left as the user has them.
+ */
+export function tiesOf({ outfits, looks }, worn, fresh) {
+    const ties = new Map(), same = (name, other) => Boolean(name) && line(name).toLowerCase() === line(other).toLowerCase();
+    for (const outfit of outfits) if (!outfit.paint?.hair) {
+        const marks = [outfit.from, ...(outfit.also || [])].filter(Boolean), sets = worn.filter(set => set.clothes.some(id => marks.includes(id)));
+        // One dress may be worn by several characters, each with a hairstyle of their own.
+        for (const set of [...sets].sort((a, b) => Number(same(b.who, outfit.ownerName)) - Number(same(a.who, outfit.ownerName)))) {
+            const look = looks.find(item => item.from === set.hair && item.kind === 'hair' && (!item.owner || item.owner === outfit.owner));
+            if (look && (fresh.has(outfit.id) || fresh.has(look.id))) { ties.set(outfit.id, { outfit, look }); break; }
+        }
+    }
+    return [...ties.values()];
 }
 
 /** Things that are worn together become one outfit. A thing without a description gives at least its name, otherwise it would be lost without a word. */
@@ -253,5 +323,5 @@ export function joinItems(items, name = '') {
 /** Every rail of every known extension. `from` is the mark that stays with a moved outfit. */
 export function importedOutfits(all, who = {}) {
     const mark = (prefix, source, rails) => rails.map(rail => ({ ...rail, source, items: rail.items.map(item => ({ ...item, from: (prefix + item.id).slice(0, 100) })) }));
-    return [...mark('silly:', 'SillyWardrobe', sillyOutfits(all?.[SILLY_KEY], who)), ...mark('slay:', 'SLAY Images', slayOutfits(all?.[SLAY_CLOTHES_KEY], who))];
+    return [...mark('silly:', 'SillyWardrobe', sillyOutfits(all?.[SILLY_KEY], who)), ...mark('slay:', 'SLAY Images', slayOutfits(all?.[SLAY_CLOTHES_KEY], who)), ...mark('forge:', 'BB Comic Forge', forgeOutfits(all?.['BB-Comic-Forge'], who))];
 }
