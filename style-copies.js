@@ -91,7 +91,7 @@ export function pinnedStyles(closet) {
 
 function facts(style) {
     const { tags } = readTags(style.value), negative = readTags(negativeOf(style)).tags;
-    return { style, tags, all: count(tags), negative: count(negative), settings: settingsOf(style) };
+    return { style, tags, all: count(tags), ban: negative, negative: count(negative), settings: settingsOf(style) };
 }
 /** One tag more, one tag instead of another, one weight; or the same tags with other settings. */
 function near(a, b) {
@@ -106,9 +106,12 @@ function near(a, b) {
 /**
  * { copies, families }.
  * copies: [{ key, members, keep }] are the same to the letter, `keep` is the one to stay unless the player says otherwise.
- * families: [{ members: [{ key, style, twins, extra, missing, negative, settings, order }], common }], one style of every set of copies.
+ * families: [{ members: [{ key, style, twins, tags, original, extra, missing, weights: [{ tag, was }], negative: { extra, missing, order },
+ *   settings: [{ key, value, was }], order, written }], common, around }],
+ * one style of every set of copies. The first member is the original, and the others tell what differs from it.
+ * chosen: the keys of the styles that the player has made originals.
  */
-export function findCopies(styles, { active = '', pinned = {} } = {}) {
+export function findCopies(styles, { active = '', pinned = {}, chosen = new Set() } = {}) {
     const sets = new Map();
     for (const style of styles) { const key = exactKey(style); if (sets.has(key)) sets.get(key).push(style); else sets.set(key, [style]); }
     // The name first: everything else goes over to the one that stays, and a name does not.
@@ -123,25 +126,50 @@ export function findCopies(styles, { active = '', pinned = {} } = {}) {
     known.forEach((item, at) => { const key = root(at); if (together.has(key)) together.get(key).push(item); else together.set(key, [item]); });
     return {
         copies: groups.filter(group => group.members.length > 1),
-        families: [...together.values()].filter(list => list.length > 1).map(describe),
+        families: [...together.values()].filter(list => list.length > 1).map(list => describe(list, list.find(item => chosen.has(item.group.key)), worth)),
     };
 }
-const shared = maps => { const all = new Map(); for (const [key, { n, text }] of maps[0]) { const least = Math.min(n, ...maps.slice(1).map(map => map.get(key)?.n || 0)); if (least) all.set(key, { n: least, text }); } return all; };
-function describe(list) {
-    const common = shared(list.map(item => item.all)), less = shared(list.map(item => item.negative));
-    const every = new Map(list.flatMap(item => over(item.all, common)).map(tag => [tag.key, tag])), banned = new Map(list.flatMap(item => over(item.negative, less)).map(tag => [tag.key, tag]));
-    const differ = Object.keys(SETTING_NAMES).filter(key => list.every(item => Object.hasOwn(item.settings, key)) && new Set(list.map(item => JSON.stringify(item.settings[key]))).size > 1);
+const shared = maps => { let all = 0; for (const [key, { n }] of maps[0]) all += Math.min(n, ...maps.slice(1).map(map => map.get(key)?.n || 0)); return all; };
+/** Whether everything the first has is in the second too, and the second has more. */
+const inside = (first, second) => !over(first.all, second.all).length && over(second.all, first.all).length > 0;
+/**
+ * The original of a family is the style without the added tag. When everybody has a tag of their own, it is the one with
+ * more tags; then the one closest to all the others, then the one with fewer words in the negative.
+ */
+function originalOf(list, worth) {
+    const plain = list.filter(item => !list.some(other => other !== item && inside(other, item)));
+    const far = item => list.reduce((sum, other) => sum + over(item.all, other.all).length + over(other.all, item.all).length, 0);
+    const rank = item => [item.tags.length, -far(item), -[...item.negative.values()].reduce((sum, { n }) => sum + n, 0), ...worth(item.style).map(Number)];
+    return (plain.length ? plain : list).map(item => ({ item, rank: rank(item) })).reduce((now, next) => { const at = now.rank.findIndex((value, i) => value !== next.rank[i]); return at >= 0 && next.rank[at] > now.rank[at] ? next : now; }).item;
+}
+/** What differs from the original. A setting only one of them has counts when the model is the same: with another model it is simply not there. */
+function settingsApart(mine, base) {
+    const same = mine.provider === base.provider && mine.model === base.model, has = key => [mine, base].filter(all => Object.hasOwn(all, key)).length;
+    return Object.keys(SETTING_NAMES).filter(key => (has(key) === 2 || same && has(key) === 1) && JSON.stringify(mine[key]) !== JSON.stringify(base[key])).map(key => ({ key, value: mine[key], was: base[key] }));
+}
+/** Whether the tags both of them have stand in another order: an artist reads the order too. */
+function shuffled(mine, base, apart) {
+    const other = new Set(apart.map(tag => tag.key)), row = tags => tags.filter(tag => !other.has(tag.key)).map(tag => tag.key).join('\u0002');
+    return row(mine) !== row(base);
+}
+/** The same tag with another weight is not a tag that has gone. */
+const weighed = (extra, missing) => extra.map(tag => [tag, missing.find(item => item.key.split('\u0001')[0] === tag.key.split('\u0001')[0])]).filter(([, was]) => was).map(([tag, was]) => ({ tag, was }));
+function describe(list, original, worth) {
+    const base = original || originalOf(list, worth);
     return {
-        common: [...common.values()].reduce((sum, { n }) => sum + n, 0),
-        members: list.map(({ style, all, negative, settings, group }) => {
-            const extra = over(all, common), ban = over(negative, less);
+        common: shared(list.map(item => item.all)),
+        // The first is the original, the rest are its branches in the order of the list.
+        members: [base, ...list.filter(item => item !== base)].map(item => {
+            const extra = over(item.all, base.all), missing = over(base.all, item.all), negative = { extra: over(item.negative, base.negative), missing: over(base.negative, item.negative) }, settings = settingsApart(item.settings, base.settings);
+            const order = shuffled(item.tags, base.tags, [...extra, ...missing]); negative.order = shuffled(item.ban, base.ban, [...negative.extra, ...negative.missing]);
             return {
-                key: group.key, style, twins: group.members.length - 1, extra, missing: extra.length ? [] : [...every.values()],
-                negative: { extra: ban, missing: ban.length ? [] : [...banned.values()] },
-                settings: differ.map(key => ({ key, value: settings[key] })),
-                order: !every.size && !banned.size && !differ.length,
+                key: item.group.key, style: item.style, twins: item.group.members.length - 1, tags: item.tags.length, original: item === base, extra, missing, weights: weighed(extra, missing), negative, settings, order,
+                // Capital letters, a line under the words, another sign between them: nothing else is left to differ.
+                written: item !== base && !order && !negative.order && ![extra, missing, negative.extra, negative.missing, settings].some(list => list.length),
             };
         }),
+        /** The same family around another original, chosen by the player. */
+        around: key => describe(list, list.find(item => item.group.key === key), worth),
     };
 }
 /** The closest one of the family that stays: whoever used the deleted style gets this one. */

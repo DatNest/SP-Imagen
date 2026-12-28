@@ -1,4 +1,5 @@
 // «Копии стилей»: the same styles are cleaned in one press, and of the almost the same ones the player chooses what goes.
+// Every group is a tree: the original on top, the copies or the similar ones are its branches.
 // What a copy is, is decided in style-copies.js. The deleted ones can be brought back while the window is open.
 import { SETTING_NAMES, closestLeft, dropStyles, findCopies, markTags, pinnedStyles, spareCopies } from './style-copies.js';
 import { freedStylePictures, stylePicture, styleFace } from './style-pictures.js';
@@ -7,6 +8,17 @@ const forms = (n, one, few, many) => { const ten = n % 10, hundred = n % 100; re
 export const stylesWord = n => forms(n, 'стиль', 'стиля', 'стилей');
 const make = (tag, className = '', text = '', parent = null) => { const node = document.createElement(tag); if (className) node.className = className; if (text) node.textContent = text; parent?.append(node); return node; };
 const press = (label, className, parent, action) => { const node = make('button', 'menu_button ' + className, label, parent); node.type = 'button'; node.addEventListener('click', action); return node; };
+/** The group is built anew around another original: the cards slide to their new places instead of jumping there. */
+function regrow(card, build) {
+    const tops = () => new Map([...card.querySelectorAll('[data-spc]')].map(node => [node.dataset.spc, [node, node.getBoundingClientRect().top]])), before = tops();
+    build();
+    // The new original may have gone up past the edge. A card that is still moving stands in its old place for the scroll, so this comes first.
+    const root = card.querySelector('.spc-root'); root.focus({ preventScroll: true });
+    const box = card.closest('.spi-dialog'), { top, bottom } = root.getBoundingClientRect(), ceiling = box.querySelector('.spi-dialog-head').getBoundingClientRect().bottom + 8, floor = box.querySelector('.spc-foot').getBoundingClientRect().top - 8;
+    if (top < ceiling || bottom > floor) box.scrollTop += top - ceiling;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    for (const [id, [node, top]] of tops()) { const from = before.get(id)?.[1]; if (from !== undefined && Math.abs(from - top) > 1 && Math.abs(from - top) < innerHeight) node.animate?.([{ transform: 'translateY(' + (from - top) + 'px)' }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,0,0,1)' }); }
+}
 const put = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 
 /**
@@ -34,7 +46,7 @@ export function createStyleCopies({ shell, settings, labels = {}, saved, dropFil
         const room = make('div', 'spc-room', '', dialog), foot = make('div', 'spi-dialog-actions spc-foot', '', dialog);
         const sum = make('p', 'spc-sum', '', foot), go = press('', 'spi-primary spc-go', foot, () => clean());
         sum.setAttribute('role', 'status');
-        const kept = new Map(), left = new Set(), gone = new Set(), known = settings().novelai.styles.slice();
+        const kept = new Map(), left = new Set(), gone = new Set(), chosen = new Set(), known = settings().novelai.styles.slice();
         let found, sync = () => {}, seen = '', back = null;
         const mark = () => { const { novelai } = settings(); return JSON.stringify([novelai.activeStyleId, novelai.styles.map(({ id, name, value: text, picture, preset }) => [id, name, text, picture, preset])]); };
         const styles = () => settings().novelai.styles;
@@ -44,7 +56,7 @@ export function createStyleCopies({ shell, settings, labels = {}, saved, dropFil
             const out = new Map(), drops = key => gone.has(key), keeps = group => kept.get(group.key) || group.keep;
             for (const group of found.copies) if (!drops(group.key) && !left.has(group.key)) for (const style of group.members) if (style.id !== keeps(group)) out.set(style.id, keeps(group));
             for (const family of found.families) for (const member of family.members) if (drops(member.key)) {
-                const near = closestLeft(member, family, item => !drops(item.key)), heir = found.copies.find(group => group.members.some(style => style.id === near)), stays = heir && !left.has(heir.key) ? keeps(heir) : near;
+                const near = closestLeft(member, family, item => !drops(item.key)), heir = found.copies.find(group => group.members.some(style => style.id === near)), stays = heir ? keeps(heir) : near;
                 for (const style of found.copies.find(group => group.key === member.key)?.members || [member.style]) out.set(style.id, stays);
             }
             return out;
@@ -52,8 +64,8 @@ export function createStyleCopies({ shell, settings, labels = {}, saved, dropFil
 
         function draw(note = '') {
             const { novelai, closet } = settings(), held = pinnedStyles(closet);
-            seen = mark(); found = findCopies(novelai.styles, { active: novelai.activeStyleId, pinned: held });
-            const redraws = [];
+            seen = mark(); found = findCopies(novelai.styles, { active: novelai.activeStyleId, pinned: held, chosen });
+            const redraws = [], repaints = [];
             room.replaceChildren();
             if (note) {
                 const done = make('div', 'spc-done', '', room); make('p', '', note, done);
@@ -72,8 +84,16 @@ export function createStyleCopies({ shell, settings, labels = {}, saved, dropFil
             };
             const whole = (parent, style, keys = new Set()) => {
                 const fold = make('details', 'spc-tags', '', parent); make('summary', '', 'Показать все теги', fold); const text = make('p', '', '', fold);
-                fold.addEventListener('toggle', () => { if (!fold.open || text.childNodes.length) return; for (const part of markTags(style.value, keys)) make(part.mark ? 'mark' : 'span', '', part.text, text); if (!text.childNodes.length) text.textContent = 'Тегов нет.'; });
+                const fill = () => { if (!fold.open || text.childNodes.length) return; for (const part of markTags(style.value, keys)) make(part.mark ? 'mark' : 'span', '', part.text, text); if (!text.childNodes.length) text.textContent = 'Тегов нет.'; };
+                fold.addEventListener('toggle', fill);
+                return { get open() { return fold.open; }, set open(on) { fold.open = on; fill(); } };
             };
+            /** The original on top and a list for its branches under it. */
+            const tree = card => { const node = make('div', 'spc-tree', '', card), root = make('div', 'spc-root', '', node), list = make('ol', 'spc-branches', '', node); root.tabIndex = -1; return { root, branch: () => make('li', 'spc-branch', '', list) }; };
+            /** The original takes the focus after a change, and the screen reader says what it is. */
+            const named = (root, style) => { root.setAttribute('role', 'group'); root.setAttribute('aria-label', 'Оригинал: ' + style.name); return root; };
+            const crown = parent => make('small', 'spc-crown', 'Оригинал', parent);
+            const lead = (parent, style, action) => { const node = press('Сделать оригиналом', 'spc-lead', parent, action); node.setAttribute('aria-label', 'Сделать оригиналом: ' + style.name); return node; };
 
             if (!found.copies.length && !found.families.length) {
                 const calm = make('div', 'spc-empty', '', room);
@@ -91,63 +111,88 @@ export function createStyleCopies({ shell, settings, labels = {}, saved, dropFil
             if (found.copies.length) {
                 const part = make('section', 'spc-part', '', room);
                 make('h3', '', 'Точь-в-точь одинаковые', part);
-                make('p', 'spc-hint', 'Теги, негатив и настройки совпадают, отличаются разве что названия. Останется отмеченный. Если копия включена, закреплена за миниатюрами или картинка есть только у неё, всё это перейдёт к нему.', part);
-                found.copies.forEach((group, at) => {
-                    const card = make('article', 'spc-set', '', part), list = make('div', 'spc-names', '', card), rows = new Map();
-                    list.setAttribute('role', 'radiogroup'); list.setAttribute('aria-label', 'Какой из одинаковых стилей оставить');
-                    for (const style of group.members) {
-                        const row = make('div', 'spc-name', '', list), label = make('label', '', '', row), dot = make('input', '', '', label), words = make('span', 'spc-words', '', label), fate = make('em', '', '', label);
-                        row.prepend(faceOf(style));
-                        dot.type = 'radio'; dot.name = 'spc-' + at;
-                        make('strong', '', style.name, words); badges(style, words);
-                        dot.addEventListener('change', () => { if (!dot.checked) return; kept.set(group.key, style.id); sync(); });
-                        rows.set(style.id, { row, dot, fate });
-                    }
-                    const under = make('div', 'spc-under', '', card), skip = make('label', 'spc-skip', '', under), box = make('input', '', '', skip); box.type = 'checkbox';
+                make('p', 'spc-hint', 'Теги, негатив и настройки совпадают. Оригинал останется, копии на ветках уйдут. Если копия включена, закреплена за миниатюрами или картинка есть только у неё, всё это перейдёт к оригиналу.', part);
+                for (const group of found.copies) {
+                    const card = make('article', 'spc-set', '', part), trunk = make('div', '', '', card), under = make('div', 'spc-under', '', card);
+                    let rows = [];
+                    const paint = () => {
+                        const stays = kept.get(group.key) || group.keep, first = group.members.find(style => style.id === stays);
+                        trunk.replaceChildren(); rows = [];
+                        const { root, branch } = tree(trunk);
+                        for (const style of [first, ...group.members.filter(style => style !== first)]) {
+                            const row = style === first ? named(root, style) : branch(), line = make('div', 'spc-name', '', row), words = make('span', 'spc-words');
+                            row.dataset.spc = style.id; line.append(faceOf(style), words);
+                            if (style === first) crown(words);
+                            make('strong', '', style.name, words); badges(style, words);
+                            const fate = make('em', '', '', line);
+                            const turn = style === first ? null : lead(line, style, () => { regrow(trunk, () => { kept.set(group.key, style.id); paint(); for (const repaint of repaints) repaint(); sync(); }); });
+                            rows.push({ style, row, fate, turn });
+                        }
+                    };
+                    paint();
+                    const skip = make('label', 'spc-skip', '', under), box = make('input', '', '', skip); box.type = 'checkbox';
                     make('span', '', 'Оставить все', skip);
                     box.addEventListener('change', () => { if (box.checked) left.add(group.key); else left.delete(group.key); sync(); });
                     const note = make('p', 'spc-hint', 'Уйдут все: так отмечено ниже.', under);
                     whole(card, group.members[0]);
                     redraws.push(out => {
-                        const stays = kept.get(group.key) || group.keep, dropped = gone.has(group.key);
+                        const dropped = gone.has(group.key);
                         box.checked = left.has(group.key); box.disabled = dropped; note.hidden = !dropped;
-                        for (const [id, { row, dot, fate }] of rows) { dot.checked = id === stays; dot.disabled = dropped || box.checked; row.classList.toggle('is-gone', out.has(id)); put(fate, out.has(id) ? 'уйдёт' : 'останется'); }
+                        for (const { style, row, fate, turn } of rows) { const off = out.has(style.id); row.classList.toggle('is-gone', off); put(fate, off ? 'уйдёт' : 'останется'); if (turn) turn.hidden = dropped || box.checked; }
                     });
-                });
+                }
             }
 
             if (found.families.length) {
                 const part = make('section', 'spc-part', '', room);
                 make('h3', '', 'Почти одинаковые', part);
-                make('p', 'spc-hint', 'Отличаются одним тегом или только настройками. Сами не удалятся: отметь лишнее.', part);
-                for (const family of found.families) {
-                    const card = make('article', 'spc-family', '', part), tagged = family.members.some(item => item.extra.length || item.missing.length);
-                    make('p', 'spc-common', (family.common ? 'Общих тегов: ' + family.common + '. ' : '') + (tagged ? 'Разница:' : family.members[0].order ? 'Теги те же, отличается их порядок или написание.' : 'Теги те же, разница в другом:'), card);
-                    const pair = make('div', 'spc-pair', '', card), rows = [];
-                    for (const member of family.members) {
-                        const { style } = member, one = make('div', 'spc-one', '', pair), head = make('div', 'spc-head', '', one), words = make('span', 'spc-words');
-                        head.append(faceOf(style), words); const title = make('strong', '', style.name, words); badges(style, words);
-                        const what = make('div', 'spc-what', '', one), chip = (text, kind, before = '') => { const node = make('span', 'spc-chip ' + kind, '', what); if (before) make('small', '', before, node); make('b', '', text, node); };
-                        for (const tag of member.extra) chip(tag.text, 'is-more', 'есть ');
-                        for (const tag of member.missing) chip(tag.text, 'is-less', 'нет ');
-                        for (const tag of member.negative.extra) chip(tag.text, 'is-more', 'в негативе ');
-                        for (const tag of member.negative.missing) chip(tag.text, 'is-less', 'в негативе нет ');
-                        for (const { key, value: raw } of member.settings) chip(value(key, raw), 'is-set', SETTING_NAMES[key] + ': ');
-                        whole(one, style, new Set(member.extra.map(tag => tag.key)));
-                        if (member.twins) make('p', 'spc-hint', 'Есть ещё ' + forms(member.twins, 'точная копия', 'точные копии', 'точных копий') + '. Удалишь этот, исчезнут все.', one);
-                        const act = press('', 'spc-drop', one, () => { if (gone.has(member.key)) gone.delete(member.key); else gone.add(member.key); sync(); });
-                        rows.push({ member, one, act, title });
-                    }
-                    const warn = make('p', 'spc-warn', 'Отмечены все: такого стиля не останется совсем.', card);
+                make('p', 'spc-hint', 'Сверху оригинал, на ветках похожие: у каждого видно, чем он от оригинала отличается. Сами не удалятся, отметь лишнее.', part);
+                found.families.forEach((_, at) => {
+                    const card = make('article', 'spc-family', '', part), trunk = make('div', '', '', card), warn = make('p', 'spc-warn', 'Отмечены все: такого стиля не останется совсем.', card);
+                    let rows = [];
+                    const paint = () => {
+                        const family = found.families[at], open = new Set(rows.filter(row => row.fold.open).map(row => row.member.key));
+                        trunk.replaceChildren(); rows = [];
+                        const { root, branch } = tree(trunk);
+                        for (const member of family.members) {
+                            // Of several identical ones the card shows their original.
+                            const group = found.copies.find(item => item.key === member.key), style = group ? group.members.find(item => item.id === (kept.get(group.key) || group.keep)) : member.style;
+                            const one = member.original ? named(root, style) : branch(), head = make('div', 'spc-head', '', one), words = make('span', 'spc-words');
+                            one.classList.add('spc-one'); one.dataset.spc = member.key; head.append(faceOf(style), words);
+                            if (member.original) crown(words);
+                            make('strong', '', style.name, words); badges(style, words);
+                            const what = make('div', 'spc-what', '', one), chip = (text, kind, before = '', after = '') => { const node = make('span', 'spc-chip ' + kind, '', what); if (before) make('small', '', before, node); if (text) make('b', '', text, node); if (after) make('small', '', after, node); };
+                            const heavy = member.weights.flatMap(({ tag, was }) => [tag, was]);
+                            for (const tag of member.extra) if (!heavy.includes(tag)) chip(tag.text, 'is-more', 'добавлено ');
+                            for (const { tag, was } of member.weights) chip(tag.text, 'is-more', 'другой вес: ', ', у оригинала ' + was.text);
+                            for (const tag of member.missing) if (!heavy.includes(tag)) chip(tag.text, 'is-less', 'нет ');
+                            if (member.order) chip('', 'is-set', 'другой порядок тегов');
+                            for (const tag of member.negative.extra) chip(tag.text, 'is-more', 'в негативе добавлено ');
+                            for (const tag of member.negative.missing) chip(tag.text, 'is-less', 'в негативе нет ');
+                            for (const { key, value: raw, was } of member.settings) chip(value(key, raw), 'is-set', SETTING_NAMES[key] + ': ', ', у оригинала ' + value(key, was));
+                            if (member.negative.order) chip('', 'is-set', 'в негативе другой порядок тегов');
+                            if (member.written) chip('', 'is-set', 'теги те же, записаны иначе');
+                            const marked = member.original ? family.members.flatMap(item => item.missing) : member.extra;
+                            const fold = whole(one, style, new Set(marked.map(tag => tag.key))); if (open.has(member.key)) fold.open = true;
+                            if (member.twins) make('p', 'spc-hint', 'Есть ещё ' + forms(member.twins, 'точная копия', 'точные копии', 'точных копий') + '. Удалишь этот, исчезнут все.', one);
+                            const acts = make('div', 'spc-acts', '', one);
+                            if (!member.original) lead(acts, style, () => {
+                                regrow(trunk, () => { for (const item of family.members) chosen.delete(item.key); chosen.add(member.key); found.families[at] = family.around(member.key); paint(); sync(); });
+                            });
+                            const act = press('', 'spc-drop', acts, () => { if (gone.has(member.key)) gone.delete(member.key); else gone.add(member.key); sync(); });
+                            rows.push({ member, style, one, act, fold });
+                        }
+                    };
+                    paint(); repaints.push(paint);
                     redraws.push(() => {
-                        for (const { member, one, act, title } of rows) {
-                            const off = gone.has(member.key), group = found.copies.find(item => item.key === member.key), stays = group && !left.has(group.key) ? group.members.find(style => style.id === (kept.get(group.key) || group.keep)) : member.style;
-                            one.classList.toggle('is-gone', off); act.setAttribute('aria-pressed', String(off)); put(act, off ? 'Не удалять' : 'Удалить этот'); put(title, stays.name);
-                            act.setAttribute('aria-label', act.textContent + ': ' + stays.name);
+                        for (const { member, style, one, act } of rows) {
+                            const off = gone.has(member.key);
+                            one.classList.toggle('is-gone', off); act.setAttribute('aria-pressed', String(off)); put(act, off ? 'Не удалять' : 'Удалить этот');
+                            act.setAttribute('aria-label', act.textContent + ': ' + style.name);
                         }
                         warn.hidden = !rows.every(({ member }) => gone.has(member.key));
                     });
-                }
+                });
             }
 
             sync = () => {
@@ -161,7 +206,7 @@ export function createStyleCopies({ shell, settings, labels = {}, saved, dropFil
         }
 
         /** Choices that no longer mean anything are forgotten together with the list they were made in. */
-        const forget = () => { kept.clear(); left.clear(); gone.clear(); };
+        const forget = () => { kept.clear(); left.clear(); gone.clear(); chosen.clear(); };
         const top = () => { dialog.scrollTop = 0; dialog.tabIndex = -1; dialog.focus({ preventScroll: true }); };
         function clean() {
             // The button ✦, an import or the other window may have changed something meanwhile.

@@ -59,6 +59,37 @@ export const isFaint = text => FAINT.test(plain(text));
 export const isBare = text => { const found = absent(text); return NONE.test(plain(text)) || found?.kind === 'clothes' && found.whole; };
 /** The whole phrase only says that there is nothing. */
 export const isNothing = text => NONE.test(plain(text)) || Boolean(absent(text));
+
+// Open skin is not a thing to wear: "bare tattooed torso", "shirtless", "обнажённый торс", "босиком" say only what is not on.
+// The body itself is drawn from the card, so nothing is lost when such words do not become a garment.
+const BODY = '(?:torso|chest|back|shoulders?|stomach|belly|abs|midriff|upper body|body|skin|legs?|thighs?|feet|arms?|breasts?)';
+const BODY_RU = '(?:торс|грудь|грудью|спин[аау]|плеч[иаоу]|живот|пресс|тело|телом|ног[иау]|бёдра|бедра|ступн[иья]|рук[иау])';
+const BARE_WORD = '(?:bare|naked|nude|exposed|uncovered)';
+// Whole words only: "голубая" is a colour and not "голая".
+const ENDS_RU = '(?:ый|ая|ое|ые|ой|ую|ым|ыми|ого|ом|ых|а|о|ы)?';
+const BARE_RU = '(?:обнаж[её]нн?' + ENDS_RU + '|гол' + ENDS_RU + '|открыт' + ENDS_RU + ')';
+const SKIN = [
+    /^(?:(?:completely|fully|totally|entirely)\s+)?(?:shirtless|topless|bottomless|bare[- ]?chested|bare[- ]?backed|bare[- ]?legged|bare[- ]?foot(?:ed)?|half[- ]naked|naked from the waist (?:up|down)|naked to the waist)$/i,
+    /^(?:(?:совсем|полностью)\s+)?(?:босиком|бос(?:ой|ая|ые|о)(?:\s+ноги)?|топлесс?|(?:гол|обнаж[её]нн?)[а-яё]*\s+по\s+пояс|по\s+пояс\s+(?:гол|обнаж[её]нн?)[а-яё]*|(?:гол|обнаж[её]нн?)[а-яё]*\s+ниже\s+пояса)$/i,
+    // "No shirt", "without shoes", "без рубашки": what is not there is never a garment. "No-show socks" are socks.
+    /^(?:no(?![- ]show)|without|без)\s+\S/i,
+];
+// Only a body part with its own words: "a dress with a bare back", "jeans and bare feet", "купальник с открытой грудью" are clothes.
+const BODY_SKIN = [
+    new RegExp('^(?:(?:a|the|her|his|their)\\s+)?(?:[\\w-]+\\s+){0,3}' + BARE_WORD + '\\s+(?:[\\w-]+\\s+){0,3}' + BODY + '$', 'i'),
+    new RegExp('^(?:[\\w-]+\\s+){0,3}' + BODY + '\\s+(?:is\\s+|are\\s+)?(?:left\\s+)?' + BARE_WORD + '$', 'i'),
+    new RegExp('^(?:[а-яё-]+\\s+){0,3}' + BARE_RU + '\\s+(?:[а-яё-]+\\s+){0,3}' + BODY_RU + '$', 'i'),
+    new RegExp('^(?:[а-яё-]+\\s+){0,3}' + BODY_RU + '\\s+' + BARE_RU + '$', 'i'),
+];
+const LINK = /(?:^|\s)(?:with|and|showing|revealing|exposing|under|over|in|on|plus|&|\+|с|со|и|под|над|на|в|во|из|поверх)(?=\s|$)/i;
+const BODY_ONLY = [new RegExp('^(?:(?:a|the|her|his|their)\\s+)?(?:[\\w-]+\\s+){0,2}' + BODY + '$', 'i'), new RegExp('^(?:[а-яё-]+\\s+){0,2}' + BODY_RU + '$', 'i')];
+/** A part of the body named in place of a garment: "torso | bare". */
+export const isBodyPart = text => { const words = plain(text).toLowerCase(); return Boolean(words) && !LINK.test(words) && BODY_ONLY.some(test => test.test(words)); };
+/** The words only say that a part of the body is uncovered: they are not a garment. */
+export const isSkin = text => {
+    const words = plain(text).toLowerCase();
+    return Boolean(words) && (SKIN.some(test => test.test(words)) || !LINK.test(words) && BODY_SKIN.some(test => test.test(words)));
+};
 /** The same about one place that was asked about: "makeup: bare", "nails: none". */
 export const nothingOf = (slot, text) => isNothing(text) || Boolean(BARE[slot]?.test(plain(text)));
 

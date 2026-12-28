@@ -176,8 +176,8 @@ test('The hands go to the artist only where they are seen', () => {
 
 test('The windows pass the chosen crop on; the manicure has no person and no «Ракурс»', () => {
     const show = source('wardrobe-show.js'), window = source('wardrobe-window.js'), vanity = source('vanity-window.js');
-    assert.match(show, /kit\.tryOn\(who, id, undefined, back, chosen\.without, frame\)/);
-    assert.match(show, /drawMannequin\(id, who, undefined, back, chosen\.without, frame\)/);
+    assert.match(show, /kit\.tryOn\(who, id, undefined, back, chosen\.without, frameNow\(\)\)/);
+    assert.match(show, /drawMannequin\(id, who, undefined, back, chosen\.without, frameNow\(\)\)/);
     assert.match(show, /mannequinPrompt\(\{[^}]*view \}\)/);
     // «Ракурс» stands right above «Что рисовать».
     assert.ok(show.indexOf("pickBox.append(createViewPill(") < show.indexOf('if (chosen.all.length) thingList(pickBox, chosen);'));

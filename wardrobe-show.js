@@ -3,9 +3,10 @@
 // the jobs and the hangers come from wardrobe-window.js through `kit`.
 import { untilStopped } from './operation-timeout.js';
 import { MAX_COLLECTIONS, NEW_COLLECTION, ON_MANNEQUIN, backdropFor, backdropsFor, closetId, collectionHues, collectionOutfits, collectionsFor, fromBehind, needsEnglish, normalizeCollection, outfitPicture, outfitsFor, ownsOutfit } from './wardrobe-closet.js';
-import { backPieces, hasClothes, isPaint, youngWear } from './wardrobe-paint.js';
+import { backPieces, hasClothes, hasFar, isPaint, paintHead, youngWear } from './wardrobe-paint.js';
 import { autoFrame, autoReason, createViewPill } from './draw-view.js';
 import { bareParts, stripped } from './wardrobe-bare.js';
+import { reworded, sameThing } from './thing-words.js';
 import { miniForArtist } from './mini-styles.js';
 import { repeatCover, COLOURS, FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, keepPast, lessThings, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, pastScenes, personAt, promptStamp, randomOutfit, ribbons, slitSlide, turnCover } from './wardrobe-collections.js';
 
@@ -503,6 +504,7 @@ export function createShow(kit) {
                 { label: 'Из гардероба', note: 'Отметить готовые или убрать лишние', glyph: 'hanger', key: 'shelf-pick', run: () => { picking = true; needle = ''; kit.render(); kit.focus('shelf-done'); } },
                 { label: 'С фото', note: 'Можно сразу несколько, вещи опишутся сами', glyph: 'camera', key: 'shelf-files', run: () => kit.pickFiles({ multiple: true }, files => kit.addPhotos(files, who)) },
                 { label: 'Словами', note: 'Напишешь, что надето, фото не нужно', glyph: 'words', key: 'shelf-words', run: () => kit.addWords(who, item.id) },
+                kit.mix().count(who) > 1 && { label: 'Из моих вещей', note: 'Юбка из одного образа, обувь из другого', glyph: 'hanger', key: 'shelf-mix', run: () => kit.mix().create(who, item.id) },
             ]));
             const list = shown();
             kit.drawCards(rail, who, list, item.id);
@@ -836,6 +838,8 @@ export function createShow(kit) {
         const hero = () => Boolean(who?.inLibrary) && drawOn === 'hero', slot = () => hero() ? back ? fromBehind(who.key) : who.key : back ? fromBehind(ON_MANNEQUIN) : ON_MANNEQUIN;
         const drawn = outfit => outfit?.tryOns[slot()];
         let figure = false, had = drawn(find(id)); // the drawing is shown until something is changed
+        // The thing that is being rewritten: { id, was, typed }. What is typed outlives a redraw, `was` is the way back.
+        let editing = null, commit = () => {}, painting = false;
         /** The things this very picture may show, as they are ticked now. */
         function things() {
             const outfit = find(id), whole = hero() ? kit.drawable(who, id) : { pieces: outfit.pieces.filter(piece => !isPaint(piece)), off: kit.drawable(who, id).off }, picks = drawPicks.get(id);
@@ -863,6 +867,45 @@ export function createShow(kit) {
                 : [upper ? (chest ? 'сверху останется бельё' : coat ? 'под верхней одеждой будет голое тело' : 'кофта не дорисуется') : '', lower ? (hips ? 'снизу останется бельё' : 'штаны не дорисуются') : ''].filter(Boolean);
             return what + ': ' + told.join(', ') + '. Из карточки добавятся теги «Под одеждой»' + (intimate ? ' и NSFW' : '') + ', если они там есть.';
         }
+        /** The words of one thing. They are saved where the thing lies, so the outfit in the wardrobe and in the chat has them at once. */
+        function thingWords(parent, piece) {
+            const box = el('div', 'spw-draw-words', '', parent), live = () => kit.stored.get(id, piece), home = kit.stored.home(id, piece), typed = editing.typed, table = Boolean(piece.look), paint = isPaint(piece);
+            const field = (label, node, key, value, note = '') => { const wrap = el('label', 'spw-field', '', box); el('span', '', label, wrap); wrap.append(node); if (note) el('small', '', note, wrap); node.dataset.key = 'draw-' + key + '-' + piece.id; node.value = typed[key] ?? value(live()); node.addEventListener('input', () => { typed[key] = node.value; tell(); }); fields.push([node, key, value]); return node; };
+            const fields = [], area = () => growing(el('textarea')), tile = parent.querySelector('.spw-tile'), mark = tile?.querySelector('.spw-mark');
+            field('Название', area(), 'label', item => item.label);
+            field(paint && hasFar(piece.slot) ? 'Подробно, для портрета' : 'Описание для художника', area(), 'text', item => item.text, 'Можно по-русски: переведётся само перед картинкой.');
+            if (paint && hasFar(piece.slot)) field('Издалека', area(), 'brief', item => item.brief ?? paintHead(item.text)).placeholder = 'не рисуется';
+            // Seen from behind the artist gets these words instead of the description.
+            if (back && !paint) field('Как выглядит сзади', area(), 'back', item => item.back || '').placeholder = 'Не описано, возьмётся описание спереди';
+            if (!paint) { const slot = kit.partChoice(box, live().slot); slot.setAttribute('aria-label', 'Часть образа'); slot.dataset.key = 'draw-slot-' + piece.id; slot.addEventListener('change', () => { typed.slot = slot.value; keep(); repaint(); }); }
+            const told = el('p', 'spw-hint spw-draw-told', '', box);
+            const acts = el('div', 'spw-actions', '', box), undo = control(acts, 'Вернуть как было', () => { forget(); editing.former = null; kit.stored.put(id, piece, editing.was); child.say('Вернулось как было.'); repaint(); }, { className: 'is-quiet', key: 'draw-undo' });
+            const former = control(acts, 'Оставить прежнее описание', () => { if (!editing.former) return; const { text, back, brief } = editing.former; forget(); editing.former = null; kit.stored.put(id, piece, { ...live(), text, back, brief }); repaint(); }, { className: 'is-quiet', key: 'draw-former' });
+            control(acts, 'Готово', () => { keep(); editing = null; repaint(); }, { className: 'is-main', glyph: 'check', key: 'draw-edit-done' });
+            /** What the player sees while typing: the drawing follows the words, and the line under them says where they go. */
+            function tell() {
+                const item = live(); if (!item) return;
+                const next = reworded(item, typed, { table })?.piece || item;
+                tile?.show({ ...piece, ...next }); if (mark) tile.append(mark); parent.querySelector('.spw-piece-name').textContent = next.label;
+                undo.hidden = sameThing(next, editing.was); former.hidden = !editing.former;
+                told.textContent = editing.former ? 'Название новое, поэтому и описание взято из него. Прежнее было: «' + editing.former.text + '».' : table ? 'Вещь со столика, «' + home.name + '». Поменяется и там, и у всех образов с ней.' : 'Сохраняется в образе «' + home.name + '»' + (kit.wearing(who)?.outfit.id === id ? ', он сейчас надет в чате.' : '.');
+            }
+            const forget = () => { for (const key of Object.keys(typed)) delete typed[key]; };
+            function keep() {
+                const item = editing && live(); if (!item || !Object.keys(typed).length) return;
+                const change = reworded(item, typed, { table }); forget();
+                if (change) {
+                    editing.former = change.named ? structuredClone(item) : null; kit.stored.put(id, piece, change.piece);
+                    if (change.turned) child.say('Описание сзади было про прежнюю вещь, поэтому снято.');
+                }
+                for (const [node, , value] of fields) { node.value = value(live()); node.grow?.(); }
+                tell();
+            }
+            // The browser says nothing of words that stood in the field before it was drawn anew, so the way out of the field counts as well.
+            for (const [node] of fields) for (const type of ['change', 'blur']) node.addEventListener(type, () => { if (!painting) keep(); });
+            commit = keep;
+            tell();
+        }
         function thingList(parent, { all, on, without, off, plain, bare }) {
             const fold = el('details', 'spw-fold', '', parent), head = el('summary', '', '', fold), about = el('span', '', '', head); head.dataset.key = 'draw-things';
             el('strong', '', 'Что рисовать: ' + (on.length === all.length ? 'всё' : on.length + ' из ' + all.length), about);
@@ -873,13 +916,20 @@ export function createShow(kit) {
             else if (bare) el('p', 'spw-hint', bare, parent);
             const grid = el('div', 'spw-draw-list', '', fold); grid.setAttribute('role', 'group'); grid.setAttribute('aria-label', 'Что рисовать на этой картинке');
             for (const piece of all) {
-                const taken = !without.has(piece.id), node = el('button', 'spw-piece', '', grid);
+                const taken = !without.has(piece.id), row = el('div', 'spw-draw-thing', '', grid), node = el('button', 'spw-piece', '', row), item = kit.stored.get(id, piece);
                 node.type = 'button'; node.dataset.key = 'draw-thing-' + piece.id; node.setAttribute('aria-pressed', String(taken)); node.title = taken ? 'Не рисовать' : 'Рисовать';
                 el('span', 'spw-mark', '', kit.tile(node, piece, who)).append(icon('check'));
                 el('span', 'spw-piece-name', piece.label, node).lang = 'ru';
                 node.addEventListener('click', () => set([piece], !taken));
+                if (!item) continue;
+                const opened = editing?.id === piece.id, pen = control(row, 'Изменить: ' + piece.label, () => {
+                    editing = opened ? null : { id: piece.id, was: structuredClone(item), typed: {} }; child.say(''); repaint();
+                    if (!opened) dialog.querySelector('.spw-draw-words')?.scrollIntoView({ block: 'nearest' });
+                }, { glyph: opened ? 'check' : 'pencil', iconOnly: true, className: 'is-quiet', key: 'draw-edit-' + piece.id });
+                pen.setAttribute('aria-expanded', String(opened));
+                if (opened) thingWords(row, piece);
             }
-            const foot = el('div', 'spw-draw-list-foot', '', fold); el('small', '', 'Только для картинки. Сам образ и одежда в чате не изменятся.', foot);
+            const foot = el('div', 'spw-draw-list-foot', '', fold); el('small', '', 'Галочки только для этой картинки. Карандаш меняет саму вещь, и в образе тоже.', foot);
             if (on.length < all.length) control(foot, 'Отметить всё', () => set(all, true), { className: 'is-quiet', key: 'draw-things-all' });
         }
         const turnTo = () => { had = drawn(find(id)); figure = false; repaint(); };
@@ -908,7 +958,7 @@ export function createShow(kit) {
             if (hasClothes(outfit.pieces)) kit.sideSwitch(choice('С какой стороны'), back, value => { back = value; turnTo(); }, 'draw-side');
             if (outfit.pieces.length) drawBackdrop(set, outfit, who, 'draw');
             // «Авто» goes by the lowest thing that is drawn: without shoes nobody needs the feet.
-            const auto = autoFrame(chosen.on, chosen.naked ? 'nude' : ''), view = drawViews.get(id) || '', frame = view || auto;
+            const auto = autoFrame(chosen.on, chosen.naked ? 'nude' : ''), view = drawViews.get(id) || '', frameNow = () => { const { on, naked } = things(); return view || autoFrame(on, naked ? 'nude' : ''); }; // the words may change until the press
             if (outfit.pieces.length && (onHero || hasClothes(outfit.pieces))) pickBox.append(createViewPill(document, { value: view, auto: { frame: auto, why: autoReason(auto) }, key: 'draw-view', pick: value => { if (value) drawViews.set(id, value); else drawViews.delete(id); turnTo(); } }));
             if (chosen.all.length) thingList(pickBox, chosen);
             // On a person everything may be left out (the hint says what comes then); an empty mannequin is nothing to draw.
@@ -916,7 +966,7 @@ export function createShow(kit) {
             if (!outfit.pieces.length) el('p', 'spw-hint is-warn', 'Вещи не описаны, рисовать пока нечего. Открой «Изменить» и опиши их.', go);
             else {
                 // The price stands on the button itself, so it does not have to ask once more.
-                const paintIt = control(go, busy ? 'Рисую…' : ready ? 'Нарисовать заново' : 'Нарисовать', () => { paintIt.disabled = true; void (onHero ? kit.tryOn(who, id, undefined, back, chosen.without, frame) : drawMannequin(id, who, undefined, back, chosen.without, frame)); }, { glyph: 'brush', className: 'is-main', key: 'draw-go' });
+                const paintIt = control(go, busy ? 'Рисую…' : ready ? 'Нарисовать заново' : 'Нарисовать', () => { paintIt.disabled = true; void (onHero ? kit.tryOn(who, id, undefined, back, chosen.without, frameNow()) : drawMannequin(id, who, undefined, back, chosen.without, frameNow())); }, { glyph: 'brush', className: 'is-main', key: 'draw-go' });
                 paintIt.disabled = busy || nothing; if (!busy) el('small', '', nothing ? 'отметь хотя бы одну вещь' : '1 картинка', paintIt);
             }
             if (ready && outfit.photo) {
@@ -933,8 +983,12 @@ export function createShow(kit) {
             if (back) { const box = el('section', 'spw-draw', '', more); el('h3', '', 'Что видно сзади', box); kit.backTools(box, outfit, 'draw-back'); }
             if (!who?.inLibrary && who) { const line = el('p', 'spw-hint', 'Чтобы рисовать на ' + who.name + ', нужна внешность в библиотеке.', more); line.after(control(more, 'Добавить в библиотеку', kit.openLibrary, { key: 'to-library' })); }
         }
-        const repaint = () => { keepPlace(dialog, body, paint); workLine(child.work, id); };
+        const repaint = () => { commit = () => {}; painting = true; try { keepPlace(dialog, body, paint); } finally { painting = false; } workLine(child.work, id); };
         child.render = repaint; repaint();
+        // Closed in the middle of a word: the field reports it before it goes.
+        child.leave = () => commit();
+        // An iPhone leaves the cursor in the field when a button is pressed, and the field reports nothing: the words are saved before any button does its work.
+        dialog.addEventListener('click', event => { if (!event.target.closest?.('label')) commit(); }, true);
     }
 
     return {

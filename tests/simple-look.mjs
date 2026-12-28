@@ -122,7 +122,7 @@ test('The price of a drawing is seen before the press, not after it', () => {
     assert.match(draw, /acts = el\('div', 'spw-draw-acts'[^\n]*pickBox = /, 'the buttons are above the long list of things');
     assert.match(draw, /control\(go, on \? 'Вернуть фото на вешалку'/);
     assert.match(draw, /key: 'draw-go'/); assert.match(draw, /'1 картинка', paintIt/);
-    assert.match(draw, /paintIt\.disabled = true; void \(onHero \? kit\.tryOn\(who, id, undefined, back, chosen\.without, frame\) : drawMannequin\(id, who, undefined, back, chosen\.without, frame\)\)/, 'one press, one picture');
+    assert.match(draw, /paintIt\.disabled = true; void \(onHero \? kit\.tryOn\(who, id, undefined, back, chosen\.without, frameNow\(\)\) : drawMannequin\(id, who, undefined, back, chosen\.without, frameNow\(\)\)\)/, 'one press, one picture');
     assert.equal(draw.match(/kit\.tryOn\(|drawMannequin\(/g).length, 2, 'nothing is drawn by itself');
 });
 
