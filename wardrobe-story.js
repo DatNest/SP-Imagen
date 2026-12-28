@@ -5,7 +5,7 @@
 // Pure rules only: no DOM, no network, no SillyTavern globals.
 import { characterNameKeys, normalizeCharacterName } from './character-identity.js';
 import { wardrobeCoverage } from './wardrobe-state.js';
-import { absent, isBare, isFaint, isNothing, nothingOf } from './nothing-on.js';
+import { absent, isBare, isBodyPart, isFaint, isNothing, isSkin, nothingOf } from './nothing-on.js';
 import { cosmeticOf, isOwnSlot, isPaint, isPaintSlot, offStand, paintKind, placeOf } from './wardrobe-paint.js';
 
 export const OUTER = /(?:jacket|coat|parka|blazer|cloak|пальто|куртк|пиджак|плащ|шуб|пухов)/iu;
@@ -47,6 +47,9 @@ export function guessSlot(text) {
     const paint = paintKind(text);
     if (paint) return paint;
     if (NIGHT.test(text) && NIGHT_TOP.test(text) !== NIGHT_BOTTOM.test(text)) return NIGHT_TOP.test(text) ? 'top' : 'bottom';
+    // A towel round the hips is a bottom, one on the head is a hat; wrapped round the body it is a whole outfit.
+    if (/\btowel|полотенц/iu.test(text) && /\b(?:hips?|waist|loins|groin)\b|бёдр|бедр|бедер|бёдер|пояс|тали/iu.test(text)) return 'bottom';
+    if (/\btowel|полотенц/iu.test(text) && /\b(?:head|hair|turban)\b|голов|волос|тюрбан/iu.test(text)) return 'head';
     if (/(?:p[ay]jama|\btowel|kimono|пижам|полотенц|кимоно)/iu.test(text)) return 'full';
     if (SHOES.test(String(text).replace(/\bboot[- ]?cut\b/gi, ' '))) return 'shoes';
     if (UNDER.test(text)) return 'under';
@@ -167,15 +170,30 @@ function faceRow(name, garment, value) {
     const word = WASHED.test(value) || GONE.test(value) || parts.every(text => nothingOf(slot, text)) ? 'off' : WORDS.find(([, test]) => test.test(value))?.[0], note = word ? '' : cleanNote(rest.length === parts.length ? value : rest.join(', '));
     return word || note ? { name, kind: word || 'note', slot, note, ...(word === 'off' && LOOSE.test(value) ? { down: true } : {}) } : null;
 }
+// What open skin takes off. "Bare legs" says nothing for sure: a skirt shows them too.
+const SKIN_LOW = /bottomless|waist down|ниже пояса/iu;
+const SKIN_FEET = /bare[- ]?foot|\bfeet\b|shoeless|footwear|босиком|босы|босая|босой|ступн|обув/iu;
+const SKIN_TOP = /shirtless|topless|bare[- ]?chested|bare[- ]?backed|half[- ]naked|waist|torso|chest|\bback\b|shoulders?|stomach|belly|\babs\b|midriff|upper body|breasts?|торс|груд|спин|плеч|живот|пресс|пояс|топлес/iu;
+function skinOff(text) {
+    const said = /^(?:no|without|без)\s+(.+)$/iu.exec(text)?.[1];
+    const slot = said ? guessSlot(said) : '';
+    if (slot && slot !== 'acc') return isPaintSlot(slot) ? [] : [slot];
+    if (SKIN_LOW.test(text)) return ['bottom', 'full'];
+    if (SKIN_FEET.test(text)) return ['shoes'];
+    return SKIN_TOP.test(text) ? ['top', 'full', 'outer'] : [];
+}
 function parseRow(row) {
     const [name, garment, ...rest] = row.split('|').map(item => item.trim());
     const value = rest.join(' ').replace(/^[\s.]+|[\s.]+$/g, '');
     if (!name || !garment || !value) return null;
     if (NEW.test(garment)) {
         if (BARE.test(value)) return { name, kind: 'bare' };
-        const all = splitGarments(value).map(text => text.replace(ONLY, '')), gone = all.map(text => missingRow(name, text)).filter(Boolean), garments = all.filter(text => !isNothing(text) && !missingRow(name, text));
+        // "Bare tattooed torso" among the new clothes only says that there is no top: it hangs nowhere.
+        const all = splitGarments(value).map(text => text.replace(ONLY, '')), gone = all.map(text => missingRow(name, text)).filter(Boolean), garments = all.filter(text => !isNothing(text) && !missingRow(name, text) && !isSkin(text));
         const bare = garments.length ? garments.every(text => BARE.test(text)) : all.some(isBare);
-        return [bare ? { name, kind: 'bare' } : garments.length ? { name, kind: 'change', garments } : null, ...gone].filter(Boolean);
+        // Only open skin among the new clothes: "new | bare torso" takes off the top, "barefoot" the shoes, the rest stays.
+        const skin = bare || garments.length ? [] : [...new Set(all.filter(text => isSkin(text) && !isNothing(text)).flatMap(skinOff))].map(slot => ({ name, kind: 'off', slot, note: '' }));
+        return [bare ? { name, kind: 'bare' } : garments.length ? { name, kind: 'change', garments } : null, ...skin, ...gone].filter(Boolean);
     }
     if (isNothing(garment)) return missingRow(name, garment);
     const face = faceRow(name, garment, value);
@@ -189,6 +207,8 @@ function parseRow(row) {
         const note = word ? '' : noteOf(value);
         return word || note ? { name, kind: word || 'note', all: true, note } : null;
     }
+    // "Torso | bare" is the same as "bare torso": the top is off, and the torso is no garment. "Back | scratched" stays a note.
+    if (isBodyPart(garment) && (word === 'off' || isSkin(garment + ' ' + value))) return skinOff('bare ' + garment).map(slot => ({ name, kind: 'off', slot, note: '' }));
     if (word) return { name, kind: word, garment: cleanPieceText(garment) };
     const note = noteOf(value);
     return note ? { name, kind: 'note', garment: cleanPieceText(garment), note } : null;
@@ -456,7 +476,8 @@ export function readStory({ outfit, entry, names, chat, follow = true, until = I
                 if (known.slot === 'hair' && event.kind === 'on' && cosmeticOf(known) !== 'bangs') extras = extras.filter(piece => piece.slot !== 'hair');
                 continue;
             }
-            // Something that is not in the outfit: a coat was put on, the trousers from the chat got wet.
+            // Something that is not in the outfit: a coat was put on, the trousers from the chat got wet. Open skin is no such thing.
+            if (isSkin(event.garment)) continue;
             const extra = matchGarment(event.garment, extras);
             if (!faceOpen(extra?.slot || paintKind(event.garment), index, event)) continue;
             if (!extra && matchGarment(event.garment, refused)) continue;

@@ -14,6 +14,7 @@ import { autoReason, createViewPill, hairFrame } from './draw-view.js';
 import { miniForArtist } from './mini-styles.js';
 import { hairLength } from './wardrobe-paint.js';
 import { askDelete, binButton, leafButton, openMenu, rise } from './wardrobe-menu.js';
+import { rewrite } from './thing-words.js';
 
 /** A look without a picture: its own cosmetics laid out together. Nobody's face is drawn here. */
 export function thingsFigure(pieces) {
@@ -61,7 +62,8 @@ export function createVanity(kit) {
     const { el, control, icon, askTwice, plural, picture, zoomable, busyNote, workLine, closet, jobs, job, say } = kit;
     let view = null, part = 'makeup', chosen = '', shown = '', turned = false, open = true, item = '', asking = '', wish = '', needle = '';
     const category = { name: '', about: '' }; // the form of an own category
-    let hang = null, adds = []; // what the menus of the chosen card and of the first card offer
+    let adds = []; // what the menu of the first card offers
+    let flipped = ''; // the look whose picture on the card was just changed: its button turns once
     const draft = { label: '', text: '' }; // a thing described by hand and not put in yet
     let making = false; // the hero sits before the mirror and a look is put together, instead of the shelf with ready looks
     let bare = false; // nothing is chosen for the new look yet, so there is no look yet either
@@ -447,16 +449,40 @@ export function createVanity(kit) {
             else if (look) face(glass, look, ''); else glass.append(icon(wordsOf(part).icon));
             if (look) busyNote(glass, look.id);
             if (views.length > 1) leafButton(glass, views, now, id => { shown = id; render(); byKey('leaf-look')?.focus({ preventScroll: true }); }, 'leaf-look');
-            hang = null;
             if (!look || !person) return;
-            drawActs(side, person, look, lit, drawn, back);
-            // The picture in the mirror goes to the shelf; the one that lies there already gives its place to the other.
-            const [next] = !now ? [] : now[2] !== all.hung ? now : back ? all.photo ? ['photo'] : [] : views.find(([id]) => (now[0] === 'photo') !== (id === 'photo')) || [];
-            if (next) hang = { key: 'look-cover', glyph: 'picture', note: 'Что видно на карточке', label: { photo: 'Вернуть референс на полку', portrait: hands ? 'Рисунок на полку' : 'Портрет на полку', back: 'Вид со спины на полку', 'photo-back': 'Фото сзади на полку', tryon: 'Примерку на полку' }[next], run: () => {
+            const acts = drawActs(side, person, look, lit, drawn, back);
+            coverSwitch(side, acts, look, all, hands);
+        }
+        /**
+         * What the card of the look shows on the shelf: one button beside the mirror, every press puts the next picture there.
+         * It used to lie at the bottom of «⋯», where nobody found it.
+         */
+        function coverSwitch(side, acts, look, all, hands) {
+            const covers = [['photo', 'Референс', all.photo], ['portrait', hands ? 'Рисунок' : 'Портрет', all.portrait], ['back', 'Вид сзади', all.back], ['tryon', 'Примерка', all.tryon], ['photo-back', 'Фото сзади', all.photoBack]].filter(([, , src]) => src);
+            // One file under two names is one picture: else a press would put the same one back and seem dead.
+            covers.splice(0, covers.length, ...covers.filter(([, , src], index) => covers.findIndex(other => other[2] === src) === index));
+            if (covers.length < 2) return;
+            const at = covers.findIndex(([, , src]) => src === all.hung), [id, name, src] = covers[Math.max(at, 0)], [next, nextName] = covers[(Math.max(at, 0) + 1) % covers.length];
+            const button = el('button', 'spv-cover' + (flipped === look.id ? ' is-flipped' : ''), '');
+            flipped = '';
+            button.type = 'button'; button.dataset.key = 'look-cover'; button.dataset.cover = id;
+            button.title = 'Нажми, и на карточке будет: ' + nextName.toLowerCase();
+            button.setAttribute('aria-label', 'На карточке: ' + name.toLowerCase() + '. Нажми, чтобы поставить: ' + nextName.toLowerCase());
+            const thumb = el('span', 'spv-cover-thumb', '', button), picture = el('img', '', '', thumb);
+            picture.src = src; picture.alt = ''; picture.decoding = 'async';
+            const words = el('span', 'spv-cover-words', '', button);
+            el('small', '', 'На карточке', words); el('b', '', name, words);
+            button.append(icon('swap'));
+            button.addEventListener('click', () => {
                 const live = get(look.id); if (!live) return;
                 if (next === 'photo') delete live.cover; else live.cover = next;
-                shown = ''; kit.save(); say(next === 'photo' ? 'На полке снова референс.' : 'На полке теперь ' + ({ portrait: hands ? 'рисунок.' : 'портрет.', back: 'вид со спины.', 'photo-back': 'фото сзади.' }[next] || 'примерка.') + (all.photo ? ' Референс остался.' : ''));
-            } };
+                shown = ''; flipped = look.id; kit.save();
+                byKey('look-cover')?.focus({ preventScroll: true });
+                say('На карточке теперь ' + nextName.toLowerCase() + '.' + (next !== 'photo' && all.photo ? ' Референс остался.' : ''));
+            });
+            // Right under the mirror: on a phone the grid puts it beside the mirror.
+            const mirror = side.querySelector(':scope > .spv-mirror');
+            side.insertBefore(button, mirror ? mirror.nextSibling : acts);
         }
         /** What is done with the whole look: put on in this chat, drawn. */
         function drawActs(parent, person, look, lit, drawn, back = false) {
@@ -915,7 +941,6 @@ export function createVanity(kit) {
             const dots = control(head, 'Что сделать с «' + look.name + '»', () => openMenu(dots, '«' + look.name + '»', [
                 bagged(part) && !jobs.has(look.id) && !queue.has(look.id) && { label: look.pieces.length ? 'Изменить состав' : 'Собрать вручную', note: 'У зеркала, из косметички', glyph: 'mirror', key: 'look-fix', run: () => { sitDown(look.id); item = ''; render(); toTop(''); } },
                 { label: 'Название и владельцы', note: 'Там же можно сменить фото', glyph: 'pencil', key: 'look-about', run: () => { if (view) view.more = true; render(); byKey('look-name')?.focus({ preventScroll: true }); } },
-                hang,
             ]), { glyph: 'more', iconOnly: true, className: 'is-quiet', key: 'look-dots', title: 'Ещё' });
             dots.setAttribute('aria-haspopup', 'dialog');
             if (more) control(head, 'Готово', () => { if (view) view.more = false; render(); }, { key: 'about-done' });
@@ -1051,6 +1076,12 @@ export function createVanity(kit) {
     return {
         /** A hairstyle of another extension. `from` is its mark there, so that it is not offered again. */
         takeHair: (person, { name = '', photo = '', text = '', from = '', addedAt = 0 }) => create(person, { kind: 'hair', name, photo, from, pieces: text ? [{ slot: 'hair', text, label: name || text }] : [], ...(addedAt ? { createdAt: addedAt } : {}) }, false),
+        /** A thing of a look rewritten in another window. The miniature and the bag follow its new words. */
+        reword: (id, pieceId, piece) => {
+            const look = get(id), item = look?.pieces.find(one => one.id === pieceId); if (!item) return;
+            const former = thingKey(item); rewrite(item, piece);
+            if (bagged(item.slot) && former !== thingKey(item)) bag.rename(former, thingKey(item));
+        },
         pictureOf, mount, get, lose, take, pin, adopt, mine, slotsOf, thingPicture, works: id => bag.works(id), takeable: outfit => ready(outfit),
         /** The window is closed, whatever tab was open: next time the table begins with the ready looks. */
         closed: () => { undo = null; orphans = null; bag.leave(); standUp(); },

@@ -10,7 +10,7 @@ import { drawQuickStyleEditor, quickStyleExists } from './quick-style-editor.js'
 import { activeGenerationStyle, normalizeStylePresets, presetFromSettings, setModelForAllStyles, resolveGenerationPreset, publicGenerationSettings, selectPresetRatio, fitsClothesToFrame, namesFrame } from './generation-presets.js';
 import { PROFILE_KINDS, PROFILE_ASPECT_RATIOS, profileAspectRatio, normalizeProfileAspectRatio, PROFILE_SWITCHES, normalizeProfile, normalizeExtraRule, normalizeProfileStore, profileById, generationFormats, baseKindFor, migrateLegacyProfiles, promoteBuiltInProfiles, primaryProfileId, isStructuredDirectorPrompt, createCustomProfileExport, parseCustomProfileImport } from './profiles.js';
 import { EXTBLOCKS_KEY, fillPromptMacros, readExtBlocks, readTransferText, extBlocksTransfer, profilePeople, personEntry, profileWithLibrary, isYoung } from './prompt-import.js';
-import { nameOfPieces, roughPieces } from './wardrobe-import.js';
+import { nameOfPieces, onlySkin, roughPieces } from './wardrobe-import.js';
 import { NSFW_AREAS } from './appearance-mode-state.js';
 import { cardPieces, newAliases, supplementCard } from './card-merge.js';
 import { createPiecePicker } from './card-merge-view.js';
@@ -822,6 +822,8 @@ async function openPromptPeople(profile,refresh=()=>{},step=''){
             const refreshAll=()=>{saveSettings();mediaSlots?.refresh?.();refresh();};
             const {closet}=settings();let hung=0,full=0;
             for(const [owner,ownerName,text] of clothes){
+                // Only open skin ("shirtless"): no outfit at all, and not an accessory named so.
+                if(onlySkin(text))continue;
                 const pieces=roughPieces(text),list=pieces.length?pieces:[{slot:'acc',text,label:text}],words=JSON.stringify(list.map(piece=>piece.text));
                 if(closet.outfits.some(outfit=>outfit.owner===owner&&JSON.stringify(outfit.pieces.map(piece=>piece.text))===words))continue;
                 if(closet.outfits.length>=MAX_OUTFITS){full++;continue;}

@@ -3,6 +3,7 @@
 import { CLOSET_TYPES } from './wardrobe-closet.js';
 import { cleanPieceText, guessSlot } from './wardrobe-story.js';
 import { isPaint } from './wardrobe-paint.js';
+import { isSkin } from './nothing-on.js';
 
 export const SILLY_KEY = 'silly_wardrobe';
 
@@ -137,11 +138,14 @@ function another(part, bit) {
  * A ready description is one text about everything. It is cut into garments by its own words: when the story
  * takes the jacket off, the blouse under it must stay on. No request to a model, so a photo tells more.
  */
+/** "Shirtless, barefoot": only open skin and not one garment. */
+export const onlySkin = description => { const parts = String(description || '').split(/[,;\n]+|\s+(?:and|и)\s+/iu).map(part => part.trim()).filter(Boolean); return parts.length > 0 && parts.every(isSkin); };
 export function roughPieces(description) {
     const out = [], moods = [];
     const add = part => {
         const text = cleanPieceText(bare(unlabelled(cleanPieceText(part).replace(LEAD, ''))).replace(LEAD, '').replace(TAIL, ''));
-        if (!/\p{L}{2}/u.test(text) || MOOD.test(text) && guessSlot(text) === 'acc' && !WHOLE.test(text)) return;
+        // "Shirtless", "bare tattooed torso": open skin is not a garment.
+        if (!/\p{L}{2}/u.test(text) || onlySkin(text) || MOOD.test(text) && guessSlot(text) === 'acc' && !WHOLE.test(text)) return;
         (onlyMood(text) ? moods : out).push({ slot: guessSlot(text), text, label: text, more: [] });
     };
     for (const sentence of descriptionOf(description).replace(/([.!?;])\s+/g, '$1\n').split(/[\r\n]+/)) {
