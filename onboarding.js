@@ -213,16 +213,19 @@ export function makeGuideSteps(hasCharacters = false) {
   {part:'library',view:'library-prompt',selector:'#sp-imagen-review-panel .ness-editor-back',title:'Вернуться к списку',text:'Стрелка ← в шапке возвращает к списку, сохраняя поиск, фильтры и прокрутку. Правки записываются сами, для этого нужны имя и постоянная внешность.'},
   {part:'library',view:'library-footer',selector:'#sp-imagen-review-panel [aria-label="Экспорт библиотеки"]',fallback:'#sp-imagen-review-panel :is([aria-label="Экспорт карточки персонажа"],.ness-editor-expand)',title:'Сохрани копию библиотеки',text:'Файл со стрелкой наружу экспортирует библиотеку, файл со стрелкой внутрь импортирует её в черновик. ◷ открывает предыдущие сохранения. На телефоне кнопки находятся в верхней строке списка, а в карточке — под закладкой инструментов.'},
   {part:'library',view:'library-footer',selector:'#sp-imagen-review-panel [data-library-save]',title:'Сохраняем изменения',text:'Изменения записываются сами через секунду после правки, а также при выходе из карточки и библиотеки. Галочка означает, что всё записано. «Сохранить» (дискету) можно нажать и вручную: она нужна, когда карточка или библиотека заменяется целиком. Во время обучения автоматическое сохранение отключено.'},
+  {part:'library',view:'home',selector:'[data-spi-action="places"]',title:'Места',text:'Библиотека помнит людей, а «Места» — комнаты и улицы, куда история возвращается: название, описание и, если хочется, картинка. Режиссёр сам узнаёт место по словам в постах, и комната не меняется от картинки к картинке. Место для чата можно выбрать и вручную или нажать «Без места». Если посты говорят, что в комнате что-то изменилось, важнее посты.'},
   {part:'wardrobe',view:'home',selector:'[data-spi-action="wardrobe"]',title:'Гардероб',text:'Библиотека хранит внешность, а гардероб — одежду. Повесь туда образы героев, и на картинках они будут одеты как надо.',click:true},
-  {part:'wardrobe',view:'wardrobe',selector:'.spi-wardrobe .spw-add',fallback:'.spi-wardrobe .spw-nobody',title:'Вешаем одежду',text:'Нажми «Добавить образ» и выбери: с фото или словами. По фото модель, которая понимает картинки, сама разберёт одежду на отдельные вещи, можно сразу несколько фото. Всё остальное с готовым образом (посмотреть, нарисовать, изменить, сделать любимым) лежит под кнопкой «⋯» на его карточке, а красная корзинка удаляет, но сначала переспросит. Наряды из расширения SillyWardrobe можно забрать сюда целиком: в главном меню «Настройки», потом «Перенести из других расширений». Во время обучения ничего добавлять не нужно.'},
+  {part:'wardrobe',view:'wardrobe',selector:'.spi-wardrobe .spw-add',fallback:'.spi-wardrobe .spw-nobody',title:'Вешаем одежду',text:'Нажми «Добавить образ» и выбери: с фото или словами. По фото модель, которая понимает картинки, сама разберёт одежду на вещи, можно сразу несколько фото, а лишнее на них сначала обрезать. Всё остальное с образом (посмотреть, нарисовать, изменить, сделать любимым) лежит под «⋯» на его карточке, а красная корзинка удаляет, но сначала переспросит. Наряды из других расширений переносит «Перенести из других расширений» в «Настройках» главного меню. Во время обучения ничего добавлять не нужно.'},
+  {part:'wardrobe',view:'wardrobe',selector:'.spi-wardrobe .spw-add',fallback:'.spi-wardrobe .spw-nobody',title:'Образ из своих вещей',text:'Когда у героя уже несколько образов, в «Добавить образ» появится «Из моих вещей»: юбка из одного образа, обувь из другого. Вещи всех образов героя лежат по разделам, одинаковые показаны один раз. Отметь нужные и нажми «Собрать образ». Новый образ готов без запросов к модели, а старые не меняются.'},
   {part:'wardrobe',view:'wardrobe',selector:'.spi-wardrobe [data-key="kind-add"]',fallback:'.spi-wardrobe .spw-nobody',title:'Категории одежды',text:'Образы лежат по категориям: «Нарядное», «Дом и сон», «Спорт». «+ Категория» добавляет свою, например «Готика» или «Фэнтези». Новые фото модель разложит сама по названию и твоему объяснению, а готовые образы можно отметить кнопкой «Выбрать образы».'},
-  {part:'wardrobe',view:'wardrobe',selector:'.spi-wardrobe .spw-mirror',fallback:'.spi-wardrobe .spw-nobody',title:'Что сейчас надето',text:'Выбери героя сверху и нажми на образ — он наденется в этом чате. Здесь появятся его вещи, на телефоне их список раскрывается нажатием. Нажатие на вещь снимает её и надевает обратно, иголка отмечает состояние, например «порван рукав», а корзинка убирает вещь из образа насовсем. «Что получит художник» показывает описание каждой вещи на английском. «Нарисовать» открывает одно окно на все случаи: на герое или на манекене, спереди или сзади, с любым фоном. Там же картинку вешают на вешалку. Если картинок несколько, их листает кнопка прямо на зеркале. «Снять» убирает весь образ, и одежда снова берётся из чата.'},
+  {part:'wardrobe',view:'wardrobe',selector:'.spi-wardrobe .spw-mirror',fallback:'.spi-wardrobe .spw-nobody',title:'Что сейчас надето',text:'Выбери героя сверху и нажми на образ — он наденется в этом чате. Здесь появятся его вещи, на телефоне их список раскрывается нажатием. Нажатие на вещь снимает её и надевает обратно, иголка отмечает состояние, например «порван рукав», а корзинка убирает вещь из образа насовсем. «Что получит художник» показывает описание каждой вещи на английском. Одну вещь можно заменить вещью из другого образа: «Изменить», потом «Взять из другого образа». «Снять» убирает весь образ, и одежда снова берётся из чата.'},
+  {part:'wardrobe',view:'wardrobe',selector:'.spi-wardrobe [data-key="draw-worn"]',fallback:'.spi-wardrobe :is(.spw-mirror,.spw-nobody)',title:'Нарисовать образ',text:'«Нарисовать» открывает одно окно на все случаи: на герое или манекене, спереди или сзади, с любым фоном. «Ракурс» решает, насколько близко, а «Авто» подбирает его по одежде. В «Что рисовать» нажатие убирает вещь с картинки, а карандаш меняет её название и описание прямо в образе. Там же картинку вешают на вешалку, а несколько картинок листает кнопка на зеркале.'},
   {part:'wardrobe',view:'wardrobe',selector:'.spi-wardrobe [data-key="tab-table"]',fallback:'.spi-wardrobe .spw-nobody',title:'Косметический столик',text:'Здесь лежат готовые мейки, причёски и маникюр, отдельно от одежды. «Надеть» действует в этом чате с любой одеждой, а закреплённое за образом включается вместе с ним. Причёска заменяет укладку из карточки, цвет волос остаётся. Если по сюжету помада смазалась или волосы намокли, это видно здесь, и кнопка «Вернуть как было» всё исправит. На телефоне вкладки листаются пальцем влево и вправо.'},
-  {part:'wardrobe',view:'wardrobe-table',selector:'.spi-vanity [data-key="add-photo"]',fallback:'.spi-wardrobe .spw-nobody',title:'Новый мейк',text:'«Добавить» спросит, откуда взять мейк: с фото или арта (можно сразу несколько), словами, с образа или от другого героя. Имя выбранного мейка стоит под полкой, ниже видно, из чего он собран. Рядом с именем корзинка и «⋯»: там состав, название, владельцы, а если нарисован портрет, то и «Портрет на полку». С причёсками и маникюром всё так же.'},
-  {part:'wardrobe',view:'wardrobe-table',selector:'.spi-vanity [data-key="way-make"]',fallback:'.spi-wardrobe .spw-nobody',title:'Собрать свой',text:'Здесь герой садится перед зеркалом, а рядом открыта косметичка: в ней сами собираются все вещи изо всех мейков, общие для всех героев. Нажми на помаду, и она встанет перед героем. Нажми на неё там, и сможешь написать примечание только для этого мейка, например «в форме стрелы». Потом «Надеть» и «Нарисовать». Отдельную вещь можно положить через «Добавить»: с фото или словами. «Миниатюры» рисуют картинки вместо значков, с тоном кожи на выбор: каждая тратит одну генерацию.'},
+  {part:'wardrobe',view:'wardrobe-table',selector:'.spi-vanity [data-key="add-photo"]',fallback:'.spi-wardrobe .spw-nobody',title:'Новый мейк',text:'«Добавить» спросит, откуда взять мейк: с фото или арта (можно сразу несколько), словами, с образа или от другого героя. Имя мейка стоит под полкой, ниже видно, из чего он собран. Рядом корзинка и «⋯»: состав, название и владельцы. Если картинок несколько, кнопка «На карточке» под зеркалом по очереди ставит на карточку каждую. С причёсками и маникюром так же.'},
+  {part:'wardrobe',view:'wardrobe-table',selector:'.spi-vanity [data-key="way-make"]',fallback:'.spi-wardrobe .spw-nobody',title:'Собрать свой',text:'Герой садится перед зеркалом, рядом косметичка: в ней сами собираются вещи изо всех мейков, общие для всех героев. Нажми на помаду, и она встанет перед героем, а нажатие на неё там добавит примечание для этого мейка, например «в форме стрелы». Потом «Надеть» и «Нарисовать». Свою вещь кладут через «Добавить»: с фото или словами. «Миниатюры» рисуют картинки вместо значков, каждая за одну генерацию. Их стиль закрепляет строка «Стиль» у маникюра или в настройках гардероба.'},
   {part:'wardrobe',view:'wardrobe-table',selector:'.spi-vanity [data-key="shelf-add"]',fallback:'.spi-wardrobe .spw-nobody',title:'Свои категории',text:'Плюс добавляет свою полку: татуировки, очки, крылья, что угодно. Назови её, а если название не говорит само за себя, объясни модели, что туда входит. Без объяснения она получит только название. Описывая вещь, пиши и место на теле: «дракон на левом плече». Тогда на картинке она появится там, где это место видно.'},
   {part:'wardrobe',view:'wardrobe',selector:'.spi-wardrobe [data-key="tab-collections"]',fallback:'.spi-wardrobe .spw-nobody',title:'Коллекции',text:'Когда нарядов много, их удобно разложить по коллекциям: «Зима», «Академия», «Бал». Один образ может лежать в нескольких. Фото можно вешать прямо в открытую коллекцию, оно появится и на общих вешалках. У коллекции есть обложка, как у журнала. Поставь свою картинку или нарисуй новую: модель сама придумает сцену по всем нарядам. Пока обложки нет, карточка собирается из картинок образов, а её вид выбирают в настройках гардероба. Общий фон задаётся в «Изменить» у коллекции, тогда картинки нарядов выглядят одной серией. Все действия с коллекцией лежат под «⋯» на её обложке, случайный образ тоже там.'},
-  {part:'wardrobe',view:'wardrobe',selector:'.spi-wardrobe .spw-gear',fallback:'.spi-wardrobe .spw-nobody',title:'Настройки гардероба',text:'Здесь выбирают, что важнее для картинок: гардероб или метки одежды в постах. «Без меток» не читает их совсем. Тут же модель для разбора фото, промпт, по которому она описывает вещи, «Промпты столика» для мейка, причёсок, маникюра и своих категорий, и слежка по сюжету: порвали рубашку — порвана и на картинке. За мейком и причёской следит отдельная галочка. Ещё можно показывать фото одежды и портреты самому художнику: Nano Banana и ChatGPT Image это умеют, NovelAI и NAISTERA нет.'},
+  {part:'wardrobe',view:'wardrobe',selector:'.spi-wardrobe .spw-gear',fallback:'.spi-wardrobe .spw-nobody',title:'Настройки гардероба',text:'Здесь выбирают, что важнее для картинок: гардероб или метки одежды в постах («Без меток» не читает их совсем). Тут же модель для разбора фото и её промпт, «Промпты столика» для мейка, причёсок, маникюра и своих категорий, и слежка по сюжету: порвали рубашку — порвана и на картинке, а для мейка и причёски своя галочка. В «Как описывать вещи» у каждого героя свои «Пожелания ко всем фото», например «всегда круглые очки». Фото одежды самому художнику умеют показывать только Nano Banana и ChatGPT Image.'},
   {part:'profiles',view:'home',selector:'[data-spi-action="prompts"]',title:'Профили генерации',text:'Здесь находятся готовые Snapshot, Comic и Story Page для постов, а также Phone — Social Media только для телефона. Можно создать и собственный профиль.',click:true},
   {part:'profiles',view:'prompts',selector:'.spi-prompt-center .spi-prompt-list',title:'Встроенные профили',text:'Snapshot, Comic и Story Page — три готовых формата. «Изменить» открывает инструкцию режиссёра, «Копия» создаёт независимый профиль. Переключатель «В меню ✧» решает, виден ли формат в меню запуска. Phone — Social Media работает только для телефона и в меню ✧ не появляется.'},
   {part:'profiles',view:'prompts',selector:'.spi-prompt-center .spi-create-custom-profile',title:'Собственные профили',text:'«Создать свой профиль» добавляет свой режим с собственным режиссёром. В настройках можно выбрать, сколько постов читать и какие сведения учитывать. Менять встроенные профили ради этого не нужно.'},
@@ -233,6 +236,7 @@ export function makeGuideSteps(hasCharacters = false) {
   {part:'styles',view:'styles',selector:'.spi-style-layout',title:'Как включить пресет',text:'Кружочек ○ слева включает весь пресет для новых картинок и обычного повтора ↻. Нажатие на название открывает его для редактирования. Плюс создаёт пресет, ⧉ дублирует его, перечёркнутый кружок ⊘ возвращает базовые настройки без стиля. В блоке «Картинка стиля» можно поставить свой пример: по нему стиль узнаётся в списке и в кнопке ✦.'},
   {part:'styles',view:'styles',selector:'.spi-style-editor',title:'Что запоминает пресет',text:'Раскрой нужные секции: позитивный промпт и Quality tags, негатив и UC, модель и формат, сэмплирование. Формат может выбрать режиссёр или пресет; ротация меняет его перед подготовкой промпта. Изменения сохраняются автоматически. Medium использует фиксированный негатив, но твой текст не удаляется. Ключи и защита Anlas не копируются в пресеты. В 📝 можно выбрать пресет только для одной картинки.'},
   {part:'styles',view:'styles',selector:'.spi-quick-style-setting',title:'Быстрое переключение',text:'Плавающая кнопка ✦ в чате и в гардеробе показывает название активного пресета. Выбор другого пресета меняет стиль, негатив и все параметры генерации одновременно, карандаш рядом с пресетом открывает его правку, там же можно поставить стилю картинку. Нажатие на картинку с лупой открывает её крупно. Перетащи кнопку пальцем или мышью в удобное место: положение запомнится на этом устройстве, для чата и гардероба отдельно. Выключи эту галочку, если кнопка мешает.'},
+  {part:'styles',view:'styles',selector:'.spi-copies-line',fallback:'.spi-style-layout',title:'Почистить копии',text:'Когда стилей много, легко набрать копий. Кнопка «Почистить копии» над списком сразу пишет, сколько лишних. Внутри каждая группа показана деревом: сверху оригинал, под ним копии и похожие стили, у каждой ветки подписано, чем она отличается. Точные копии уходят одной кнопкой, почти одинаковые удаляешь только ты. «Сделать оригиналом» меняет главный стиль, а «Вернуть» работает, пока окно открыто.'},
   {part:'phone',view:'settings',selector:'[data-spi-action="connect"]',title:'Хочешь картинки в телефоне?',text:'Если установлен Кошка-телефон или Ness Fork, SP Imagen может рисовать прямо для него. Сначала настрой текстовую модель и художника в SP Imagen и открой настройки установленного телефона хотя бы один раз. Без телефона этот шаг можно пропустить. Нажми «Подключить телефон», чтобы увидеть инструкцию.',click:true},
   {part:'phone',view:'connect',selector:'[data-spi-phone-connect]',title:'Подключение в один клик',text:'После обучения открой этот раздел, нажми «Подключить телефон» и подтверди действие. Затем перезагрузи страницу SillyTavern. Кнопка выбирает SP Imagen в телефоне, сбрасывает ручную модель и отключает Booru и внешний блок, чтобы не было лишней обработки. Сейчас это только показ: гайд не меняет настройки и не отправляет запросов.',click:false},
   {part:'phone',view:'connect',selector:'[data-spi-phone-steps]',title:'Как пользоваться после подключения',text:'Открой настройки картинок в самом телефоне. Выбери профиль Phone — Social Media и нужный стиль SP Imagen. Создавай изображения в SMS, соцсетях и других приложениях телефона как обычно. Режиссёр читает описание картинки из телефона, а не последний RP-пост; внешность подставляется из библиотеки. Аватарки как референсы не используются. Картинка возвращается в телефон, а не в галерею RP-поста.',click:false},
@@ -252,6 +256,7 @@ export function makeGuideSteps(hasCharacters = false) {
   {part:'pictures',quick:true,view:'home',selector:'.sph-pictures',title:'Картинки этого чата',text:'Вверху главного окна лежат последние картинки. Нажми на любую, чтобы рассмотреть её и полистать остальные. Когда картинки есть, под ними появляется ссылка «Все картинки чата».'},
   {part:'pictures',view:'pictures',selector:'.spi-pictures',title:'Посмотреть всё и удалить лишнее',text:'Здесь собраны все картинки чата. Нажатие открывает картинку, оттуда можно перейти к её посту. Кружочком в углу отмечают сразу несколько на удаление. Удалённая картинка исчезает отовсюду: из постов, свайпов и папки Таверны. Вернуть её нельзя.'},
   {part:'pictures',view:'settings',selector:'[data-spi-clean-files]',title:'Стирать файлы вместе с постом',text:'Когда удаляешь целый пост, файлы его картинок обычно остаются в папке Таверны и занимают место. Включи переключатель, и они будут стираться вместе с постом или свайпом. Если картинка есть ещё и в ветке этого чата, файл останется. Сейчас это только показ: гайд ничего не включает.'},
+  {part:'pictures',view:'settings',selector:'[data-spi-action="diet"]',title:'Очистить чат от лишнего',text:'К каждой картинке записывается текст, который читал режиссёр, и длинный чат от этого тяжелеет. Эта кнопка показывает, сколько весит открытый чат, что в нём лишнее и сколько останется. Сначала делается копия чата, и только потом чистка. История, свайпы, картинки и готовые промпты остаются. Ниже поле «Хранить собранные посты у последних картинок»: обычно 3.'},
   {view:'finish',selector:null,title:'Готово',text:'Теперь ты знаешь, где подключить модели, как сохранить внешность и одежду героев, как запустить генерацию и где найти все картинки. Для начала хватит двух подключений и ✧ под постом, остальное подождёт. Если что-то непонятно, нажимай «?» рядом с настройками; промпты конкретного RP-поста открываются через ▤.'}
  ];
 }
@@ -277,6 +282,38 @@ export function guideRoutes(steps = GUIDE_STEPS) {
 
 let stopCurrentGuide = null;
 export function stopQuickGuide() { stopCurrentGuide?.(); }
+/** The parent of a node, also out of the shadow root of the buttons under a post. */
+const parentOf=node=>node.parentElement||node.getRootNode?.()?.host||null;
+const inside=(outer,node)=>{for(let at=node;at;at=parentOf(at))if(at===outer)return true;return false;};
+const lifted=item=>{try{return item.matches(':popover-open,:modal');}catch{return false;}};
+/** Whether a list of a window can bring the node into view. A floating menu cannot: scrolling there only moves the page, and the menu closes on it. */
+function canScrollTo(node){
+    for(let at=parentOf(node);at&&at!==document.body&&at!==document.documentElement;at=parentOf(at)){
+        const style=getComputedStyle(at);
+        if((at.scrollHeight>at.clientHeight+1&&/auto|scroll/.test(style.overflowY))||(at.scrollWidth>at.clientWidth+1&&/auto|scroll/.test(style.overflowX)))return true;
+        if(style.position==='fixed'||lifted(at))return false;
+    }
+    return false;
+}
+
+/** The box of a node cut by every parent that hides what sticks out of it. */
+function seenPart(node){
+    const box=node.getBoundingClientRect();let {left,top,right,bottom}=box;
+    // A box placed absolutely escapes the parents up to the one it is placed by; a fixed box or a window in the top layer escapes them all.
+    let position=getComputedStyle(node).position;
+    for(let child=node,up=parentOf(node);up&&up!==document.body&&up!==document.documentElement;child=up,up=parentOf(up)){
+        if(position==='fixed'||lifted(child))break;
+        const style=getComputedStyle(up);
+        if(position==='absolute'&&style.position==='static'&&style.transform==='none')continue;
+        position=style.position;
+        if(/visible/.test(style.overflowX)&&/visible/.test(style.overflowY))continue;
+        const edge=up.getBoundingClientRect();
+        if(!/visible/.test(style.overflowX)){left=Math.max(left,edge.left);right=Math.min(right,edge.right);}
+        if(!/visible/.test(style.overflowY)){top=Math.max(top,edge.top);bottom=Math.min(bottom,edge.bottom);}
+    }
+    return {left,top,right,bottom,width:Math.max(0,right-left),height:Math.max(0,bottom-top)};
+}
+
 export function startQuickGuide({navigate,steps=GUIDE_STEPS,onExit=()=>{},icon=()=>null}={}) {
     stopQuickGuide();
     const routes=guideRoutes(steps),seen=new Set();let route=null;
@@ -298,7 +335,8 @@ export function startQuickGuide({navigate,steps=GUIDE_STEPS,onExit=()=>{},icon=(
         if(abort)return;
         const vp=getVisibleViewport();
         if(!target?.isConnected || !target.getClientRects().length){spotlight.hidden=true;sheet.style.left='';sheet.style.top='';sheet.style.bottom='';return;}
-        const rect=target.getBoundingClientRect(),left=Math.max(4,rect.left-vp.left-5),top=Math.max(4,rect.top-vp.top-5),right=Math.min(vp.width-4,rect.right-vp.left+5),bottom=Math.min(vp.height-4,rect.bottom-vp.top+5);
+        // Only the part that can be seen: a list that scrolls hides the rest under its edge, and the frame must not lie over the tabs above it.
+        const rect=seenPart(target),left=Math.max(4,rect.left-vp.left-5),top=Math.max(4,rect.top-vp.top-5),right=Math.min(vp.width-4,rect.right-vp.left+5),bottom=Math.min(vp.height-4,rect.bottom-vp.top+5);
         if(right<=left||bottom<=top){spotlight.hidden=true;return;}
         spotlight.hidden=false;Object.assign(spotlight.style,{left:left+'px',top:top+'px',width:(right-left)+'px',height:(bottom-top)+'px'});
         const cardWidth=Math.min(sheet.offsetWidth||360,vp.width-20),cardHeight=sheet.offsetHeight||180,margin=10;
@@ -329,6 +367,11 @@ export function startQuickGuide({navigate,steps=GUIDE_STEPS,onExit=()=>{},icon=(
                 y=canBelow?bottom+12:clamp(top-cardHeight-12,margin,maxY);
             }
             sheet.style.left=x+'px';sheet.style.top=y+'px';spotlight.style.opacity='1';
+        }
+        // On a small screen the card may lie over the very button the step waits for: then «Далее» lets the player on.
+        if(next.disabled&&next.dataset.wait){
+            const card=sheet.getBoundingClientRect(),cut=Math.max(0,Math.min(card.right,rect.right)-Math.max(card.left,rect.left))*Math.max(0,Math.min(card.bottom,rect.bottom)-Math.max(card.top,rect.top));
+            if(cut>rect.width*rect.height*.5){next.disabled=false;next.title='';}
         }
     }
     const onPosition=()=>{if(frame!==null)cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{frame=null;fit();});};
@@ -365,8 +408,8 @@ export function startQuickGuide({navigate,steps=GUIDE_STEPS,onExit=()=>{},icon=(
         if(!target?.isConnected||!target.getClientRects().length)target=null;
         if(step.selector && !target){const note=document.createElement('p');note.className='spi-tour-unavailable';note.textContent='Этот раздел пока недоступен в открытом чате. Можно продолжить обучение или вернуться к нему позже.';copy.append(note);}
         if(step.click&&target){handleClick=event=>{if(step.click !== 'native'){event.preventDefault();event.stopImmediatePropagation();}if(step.requireClick)next.disabled=false;const nextIndex=index+1,visit=requestId;setTimeout(()=>{if(!abort&&visit===requestId)void go(nextIndex);},0);};clickTargets=step.clickGroup ? [...target.getRootNode().querySelectorAll(step.clickGroup)] : [target];for(const node of clickTargets)node.addEventListener('click',handleClick,true);}
-        if(step.requireClick && target){next.disabled=true; next.title='Сначала нажми выделенную кнопку или прерви обучение';const tap=document.createElement('p');tap.className='spi-tour-tap';tap.textContent='Нажми выделенную кнопку, чтобы пойти дальше.';copy.append(tap);}
-        else {next.disabled=false; next.title='';}
+        if(step.requireClick && target){next.disabled=true; next.dataset.wait='1'; next.title='Сначала нажми выделенную кнопку или прерви обучение';const tap=document.createElement('p');tap.className='spi-tour-tap';tap.textContent='Нажми выделенную кнопку, чтобы пойти дальше.';copy.append(tap);}
+        else {next.disabled=false; next.title=''; delete next.dataset.wait;}
         // Only step navigation scrolls; ordinary scroll/resize merely repositions the spotlight.
         if(!abort&&mine===requestId&&target?.isConnected){
             // On a phone the card lies at the bottom: leave room for it, or it covers what the step is about.
@@ -376,8 +419,21 @@ export function startQuickGuide({navigate,steps=GUIDE_STEPS,onExit=()=>{},icon=(
             if(tall)target.style.scrollMarginTop='78px';
             // Only the lists inside the windows scroll. The page of the Tavern itself must stay where it is, or it moves under the frame.
             const page=[document.documentElement,document.body].map(node=>[node,node.scrollTop]);
-            target.scrollIntoView?.({block:tall?'start':'center',inline:'nearest',behavior:'instant'});
+            if(canScrollTo(target))target.scrollIntoView?.({block:tall?'start':'center',inline:'nearest',behavior:'instant'});
             for(const [node,at] of page)if(node.scrollTop!==at)node.scrollTop=at;
+            // The top of the target must not stay above the edge of its own list (under the tabs of the wardrobe).
+            let list=canScrollTo(target)?parentOf(target):null;
+            while(list&&!(list.scrollHeight>list.clientHeight+1&&/auto|scroll/.test(getComputedStyle(list).overflowY)))list=parentOf(list);
+            if(list===document.body||list===document.documentElement)list=null;
+            const hidden=list?list.getBoundingClientRect().top+8-target.getBoundingClientRect().top:0;
+            if(hidden>0)list.scrollTop-=hidden;
+            // Nor under a row of that list that sticks to its top while it scrolls.
+            const seen=list&&seenPart(target),probe=seen&&seen.height>0&&document.elementsFromPoint?.(seen.left+seen.width/2,seen.top+2)?.find(node=>!host.contains(node));
+            if(probe&&!inside(target,probe)&&!inside(probe,target)&&list.contains(probe)){
+                let row=probe;while(row&&row!==list&&getComputedStyle(row).position!=='sticky')row=row.parentElement;
+                const under=row&&row!==list&&!row.contains(target)?row.getBoundingClientRect().bottom+8-seen.top:0;
+                if(under>0)list.scrollTop-=under;
+            }
             target.style.scrollMarginTop=top;
             if(room!==null)target.style.scrollMarginBottom=room;
             await new Promise(resolve=>requestAnimationFrame(resolve));
