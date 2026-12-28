@@ -19,6 +19,7 @@ import { auditLostTags, recoverLostTags, restoreStoredAssignments, deleteLostTag
 import { readStoredRegionAssignments, writeStoredRegionAssignments, autoRegionAssignments } from './appearance-mode-state.js';
 import { bulkTagState, setBulkTag, deleteLibraryRecords, untouchedCard, restoreLibraryRecord } from './library-bulk-actions.js';
 import { createEntryExport, parseEntryImport, applyEntryImport, validateEntryData } from './library-entry-transfer.js';
+import { openTagLayoutWindow } from './tag-layout-view.js';
 // Generated from NESS_GEN2_STUDIO/modules.
 export function createSpImagenLibraryRuntime({ getExtension, libraryStore } = {}){
 const NESS_RECOVERED_BODY={
@@ -1514,6 +1515,12 @@ async function openLibraryEditor(){
     readNsfwState:()=>nsfwState,
     writeNsfwState:state=>{for(const k of Object.keys(NSFW_PRESETS))if(Object.hasOwn(state,k))nsfwState[k]=String(state[k]||'');markAppearanceEdited();},
     changed:markAppearanceEdited,readOnly:()=>busy||done,
+    onLayoutTags:getExtension?.()?.tagLayout?()=>{
+     if(busy||done||panel.querySelector('[data-ness-child-dialog]'))return;
+     closeTagPicker();let layout=null;
+     const dialog=createNessChildDialog(document,panel,{title:'Разложить по ракурсам',marker:'data-tag-layout',onClose:()=>layout?.stop()});
+     layout=openTagLayoutWindow({dialog,board:inlineBoard,api:getExtension().tagLayout,name:fields.name.value.trim(),format:appearanceFormat.value});
+    }:null,
     onHistoryChange:(canUndo,canRedo)=>{historyUndo.disabled=busy||!canUndo;historyRedo.disabled=busy||!canRedo;},
     onLayoutChange:(layout,mode)=>{
       formatStrip.hidden=false;

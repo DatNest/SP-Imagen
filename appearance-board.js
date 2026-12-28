@@ -218,7 +218,7 @@ export function reorderBaseTags(state,reordered){
  return {base:text,ranges:mapRanges(oldRanges,false),selections:normalizeAppearanceSelections(text,Object.fromEntries(Object.entries(oldSelections).map(([k,v])=>[k,mapRanges(v,true)])))};
 }
 
-export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,readNsfwState=()=>({}),writeNsfwState=()=>{},initialSkin,initialSections,initialCatalog,initialMode='base',initialPreset,initialHelpPinned=false,readWarningPreference,writeWarningPreference,openWarningDialog,changed,readOnly,onLayoutChange=()=>{},onHistoryChange=()=>{},onHelpChange=()=>{}}){
+export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,readNsfwState=()=>({}),writeNsfwState=()=>{},initialSkin,initialSections,initialCatalog,initialMode='base',initialPreset,initialHelpPinned=false,readWarningPreference,writeWarningPreference,openWarningDialog,changed,readOnly,onLayoutTags=null,onLayoutChange=()=>{},onHistoryChange=()=>{},onHelpChange=()=>{}}){
  const {el,button,clear,input}=ui;
  let skin=normalizeSkinTags(initialSkin),catalog=normalizeAppearanceCatalog(initialCatalog,readBaseState().base,skin,readNsfwState(),initialSections);
   let modeCatalog=normalizeAppearanceModeCatalog(initialCatalog,readBaseState().base,skin,readNsfwState(),initialSections);
@@ -284,6 +284,9 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
  const inheritSetting=el('label',undefined,controls,'ness-tag-warning-setting');
  const inheritCheck=el('input',undefined,inheritSetting);inheritCheck.type='checkbox';
  el('span','Наследовать ракурсы',inheritSetting);
+ // The model lays the tags out by angles: the window is the library's, the board only takes the result.
+ const layoutTags=onLayoutTags?button('✦ Разложить по ракурсам',controls,()=>{if(!readOnly()&&flushModeText())onLayoutTags();},'quiet ness-tag-layout-open'):null;
+ if(layoutTags)layoutTags.title='Модель скажет, где на теле виден каждый тег, и теги лягут по ракурсам';
  inheritCheck.onchange=()=>{
   if(readOnly())return;
   record();const state=baseState(),selections={...state.selections};
@@ -360,7 +363,14 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
  const baseState=()=>readBaseState();
  const baseSelected=id=>visibleAppearanceRanges(baseState().ranges,id,baseState().selections,false);
  const inheritanceActive=()=>Object.hasOwn(baseState().selections||{},'inheritance_v1');
- function syncInheritance(){inheritSetting.hidden=mode!=='base';inheritCheck.checked=inheritanceActive();inheritCheck.disabled=readOnly();}
+ function syncInheritance(){inheritSetting.hidden=mode!=='base';inheritCheck.checked=inheritanceActive();inheritCheck.disabled=readOnly();if(layoutTags){layoutTags.hidden=mode!=='base';layoutTags.disabled=readOnly();}}
+ /** A laid-out card: one step of ↶, new tags come onto the board at its end. */
+ function takeLayout(next){
+  if(readOnly())return false;
+  record();writeBaseState(next);
+  modeCatalog=normalizeAppearanceModeCatalog(getCatalog(),next.base,skin,readNsfwState(),initialSections);
+  after(true);return true;
+ }
  function excludeInherited(tag){
   if(readOnly()||mode!=='base'||!inheritanceActive()||preset==='always')return;
   const t=baseTag(tag);if(!t)return;
@@ -1148,6 +1158,17 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
   }
   const subtitle=right?.querySelector('.ness-tagboard-pane-head .ness-note');
   if(subtitle)subtitle.textContent=availablePresets()[preset]||preset;
+  // A side with nothing of its own sends the artist only «Всегда»: the player learns it here, not from the picture.
+  // A card with no angle set at all still sends its whole text, so it is not warned.
+  let lonely=right?.querySelector('.ness-tagboard-empty-view');
+  const card=mode==='base'?baseState():null;
+  const empty=Boolean(card)&&preset!=='always'&&items().length>0&&hasConfiguredAppearanceViews({appearanceRanges:card.ranges,appearanceSelections:card.selections})&&!chosen.length&&!inherited.some(tag=>!alwaysKeys.has(norm(tag.text)));
+  if(empty&&right){
+   if(!lonely){lonely=el('p',undefined,undefined,'ness-note ness-tagboard-empty-view');lonely.setAttribute('role','status');const head=right.querySelector('.ness-tagboard-pane-head');if(head?.after)head.after(lonely);else right.appendChild(lonely);}
+   lonely.textContent='Здесь пусто: на картинку с этим ракурсом художнику уйдут только теги из «Всегда».'+(layoutTags?' Добавь теги из списка или нажми «✦ Разложить по ракурсам».':' Добавь теги из списка.');
+  }else lonely?.remove();
+  const quiet=right?.querySelector('.ness-tagboard-chosen-flow')?.querySelector?.('.ness-note');
+  if(quiet)quiet.hidden=empty;
   const hint=right?.querySelector('.ness-tagboard-right-hint');
   if(hint)hint.textContent=preset==='always'?'Эти теги появляются во всех ракурсах данного режима.':'Слева — добавить или убрать. Справа — убрать через ×.';
   const previewText=content.querySelector('.ness-tagboard-preview-text');
@@ -1402,7 +1423,7 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
   else if((key==='y'||key==='z'&&e.shiftKey)&&redo.length){e.preventDefault();redoAction();}
  });
  render();
- return {element:frame,historyHost:toolHistory,closeBoard:()=>{closeWarning();closeTransfer();},flushPending:()=>!pendingWarning&&flushModeText(),unapplied:()=>Boolean(textDraft)&&layout==='text'&&mode!=='base'&&textDraft.value!==items().map(t=>t.text).join(', '),rememberRibbon:rememberViewport,restoreRibbon:()=>{const ribbon=activeRibbon();if(ribbon)ribbon.scrollLeft=viewportByMode[mode].ribbon;},getHintPinned:()=>helpPinned,isHintPeek:()=>helpPeek,setHintPinned,toggleHintPeek,getToolMode:()=>toolMode,syncTools:updateToolBar,undo:undoAction,redo:redoAction,canUndo:()=>undo.length>0,canRedo:()=>redo.length>0,getSkin:()=>normalizeSkinTags(skin),getSections:()=>normalizeAppearanceSections(modeCatalog.modes.base.sections,readBaseState().base),getCatalog,refresh:()=>{modeCatalog=normalizeAppearanceModeCatalog(getCatalog(),readBaseState().base,skin,readNsfwState(),initialSections);render();},getMode:()=>mode,setModeLayout(value){if(!flushModeText())return false;layouts[mode]=value==='prose'?'text':'board';layout=layouts[mode];render();return true;},setAvailableFormat(value){appearanceFormat=value==='prose'?'prose':'tags';layouts.base=appearanceFormat==='prose'?'text':'board';if(mode==='base')layout=layouts.base;render();}};
+ return {element:frame,historyHost:toolHistory,takeLayout,showPreset:id=>{if(mode!=='base')basic.click();selectPreset(id);},readBase:()=>copy(baseState()),closeBoard:()=>{closeWarning();closeTransfer();},flushPending:()=>!pendingWarning&&flushModeText(),unapplied:()=>Boolean(textDraft)&&layout==='text'&&mode!=='base'&&textDraft.value!==items().map(t=>t.text).join(', '),rememberRibbon:rememberViewport,restoreRibbon:()=>{const ribbon=activeRibbon();if(ribbon)ribbon.scrollLeft=viewportByMode[mode].ribbon;},getHintPinned:()=>helpPinned,isHintPeek:()=>helpPeek,setHintPinned,toggleHintPeek,getToolMode:()=>toolMode,syncTools:updateToolBar,undo:undoAction,redo:redoAction,canUndo:()=>undo.length>0,canRedo:()=>redo.length>0,getSkin:()=>normalizeSkinTags(skin),getSections:()=>normalizeAppearanceSections(modeCatalog.modes.base.sections,readBaseState().base),getCatalog,refresh:()=>{modeCatalog=normalizeAppearanceModeCatalog(getCatalog(),readBaseState().base,skin,readNsfwState(),initialSections);render();},getMode:()=>mode,setModeLayout(value){if(!flushModeText())return false;layouts[mode]=value==='prose'?'text':'board';layout=layouts[mode];render();return true;},setAvailableFormat(value){appearanceFormat=value==='prose'?'prose':'tags';layouts.base=appearanceFormat==='prose'?'text':'board';if(mode==='base')layout=layouts.base;render();}};
 }
 /** One additional marker in the existing director call; no extra model requests. */
 const hasVisibleRegionData=record=>hasSkinSelections(record.skinTags)||hasRegionalSelections(record);

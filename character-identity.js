@@ -20,7 +20,12 @@ export function characterNameKeys(value) {
   const key = normalizeCharacterName(value);
   if (!key) return [];
   const roman = romanize(key);
-  return key === roman ? [key] : [key, roman];
+  // English spelling of the same name: Agatha and Агата, Bertha and Берта, Sophia and София.
+  const loose = roman.replace(/th/g, 't').replace(/ph/g, 'f').replace(/iya(?![a-z])/g, 'ia');
+  // The last key stays the one it always was: personKey of people-import.js keeps people by it.
+  const keys = [...new Set([key, roman])];
+  if (!keys.includes(loose)) keys.splice(-1, 0, loose);
+  return keys;
 }
 
 export function findCharacter(directory, { id, name } = {}) {
