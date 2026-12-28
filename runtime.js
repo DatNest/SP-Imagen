@@ -30,6 +30,7 @@ import { createSpImagenProgress } from './progress-ui.js';
 import { savePostDraft, readPostDraft, discardPostDraft, clearDraftsForOtherPost, postFingerprint } from './post-drafts.js';
 import { rememberPostPrompts } from './post-prompt-state.js';
 import { rollScenes } from './chat-diet.js';
+import { createChatSaver } from './chat-save.js';
 import { normalizeAppearanceRules, normalizeAppearanceRanges, normalizeAppearanceSelections, appearanceVisibilityInstruction, insertVisibleAppearance, createFinalAppearanceVisibility, removeDirectorHeightFromCharacterSections, hasConfiguredAppearanceViews, resolveScrapbookAppearance } from './appearance-visibility.js';
 import { hasSkinSelections, skinAppearanceInstruction, insertSkinAppearance } from './appearance-board.js';
 import { prepareBodyAppearance } from './legacy-body-migration.js';
@@ -1834,7 +1835,8 @@ includeText=configuredPageTextEnabled(kind,includeText);
     kind,includeText,stage:'parsed',parser:parserDraftFromVariables(v)
    },{replace:true});
   }
-  if(typeof st.saveMetadata==='function')await st.saveMetadata();
+  // The draft of the post has just sent the whole chat with all of this in it. A long chat is not sent twice.
+  if(targetIndex===null&&typeof st.saveMetadata==='function')await st.saveMetadata();
   return 'RP-постов подготовлено: '+recent.length;
   }finally{preparationLocks.delete(chat);}
 
@@ -1945,7 +1947,8 @@ async function reviewSceneDialog(providedProgress=null,{atOnce=false}={}){
   const manualMode = v.sp_imagen_manual_mode === true;
   v.sp_imagen_manual_mode = false;
   v.sp_imagen_preview_status = 'cancelled';
-  if (typeof st.saveMetadata === 'function') await st.saveMetadata();
+  // A manual scene is meant for one picture, so the mark must not come back from the file. The rest is saved with the choice of the player.
+  if (manualMode && typeof st.saveMetadata === 'function') await st.saveMetadata();
   const startChat = st.chat, startId = st.chatId;
   const scene = String(v.sp_imagen_parsed_scene || '');
   const resumeReview=v.sp_imagen_resume_review&&typeof v.sp_imagen_resume_review==='object'?v.sp_imagen_resume_review:null;
@@ -2083,12 +2086,17 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
   const ownWords=ownNameWords(castEntries.map(([id,e])=>[id,[e.name,...(e.aliases||[])]]));
   const mentioned=castEntries.filter(([id,e])=>!manualMode&&([e.name,...(e.aliases||[])].some(inScene)||(ownWords.get(id)||[]).some(wordInScene))).map(([id])=>id);
   const initialRoster=Array.isArray(resumeReview?.castIds)?resumeReview.castIds:Array.isArray(v.sp_imagen_chat_cast_ids)?v.sp_imagen_chat_cast_ids:[...new Set([...(Array.isArray(v.sp_imagen_present_ids)?v.sp_imagen_present_ids:[]),...mentioned])];
+  // Every save sends the whole chat: the crosses would not answer meanwhile. The list is kept at once and saved after a pause,
+  // with the window or when the page goes to the background.
+  const rosterSaver=createChatSaver({getContext:()=>SillyTavern.getContext(),failed:message=>globalThis.toastr?.warning?.('Список участников не сохранился: '+message,'SP Imagen'),pause:3000,atOnce:false});
+  const saveFolded=()=>{if(view.overlay.dataset.minimized==='true')void rosterSaver.flush();};
+  let rosterShown=false;
   const persistRoster=async ids=>{
     const now=SillyTavern.getContext();if(now.chat!==startChat||now.chatId!==startId)throw Error('Чат изменился');
-    const vars=now.chatMetadata.variables||={},previous=vars.sp_imagen_chat_cast_ids;
-    vars.sp_imagen_chat_cast_ids=ids;
-    try{if(typeof now.saveMetadata==='function')await now.saveMetadata();}
-    catch(e){vars.sp_imagen_chat_cast_ids=previous;throw e;}
+    (now.chatMetadata.variables||={}).sp_imagen_chat_cast_ids=ids;
+    // The list the window opens with is nobody's choice yet.
+    if(rosterShown)rosterSaver.soon();
+    rosterShown=true;
   };
   let refreshWardrobe=()=>{};
   const selectedRoster=Array.isArray(resumeReview?.castIds)?resumeReview.castIds:mentioned;
@@ -2205,7 +2213,7 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
     let asking=false;
     const onKey=e=>{if(document.querySelector('.spi-guide-explain-overlay'))return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();void askCancel();}};
     const close=(status,force=false)=>{
-      if(done||(committing&&!force))return;done=true;npcStop?.abort();moodStop?.abort();wardrobeReview.dispose();castManager.dispose();
+      if(done||(committing&&!force))return;done=true;npcStop?.abort();moodStop?.abort();wardrobeReview.dispose();castManager.dispose();document.removeEventListener('spi-window-folded',saveFolded);void rosterSaver.flush();
       document.removeEventListener('keydown',onKey,true);
       stopViewportTracking();overlay.remove();previousFocus?.focus?.();resolve(status);
     };
@@ -2229,6 +2237,8 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
             parser:parserDraftFromVariables(v),review:reviewSnapshot()
           });
           else discardPostDraft(live,index);
+          // The draft sends the chat with the list in it. A save still on its way would make SillyTavern give that one up, so the chat is saved once more after it.
+          if(rosterSaver.forget())rosterSaver.soon();
         }
         if(keep){const saved=reviewSnapshot();v.sp_imagen_npc_review_choice={npc:saved.npc,seen:saved.npcSeen};}
         else delete v.sp_imagen_npc_review_choice;
@@ -2237,6 +2247,8 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
       }finally{asking=false;}
     };
     onChatSwitch=()=>close('cancelled',true);
+    // A folded window lets the player go to another chat: the list is saved before that.
+    document.addEventListener('spi-window-folded',saveFolded);
     document.addEventListener('keydown',onKey,true);
     cancel.onclick=()=>void askCancel();
     panel.querySelector('.ness-close-dialog').onclick=()=>cancel.click();
@@ -2257,6 +2269,7 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
       try {
         const vars=now.chatMetadata.variables ||= {};
         await castManager.flush();
+        await rosterSaver.forget(); // everything is saved below
         if (done || SillyTavern.getContext().chat !== startChat || SillyTavern.getContext().chatId !== startId)
           throw Error('Чат изменился. Подготовка отменена.');
         if(swipedAway(now))throw Error(SCENE_SWIPED);
@@ -2285,6 +2298,7 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
         committing=false;close('approved');
       }catch(e){
         now.chatMetadata.variables.sp_imagen_preview_status='cancelled';
+        if(SillyTavern.getContext().chatId===startId)rosterSaver.soon();
         errEl.textContent='Ошибка сохранения: '+String(e?.message||e);errEl.style.display='block';
         committing=false;next.disabled=false;cancel.disabled=false;
       }
@@ -2774,6 +2788,7 @@ try{
  throw new Error((spImagenExtension().answerWasCut?.(startedAt)?'Ответ режиссёра оборвался на лимите токенов. Картинка не заказывалась. Увеличь лимит: SP Imagen → Режиссёр → «Токенов на ответ».':'Режиссёр ответил не по форме, картинка не заказывалась. Попробуй ещё раз, а если повторяется, возьми другую модель режиссёра.')+' Его ответ целиком: «Последний промпт» → «Последний ответ режиссёра». Подробность: '+v.sp_imagen_last_director_error,{cause:error});
 }
 progress.set('Проверка промпта', 'Проверяю формат, подставляю внешность и применяю настройки.');
+if(parsedTransport.unprinted?.length)globalThis.toastr?.info?.('Не вошли по твоим лимитам реплик: '+parsedTransport.unprinted.map(words=>'«'+words+'»').join(', ')+'. Лимит меняется в меню SP Imagen: «Сцена · что читать» → «Текст на картинке».','SP Imagen');
 await saveNessGenerationMetadata(st,'получен ответ режиссёра');
 requireOrigin();
 const config=parsedTransport.config;

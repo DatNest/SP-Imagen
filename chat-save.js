@@ -3,11 +3,12 @@
 
 const PAUSE = 700;
 
-/** `failed(message)`: the chat was not saved. */
-export function createChatSaver({ getContext, failed, pause = PAUSE }) {
+/** `failed(message)`: the chat was not saved. `atOnce: false`: the first tap waits for the pause too, for a window that ends with a save anyway. */
+export function createChatSaver({ getContext, failed, pause = PAUSE, atOnce = true }) {
     let changed = null, timer = 0, running = null, last = -Infinity;
     const hidden = () => { if (document.visibilityState === 'hidden') void flush(); };
     const leave = () => void flush();
+    const deaf = () => { document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', leave); };
     /** What waits is saved now: the window is closed, or the page goes to the background and may not come back. */
     async function flush() {
         clearTimeout(timer);
@@ -16,7 +17,7 @@ export function createChatSaver({ getContext, failed, pause = PAUSE }) {
         if (!changed) return running;
         const was = changed, st = getContext();
         changed = null;
-        document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', leave);
+        deaf();
         // Another chat is open already, or this one is being read anew. SillyTavern empties the chat in memory first
         // and reads the file after that: saved in between, an empty chat would take the place of the whole story.
         // So an empty one is never saved from here.
@@ -32,11 +33,17 @@ export function createChatSaver({ getContext, failed, pause = PAUSE }) {
     function soon() {
         const st = getContext();
         if (!st?.chatId) return;
-        const alone = !changed && !running && performance.now() - last > pause;
+        const alone = atOnce && !changed && !running && performance.now() - last > pause;
         last = performance.now();
         if (!changed) { document.addEventListener('visibilitychange', hidden); window.addEventListener('pagehide', leave); }
         changed = { id: st.chatId, vars: st.chatMetadata?.variables }; clearTimeout(timer);
         if (alone) leave(); else timer = setTimeout(leave, pause);
     }
-    return { soon, flush };
+    /** Somebody else saves the chat right now. Returns the save that is on its way: SillyTavern would give up the next one. */
+    function forget() {
+        clearTimeout(timer);
+        if (changed) { changed = null; deaf(); }
+        return running;
+    }
+    return { soon, flush, forget };
 }
