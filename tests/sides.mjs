@@ -54,9 +54,9 @@ test('Russian words for the back are translated once, like the rest', () => {
 test('drawn from behind: the words of that side, no eyes and no lipstick', () => {
     const entry = { subject: 'girl', base: 'long brown hair, green eyes, slim' }, outfit = { partial: false }, pieces = [dress, tie, shoes, lips];
     const back = tryOnPrompt({ entry, outfit, pieces, behind: true }), front = tryOnPrompt({ entry, outfit, pieces });
-    assert.match(back, /full body, standing, from behind, facing away, back view, /); assert.ok(back.includes(DRESS_BACK)); assert.ok(back.includes('black pumps'));
+    assert.match(back, /full body, character showcase, solo, standalone, from behind, facing away, back view, /); assert.ok(back.includes(DRESS_BACK)); assert.ok(back.includes('black pumps'));
     assert.doesNotMatch(back, /neckline|tie|lipstick|green eyes|looking at viewer/);
-    assert.match(front, /full body, standing, looking at viewer/); assert.ok(front.includes(DRESS) && front.includes('thin red tie') && front.includes('green eyes')); assert.ok(!front.includes(DRESS_BACK));
+    assert.match(front, /full body, character showcase, solo, standalone, -3::/); assert.ok(front.includes(DRESS) && front.includes('thin red tie') && front.includes('green eyes')); assert.ok(!front.includes(DRESS_BACK));
     assert.ok(tryOnPrompt({ entry, outfit, pieces: [bun], behind: true }).includes('braid going up from the nape'));
     assert.match(tryOnPrompt({ entry, outfit, pieces: [lips], behind: true }), /looking at viewer/, 'a lipstick has no other side');
     assert.deepEqual(backPieces([tie, lips]), []);

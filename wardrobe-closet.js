@@ -8,10 +8,11 @@ import { filterWardrobeForCoverage, wardrobeCoverage } from './wardrobe-state.js
 import { FACE_REQUEST, OUTER, SHOES, WEAR_END, WEAR_REQUEST, cleanNote, cleanPieceText, logName, readStory } from './wardrobe-story.js';
 import { hairColour, restyleEntry } from './wardrobe-hair.js';
 import { hasConfiguredAppearanceViews, visibleAppearanceRanges } from './appearance-visibility.js';
-import { FRAME_WORDS, cardLook, frameClothes, hairFrame, handWords, isDrawView, withoutHands } from './draw-view.js';
+import { FRAME_WORDS, cardLook, frameClothes, hairFrame, handWords, isDrawView, plainStraight, showcase, straight, withoutHands } from './draw-view.js';
 import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, backPieces, cosmeticOf, hairLength, hasBack, hasClothes, isOwnSlot, isPaint, isPaintSlot, knowOwn, onlyFringe, paintOutfit, placesOf, shortPaint, spoken, wornKind, fingerNails, onNails, hasFar, wornNails, trinket, trinketHead } from './wardrobe-paint.js';
 import { plainShape, worded } from './paint-note.js';
 import { isYoung } from './prompt-import.js';
+import { normalizeMiniStyles } from './mini-styles.js';
 import { hasBag, moveMini, normalizeMini, normalizeMinis, normalizeThing, thingKey } from './vanity-bag.js';
 export { cleanPieceText };
 
@@ -312,6 +313,8 @@ export function defaultCloset() {
         bagOff: [],
         minis: {},
         mini: normalizeMini(),
+        // A style pinned to a kind of miniature, see mini-styles.js.
+        miniStyles: normalizeMiniStyles(),
         // Categories of the table that the player has added.
         shelves: [],
         // Categories of outfits that the player has added.
@@ -320,7 +323,7 @@ export function defaultCloset() {
         last: null,
         favourites: {},
         // Pictures for the image service are opt-in: they cost input tokens and leave the computer.
-        options: { autoDescribe: true, readMakeup: true, tagWords: false, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, tryNew: false, track: 'marker', trackFace: true, face: 'strips', photoPause: PHOTO_PAUSE, coverHeat: 1 },
+        options: { autoDescribe: true, readMakeup: true, cropPhotos: true, tagWords: false, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, tryNew: false, track: 'marker', trackFace: true, face: 'strips', photoPause: PHOTO_PAUSE, coverHeat: 1 },
         vision: { mode: 'director', profileId: '', endpoint: '', approvedOrigin: '', apiKey: '', model: '', maxTokens: null },
         // What to take or to leave out when make-up is read from any new photo.
         lookWish: '',
@@ -357,6 +360,7 @@ export function ensureCloset(state) {
     for (const key of ['bag', 'bagOff']) if (!Array.isArray(closet[key])) closet[key] = [];
     if (!plain(closet.minis)) closet.minis = {};
     if (!plain(closet.mini)) closet.mini = normalizeMini();
+    closet.miniStyles = normalizeMiniStyles(closet.miniStyles);
     if (!Array.isArray(closet.types)) closet.types = [];
     if (!plain(closet.favourites)) closet.favourites = {};
     if (!plain(closet.last) || typeof closet.last.key !== 'string') closet.last = null;
@@ -370,7 +374,7 @@ export function ensureCloset(state) {
     closet.options.photoPause = cleanPause(closet.options.photoPause);
     // The temperature for scenes of the covers. null: the same as the director has.
     if (closet.options.coverHeat !== null && !goodHeat(closet.options.coverHeat)) closet.options.coverHeat = 1;
-    for (const key of ['autoDescribe', 'readMakeup', 'tellModel', 'trackFace']) closet.options[key] = closet.options[key] !== false;
+    for (const key of ['autoDescribe', 'readMakeup', 'cropPhotos', 'tellModel', 'trackFace']) closet.options[key] = closet.options[key] !== false;
     for (const key of ['sendPhotos', 'sendPortraits', 'tryNew', 'tagWords']) closet.options[key] = closet.options[key] === true;
     closet.vision = { ...base.vision, ...(plain(closet.vision) ? closet.vision : {}) };
     if (!['director', 'st', 'direct'].includes(closet.vision.mode)) closet.vision.mode = 'director';
@@ -817,7 +821,7 @@ function handsOnly(text) {
 // The opening was chosen on real pictures by the author: two false nails on a stand, and no hand that could grow a third one.
 const TIPS = '6::nails::, 6::exactly two false nails::, 6::one neat row::, -5::skin, fingers, hands::';
 /** The weights are the language of NovelAI: another artist would read the signs as words. Only our own ones are taken off, those of the card stay. */
-export const withoutWeights = prompt => String(prompt).replace(TIPS, 'nails, exactly two false nails, one neat row, no skin, no fingers, no hands');
+export const withoutWeights = prompt => plainStraight(prompt).replace(TIPS, 'nails, exactly two false nails, one neat row, no skin, no fingers, no hands');
 
 const LENGTH = /\b(?:(?:very|extra|extremely|super|ultra)[ -])?(?:long|short|(?:medium|mid)[ -]length|medium(?= (?:almond|stiletto|coffin|ballerina|oval|round|square|squoval|pointed|claw)))\b/gi;
 const SHAPE = /\b(almond|stiletto|coffin|ballerina|oval|round(?:ed)?|square|squoval|pointed|claw|talon)(?:[ -]shaped?)?\b/gi;
@@ -851,7 +855,7 @@ function nailsPrompt({ pieces, backdrop }) {
     const parts = pieces.map(piece => nailParts(pieceWords(piece))), every = key => [...new Set(parts.map(part => part[key]).filter(Boolean))].join(', '), form = every('form'), design = every('design');
     // Nobody sees the lower side of a nail that stands with its face to the viewer.
     const below = /\bunder ?-?sides?\b|\bunderneath\b|\b(?:lower|inner|back|reverse) sides?\b|изнанк|изнутри|снизу|с обратной|обратн[а-яё]* сторон|задн[а-яё]* сторон/i.test(design);
-    return TIPS + ', nail-shape, still life, solid white plastic stand, extreme close-up, evenly spaced separate tips, pointing up, ' + (below ? 'one of them turned around to show its back side, ' : '')
+    return TIPS + ', no humans, nail-shape, still life, solid white plastic stand, extreme close-up, evenly spaced separate tips, pointing up, ' + (below ? 'one of them turned around to show its back side, ' : '')
         + 'very aesthetic nail design, ' + (backdropLine(backdrop) || 'simple background') + ',' + (form ? '\nFORM: ' + form + ';' : '') + (design ? '\nDESIGN: ' + design : '');
 }
 
@@ -922,8 +926,9 @@ export function tryOnPrompt({ entry: card, outfit, pieces: given, backdrop = '',
     const auto = face ? { legs: 'full body', upper: 'upper body' }[shot] || (shot ? '' : 'portrait') : 'full body', crop = frame || auto;
     const told = wornText({ ...outfit, partial: false }, face ? pieces : farPieces(pieces));
     const clothes = (face || !frame ? told : frameClothes(told, frame)) + (face ? wear : simple ? (pieces.length ? ', ' : '') + 'plain white t-shirt, plain knee-length shorts' : dress ? (pieces.length ? ', ' : '') + dress : '');
-    return 'solo, ' + (subject && subject !== 'other' ? '1' + subject + ', ' : '')
-        + (frame ? FRAME_WORDS[frame] + (nails && !feet && frame !== 'portrait' ? 'hands visible, ' : '') : near ? near + (nails && !feet && shot !== 'hands' ? 'hands visible, ' : '') : face ? 'portrait, close-up, ' : 'full body, standing, ') + (behind ? 'from behind, facing away, back view, ' : 'looking at viewer, ') + (backdropLine(backdrop) || 'simple background') + ' | '
+    const dressed = (!face || tall && !shot) && crop !== 'portrait';
+    return (dressed ? showcase(subject, crop) + (nails && frame ? 'hands visible, ' : '') : 'solo, ' + (subject && subject !== 'other' ? '1' + subject + ', ' : '')
+        + (frame ? FRAME_WORDS[frame] + (nails && !feet && frame !== 'portrait' ? 'hands visible, ' : '') : near ? near + (nails && !feet && shot !== 'hands' ? 'hands visible, ' : '') : 'portrait, close-up, ')) + (behind ? 'from behind, facing away, back view, ' : dressed ? '' : 'looking at viewer, ') + (dressed ? straight(backdrop) : '') + (backdropLine(backdrop) || 'simple background') + ' | '
         // A portrait with a manicure on the fingers keeps the words of the hands: the nails are on them. Toes bring no hands.
         + [subject || 'other', seen(crop, pieces.some(piece => piece.slot === 'nails' && cosmeticOf(piece) !== 'toes')), clothes].filter(Boolean).join(', ');
 }

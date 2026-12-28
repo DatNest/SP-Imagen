@@ -7,6 +7,7 @@ import { lookFromPhoto, shelfWords } from './vanity-model.js';
 import { CHAT_MINIS, THING_KINDS, TONES, UNDERTONES, bagThings, changeThing, chatMinis, dropThing, findThing, lostMinis, miniOf, miniPrompt, minisLeft, moveMini, normalizeMini, putThing, skinWords, thingKey, thingKind, toneMark, toneName, toneWords } from './vanity-bag.js';
 import { thingFigure } from './paint-art.js';
 import { openMenu } from './wardrobe-menu.js';
+import { miniPin } from './mini-styles.js';
 
 const DRAWING = 'minis', READING = 'bag';
 /** A photo for the bag may show a tube of lipstick and nobody's face at all. */
@@ -94,7 +95,7 @@ export function createBag(kit, table) {
         if (!findThing(closet(), key) || raw !== key && run.made.has(key + '|' + row.chat)) return 'gone';
         const before = run.now; run.now = key; repaint(before, key);
         const mini = normalizeMini(closet().mini), skin = own ? skinWords(englishOf(own, closet().words)) : toneWords(mini), { prompt, negative } = miniPrompt({ slot: words.slot, text: said }, skin);
-        const source = await kit.drawImage(prompt, signal, { name: 'miniature', names: ['miniature'], outfit: '', off: [], negative, mini: { style: mini.style, model: mini.model } }, undefined, '1:1');
+        const source = await kit.drawImage(prompt, signal, { name: 'miniature', names: ['miniature'], outfit: '', off: [], negative, mini: { ...miniPin(closet(), 'bag'), square: true } }, undefined, '1:1');
         const file = await kit.storeImage(await kit.shrinkPhoto(await (await fetch(source)).blob(), 512));
         const left = row.chat && chatId() !== row.chat;
         if (left || !findThing(closet(), key)) { await kit.dropImage(file).catch(() => {}); return left ? 'left' : 'late'; }
@@ -313,7 +314,7 @@ export function createBag(kit, table) {
 
     /** The skin of all miniatures and the button that draws them. */
     function drawSkins(parent, things) {
-        const set = closet().mini = normalizeMini(closet().mini), chat = chatMinis(table.vars()), own = chat.skin.trim(), { missing, stale } = minisLeft(closet(), table.vars(), things), source = kit.pictureSources?.(set) || {}, running = jobs.has(DRAWING);
+        const set = closet().mini = normalizeMini(closet().mini), chat = chatMinis(table.vars()), own = chat.skin.trim(), { missing, stale } = minisLeft(closet(), table.vars(), things), source = kit.pictureSources?.(miniPin(closet(), 'bag')) || {}, running = jobs.has(DRAWING);
         const box = el('details', 'spw-fold spv-skins', '', parent), head = el('summary', '', '', box), about = el('span', '', '', head); box.open = skins; head.dataset.key = 'skins';
         head.addEventListener('click', () => { skins = !box.open; }); box.addEventListener('toggle', () => { if (jobs.has(DRAWING)) table.stops(); });
         el('strong', '', running ? progress() : 'Миниатюры: ' + (things.length - missing.length) + ' из ' + things.length, about); if (running) about.firstChild.dataset.minis = '';
@@ -346,10 +347,8 @@ export function createBag(kit, table) {
         };
         skin.addEventListener('change', keepSkin); skin.addEventListener('blur', keepSkin); // words carried over a redraw do not send "change"
         el('p', 'spw-hint', own ? 'Миниатюры с этой кожей видны только здесь. Сотри слова, и вернутся общие.' : 'Для серой, синей, розовой кожи или тифлинга. Такие миниатюры видны только в этом чате, общие не меняются.', inside);
-        const choice = (label, key, value, options) => { const node = el('select'); for (const [id, name] of options) el('option', '', name, node).value = id; node.dataset.now = options.some(([id]) => id === value) ? value : options[0][0]; table.field(inside, label, node, key, node.dataset.now); return node; };
-        // A redraw sends "change" to the field in focus: without the check of the value the window would draw itself for ever.
-        if (source.styles?.length) choice('Стиль миниатюр', 'mini-style', set.style, [['now', 'Тот, что выбран сейчас'], ...source.styles.map(({ id, name }) => [id, name])]).addEventListener('change', event => { const { value } = event.target; if (value !== event.target.dataset.now) queueMicrotask(() => change({ style: value })); });
-        if (source.models?.length) choice('Модель для миниатюр', 'mini-model', set.model, [['', 'Как в стиле'], ...source.models.map(({ id, name }) => [id, name])]).addEventListener('change', event => { const { value } = event.target; if (value !== event.target.dataset.now) queueMicrotask(() => change({ model: value })); });
+        // The style and the model are chosen in the window with the styles of all miniatures.
+        kit.miniStyles.line(inside, 'bag', { always: true });
     }
 
     /** The bag beside the mirror. `look`: what is being put together, null while nothing is chosen. A press puts a thing before the hero; in `tidy` it opens the thing. */

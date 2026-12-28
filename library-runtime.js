@@ -986,7 +986,7 @@ async function openLibraryEditor(){
   closeTagPicker();
   const dialog=createNessChildDialog(document,panel,{title:'Правила ракурсов',marker:'data-appearance-rules',onClose:()=>{rulesDialog=null;}});
   rulesDialog=dialog;
-  el('p','Режиссёр выбирает один ракурс на персонажа. Опиши, когда выбирать каждый вариант. «Вставлять всегда» применяется отдельно.',dialog.body,'ness-note');
+  el('p','Режиссёр выбирает один ракурс на персонажа. Опиши, когда выбирать каждый вариант. «Вставлять всегда» применяется отдельно. Стандартные правила режиссёр получает на английском, твои — слово в слово.',dialog.body,'ness-note');
   const warningLabel=el('label',undefined,dialog.body,'ness-tag-warning-setting');
   const warningCheck=el('input',undefined,warningLabel);warningCheck.type='checkbox';warningCheck.checked=tagWarnings;
   el('span','Предупреждать о возможных повторениях тегов',warningLabel);
@@ -1358,6 +1358,7 @@ async function openLibraryEditor(){
    artist:photos.artist,portraits:photos.portraits,
    choose:async file=>{
     if(busy||done||photoState()?.stage==='saving')return;
+    if(photos.crop){const cut=await photos.crop([file]);if(!cut?.length||busy||done||photoState()?.stage==='saving')return;file=cut[0];}
     photoState()?.controller?.abort();photoJobs.set(photoKey,{stage:'saving'});photoStrip.render();
     let arrived,whole=true;const upload=new Promise(resolve=>{arrived=resolve;});uploads.add(upload);
     try{
@@ -1918,7 +1919,8 @@ async function openLibraryEditor(){
   }
   close.onclick=()=>void(editor&&close.textContent.includes('Назад')?leaveEditor():closeLibrary());
   panel.querySelector('.ness-close-dialog').onclick=()=>void closeLibrary();
-  const onKey=e=>{if(overlay.inert||document.querySelector('.spi-guide-explain-overlay'))return;if(keyOutsideFolded(panel,e))return;if(e.key==='Escape'&&!rulesDialog&&!panel.querySelector('[data-ness-child-dialog]')){if(e.target===search&&view.searchIsOpen()){e.preventDefault();e.stopPropagation();view.closeSearch();return;}if(e.target?.closest?.('.ness-tagboard-search,.ness-tagboard-inline-add-input,.ness-tagboard-rename-input,.ness-tagboard-section-input,[data-group-name],.ness-tagboard-context-menu[open],.ness-tag-duplicate-dialog[open]'))return;e.preventDefault();e.stopPropagation();if(panel.querySelector('.ness-record-tag-popover'))closeTagPicker();else void closeLibrary();}};document.addEventListener('keydown',onKey,true);
+  // A window of SP Imagen over the library, such as the cutting of a photo, has the keys for itself.
+  const onKey=e=>{if(overlay.inert||document.querySelector('.spi-guide-explain-overlay,.spi-over-library:not(.spi-collapsed)'))return;if(keyOutsideFolded(panel,e))return;if(e.key==='Escape'&&!rulesDialog&&!panel.querySelector('[data-ness-child-dialog]')){if(e.target===search&&view.searchIsOpen()){e.preventDefault();e.stopPropagation();view.closeSearch();return;}if(e.target?.closest?.('.ness-tagboard-search,.ness-tagboard-inline-add-input,.ness-tagboard-rename-input,.ness-tagboard-section-input,[data-group-name],.ness-tagboard-context-menu[open],.ness-tag-duplicate-dialog[open]'))return;e.preventDefault();e.stopPropagation();if(panel.querySelector('.ness-record-tag-popover'))closeTagPicker();else void closeLibrary();}};document.addEventListener('keydown',onKey,true);
   save.onclick=()=>publishDraft(view.isMobile()&&Boolean(editor),true);
  });
 }

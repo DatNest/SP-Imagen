@@ -185,7 +185,9 @@ test('A thing changed into words that are there already is one thing', () => {
 
 test('What the second look at the table has found stays fixed', () => {
     const view = readFileSync(new URL('../vanity-bag-view.js', import.meta.url), 'utf8'), table = readFileSync(new URL('../vanity-window.js', import.meta.url), 'utf8');
-    for (const part of ['style', 'model']) assert.ok(view.includes('if (value !== event.target.dataset.now) queueMicrotask(() => change({ ' + part + ': value }))'), part + ': a redraw is not a choice');
+    // The style and the model of the bag are chosen in the common window now, and a redraw is not a choice there either.
+    assert.match(view, /kit\.miniStyles\.line\(inside, 'bag', \{ always: true \}\)/); const styles = readFileSync(new URL('../mini-styles-window.js', import.meta.url), 'utf8');
+    for (const part of ['style', 'model']) assert.ok(styles.includes("node.value === miniPin(closet(), kind)." + part + ") return;"), part + ': a redraw is not a choice');
     assert.match(view, /return left \? 'left' : 'late';/); assert.match(view, /raw !== key && run\.made\.has\(/);
     assert.match(table, /'Убрать и их', \(\) => askDelete\(/); assert.match(table, /keepThings\(closet\(\), former\.filter\(/);
 });

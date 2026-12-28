@@ -161,17 +161,18 @@ export const NESS_APPEARANCE_PRESETS={
  arms:{label:'Только руки',view:'front',regions:['arms','hands']},
  legs:{label:'Только ноги',view:'front',regions:['legs']}
 };
+// The name of a view, the standard rule for the player and the same rule in English for the director.
 export const NESS_APPEARANCE_RULES={
- priority:['Общий выбор','Если персонаж показан в нескольких панелях, выбирай самый широкий ракурс, в котором его фигура действительно различима. Крупный план детали не заменяет более широкий кадр. При равном охвате бери ракурс из главной панели персонажа.'],
- face:['Только лицо','В кадре только черты лица. Волосы и форма головы не читаются целиком.'],
- head:['Голова целиком','Читается голова с волосами или её силуэтом. Корпус за пределами кадра.'],
- upper_front:['Верх тела спереди','Виден корпус примерно по пояс спереди или в три четверти спереди. Ноги за пределами кадра.'],
- upper_back:['Верх тела сзади','Виден верх тела со спины. Нижняя часть тела за пределами кадра.'],
- full_front:['Полный рост спереди','Видна фигура от головы до ног спереди или в три четверти спереди.'],
- full_back:['Полный рост сзади','Видна фигура от головы до ног со спины.'],
- arms:['Только руки','Крупный план руки, предплечья или кисти без головы и корпуса.'],
- legs:['Только ноги','Крупный план ноги или стопы без головы и корпуса.'],
- none:['Без деталей ракурса','Персонаж присутствует, но его внешность не читается, например виден только силуэт за препятствием.']
+ priority:['Общий выбор','Если персонаж показан в нескольких панелях, выбирай самый широкий ракурс, в котором его фигура действительно различима. Крупный план детали не заменяет более широкий кадр. При равном охвате бери ракурс из главной панели персонажа.','If a character appears in several panels, choose the widest view in which their figure is really readable. A close-up of a detail does not replace a wider shot. When the coverage is equal, take the view from the main panel of the character.'],
+ face:['Только лицо','В кадре только черты лица. Волосы и форма головы не читаются целиком.','Only the facial features are in the frame. The hair and the shape of the head are not fully readable.'],
+ head:['Голова целиком','Читается голова с волосами или её силуэтом. Корпус за пределами кадра.','The head is readable with the hair or its silhouette. The torso is out of frame.'],
+ upper_front:['Верх тела спереди','Виден корпус примерно по пояс спереди или в три четверти спереди. Ноги за пределами кадра.','The body is visible roughly down to the waist, from the front or in a three-quarter front view. The legs are out of frame.'],
+ upper_back:['Верх тела сзади','Виден верх тела со спины. Нижняя часть тела за пределами кадра.','The upper body is visible from behind. The lower body is out of frame.'],
+ full_front:['Полный рост спереди','Видна фигура от головы до ног спереди или в три четверти спереди.','The figure is visible from head to feet, from the front or in a three-quarter front view.'],
+ full_back:['Полный рост сзади','Видна фигура от головы до ног со спины.','The figure is visible from head to feet from behind.'],
+ arms:['Только руки','Крупный план руки, предплечья или кисти без головы и корпуса.','A close-up of an arm, a forearm or a hand without the head and the torso.'],
+ legs:['Только ноги','Крупный план ноги или стопы без головы и корпуса.','A close-up of a leg or a foot without the head and the torso.'],
+ none:['Без деталей ракурса','Персонаж присутствует, но его внешность не читается, например виден только силуэт за препятствием.','The character is present, but their appearance is not readable, for example only a silhouette behind an obstacle is visible.']
 };
 export const MASTER_LIBRARY_KEY='sp_ness_master_library_v1';
 export const MASTER_SNAPSHOT_KEY='sp_ness_master_library_snapshot_text';

@@ -98,9 +98,10 @@ function whyNot(error) {
  * zones: the nodes that take a dropped or pasted picture; place(box): puts the box where it belongs.
  * styles(): the live list; current(): the style of this box; change(id, path): saves it and returns false when the style is gone;
  * prepare(blob): a data URL; store(dataUrl): a path; drop(paths); chat(): pictures of the open chat; zoom(node, list, start), without it the frame chooses a file;
+ * crop([file]): the picture cut by the player, or null when it is not wanted after all;
  * failed(text): what went wrong when the box is not on the screen any more; sized(): the box has become taller or lower; brief: few words, for the panel of the floating button.
  */
-export function mountStylePictureBox(doc, { zones, place }, { styles, current, change, prepare, store, drop, chat, zoom, failed = () => {}, sized = () => {}, brief = false, ask = text => confirm(text) }) {
+export function mountStylePictureBox(doc, { zones, place }, { styles, current, change, prepare, store, drop, chat, crop = async files => [...files], zoom, failed = () => {}, sized = () => {}, brief = false, ask = text => confirm(text) }) {
     const make = (tag, className = '', text = '', parent = null) => { const node = doc.createElement(tag); if (className) node.className = className; if (text) node.textContent = text; parent?.append(node); return node; };
     const press = (text, parent, action, className = '') => { const node = make('button', 'menu_button ' + className, text, parent); node.type = 'button'; node.addEventListener('click', action); return node; };
     const box = make('section', 'spi-style-picture' + (brief ? ' is-brief' : '')); box.setAttribute('aria-label', 'Картинка стиля');
@@ -135,7 +136,9 @@ export function mountStylePictureBox(doc, { zones, place }, { styles, current, c
         saving.add(id); wrong.delete(id); shelf.hidden = true; repaintBoxes();
         let path = '';
         try {
-            path = await store(await prepare(await take()));
+            const picture = await take();
+            if (!picture) return; // the cutting window was closed
+            path = await store(await prepare(picture));
             // The style may have been deleted while its picture was being saved.
             if (change(id, path) === false) void drop([path]);
         } catch (error) {
@@ -149,7 +152,8 @@ export function mountStylePictureBox(doc, { zones, place }, { styles, current, c
             if (held && box.isConnected && doc.activeElement === doc.body) choose.focus({ preventScroll: true });
         }
     }
-    picker.addEventListener('change', () => { const file = picker.files?.[0]; picker.value = ''; if (file) void put(() => file); });
+    const trimmed = async file => (await crop([file]))?.[0] || null;
+    picker.addEventListener('change', () => { const file = picker.files?.[0]; picker.value = ''; if (file) void put(() => trimmed(file)); });
 
     const files = event => [...(event.dataTransfer?.types || [])].includes('Files');
     const image = list => [...(list || [])].find(file => file.type.startsWith('image/'));
@@ -163,11 +167,11 @@ export function mountStylePictureBox(doc, { zones, place }, { styles, current, c
             if (!files(event)) return;
             event.preventDefault(); event.stopPropagation();
             const file = image(event.dataTransfer.files);
-            if (file) void put(() => file); else if (current()) { wrong.set(current().id, 'Это не картинка. Подойдут JPG, PNG и WebP.'); paint(); }
+            if (file) void put(() => trimmed(file)); else if (current()) { wrong.set(current().id, 'Это не картинка. Подойдут JPG, PNG и WebP.'); paint(); }
         });
         // A piece copied from Word or a table brings its own picture along: in a field the words matter.
         const words = event => event.target.matches?.('input,textarea') && event.clipboardData.getData('text/plain');
-        zone.addEventListener('paste', event => { const file = image(event.clipboardData?.files); if (file && current() && !words(event)) { event.preventDefault(); void put(() => file); } });
+        zone.addEventListener('paste', event => { const file = image(event.clipboardData?.files); if (file && current() && !words(event)) { event.preventDefault(); void put(() => trimmed(file)); } });
     }
 
     let shown = PAGE, shelfOf = '', looks = '';

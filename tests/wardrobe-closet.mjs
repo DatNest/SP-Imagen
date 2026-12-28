@@ -146,7 +146,7 @@ test('Only files written by the wardrobe can be deleted', () => {
 test('Try-on prompt has one base part and one character part', () => {
     const prompt = tryOnPrompt({ entry: library.characters.c1, outfit: { ...office, partial: true }, pieces: office.pieces });
     assert.equal(prompt.split('|').length, 2);
-    assert.match(prompt, /^solo, 1girl, full body/);
+    assert.match(prompt, /^1girl, full body, character showcase, solo, standalone, /);
     assert.match(prompt, /\| girl, red hair, green eyes, black tailored blazer/);
 });
 

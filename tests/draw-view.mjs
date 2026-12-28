@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { tryOnPrompt } from '../wardrobe-closet.js';
+import { tryOnPrompt, withoutWeights } from '../wardrobe-closet.js';
 import { mannequinPrompt } from '../wardrobe-collections.js';
 import { DRAW_VIEWS, FRAME_WORDS, autoFrame, cardLook, frameClothes, hairFrame, isDrawView } from '../draw-view.js';
 import { hairLength } from '../wardrobe-paint.js';
@@ -73,10 +73,10 @@ test('From the front the artist gets no tag of the back, from behind no tag of t
 
 test('A closer crop leaves out the legs of the card and the shoes', () => {
     const waist = draw([dress, boots], { view: 'upper body' }), thighs = draw([dress, boots], { view: 'cowboy shot' });
-    assert.ok(waist.startsWith('solo, 1girl, upper body, '));
+    assert.ok(waist.startsWith('1girl, upper body, character showcase, solo, standalone, '));
     assert.doesNotMatch(person(waist), /long legs|tattoo on thigh|boots/);
     assert.match(person(waist), /red dress/);
-    assert.ok(thighs.startsWith('solo, 1girl, cowboy shot, standing, '));
+    assert.ok(thighs.startsWith('1girl, cowboy shot, character showcase, solo, standalone, '));
     assert.doesNotMatch(person(thighs), /boots/);
     assert.match(person(thighs), /red dress/);
     assert.doesNotMatch(waist + thighs, /full body/);
@@ -188,4 +188,30 @@ test('The windows pass the chosen crop on; the manicure has no person and no Â«Ð
     assert.match(vanity, /const auto = partOf\(look\) === 'hair' \? hairFrame\(/);
     assert.doesNotMatch(vanity, /partOf\(look\) === 'nails'[^\n]*createViewPill/);
     assert.match(source('style.css'), /\.spi-wardrobe \.spw-view-list\[hidden\] \{ display:none; \}/);
+});
+
+test('Clothes are drawn straight, without a bent perspective, in every crop but a portrait', () => {
+    const coat = [{ id: 'a', slot: 'outer', text: 'long black coat' }, { id: 'b', slot: 'shoes', text: 'black boots' }], entry = { name: 'Oren', base: 'short black hair', subject: 'boy' };
+    const ask = more => tryOnPrompt({ entry, outfit: { partial: false }, pieces: coat, ...more });
+    for (const view of ['', 'full body', 'cowboy shot', 'upper body']) for (const behind of [false, true]) {
+        const said = ask({ view, behind });
+        assert.ok(said.startsWith('1boy, ' + (view || 'full body') + ', character showcase, solo, standalone, '), view);
+        assert.ok(said.includes('-3::foreshortening, dynamic camera angle, bird eye view, worm eye view, dramatic camera angle::'), view);
+        assert.equal(said.includes('from behind'), behind);
+    }
+    assert.ok(!ask({ view: 'portrait' }).includes('foreshortening'));
+    assert.ok(!tryOnPrompt({ entry, outfit: { partial: false }, pieces: [{ id: 'c', slot: 'makeup', text: 'red lipstick' }] }).includes('foreshortening'));
+    // An artist that does not know the weights must not read the banned words as a wish.
+    const plain = withoutWeights(ask({}));
+    assert.match(plain, /eye level view, natural proportions, /); assert.doesNotMatch(plain, /::|bird eye|foreshortening|dramatic/);
+});
+test('Our own mannequin is seen straight too, a text of the player keeps the camera of the player', () => {
+    const outfit = { pieces: [{ id: 'a', slot: 'full', text: 'green dress' }] };
+    for (const back of [false, true]) { const said = mannequinPrompt({ outfit, back }); assert.match(said.split('|')[0], /-3::foreshortening, dynamic camera angle, bird eye view, worm eye view, dramatic camera angle:: $/); assert.match(said.split('|')[1], /green dress/); }
+    assert.doesNotMatch(mannequinPrompt({ outfit, template: 'my doll from above | {{clothes}}' }), /foreshortening/);
+});
+test('An angle that the player asks for in the backdrop is not forbidden', () => {
+    const entry = { name: 'Oren', base: 'short black hair', subject: 'boy' }, pieces = [{ id: 'a', slot: 'outer', text: 'long black coat' }], ask = backdrop => tryOnPrompt({ entry, outfit: { partial: false }, pieces, backdrop, view: 'full body' });
+    for (const said of ['city roof, view from above', 'stairs, low angle', 'plaza, bird\'s-eye view', 'hall, dutch_angle']) { assert.ok(!ask(said).includes('-3::'), said); assert.ok(!mannequinPrompt({ outfit: { pieces }, backdrop: said }).includes('-3::'), said); }
+    for (const said of ['', 'snowy stone arch, cold blue light', 'light from the window above the bed']) assert.ok(ask(said).includes('-3::foreshortening'), said);
 });

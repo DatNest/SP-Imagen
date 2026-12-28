@@ -11,6 +11,7 @@ import { chatMinis, dropThing, findThing, hasBag, keepThings, miniOf, oneOfEach,
 import { createBag } from './vanity-bag-view.js';
 import { thingFigure } from './paint-art.js';
 import { autoReason, createViewPill, hairFrame } from './draw-view.js';
+import { miniForArtist } from './mini-styles.js';
 import { hairLength } from './wardrobe-paint.js';
 import { askDelete, binButton, leafButton, openMenu, rise } from './wardrobe-menu.js';
 
@@ -377,10 +378,10 @@ export function createVanity(kit) {
         if (russian(get(id)).length) await kit.translate(russian(get(id)), signal);
         const look = get(id);
         if (!look) return;
-        const hands = partOf(look) === 'nails', drawnWith = look.pieces.map(({ slot, text, how }) => ({ slot, text, how })), near = onlyFace(english(look)), onStep = kit.drawingSteps(id, behind ? 'Рисую вид со спины' : hands ? 'Рисую маникюр' : 'Рисую портрет');
+        const hands = partOf(look) === 'nails', drawnWith = look.pieces.map(({ slot, text, how }) => ({ slot, text, how })), near = onlyFace(english(look)), mini = miniForArtist(closet(), hands ? 'nails' : 'looks'), onStep = kit.drawingSteps(id, behind ? 'Рисую вид со спины' : hands ? 'Рисую маникюр' : 'Рисую портрет');
         const source = await kit.drawImage(tryOnPrompt({ entry, outfit: { partial: false }, pieces: english(look), behind, near, view }), signal,
             // The photo of the person is not sent with the hands: the face on it would come back.
-            behind ? { behind: true, name: who.name, names: [who.name, ...who.aliases], outfit: '', off: [] } : hands ? { name: 'hands', names: ['hands'], outfit: '', off: [], negative: NAILS_NEGATIVE } : { name: who.name, names: [who.name, ...who.aliases], outfit: '', off: [], ...(near ? { near } : {}) }, onStep,
+            { ...(behind ? { behind: true, name: who.name, names: [who.name, ...who.aliases], outfit: '', off: [] } : hands ? { name: 'hands', names: ['hands'], outfit: '', off: [], negative: NAILS_NEGATIVE } : { name: who.name, names: [who.name, ...who.aliases], outfit: '', off: [], ...(near ? { near } : {}) }), ...(mini ? { mini } : {}) }, onStep,
             // A tall picture of a face alone is filled up with the neck.
             near ? '1:1' : undefined);
         onStep('save');
@@ -470,6 +471,8 @@ export function createVanity(kit) {
                 if (partOf(look) === 'hair') {
                     parent.insertBefore(createViewPill(document, { value: hairViews.get(look.id) || '', auto: { frame: auto, why: autoReason(auto, true) }, key: 'hair-view', pick: value => { if (value) hairViews.set(look.id, value); else hairViews.delete(look.id); render(); } }), acts);
                 }
+                // A face in the style spoils a manicure at once, so there the style is always named.
+                kit.miniStyles.line(parent, hands ? 'nails' : 'looks', { always: hands });
             }
             return acts;
         }
