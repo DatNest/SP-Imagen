@@ -84,7 +84,7 @@ test('short words left from before are not sent to be translated', () => {
     assert.equal(needsTranslation([{ slot: 'makeup', text: 'red lipstick', brief: 'алая' }]), true);
 });
 
-const OPENING = '6::nails::, 6::exactly two false nails::, 6::one neat row::, -5::skin, fingers, hands::, no humans, nail-shape, still life, solid white plastic stand, extreme close-up, evenly spaced separate tips, pointing up, very aesthetic nail design, simple background,';
+const OPENING = '6::nails::, 6::exactly two false nails::, 6::one neat row::, -5::skin, fingers, hands::, -9::face, body, hands::, nail-shape, still life, solid white plastic stand, extreme close-up, evenly spaced separate tips, pointing up, very aesthetic nail design, simple background,';
 test('a manicure is a miniature: two false nails on a stand, nothing of the person, the weights stand first', () => {
     const say = (base, subject = 'girl') => tryOnPrompt({ entry: { name: 'M', base, subject }, outfit: { partial: false }, pieces: [NAILS] });
     for (const said of [say('long black hair, green eyes, fair skin, freckles, slim'), say('tan, short hair', 'boy'), say('', '')]) assert.equal(said, OPENING + '\nFORM: long almond-shaped;\nDESIGN: glossy cherry, thin gold lines');
@@ -291,7 +291,7 @@ test('no finger gets into the miniature, however the manicure was described', ()
 test('the miniature of a manicure: a plain copy for other artists, no hands in the negative of that picture alone', () => {
     const said = tryOnPrompt({ entry: { name: 'M', base: 'fair skin', subject: 'girl' }, outfit: { partial: false }, pieces: [NAILS] });
     // Another artist gets the same words without the signs of NovelAI, and the signs of the card stay.
-    assert.equal(withoutWeights(said + ', {{gold}}'), said.replace('6::nails::, 6::exactly two false nails::, 6::one neat row::, -5::skin, fingers, hands::', 'nails, exactly two false nails, one neat row, no skin, no fingers, no hands') + ', {{gold}}');
+    assert.equal(withoutWeights(said + ', {{gold}}'), said.replace('6::nails::, 6::exactly two false nails::, 6::one neat row::, -5::skin, fingers, hands::', 'nails, exactly two false nails, one neat row, no skin, no fingers, no hands').replace('-9::face, body, hands::', 'no humans') + ', {{gold}}');
     assert.equal(withoutWeights('{{fair skin}}, 1.2::smile::'), '{{fair skin}}, 1.2::smile::');
     assert.match(NAILS_NEGATIVE, /fingers, hands/);
     const vanity = readFileSync(new URL('../vanity-window.js', import.meta.url), 'utf8'), index = readFileSync(new URL('../index.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');

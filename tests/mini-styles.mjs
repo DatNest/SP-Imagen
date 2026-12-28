@@ -61,7 +61,7 @@ test('words about a person are found, and only they are taken out', () => {
 });
 
 test('a manicure says that nobody is there', () => {
-    assert.match(tryOnPrompt({ entry: { base: '' }, outfit: { partial: false }, pieces: [{ id: 'n', slot: 'nails', text: 'cherry nails', label: 'x' }] }), /^6::nails::.*hands::, no humans, /);
+    assert.match(tryOnPrompt({ entry: { base: '' }, outfit: { partial: false }, pieces: [{ id: 'n', slot: 'nails', text: 'cherry nails', label: 'x' }] }), /^6::nails::.*hands::, -9::face, body, hands::, /);
 });
 
 test('every drawing takes its own pin, and the request obeys it', () => {

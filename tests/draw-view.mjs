@@ -210,6 +210,11 @@ test('Our own mannequin is seen straight too, a text of the player keeps the cam
     for (const back of [false, true]) { const said = mannequinPrompt({ outfit, back }); assert.match(said.split('|')[0], /-3::foreshortening, dynamic camera angle, bird eye view, worm eye view, dramatic camera angle:: $/); assert.match(said.split('|')[1], /green dress/); }
     assert.doesNotMatch(mannequinPrompt({ outfit, template: 'my doll from above | {{clothes}}' }), /foreshortening/);
 });
+test('A mannequin has no face, and only the face is forbidden; another artist reads plain words', () => {
+    const said = mannequinPrompt({ outfit: { pieces: [{ id: 'a', slot: 'full', text: 'green dress' }] } });
+    assert.ok(said.startsWith('-9::face::, one elegant ')); assert.doesNotMatch(said, /no humans|body, hands/);
+    assert.ok(withoutWeights(said).startsWith('no humans, one elegant ')); assert.doesNotMatch(withoutWeights(said), /::/);
+});
 test('An angle that the player asks for in the backdrop is not forbidden', () => {
     const entry = { name: 'Oren', base: 'short black hair', subject: 'boy' }, pieces = [{ id: 'a', slot: 'outer', text: 'long black coat' }], ask = backdrop => tryOnPrompt({ entry, outfit: { partial: false }, pieces, backdrop, view: 'full body' });
     for (const said of ['city roof, view from above', 'stairs, low angle', 'plaza, bird\'s-eye view', 'hall, dutch_angle']) { assert.ok(!ask(said).includes('-3::'), said); assert.ok(!mannequinPrompt({ outfit: { pieces }, backdrop: said }).includes('-3::'), said); }

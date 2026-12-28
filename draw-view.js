@@ -26,7 +26,9 @@ const CAMERA = /\b(?:from (?:above|below)|bird'?s?[- ]eye|worm'?s?[- ]eye|foresh
 /** `said`: the backdrop. When the player asks for an angle there, these words are stronger than ours. */
 export const straight = (said = '') => CAMERA.test(String(said).replace(/_/g, ' ')) ? '' : NOT_BENT;
 /** The same for an artist that does not know the weights of NovelAI. */
-export const plainStraight = prompt => String(prompt).replace(straight(), 'eye level view, natural proportions, ');
+export const plainStraight = prompt => String(prompt).replace(straight().replace(/, $/, ''), 'eye level view, natural proportions');
+/** Nobody on the picture, chosen by the player on real ones instead of "no humans". A mannequin does have a body and hands. */
+export const NOBODY = '-9::face, body, hands::', NO_FACE = '-9::face::';
 /** The opening for a dressed person, chosen by the author on real pictures: "1boy, full body, character showcase, solo, standalone". */
 export const showcase = (subject, frame) => (subject && subject !== 'other' ? '1' + subject + ', ' : '') + frame + ', character showcase, solo, standalone, ';
 /** Which angle of «Ракурсы» in the card is seen: [from the front, from behind]. */

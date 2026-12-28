@@ -6,7 +6,7 @@ import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { jsonCandidates, visionReady, visionSettings } from './wardrobe-vision.js';
 import { backdropLine, farPieces, needsEnglish, wornText } from './wardrobe-closet.js';
 import { restyleEntry } from './wardrobe-hair.js';
-import { frameClothes, isDrawView, straight } from './draw-view.js';
+import { NO_FACE, frameClothes, isDrawView, straight } from './draw-view.js';
 import { backPieces, hasClothes, isPaint, undressed, wornNails, youngWear } from './wardrobe-paint.js';
 import { bareThings, bareWords, youngWords } from './wardrobe-bare.js';
 import { isYoung } from './prompt-import.js';
@@ -410,7 +410,7 @@ export function coverPrompt({ entry: card = null, mannequin = null, outfit: whol
     const who = mannequin ? ['other', mannequinWords(mannequinFor(mannequin, outfit))] : [subject || 'other', appearance];
     // The scene names the camera itself. The usual framing is only for a scene that says nothing about it.
     const framed = /\b(?:full[- ]body|upper[- ]body|cowboy shot|portrait|close[- ]?up|(?:long|wide|medium|low|high|dutch|bird'?s|worm'?s)[- ](?:eye[- ])?(?:full[- ])?(?:angle|shot|view)|from (?:above|below|behind|the side|side))\b/i.test(idea);
-    return [mannequin ? 'no humans' : 'solo', !mannequin && subject && subject !== 'other' ? '1' + subject : '',
+    return [mannequin ? NO_FACE : 'solo', !mannequin && subject && subject !== 'other' ? '1' + subject : '',
         'high-end fashion editorial composition', framed ? '' : mannequin ? 'three-quarter view' : 'cowboy shot', 'one strong focal point', 'clean image without any lettering', oneLine(idea)].filter(Boolean).join(', ')
         + ' | ' + [...who, clothesOf(outfit, !mannequin), dress].filter(Boolean).join(', ');
 }
