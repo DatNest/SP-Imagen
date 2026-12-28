@@ -225,7 +225,7 @@ const SHELF_WORDS = [
   ...namesRule('set', 'thing'),
 ].join('\n');
 // {{mannequin}}, {{backdrop}} and {{clothes}} are filled in by the wardrobe. The part after | is the figure itself.
-const WARDROBE_MANNEQUIN = 'no humans, {{mannequin}}, full body, front view, standing on a slim metal stand, soft boutique light, {{backdrop}}, soft shadow on the floor, refined fashion catalogue composition, clean image without any lettering | other, mannequin, {{clothes}}';
+const WARDROBE_MANNEQUIN = '-9::face::, {{mannequin}}, full body, front view, standing on a slim metal stand, soft boutique light, {{backdrop}}, soft shadow on the floor, refined fashion catalogue composition, clean image without any lettering | other, mannequin, {{clothes}}';
 // How a library card is described from a photo. The answer format is added by appearance-photo.js.
 const APPEARANCE_PHOTO = [
   'Describe the permanent appearance of the person in this image, so that an artist could draw the same person again without seeing it.',

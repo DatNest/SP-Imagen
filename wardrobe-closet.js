@@ -8,7 +8,7 @@ import { filterWardrobeForCoverage, wardrobeCoverage } from './wardrobe-state.js
 import { FACE_REQUEST, OUTER, SHOES, WEAR_END, WEAR_REQUEST, cleanNote, cleanPieceText, logName, readStory } from './wardrobe-story.js';
 import { hairColour, restyleEntry } from './wardrobe-hair.js';
 import { hasConfiguredAppearanceViews, visibleAppearanceRanges } from './appearance-visibility.js';
-import { FRAME_WORDS, cardLook, frameClothes, hairFrame, handWords, isDrawView, plainStraight, showcase, straight, withoutHands } from './draw-view.js';
+import { FRAME_WORDS, NOBODY, NO_FACE, cardLook, frameClothes, hairFrame, handWords, isDrawView, plainStraight, showcase, straight, withoutHands } from './draw-view.js';
 import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, backPieces, cosmeticOf, hairLength, hasBack, hasClothes, isOwnSlot, isPaint, isPaintSlot, knowOwn, onlyFringe, paintOutfit, placesOf, shortPaint, spoken, wornKind, fingerNails, onNails, hasFar, wornNails, trinket, trinketHead } from './wardrobe-paint.js';
 import { plainShape, worded } from './paint-note.js';
 import { isYoung } from './prompt-import.js';
@@ -821,7 +821,7 @@ function handsOnly(text) {
 // The opening was chosen on real pictures by the author: two false nails on a stand, and no hand that could grow a third one.
 const TIPS = '6::nails::, 6::exactly two false nails::, 6::one neat row::, -5::skin, fingers, hands::';
 /** The weights are the language of NovelAI: another artist would read the signs as words. Only our own ones are taken off, those of the card stay. */
-export const withoutWeights = prompt => plainStraight(prompt).replace(TIPS, 'nails, exactly two false nails, one neat row, no skin, no fingers, no hands');
+export const withoutWeights = prompt => plainStraight(prompt).replace(TIPS, 'nails, exactly two false nails, one neat row, no skin, no fingers, no hands').replace(NOBODY, 'no humans').replace(NO_FACE, 'no humans');
 
 const LENGTH = /\b(?:(?:very|extra|extremely|super|ultra)[ -])?(?:long|short|(?:medium|mid)[ -]length|medium(?= (?:almond|stiletto|coffin|ballerina|oval|round|square|squoval|pointed|claw)))\b/gi;
 const SHAPE = /\b(almond|stiletto|coffin|ballerina|oval|round(?:ed)?|square|squoval|pointed|claw|talon)(?:[ -]shaped?)?\b/gi;
@@ -855,7 +855,7 @@ function nailsPrompt({ pieces, backdrop }) {
     const parts = pieces.map(piece => nailParts(pieceWords(piece))), every = key => [...new Set(parts.map(part => part[key]).filter(Boolean))].join(', '), form = every('form'), design = every('design');
     // Nobody sees the lower side of a nail that stands with its face to the viewer.
     const below = /\bunder ?-?sides?\b|\bunderneath\b|\b(?:lower|inner|back|reverse) sides?\b|изнанк|изнутри|снизу|с обратной|обратн[а-яё]* сторон|задн[а-яё]* сторон/i.test(design);
-    return TIPS + ', no humans, nail-shape, still life, solid white plastic stand, extreme close-up, evenly spaced separate tips, pointing up, ' + (below ? 'one of them turned around to show its back side, ' : '')
+    return TIPS + ', ' + NOBODY + ', nail-shape, still life, solid white plastic stand, extreme close-up, evenly spaced separate tips, pointing up, ' + (below ? 'one of them turned around to show its back side, ' : '')
         + 'very aesthetic nail design, ' + (backdropLine(backdrop) || 'simple background') + ',' + (form ? '\nFORM: ' + form + ';' : '') + (design ? '\nDESIGN: ' + design : '');
 }
 

@@ -104,7 +104,7 @@ test('The cover: one scene by the text model, no letters, the clothes stay whole
     assert.equal(cleanIdea(scene), scene);
     const prompt = coverPrompt({ entry: { subject: 'Girl', base: 'red hair,\ngreen eyes, ' }, outfit: gown, idea: 'snowy | forest' });
     assert.equal(prompt.split('|').length, 2); assert.match(prompt, /^solo, 1girl, .*without any lettering, snowy forest \| girl, red hair, green eyes, pale blue satin gown$/);
-    assert.match(coverPrompt({ mannequin: {}, outfit: gown }), /^no humans, .* \| other, one elegant feminine adult display mannequin .*pale blue satin gown$/);
+    assert.match(coverPrompt({ mannequin: {}, outfit: gown }), /^-9::face::, .* \| other, one elegant feminine adult display mannequin .*pale blue satin gown$/);
 });
 
 test('One backdrop of a collection goes to every picture of its outfits', () => {
