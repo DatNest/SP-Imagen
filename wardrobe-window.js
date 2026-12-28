@@ -19,6 +19,7 @@ import { isTokenLimit } from './text-api.js';
 import { FACES, randomOutfit } from './wardrobe-collections.js';
 import { createShow, growing } from './wardrobe-show.js';
 import { createVanity } from './vanity-window.js';
+import { createMiniStyles } from './mini-styles-window.js';
 import { thingFigure } from './paint-art.js';
 import { garmentFigure, garmentLook, garmentPart } from './garment-art.js';
 import { createKinds } from './wardrobe-kinds.js';
@@ -132,7 +133,7 @@ export function plural(n, one, few, many) {
 
 // Photos -------------------------------------------------------------------
 
-async function loadBitmap(blob) {
+export async function loadBitmap(blob) {
     if (typeof createImageBitmap === 'function') try { return await createImageBitmap(blob, { imageOrientation: 'from-image' }); } catch { /* try <img> */ }
     const url = URL.createObjectURL(blob);
     try {
@@ -182,7 +183,7 @@ export async function photoSheet(blobs, limit = 1536) {
 /** What the model must know about such a sheet. */
 export const sheetHint = outfit => outfit?.sheet > 1 ? 'The image is a sheet of ' + outfit.sheet + ' separate photos. Together they are ONE outfit of one person: list the garments and accessories from every photo.' : '';
 
-export function createWardrobe({ shell, theme, getState, getCloset = () => getState().closet, saveState, getContext, readLibrary, presentPeople, faceOf = () => '', portraitOf = person => person.icon, openLibrary, drawImage, storeImage, dropImage, approveOrigin, listProfiles, pictureSources, referenceTarget, openConnection, onWornChange, openMover, toast, viewImage = () => {}, cards = () => null, pinVersion = async () => {} }) {
+export function createWardrobe({ shell, theme, getState, getCloset = () => getState().closet, saveState, getContext, readLibrary, presentPeople, faceOf = () => '', portraitOf = person => person.icon, openLibrary, drawImage, storeImage, dropImage, approveOrigin, listProfiles, pictureSources, referenceTarget, openConnection, onWornChange, openMover, toast, viewImage = () => {}, cards = () => null, pinVersion = async () => {}, cropPhotos = async files => [...files] }) {
     // Requests outlive the window: a photo keeps being described after the window is closed.
     const jobs = new Map();
     let view = null;
@@ -884,10 +885,15 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
     // Shared pieces of the view ----------------------------------------------
 
     let fileInput = null; // held, so that a detached input is not collected before the choice is made
+    /** Every photo that comes from outside may be cut first; a closed window means that nothing is taken. */
+    async function cropped(files, multiple, done) {
+        const ready = await cropPhotos(files, { multiple });
+        if (ready?.length) await done(ready);
+    }
     function pickFiles({ multiple = false } = {}, done) {
         const input = fileInput = document.createElement('input');
         input.type = 'file'; input.accept = 'image/*'; input.multiple = multiple;
-        input.addEventListener('change', () => { if (input.files?.length) void done([...input.files]); });
+        input.addEventListener('change', () => { if (input.files?.length) void cropped([...input.files], multiple, done); });
         input.click();
     }
     // A hundred big photos at once hold the window back for a second on a phone:
@@ -989,15 +995,16 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         field.addEventListener('input', () => done(field.value));
         return field;
     }
+    const miniStyles = createMiniStyles({ el, control, icon, shell, theme, closet, saveState, pictureSources, refresh, view: () => view });
     const vanity = createVanity({
-        el, control, icon, askTwice, plural, picture, zoomable, busyNote, workLine, closet, find, jobs, job, say, save, saveQuietly, refresh, wearing, here, keepIds,
+        miniStyles, el, control, icon, askTwice, plural, picture, zoomable, busyNote, workLine, closet, find, jobs, job, say, save, saveQuietly, refresh, wearing, here, keepIds,
         faceWorn: person => faceWorn(closet(), wornState(), person, story()), windowOpen: () => Boolean(view), translate, drawingSteps, pickFiles, wordsOf, searchField,
         readLibrary, openLibrary, drawImage, storeImage, dropImage, shrinkPhoto, photoData, keepDrawn, toast, onWornChange, saveChatSoon: chatSaver.soon, turns, sideSwitch, backTools, backFields, removeBackPhoto, step, pictureSources, portraitOf,
         prompt: key => resolveCodePrompt(getState().codePrompts, key), textApi: () => getState().textApi, context: getContext,
     });
     const show = createShow({
-        el, control, icon, askTwice, plural, picture, picturesOf, zoomable, enlarge, tag, busyNote, workLine, watchStops, shell, theme, closet, find, say, save, saveState, refresh, job, jobs, step, drawingSteps, pickFiles, addPhotos, wearRandom, wordsOf, searchField,
-        readLibrary, drawImage, storeImage, dropImage, shrinkPhoto, keepDrawn, inEnglish: outfitInEnglish, addWords, sideSwitch, backTools, tryOn, drawable, tile, openMenu, askDelete, binButton, openLibrary: () => void openLibrary().then(() => view?.reload()).then(() => view?.child?.render()),
+        miniStyles, el, control, icon, askTwice, plural, picture, picturesOf, zoomable, enlarge, tag, busyNote, workLine, watchStops, shell, theme, closet, find, say, save, saveState, refresh, job, jobs, step, drawingSteps, pickFiles, addPhotos, wearRandom, wordsOf, searchField,
+        cropped, cropping: () => Boolean(cropPhotos.isOpen?.()), readLibrary, drawImage, storeImage, dropImage, shrinkPhoto, keepDrawn, inEnglish: outfitInEnglish, addWords, sideSwitch, backTools, tryOn, drawable, tile, openMenu, askDelete, binButton, openLibrary: () => void openLibrary().then(() => view?.reload()).then(() => view?.child?.render()),
         prompt: key => resolveCodePrompt(getState().codePrompts, key), textApi: () => getState().textApi, context: getContext,
         person: () => view?.roster?.find(item => item.key === showing) || view?.roster?.[0],
         showPerson: key => { showing = key; chose(view?.roster); mirrorPhoto = ''; noting = ''; view?.render(); }, view: () => view, render: () => view?.render(), focus: key => view?.focus(key), onShelf: () => tab === 'collections', toShelf: () => { tab = 'collections'; }, drawCards: (...row) => view?.cards(...row),
@@ -1491,14 +1498,14 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
             if (view?.editor || mover || view?.child || !event.dataTransfer?.types?.includes('Files')) return;
             event.preventDefault(); event.stopPropagation();
             side.classList.toggle('is-over', event.type === 'dragover');
-            if (event.type === 'drop') { if (desk) { const files = [...event.dataTransfer.files].filter(file => !file.type || file.type.startsWith('image/')); if (files.length) desk.drop(files); else say('Это не картинка. Подойдут JPG, PNG и WebP.', true); } else void addPhotos(event.dataTransfer.files, person()); }
+            if (event.type === 'drop') { if (desk) { const files = [...event.dataTransfer.files].filter(file => !file.type || file.type.startsWith('image/')); if (files.length) void cropped(files, true, cut => desk?.drop(cut)); else say('Это не картинка. Подойдут JPG, PNG и WebP.', true); } else { const who = person(); void cropped([...event.dataTransfer.files], true, cut => addPhotos(cut, who)); } }
         };
         for (const type of ['dragover', 'dragleave', 'drop']) dialog.addEventListener(type, drop);
         const paste = event => {
-            if (view?.editor || view?.options || mover || view?.child || /^(?:input|textarea)$/i.test(event.target?.tagName || '')) return;
+            if (cropPhotos.isOpen?.() || view?.editor || view?.options || mover || view?.child || /^(?:input|textarea)$/i.test(event.target?.tagName || '')) return;
             const files = [...(event.clipboardData?.files || [])].filter(file => file.type.startsWith('image/'));
             if (!files.length) return;
-            event.preventDefault(); event.stopPropagation(); if (desk) desk.drop(files); else void addPhotos(files, person());
+            event.preventDefault(); event.stopPropagation(); if (desk) void cropped(files, true, cut => desk?.drop(cut)); else { const who = person(); void cropped(files, true, cut => addPhotos(cut, who)); }
         };
         document.addEventListener('paste', paste, true);
 
@@ -1577,7 +1584,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         for (const type of ['dragover', 'drop']) dialog.addEventListener(type, event => {
             if (!event.dataTransfer?.types?.includes('Files')) return;
             event.preventDefault(); event.stopPropagation();
-            if (type === 'drop') void newPhoto(event.dataTransfer.files[0]);
+            if (type === 'drop') void cropped([...event.dataTransfer.files].slice(0, 1), false, ([file]) => newPhoto(file));
         });
 
         const edited = () => { delete find(id)?.rough; }; // "describe all" must not replace what was typed
@@ -1930,6 +1937,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         };
         const makeup = toggle('Читать макияж и ногти', 'Помада, стрелки, тени и маникюр с фото запишутся рядом с вещами. Отдельного запроса нет. Выключи, если нужна только одежда.', closet().options.readMakeup, makeupPlace);
         const tagWords = toggle('Описывать одежду тегами Данбору', 'Точный тег там, где он есть, остальное обычными словами. Для NovelAI. Действует на новые фото и на новые переводы вещей с русского. Старый образ можно описать заново: «Изменить», потом «Посмотреть на фото заново».', closet().options.tagWords, makeupPlace);
+        const crops = toggle('Предлагать обрезку при загрузке', 'Перед загрузкой любой картинки откроется окно, где можно вырезать из неё нужное. Выключи, если картинки у тебя уже готовые.', closet().options.cropPhotos);
         const draws = el('fieldset', '', '', body); el('legend', '', 'Что увидит генератор картинок', draws);
         const routeNote = el('p', 'spw-hint', '', draws);
         const showRoute = () => { const route = photoRoute(); routeNote.textContent = route.able ? route.can : route.why; };
@@ -1937,6 +1945,9 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         const photos = toggle('Фото надетой одежды', 'Фото уходит сервису картинок вместе с описанием, и вещи получаются точнее. Запрос может стоить немного дороже.', closet().options.sendPhotos, draws);
         const portraits = toggle('Портрет героя', 'Картинка карточки или персоны, чтобы лицо было узнаваемым. Одежда с неё не берётся. Работает и без образа.', closet().options.sendPortraits, draws);
         const wire = control(draws, 'Подключение картинок', () => void openConnection().then(showRoute), { key: 'connection' }); wire.classList.add('spw-wire');
+        const minis = el('fieldset', '', '', body); el('legend', '', 'Стили миниатюр', minis);
+        el('p', 'spw-hint', 'Маникюр, вещи в косметичке, манекен и портреты со столика рисуются стилем чата. Здесь за каждым видом можно один раз закрепить свой, чтобы лицо из стиля не попадало на ногти.', minis);
+        control(minis, 'Открыть стили миниатюр', () => miniStyles.open(), { glyph: 'brush', key: 'mini-styles' }).classList.add('spw-wire');
         body.append(rules);
         const auto = toggle('Сразу описывать новые фото', 'Каждое фото: один запрос к модели.', closet().options.autoDescribe);
         let seconds = closet().options.photoPause;
@@ -1998,7 +2009,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
             if (ownPrompt()) prompts.wardrobe_photo = ownPrompt(); else delete prompts.wardrobe_photo;
             if ((prompts.wardrobe_photo || '') !== before) say('Промпт сохранён. Он действует на новые фото. Старый образ можно описать заново: «Изменить», потом «Посмотреть на фото заново».');
             for (const [key] of TABLE_PROMPTS) { const text = ownDraft(key); if ((prompts[key] || '') === text) continue; if (text) prompts[key] = text; else delete prompts[key]; say('Промпт сохранён. Он действует на новые запросы столика.'); }
-            closet().options = { autoDescribe: auto.checked, readMakeup: makeup.checked, tagWords: tagWords.checked, tellModel: tell.checked, priority, trackFace: followFace.checked, sendPhotos: photos.checked, sendPortraits: portraits.checked, tryNew: closet().options.tryNew, track: track.value, face, photoPause: seconds, coverHeat: heat.value.trim() ? Number(heat.value) : null };
+            closet().options = { autoDescribe: auto.checked, readMakeup: makeup.checked, cropPhotos: crops.checked, tagWords: tagWords.checked, tellModel: tell.checked, priority, trackFace: followFace.checked, sendPhotos: photos.checked, sendPortraits: portraits.checked, tryNew: closet().options.tryNew, track: track.value, face, photoPause: seconds, coverHeat: heat.value.trim() ? Number(heat.value) : null };
             saveState(); onWornChange(); close();
         }, { className: 'is-main' });
     }

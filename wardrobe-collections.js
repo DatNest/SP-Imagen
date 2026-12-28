@@ -6,7 +6,7 @@ import { CODE_PROMPT_DEFAULTS } from './code-prompts.js';
 import { jsonCandidates, visionReady, visionSettings } from './wardrobe-vision.js';
 import { backdropLine, farPieces, needsEnglish, wornText } from './wardrobe-closet.js';
 import { restyleEntry } from './wardrobe-hair.js';
-import { frameClothes, isDrawView } from './draw-view.js';
+import { frameClothes, isDrawView, straight } from './draw-view.js';
 import { backPieces, hasClothes, isPaint, undressed, wornNails, youngWear } from './wardrobe-paint.js';
 import { bareThings, bareWords, youngWords } from './wardrobe-bare.js';
 import { isYoung } from './prompt-import.js';
@@ -132,6 +132,8 @@ export function mannequinPrompt({ template = '', mannequin, outfit, backdrop = '
     const ours = text === CODE_PROMPT_DEFAULTS.wardrobe_mannequin;
     if (frame) text = /\bfull[ -]body\b/i.test(text) ? text.replace(/\bfull[ -]body\b/gi, frame) : frame + ', ' + text;
     const behind = backdropLine(backdrop);
+    // The camera of our own text is straight too; a text edited by the player keeps the camera of the player.
+    if (ours) text = text.replace(/\s*\|/, () => (', ' + straight(backdrop)).replace(/, $/, '') + ' |');
     if (back) text = /\bfront view\b/i.test(text) ? text.replace(/\bfront view\b/gi, 'from behind, back view') : 'from behind, back view, ' + text;
     // Our boutique light would argue with the light of the backdrop. A text edited by the user stays as it is.
     if (ours && OWN_LIGHT.test(behind)) text = text.replace('soft boutique light, ', '').replace('soft shadow on the floor, ', '');

@@ -48,7 +48,7 @@ export function placeText({ place, words = [], mode } = {}, prompt = '') {
         name && 'Name: ' + name, about ? 'What it looks like: ' + about : 'There is no description: keep what the posts say about it.'].filter(Boolean).join('\n');
 }
 
-export function createPlaces({ shell, theme, getState, saveState, getContext, storeImage, dropImage = async () => {}, artist, prompt = () => '' }) {
+export function createPlaces({ shell, theme, getState, saveState, getContext, storeImage, dropImage = async () => {}, artist, prompt = () => '', cropPhotos = async files => [...files] }) {
     const all = () => getState().places ??= [];
     const vars = () => getContext()?.chatMetadata?.variables;
     const choice = () => vars()?.[PLACE_KEY] || 'auto';
@@ -139,7 +139,7 @@ export function createPlaces({ shell, theme, getState, saveState, getContext, st
         }
         /** The file goes only when no other place shows it. */
         const drop = src => { if (src && !all().some(place => place.photo === src)) void dropImage(src).catch(() => {}); };
-        const pick = done => { const input = el('input'); input.type = 'file'; input.accept = 'image/*'; input.addEventListener('change', () => { if (input.files?.[0]) done(input.files[0]); }); input.click(); };
+        const pick = done => { const input = el('input'); input.type = 'file'; input.accept = 'image/*'; input.addEventListener('change', async () => { const cut = input.files?.[0] ? await cropPhotos([input.files[0]]) : null; if (cut?.[0]) done(cut[0]); }); input.click(); };
         async function create(blob) {
             try { say('Сохраняю картинку…'); const place = { id: newId(), name: '', words: [], about: '', photo: await storeImage(await shrinkPhoto(blob, 1536)), send: true, at: Date.now() }; all().push(place); saveState(); say(''); draw(); edit(place.id, true); }
             catch (error) { say(String(error?.message || error), true); }

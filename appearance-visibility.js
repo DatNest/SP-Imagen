@@ -71,9 +71,13 @@ export function visibleAppearanceRanges(ranges,id,selections={},includeAlways=fa
 const joinProse=parts=>parts.reduce((text,part)=>text?text+(/[.,;:!?…]$/.test(text)?' ':', ')+part:part,'');
 export function appearanceVisibilityInstruction(records,rules={},customTemplate){
  if(!records.size)return '';
- const descriptions=Object.entries(NESS_APPEARANCE_RULES).map(([id,[,text]])=>id+': '+(rules[id]||text)).join('\n');
+ // The player's own rule goes word for word, a standard one goes in English.
+ const descriptions=Object.entries(NESS_APPEARANCE_RULES).map(([id,[,standard,english]])=>{
+  const own=typeof rules?.[id]==='string'?rules[id]:'';
+  return id+': '+(own.trim()&&own.trim()!==standard?own:english||standard);
+ }).join('\n');
  const template=typeof customTemplate==='string' && customTemplate.trim() ? customTemplate : `\n\nFRAMING OVERRIDE FOR MARKED LIBRARY CHARACTERS\nFor each marked character shown, choose exactly ONE preset for their whole entry, even across multiple panels. Put exactly one literal marker in their own entry where fixed base appearance belongs. Use the supplied character ID. Example: [[NESS_VIS:id:upper_back]]. Use one preset ID only, with no combined views or suffixes. Do not write fixed base appearance yourself. Keep their usual identity, pose, clothing and scene details. The library inserts the chosen preset and always-insert tags once, in library order. If no appearance detail is visible, use [[NESS_VIS:id:none]]. Never include markers for absent characters. These markers override any placeholder ban. The following editable rules guide the single choice within this format:\n{{rules}}`;
- const expanded=template.includes('{{rules}}')?template.replaceAll('{{rules}}',descriptions):template+'\n'+descriptions;
+ const expanded=template.includes('{{rules}}')?template.replaceAll('{{rules}}',()=>descriptions):template+'\n'+descriptions;
  // Always reinforce syntax, even when an older user-customized template is used.
  return expanded+'\nCRITICAL MARKER SYNTAX: Use exactly [[NESS_VIS:ACTUAL_ID:PRESET]] with TWO colons. Never output [[NESS_VIS:ACTUAL_ID]] without a preset. Allowed PRESET values: '+['none',...Object.keys(NESS_APPEARANCE_PRESETS)].join(', ')+'. Choose a preset from the actual scene framing; do not output placeholder names.';
 }

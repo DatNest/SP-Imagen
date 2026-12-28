@@ -84,7 +84,7 @@ test('short words left from before are not sent to be translated', () => {
     assert.equal(needsTranslation([{ slot: 'makeup', text: 'red lipstick', brief: 'алая' }]), true);
 });
 
-const OPENING = '6::nails::, 6::exactly two false nails::, 6::one neat row::, -5::skin, fingers, hands::, nail-shape, still life, solid white plastic stand, extreme close-up, evenly spaced separate tips, pointing up, very aesthetic nail design, simple background,';
+const OPENING = '6::nails::, 6::exactly two false nails::, 6::one neat row::, -5::skin, fingers, hands::, no humans, nail-shape, still life, solid white plastic stand, extreme close-up, evenly spaced separate tips, pointing up, very aesthetic nail design, simple background,';
 test('a manicure is a miniature: two false nails on a stand, nothing of the person, the weights stand first', () => {
     const say = (base, subject = 'girl') => tryOnPrompt({ entry: { name: 'M', base, subject }, outfit: { partial: false }, pieces: [NAILS] });
     for (const said of [say('long black hair, green eyes, fair skin, freckles, slim'), say('tan, short hair', 'boy'), say('', '')]) assert.equal(said, OPENING + '\nFORM: long almond-shaped;\nDESIGN: glossy cherry, thin gold lines');

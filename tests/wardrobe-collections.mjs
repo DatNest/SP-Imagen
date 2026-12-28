@@ -133,8 +133,8 @@ test('One backdrop of a collection goes to every picture of its outfits', () => 
 
     const entry = { subject: 'girl', base: 'red hair' }, coat = outfit('x', [['outer', 'green parka']]);
     const tried = backdrop => tryOnPrompt({ entry, outfit: coat, pieces: coat.pieces, backdrop });
-    assert.equal(tried(), 'solo, 1girl, full body, standing, looking at viewer, simple background | girl, red hair, green parka');
-    assert.equal(tried(' pale blue | snow,\n'), 'solo, 1girl, full body, standing, looking at viewer, pale blue snow | girl, red hair, green parka');
+    assert.equal(tried(), '1girl, full body, character showcase, solo, standalone, -3::foreshortening, dynamic camera angle, bird eye view, worm eye view, dramatic camera angle::, simple background | girl, red hair, green parka');
+    assert.equal(tried(' pale blue | snow,\n'), '1girl, full body, character showcase, solo, standalone, -3::foreshortening, dynamic camera angle, bird eye view, worm eye view, dramatic camera angle::, pale blue snow | girl, red hair, green parka');
     assert.match(mannequinPrompt({ mannequin: {}, outfit: coat }), /, plain seamless backdrop, /);
     for (const template of ['', '{{mannequin}} in a shop, {{clothes}}', 'a shop | other, {{clothes}}', '{{backdrop}} | {{clothes}}']) {
         const text = mannequinPrompt({ template, mannequin: {}, outfit: coat, backdrop: 'pale $& blue | snow' });

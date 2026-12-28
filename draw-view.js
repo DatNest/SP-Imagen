@@ -19,6 +19,16 @@ export const DRAW_VIEWS = Object.freeze([
 export const isDrawView = value => typeof value === 'string' && value !== '' && Object.hasOwn(FRAMES, value);
 /** The words for the artist at the start of the picture. */
 export const FRAME_WORDS = Object.freeze({ portrait: 'portrait, close-up, ', 'upper body': 'upper body, ', 'cowboy shot': 'cowboy shot, standing, ', 'full body': 'full body, standing, ' });
+// Our words named the crop and not the camera, so the style chose it: from above the head is huge and the shoes are tiny.
+/** The camera of a picture of clothes, in the words of the author: without the bent perspective a style may bring. */
+const NOT_BENT = '-3::foreshortening, dynamic camera angle, bird eye view, worm eye view, dramatic camera angle::, ';
+const CAMERA = /\b(?:from (?:above|below)|bird'?s?[- ]eye|worm'?s?[- ]eye|foreshorten\w*|fish-?eye|(?:dynamic|dramatic|dutch|high|low)(?: camera)?[- ]angle)\b/i;
+/** `said`: the backdrop. When the player asks for an angle there, these words are stronger than ours. */
+export const straight = (said = '') => CAMERA.test(String(said).replace(/_/g, ' ')) ? '' : NOT_BENT;
+/** The same for an artist that does not know the weights of NovelAI. */
+export const plainStraight = prompt => String(prompt).replace(straight(), 'eye level view, natural proportions, ');
+/** The opening for a dressed person, chosen by the author on real pictures: "1boy, full body, character showcase, solo, standalone". */
+export const showcase = (subject, frame) => (subject && subject !== 'other' ? '1' + subject + ', ' : '') + frame + ', character showcase, solo, standalone, ';
 /** Which angle of «Ракурсы» in the card is seen: [from the front, from behind]. */
 const PRESETS = Object.freeze({ portrait: ['head', 'upper_back'], 'upper body': ['upper_front', 'upper_back'], 'cowboy shot': ['full_front', 'full_back'], 'full body': ['full_front', 'full_back'] });
 

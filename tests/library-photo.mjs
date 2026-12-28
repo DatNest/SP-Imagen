@@ -60,7 +60,7 @@ test('The library: the photo stays out of the prompt snapshot, the other window 
     const source = readFileSync(new URL('../library-runtime.js', import.meta.url), 'utf8'), move = source.slice(source.indexOf('view.entryMove.onclick'), source.indexOf('function openEntryImport'));
     assert.ok(move.indexOf('publishDraft(false)') > 0 && move.indexOf('publishDraft(false)') < move.indexOf('openMover('));
     assert.match(move, /finally\{overlay\.inert=false;\}/);
-    assert.match(source, /if\(overlay\.inert\|\|document\.querySelector\('\.spi-guide-explain-overlay'\)\)return;/);
+    assert.match(source, /if\(overlay\.inert\|\|document\.querySelector\('\.spi-guide-explain-overlay,\.spi-over-library:not\(\.spi-collapsed\)'\)\)return;/);
     for (const name of ['library-photo.js', 'library-photo-view.js', 'appearance-photo.js', 'people-import.js', 'move-people.js', 'move-window.js']) assert.doesNotMatch(readFileSync(new URL('../' + name, import.meta.url), 'utf8'), /\(\?<[=!]/, 'older Safari cannot read lookbehind: ' + name);
 });
 test('A new version keeps what the old one already knew, but not what was refused', () => {

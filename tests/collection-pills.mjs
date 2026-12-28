@@ -37,7 +37,7 @@ test('What is left out of a drawing goes to the artist as left out, and the outf
     const show = read('wardrobe-show.js'), view = read('wardrobe-window.js');
     assert.match(show, /kit\.tryOn\(who, id, undefined, back, chosen\.without, frame\) : drawMannequin\(id, who, undefined, back, chosen\.without, frame\)/);
     assert.match(view, /pieces\.filter\(piece => !\(without \|\| off\)\.has\(piece\.id\)\)/, 'without a choice the chat decides, as before');
-    assert.match(show, /outfit: id, off \}, onStep\)/, 'the photo of the clothes knows about it too');
+    assert.ok(show.includes("outfit: id, off, ...(mini ? { mini } : {}) }, onStep)"), 'the photo of the clothes knows about it too');
     assert.match(show, /pick\.off === off \? pick\.drawn : !off/, 'a thing taken off in the chat later is a newer word');
     const list = show.slice(show.indexOf('function thingList'), show.indexOf('const turnTo'));
     assert.ok(list.length > 200 && !/kit\.save|saveState|\.pieces = /.test(list));

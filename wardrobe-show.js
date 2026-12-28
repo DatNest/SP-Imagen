@@ -6,6 +6,7 @@ import { MAX_COLLECTIONS, NEW_COLLECTION, ON_MANNEQUIN, backdropFor, backdropsFo
 import { backPieces, hasClothes, isPaint, youngWear } from './wardrobe-paint.js';
 import { autoFrame, autoReason, createViewPill } from './draw-view.js';
 import { bareParts, stripped } from './wardrobe-bare.js';
+import { miniForArtist } from './mini-styles.js';
 import { repeatCover, COLOURS, FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, keepPast, lessThings, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, pastScenes, personAt, promptStamp, randomOutfit, ribbons, slitSlide, turnCover } from './wardrobe-collections.js';
 
 // wall, hair, dress, skin
@@ -271,8 +272,8 @@ export function createShow(kit) {
         if (!hasClothes(outfit.pieces)) throw new Error('Для манекена не осталось ни одной вещи: отметь хотя бы одну.');
         if (back && !backPieces(outfit.pieces).some(piece => !isPaint(piece))) throw new Error('Сзади из этого ничего не видно, рисовать нечего.');
         const backdrop = await backdropWords(outfit, who, signal, open);
-        const onStep = kit.drawingSteps(id, back ? 'Рисую манекен сзади' : 'Рисую на манекене');
-        const source = await kit.drawImage(mannequinPrompt({ template: kit.prompt('wardrobe_mannequin'), mannequin: look(), outfit, backdrop, back, view }), signal, { ...(back ? { behind: true } : {}), name: 'mannequin', names: ['mannequin'], outfit: id, off }, onStep);
+        const mini = miniForArtist(closet(), 'dummy'), onStep = kit.drawingSteps(id, back ? 'Рисую манекен сзади' : 'Рисую на манекене');
+        const source = await kit.drawImage(mannequinPrompt({ template: kit.prompt('wardrobe_mannequin'), mannequin: look(), outfit, backdrop, back, view }), signal, { ...(back ? { behind: true } : {}), name: 'mannequin', names: ['mannequin'], outfit: id, off, ...(mini ? { mini } : {}) }, onStep);
         onStep('save');
         const path = await kit.keepDrawn(source);
         outfit = find(id);
@@ -580,11 +581,11 @@ export function createShow(kit) {
         const view = kit.view(), child = { work, render: () => {}, say: (text, error) => { status.textContent = text; status.classList.toggle('is-error', Boolean(error)); } };
         view.child = child;
         // Without this the browser would leave the chat and open a dropped file.
-        for (const type of ['dragover', 'drop']) dialog.addEventListener(type, event => { if (event.dataTransfer?.types?.includes('Files')) { event.preventDefault(); event.stopPropagation(); if (type === 'drop') child.file?.(event.dataTransfer.files[0]); } });
+        for (const type of ['dragover', 'drop']) dialog.addEventListener(type, event => { if (event.dataTransfer?.types?.includes('Files')) { event.preventDefault(); event.stopPropagation(); if (type === 'drop' && child.file) void kit.cropped([...event.dataTransfer.files].slice(0, 1), false, ([file]) => child.file(file)); } });
         const paste = event => {
-            if (/^(?:input|textarea)$/i.test(event.target?.tagName || '')) return;
+            if (kit.cropping() || /^(?:input|textarea)$/i.test(event.target?.tagName || '')) return;
             const file = [...(event.clipboardData?.files || [])].find(item => item.type.startsWith('image/'));
-            if (file && child.file) { event.preventDefault(); event.stopPropagation(); child.file(file); }
+            if (file && child.file) { event.preventDefault(); event.stopPropagation(); void kit.cropped([file], false, ([cut]) => child.file(cut)); }
         };
         document.addEventListener('paste', paste, true);
         void closed.then(() => { document.removeEventListener('paste', paste, true); child.leave?.(); if (kit.view()) { kit.view().child = null; kit.render(); if (!kit.view().editor) kit.focus(backKey); else [...document.querySelectorAll('.spi-wardrobe-editor [data-key="' + CSS.escape(backKey) + '"]')].at(-1)?.focus({ preventScroll: true }); } });
@@ -927,6 +928,7 @@ export function createShow(kit) {
                 el('strong', '', 'Какой манекен', about); el('small', '', Object.keys(MANNEQUIN).map(key => MANNEQUIN[key][now[key]][0].toLowerCase()).join(', '), about);
                 fold.open = dummyOpen; fold.addEventListener('toggle', () => { dummyOpen = fold.open; });
                 mannequinOptions(el('div', 'spw-dummy-opts', '', fold), rest, () => { figure = true; repaint(); });
+                if (outfit.pieces.length) kit.miniStyles.line(more, 'dummy');
             }
             if (back) { const box = el('section', 'spw-draw', '', more); el('h3', '', 'Что видно сзади', box); kit.backTools(box, outfit, 'draw-back'); }
             if (!who?.inLibrary && who) { const line = el('p', 'spw-hint', 'Чтобы рисовать на ' + who.name + ', нужна внешность в библиотеке.', more); line.after(control(more, 'Добавить в библиотеку', kit.openLibrary, { key: 'to-library' })); }
