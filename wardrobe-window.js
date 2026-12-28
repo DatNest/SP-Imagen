@@ -11,7 +11,7 @@ import { autoFrame } from './draw-view.js';
 import { backPieces, cleanPaint, hasClothes, hasFar, isOwnSlot, isPaint, paintHead, paintOutfit, spoken, youngWear } from './wardrobe-paint.js';
 import { bareWords, stripped, youngWords } from './wardrobe-bare.js';
 import { describeClothes, needsTranslation, translateWords, visionTokens } from './wardrobe-vision.js';
-import { importedOutfits, joinItems, nameOfPieces, nameless, roughPieces } from './wardrobe-import.js';
+import { importedOutfits, joinItems, nameOfPieces, nameless, roughPieces, tiesOf, wornTogether } from './wardrobe-import.js';
 import { normalizeCharacterName } from './character-identity.js';
 import { isYoung } from './prompt-import.js';
 import { CODE_PROMPT_DEFAULTS, resolveCodePrompt } from './code-prompts.js';
@@ -601,23 +601,27 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         const st = getContext();
         return importedOutfits(st?.extensionSettings, { personas: st?.powerUserSettings?.personas || {}, persona: st?.name1 || '' });
     }
-    const movedAlready = () => new Set(closet().outfits.flatMap(outfit => [outfit.from, ...(outfit.also || [])]).filter(Boolean));
+    const movedAlready = () => new Set([...closet().outfits.flatMap(outfit => [outfit.from, ...(outfit.also || [])]), ...closet().looks.map(look => look.from)].filter(Boolean));
+    const outfitsWord = n => plural(n, 'образ', 'образа', 'образов'), hairWord = n => plural(n, 'причёска', 'причёски', 'причёсок');
+    /** "3 наряда и 2 причёски" */
+    const railWords = ({ clothes, hair }) => [clothes && plural(clothes, 'наряд', 'наряда', 'нарядов'), hair && hairWord(hair)].filter(Boolean).join(' и ');
     const sourcesOf = rails => { const full = rails.filter(rail => rail.items.length); return [...new Set((full.length ? full : rails).map(rail => rail.source))].join(' и '); };
     /** How many outfits are still there and not here. A shared copy of a personal outfit is not a new one. */
     function foreignLeft(rails = foreignRails()) {
         const here = movedAlready();
         return rails.flatMap(rail => rail.items).filter(item => !item.twin && !here.has(item.from)).length;
     }
-    /** Those worth a line: what the user has seen in the moving window and left there is not news. */
+    /** Those worth a line, { clothes, hair }: what the user has seen in the moving window and left there is not news. */
     function foreignNews(rails) {
         const home = closet();
         // Earlier the first move hid the offer for good, and outfits hung there later were never mentioned. That is undone once.
         if (!Array.isArray(home.moveSeen)) { home.moveSeen = []; if (home.moveHidden && movedAlready().size) home.moveHidden = false; }
-        if (home.moveHidden) return 0;
+        if (home.moveHidden) return { clothes: 0, hair: 0 };
         const here = movedAlready(), seen = new Set(home.moveSeen);
-        return (rails || foreignRails()).flatMap(rail => rail.items).filter(item => !item.twin && !here.has(item.from) && !seen.has(item.from)).length;
+        const fresh = (rails || foreignRails()).flatMap(rail => rail.items).filter(item => !item.twin && !here.has(item.from) && !seen.has(item.from)), hair = fresh.filter(item => item.hair).length;
+        return { clothes: fresh.length - hair, hair };
     }
-    const movingText = () => 'Переношу образы: ' + moving.done + ' из ' + moving.total;
+    const movingText = () => 'Переношу: ' + moving.done + ' из ' + moving.total;
     /** Moved outfits whose photo nobody has looked at yet. */
     const unsorted = () => closet().outfits.filter(outfit => outfit.from && outfit.photo && (!outfit.pieces.length || outfit.rough) && !waiting.has(outfit.id) && !jobs.has(outfit.id));
     function sortByPhoto(outfits) {
@@ -649,12 +653,13 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
     /** picked: [{ item, person }] or, for things worn together, [{ items, name, person }]; person is null for the shared rail. The originals stay where they are. */
     async function moveIn(picked) {
         if (moving || !picked.length) return;
-        const controller = new AbortController(), run = moving = { done: 0, total: picked.length, moved: 0, lost: 0, some: 0, failed: [], stopped: '', controller };
+        const controller = new AbortController(), run = moving = { done: 0, total: picked.length, moved: 0, hair: 0, bare: 0, tied: 0, looks: [], lost: 0, some: 0, failed: [], stopped: '', controller };
+        const before = new Set(closet().outfits.map(outfit => outfit.id));
         let broken = 0;
         refresh();
         for (const { items, name, person, item = { name: name || items[0].name, from: items[0].from } } of picked) {
             if (controller.signal.aborted) { run.stopped = 'Остановлено.'; break; }
-            try { checkRoom(); } catch (error) { run.stopped = String(error.message); break; }
+            if (!item.hair) try { checkRoom(); } catch (error) { run.stopped = String(error.message); break; }
             try {
                 const here = movedAlready();
                 if (items) {
@@ -662,18 +667,26 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
                     if (left.length) { const gone = await moveSet({ items: left, name, person }, controller.signal); if (gone) run[gone]++; run.moved++; saveState(); }
                 } else if (!here.has(item.from)) {
                     let photo = '', reason = '';
-                    if (item.image) {
+                    // `load`: a picture that does not lie in a file, for example in the database of the browser.
+                    if (item.image || item.load) {
                         let image = '';
                         try {
-                            const answer = await fetch(item.image, { credentials: 'same-origin', signal: controller.signal });
-                            if (!answer.ok) throw new Error('файл фото не найден');
-                            image = await shrinkPhoto(await answer.blob());
+                            const answer = item.load ? null : await fetch(item.image, { credentials: 'same-origin', signal: controller.signal });
+                            if (answer && !answer.ok) throw new Error('файл фото не найден');
+                            image = await shrinkPhoto(answer ? await answer.blob() : await item.load());
                         } catch (error) {
                             if (controller.signal.aborted) continue;
-                            reason = error?.name === 'TypeError' ? item.image.startsWith('data:') ? 'фото повреждено' : 'фото не загрузилось' : String(error?.message || error);
+                            reason = error?.name === 'TypeError' ? item.image?.startsWith('data:') ? 'фото повреждено' : 'фото не загрузилось' : String(error?.message || error);
                             if (!item.text) throw Object.assign(new Error(reason), { picture: true });
                         }
                         if (image) photo = await storeImage(image);
+                    }
+                    if (item.hair) {
+                        const look = vanity.takeHair(person, { name: nameless(item.name) ? '' : item.name, photo, text: item.text, from: item.from, addedAt: item.addedAt });
+                        if (photo && !look.photo) { closet().looks = closet().looks.filter(other => other !== look); throw new Error('Таверна вернула неизвестный путь к файлу.'); }
+                        run.hair++; run.looks.push(look.id); if (!look.pieces.length) run.bare++; if (reason) run.lost++;
+                        saveState(); broken = 0; run.done++; view?.moved(); mover?.step();
+                        continue;
                     }
                     const pieces = roughPieces(item.text);
                     const outfit = newOutfit(person, { name: item.name || 'Новый образ', type: item.type, photo, pieces, partial: item.single === true || pieces.length > 0 && looksPartial(item.type, pieces), rough: pieces.length > 0, from: item.from, ...(item.addedAt ? { createdAt: item.addedAt } : {}) });
@@ -694,13 +707,15 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         // Stopped on the very last thing: it was not left there on purpose and will be offered again.
         if (!run.stopped && controller.signal.aborted && run.done < run.total) run.stopped = 'Остановлено.';
         moving = null;
+        run.fresh = new Set([...closet().outfits.map(outfit => outfit.id).filter(id => !before.has(id)), ...run.looks]);
+        for (const { outfit, look } of tiesOf(closet(), wornTogether(getContext()?.extensionSettings), run.fresh)) { vanity.pin(outfit, look, true); run.tied++; }
         // The rest was left there on purpose, and a moved outfit deleted here must not be offered again and again.
-        if (run.moved && !run.stopped) closet().moveSeen = [...new Set([...(closet().moveSeen || []), ...foreignRails().flatMap(rail => rail.items).map(item => item.from)])];
+        if ((run.moved || run.hair) && !run.stopped) closet().moveSeen = [...new Set([...(closet().moveSeen || []), ...foreignRails().flatMap(rail => rail.items).map(item => item.from)])];
         const shown = Boolean(mover);
         if (shown) mover.result = run;
         save();
         if (!shown) void view?.reload(); // new owners among the people
-        const text = 'Перенесено: ' + plural(run.moved, 'образ', 'образа', 'образов') + '.' + (run.lost ? ' Без фото, только описание: ' + run.lost + '.' : '') + (run.some ? ' Не все фото собранных образов нашлись: ' + run.some + '.' : '')
+        const text = 'Перенесено: ' + ([run.moved && outfitsWord(run.moved), run.hair && hairWord(run.hair)].filter(Boolean).join(' и ') || 'ничего') + '.' + (run.lost ? ' Без фото, только описание: ' + run.lost + '.' : '') + (run.some ? ' Не все фото собранных образов нашлись: ' + run.some + '.' : '')
             + (run.failed.length ? ' Не получилось: ' + run.failed.length + '.' : '') + (run.stopped ? ' ' + run.stopped : '')
             + (!shown && unsorted().length ? ' Разобрать фото на вещи можно в главном меню SP Imagen: «Настройки», потом «Перенести из других расширений».' : '');
         say(text, Boolean(run.failed.length));
@@ -1053,8 +1068,8 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         const putAway = () => { const old = desk; desk = null; old?.leave(); };
         const work = el('div', 'spw-work', '', dialog), status = el('p', 'spw-status', '', dialog);
         status.setAttribute('role', 'status');
-        let roster = [], loaded = false, offered = 0, offeredFrom = '';
-        const countOffered = () => { const rails = foreignRails(); offered = foreignNews(rails); offeredFrom = sourcesOf(rails); };
+        let roster = [], loaded = false, offered = '', offeredFrom = '';
+        const countOffered = () => { const rails = foreignRails(); offered = railWords(foreignNews(rails)); offeredFrom = sourcesOf(rails); };
 
         const person = () => roster.find(item => item.key === showing) || roster[0] || null;
         // On a narrow screen everything scrolls together, and the mirror above the rail changes its height.
@@ -1323,9 +1338,9 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
             else if (offered) {
                 const strip = el('div', 'spw-strip', '', side);
                 strip.append(icon('bag'));
-                el('span', '', 'В ' + offeredFrom + ' ' + plural(offered, 'наряд', 'наряда', 'нарядов') + '. Можно забрать сюда.', strip);
+                el('span', '', 'В ' + offeredFrom + ' ' + offered + '. Можно забрать сюда.', strip);
                 control(strip, 'Перенести', move, { className: 'is-main', key: 'move' });
-                control(strip, 'Не предлагать', () => { closet().moveHidden = true; offered = 0; saveState(); render(); say('Больше не предлагаю. Перенос остался в главном меню SP Imagen: «Настройки», потом «Перенести из других расширений».'); }, { glyph: 'cross', iconOnly: true, className: 'is-quiet', key: 'move-hide' });
+                control(strip, 'Не предлагать', () => { closet().moveHidden = true; offered = ''; saveState(); render(); say('Больше не предлагаю. Перенос остался в главном меню SP Imagen: «Настройки», потом «Перенести из других расширений».'); }, { glyph: 'cross', iconOnly: true, className: 'is-quiet', key: 'move-hide' });
             }
             if (!kinds.draw(side, who, all)) { side.append(rail); fillRail(rail, who, all); }
             // On a phone the row is a strip, and with many categories it scrolls on a computer too: the chosen category must not stay behind its edge.
@@ -2062,15 +2077,15 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
             const fold = el('details', 'spw-prompt spw-move-rail', '', parent), head = el('summary', '', '', fold);
             el('span', '', rail.title + ' · ' + rail.source, head); const note = el('small', '', '', head);
             const inside = el('div', 'spw-move-inside', '', fold);
-            if (rail.hair) el('p', 'spw-hint', 'Причёски не переношу, это не одежда: ' + rail.hair + '. Их место в карточке персонажа.', inside);
+            if (rail.items.some(item => item.hair)) el('p', 'spw-hint', 'Причёски лягут не на вешалку, а на косметический столик.', inside);
             const cards = new Map();
             let gathering = null; // things marked for one outfit: a Set while the choice goes on
             const paint = () => {
                 const loose = free(rail).filter(item => !setOf(rail, item)), open = [...loose, ...sets.get(rail.key)], on = bundles(rail).length;
-                note.textContent = open.length ? on + ' из ' + open.length : rail.items.length ? 'уже здесь' : 'только причёски';
+                note.textContent = open.length ? on + ' из ' + open.length : 'уже здесь';
                 for (const [item, card] of cards) card.setAttribute('aria-pressed', String(gathering ? gathering.has(item) : item.items ? item.on : chosen.has(item.from)));
                 if (all) { all.querySelector('span').textContent = on === open.length ? 'Снять выбор' : 'Выбрать все'; all.disabled = !open.length; all.hidden = Boolean(gathering); }
-                if (gather) { gather.hidden = Boolean(gathering) || loose.length < 2; bar.hidden = !gathering; }
+                if (gather) { gather.hidden = Boolean(gathering) || loose.filter(item => !item.hair).length < 2; bar.hidden = !gathering; }
                 if (gathering) {
                     ready.disabled = gathering.size < 2;
                     ready.querySelector('span').textContent = gathering.size < 2 ? 'Отметь хотя бы две' : 'Собрать: ' + plural(gathering.size, 'вещь', 'вещи', 'вещей');
@@ -2130,7 +2145,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
                 grid.replaceChildren(); cards.clear();
                 if (!gathering) for (const set of sets.get(rail.key)) drawSet(set);
                 for (const item of rail.items) {
-                    if (setOf(rail, item) || gathering && here.has(item.from)) continue;
+                    if (setOf(rail, item) || gathering && (here.has(item.from) || item.hair)) continue;
                     const done = here.has(item.from), name = item.name || 'Без названия';
                     const cell = el('div', 'spw-move-cell', '', grid), card = el('button', 'spw-move-card', '', cell);
                     card.type = 'button'; card.disabled = done; card.title = name;
@@ -2139,7 +2154,8 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
                     if (item.image) picture(photo, item.image); else el('i', '', item.text.slice(0, 90), el('span', 'spw-tag', '', photo));
                     el('span', 'spw-mark', '', card).append(icon('check'));
                     el('strong', '', name, card);
-                    if (done || item.twin) el('small', '', done ? 'уже здесь' : 'есть и в личных', card);
+                    const marks = [item.hair && 'причёска', done ? 'уже здесь' : item.twin && 'есть и в личных'].filter(Boolean);
+                    if (marks.length) el('small', '', marks.join(' · '), card);
                     if (done) continue;
                     cards.set(item, card);
                     card.addEventListener('click', () => { if (gathering) { if (!gathering.delete(item)) gathering.add(item); } else if (!chosen.delete(item.from)) chosen.add(item.from); paint(); });
@@ -2151,9 +2167,9 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         }
         function paintFoot() {
             if (!go) return;
-            const room = MAX_OUTFITS - closet().outfits.length, total = rails.reduce((sum, rail) => sum + bundles(rail).length, 0);
-            go.querySelector('span').textContent = total ? 'Перенести ' + plural(total, 'образ', 'образа', 'образов') : 'Ничего не выбрано';
-            go.disabled = !total || room < 1 || marking.size > 0; // half a choice must not be lost
+            const room = MAX_OUTFITS - closet().outfits.length, all = rails.flatMap(bundles), hair = all.filter(({ item }) => item?.hair).length, total = all.length - hair;
+            go.querySelector('span').textContent = all.length ? 'Перенести ' + [total && outfitsWord(total), hair && plural(hair, 'причёску', 'причёски', 'причёсок')].filter(Boolean).join(' и ') : 'Ничего не выбрано';
+            go.disabled = !all.length || total > 0 && room < 1 || marking.size > 0; // half a choice must not be lost
             count.textContent = marking.size ? 'Сначала собери образ или нажми «Отмена».' : total > room ? 'Места в гардеробе хватит на ' + Math.max(0, room) + '.' : '';
         }
         function drawRest() {
@@ -2170,7 +2186,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
             if (rails.length) el('p', 'spw-hint', 'Скопирую фото, названия и описания. В ' + sourcesOf(rails) + ' всё останется на месте. Запросов к моделям нет.', body);
             drawRest();
             for (const rail of rails) drawRail(rail, body);
-            if (!rails.length) { const none = el('div', 'spw-move-now', '', body); none.append(icon('hanger')); el('strong', '', 'Нарядов из других расширений здесь нет', none); el('p', 'spw-hint', 'Смотрю в SillyWardrobe (Nya-Imagen) и SLAY Images этой Таверны.', none); }
+            if (!rails.length) { const none = el('div', 'spw-move-now', '', body); none.append(icon('hanger')); el('strong', '', 'Нарядов из других расширений здесь нет', none); el('p', 'spw-hint', 'Смотрю в SillyWardrobe (Nya-Imagen), SLAY Images и BB Comic Forge этой Таверны.', none); }
             if (!rails.length) return;
             count = el('span', 'spw-hint spw-move-room', '', foot);
             go = control(foot, 'Перенести', () => {
@@ -2193,13 +2209,17 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         }
         function drawResult(run) {
             const box = el('div', 'spw-move-now', '', body), left = unsorted(), plain = left.filter(outfit => !outfit.pieces.length).length;
-            box.append(icon(run.moved ? 'check' : 'cross'));
-            el('strong', '', run.moved ? 'Теперь здесь ' + plural(run.moved, 'новый образ', 'новых образа', 'новых образов') : 'Ничего не перенеслось', box);
+            const got = [run.moved && plural(run.moved, 'новый образ', 'новых образа', 'новых образов'), run.hair && plural(run.hair, 'новая причёска', 'новые причёски', 'новых причёсок')].filter(Boolean);
+            box.append(icon(got.length ? 'check' : 'cross'));
+            el('strong', '', got.length ? 'Теперь здесь ' + got.join(' и ') : 'Ничего не перенеслось', box);
+            if (run.hair) el('p', 'spw-hint', 'Причёски ждут в гардеробе: «Столик», вкладка «Причёски».' + (run.bare ? ' Без описания: ' + run.bare + '. Открой такую и попроси модель посмотреть на фото, это один запрос.' : ''), box);
             if (run.stopped) el('p', 'spw-hint', run.stopped, box);
             if (run.lost) el('p', 'spw-hint', 'Без фото, только с описанием: ' + run.lost + '. Файл пропал или повреждён.', box);
             if (run.some) el('p', 'spw-hint', 'Собраны не со всеми фото: ' + run.some + '. Часть файлов пропала или повреждена, описания вещей на месте.', box);
             if (run.failed.length) { const list = el('ul', 'spw-move-lost', '', box); for (const text of run.failed.slice(0, 6)) el('li', '', text, list); if (run.failed.length > 6) el('li', '', 'и ещё ' + (run.failed.length - 6), list); }
+            drawTies(run);
             if (left.length) {
+                const box = el('div', 'spw-move-now spw-move-sort', '', body);
                 el('p', '', 'Посмотреть на фото моделью? Список вещей будет точнее и подробнее. ' + (plain ? 'Без этого ' + plural(plain, 'образ', 'образа', 'образов') + ' без описания не ' + (plain === 1 ? 'попадёт' : 'попадут') + ' на картинки.' : 'Можно и без этого: образы уже работают со своим описанием.'), box);
                 pauseField(box, left.length);
                 control(box, 'Разобрать: ' + plural(left.length, 'запрос', 'запроса', 'запросов') + ' к модели', () => sort(left), { glyph: 'eye', className: 'is-main', key: 'move-sort' });
@@ -2207,6 +2227,42 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
             }
             if (run.moved) el('p', 'spw-hint', 'Другое расширение ещё включено? Сними там наряд, иначе модели получат две одежды сразу.', box);
             control(foot, 'Готово', () => close(), { key: 'move-done' });
+        }
+        /** "This hairstyle goes with these outfits", for those that have just come. Everything here may be skipped. */
+        function drawTies(run) {
+            const looks = run.looks.map(id => vanity.get(id)).filter(Boolean), owner = look => people.find(person => person.key === look.owner) || null;
+            const rows = looks.map(look => ({ look, outfits: (look.owner ? outfitsFor(closet(), owner(look) || { key: look.owner, name: look.ownerName }) : closet().outfits).filter(outfit => outfit.pieces.length || outfit.photo) })).filter(row => row.outfits.length);
+            if (!rows.length) return;
+            const part = el('section', 'spw-move-ties', '', body), folds = [];
+            el('h3', '', 'К каким нарядам причёски', part);
+            el('p', 'spw-hint', 'Наденешь закреплённый наряд, и причёска включится сама. Можно пропустить и закрепить потом на столике.' + (run.tied ? ' Что было надето вместе там, уже закреплено.' : ''), part);
+            const chipOf = (strip, outfit, look) => {
+                const chip = el('button', 'spw-mini', '', strip), photo = el('span', 'spw-photo', '', chip), src = outfitPicture(outfit, owner(look)); chip.type = 'button'; chip.title = outfit.name; chip.dataset.key = 'tie-' + look.id + '-' + outfit.id;
+                if (src) picture(photo, src); else photo.append(icon('hanger'));
+                el('span', '', outfit.name, chip); chip.dataset.outfit = outfit.id;
+                chip.addEventListener('click', () => {
+                    const live = find(outfit.id), now = vanity.get(look.id); if (!live || !now) { chip.disabled = true; return; }
+                    vanity.pin(live, now, live.paint?.hair !== now.id); saveQuietly(); paintTies();
+                });
+            };
+            // One outfit has one hairstyle: a choice in one row takes it out of another.
+            const paintTies = () => { const worn = new Map(closet().outfits.map(outfit => [outfit.id, outfit.paint?.hair])); for (const { look, outfits, note, strip } of folds) {
+                const count = outfits.filter(outfit => worn.get(outfit.id) === look.id).length;
+                note.textContent = [count ? 'закреплена за ' + plural(count, 'нарядом', 'нарядами', 'нарядами') : 'не закреплена', !look.pieces.length && 'заработает после описания'].filter(Boolean).join(' · ');
+                for (const chip of strip.children) chip.setAttribute('aria-pressed', String(worn.get(chip.dataset.outfit) === look.id));
+            } };
+            rows.forEach(({ look, outfits }, at) => {
+                const fold = el('details', 'spw-prompt spw-move-rail', '', part), head = el('summary', '', '', fold), src = vanity.pictureOf(look, owner(look));
+                if (src) picture(el('span', 'spw-move-face', '', head), src);
+                const words = el('span', 'spw-move-who', '', head); el('b', '', look.name, words); const note = el('small', '', '', words), inside = el('div', 'spw-move-inside', '', fold), strip = el('div', 'spw-strip-row', '', inside);
+                strip.setAttribute('role', 'group'); strip.setAttribute('aria-label', 'Закрепить «' + look.name + '» за нарядами');
+                const list = [...outfits].sort((a, b) => Number(run.fresh.has(b.id)) - Number(run.fresh.has(a.id)) || b.createdAt - a.createdAt);
+                const fill = () => { if (!strip.childNodes.length) { for (const outfit of list) chipOf(strip, outfit, look); paintTies(); } };
+                fold.addEventListener('toggle', () => { if (fold.open) fill(); });
+                folds.push({ look, outfits, note, strip });
+                if (!at) { fill(); fold.open = true; }
+            });
+            paintTies();
         }
         function render() {
             const run = mover?.result, next = moving ? 'progress' : run ? 'result' : 'choice';
@@ -2229,6 +2285,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
     }
     return {
         open, keep: keepOutfit, update, translate,
-        moving: { part: outfitsPart, people: loadRoster, left: () => foreignNews(), found: () => foreignLeft(), any: () => foreignRails().some(rail => rail.items.length), rest: () => unsorted().length, halted: () => Boolean(run.stopped) && unsorted().length > 0, busy: () => Boolean(moving), queue: showQueue, looking: queued, turns, pauseField, settle: () => { closet().moveHidden = true; } },
+        // `take`: pictures from elsewhere, [{ item: { name, from, text, image or load, hair }, person }]. Its course is shown by `part`.
+        moving: { part: outfitsPart, take: picked => void moveIn(picked), here: movedAlready, room: () => MAX_OUTFITS - closet().outfits.length, people: loadRoster, left: () => foreignNews(), found: () => foreignLeft(), any: () => foreignRails().some(rail => rail.items.length), rest: () => unsorted().length, halted: () => Boolean(run.stopped) && unsorted().length > 0, busy: () => Boolean(moving), queue: showQueue, looking: queued, turns, pauseField, settle: () => { closet().moveHidden = true; } },
     };
 }
