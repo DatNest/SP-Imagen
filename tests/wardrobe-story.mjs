@@ -306,7 +306,7 @@ test('The story is connected to the chat, the pictures and the window', () => {
     assert.match(index, /\['quiet','impersonate'\]\.includes\(type\)/);
     assert.match(index, /addHook\(stripWear/);
     for (const name of ['MESSAGE_SWIPED', 'MESSAGE_EDITED', 'MESSAGE_RECEIVED', 'GENERATION_STOPPED']) assert.match(index, new RegExp("'" + name + "'"));
-    assert.match(runtime, /const raw = stripWear\(m\.mes\);/);
+    assert.match(runtime, /const raw = stripScene\(stripWear\(m\.mes\)\);/);
     assert.match(runtime, /until:last/);
     assert.match(runtime, /CLOTHING CONDITION RECORDS/);
     assert.doesNotMatch(view, /wornOutfit\(closet\(\), wornState\(\), \w+\)/, 'every place of the window knows the story');

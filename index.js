@@ -32,7 +32,9 @@ import { createLibraryStore, createLibraryFileTransport } from './library-persis
 import { MASTER_LIBRARY_KEY, MASTER_BACKUP_KEY } from './shared-data.js';
 import { createPromptJson, parsePromptJson, SP_IMAGEN_PROMPT_JSON_KEYS } from './prompt-json.js';
 import { saveBase64AsFile } from '../../../utils.js';
-import { createSpImagenRuntime } from './runtime.js';
+import { askForScene, createSpImagenRuntime } from './runtime.js';
+import { createReplyScene, trimShown } from './reply-scene.js';
+import { ROW_CSS, waitingRow } from './waiting-view.js';
 import { createSpImagenLibraryRuntime } from './library-runtime.js';
 import { installSpImagenMediaSlots } from './media-slots.js';
 import { SP_IMAGEN_PROMPTS, SP_IMAGEN_RELEASE } from './official-prompts.js';
@@ -2358,7 +2360,7 @@ function setCleanPostFiles(on){
 /** One line for the menu: what is switched on. */
 function quickSummary(){
     const {oneRequest,auto}=settings().quick;
-    const own=auto.mode==='off'?'':auto.mode==='draw'?'рисует сам после ответа':'готовит промпт сам после ответа';
+    const own=auto.mode==='off'?'':(auto.mode==='draw'?'рисует сам после ответа':'готовит промпт сам после ответа')+(auto.scene==='reply'?', без отдельного запроса':'');
     return own?own[0].toUpperCase()+own.slice(1):oneRequest?'Один запрос по кнопке ✧':'Выключен: картинки только по кнопке ✧';
 }
 /** Saved at once, like every switch in the menu. */
@@ -2377,7 +2379,7 @@ function openQuickMode(){
     const people=input('','checkbox');formField(one,'Режиссёр сам решает, кто в кадре',people,'Он прочитает посты, найдёт всех, кто там есть, и NPC тоже, и покажет столько людей, сколько нужно сцене. Отдельный запрос за NPC не нужен. Если выключить, в кадре будут только те, кого отметишь в «Подготовке». Для одной картинки это меняется прямо там.');
     people.addEventListener('change',()=>change(quick=>{quick.openCast=people.checked;}));
 
-    const after=part('Сразу после ответа','Картинка начинается сама, как только модель дописала ответ. Окна не открываются, писать дальше можно не дожидаясь. Здесь всегда один запрос к текстовой модели.');
+    const after=part('Сразу после ответа','Картинка начинается сама, как только модель дописала ответ. Окна не открываются, писать дальше можно не дожидаясь.');
     const mode=select({off:'Выключено',ask:'Готовить промпт',draw:'Рисовать сразу'},'off');
     const cards=choiceCards(mode,[
         {value:'off',title:'Выключено',text:'Только по кнопке ✧ под постом',glyph:'hide'},
@@ -2386,7 +2388,15 @@ function openQuickMode(){
     ],'Что делать после ответа');
     const price=document.createElement('p');price.className='spq-price';price.setAttribute('role','status');
     const grid=document.createElement('div');grid.className='spi-form-grid spq-grid';
-    after.append(cards.root,price,grid);
+    const who=select({apart:'Режиссёр',reply:'Вместе с ответом'},'apart');
+    const whoCards=choiceCards(who,[
+        {value:'apart',title:'Режиссёр отдельно',text:'Ответ готов, и по нему уходит ещё один запрос. Модель можно выбрать свою',glyph:'director'},
+        {value:'reply',title:'Вместе с ответом',text:'Модель чата дописывает сцену в том же ответе. Второго запроса нет',glyph:'story_page'},
+    ],'Кто пишет сцену');
+    who.addEventListener('change',()=>change(quick=>{quick.auto.scene=who.value;}));
+    const whoNote=document.createElement('p');whoNote.className='spq-more';whoNote.textContent='Сцена спрятана в конце ответа, в посте её не видно. Ответ станет длиннее примерно на тысячу токенов: проверь длину ответа в настройках Таверны, иначе сцена оборвётся. Не пришла или оборвалась: на карточке будет кнопка «Дописать сцену отдельно», сам второй запрос не уйдёт.';
+    const whoBox=document.createElement('div');whoBox.className='spq-who';whoBox.append(whoCards.root,whoNote);
+    after.append(cards.root,whoBox,price,grid);
     mode.addEventListener('change',()=>change(quick=>{quick.auto.mode=mode.value;}));
     const when=formField(grid,'Когда начинать',select({every:'По счёту ответов',word:'По словам в ответе'},'every'));
     when.addEventListener('change',()=>change(quick=>{quick.auto.when=when.value;}));
@@ -2409,7 +2419,7 @@ function openQuickMode(){
         const {oneRequest,openCast,auto}=settings().quick;
         single.checked=oneRequest;people.checked=openCast;row(people).hidden=!oneRequest;track.dataset.one=String(oneRequest);
         count.textContent=oneRequest?'Кнопка ✧: 1 запрос к текстовой модели и 1 картинка':'Кнопка ✧: 2 запроса к текстовой модели и 1 картинка';
-        mode.value=auto.mode;cards.sync();price.textContent=describeAuto(auto,{group:Boolean(context().groupId)});
+        mode.value=auto.mode;cards.sync();who.value=auto.scene;whoCards.sync();whoBox.hidden=auto.mode==='off';whoNote.hidden=auto.scene!=='reply';price.textContent=describeAuto(auto,{group:Boolean(context().groupId)});
         grid.hidden=auto.mode==='off';when.value=auto.when;
         if(document.activeElement!==every)every.value=String(auto.every);
         if(document.activeElement!==words)words.value=auto.words;
@@ -2433,11 +2443,58 @@ const autoDraw=createAutoDraw({
     draw:async request=>{
         const kind=autoKind();
         if(!kind)throw Error('Нет ни одного видимого профиля картинки. Включи его в «Профилях».');
-        return await (await getRuntime()).generateAt({...request,kind,includeText:true});
+        // Asked together with the reply: what came with it, or the reason why nothing did.
+        const came=replyScene.take(request.message);
+        if(!came&&settings().quick.auto.scene!=='reply')return await (await getRuntime()).generateAt({...request,kind,includeText:true});
+        const reason=came?.error?'Сцену не удалось попросить вместе с ответом: '+String(came.error?.message||came.error).replace(/[.\s]+$/u,'')+'.':came?'':'Этот ответ начали писать раньше, чем включили сцену вместе с ответом.';
+        return await (await getRuntime()).generateAt({...request,kind:came?.kind||kind,includeText:true,scene:{reason,castIds:came?.castIds||[],ratio:came?.ratio||'',...(came?.scene||{})}});
     },
     // The progress card has already told what went wrong.
     onError:error=>console.warn('[SP Imagen] picture after a reply:',error),
 });
+const SCENE_PROMPT_KEY='sp_imagen_reply_scene';
+/** The scene of the picture written by the chat model at the end of its reply. */
+let replyShown=null;
+const replyScene=createReplyScene({
+    settings:()=>settings().quick.auto,getContext:context,
+    prepare:async({type,chat})=>{
+        const kind=autoKind();
+        if(!kind)throw Error('нет ни одного видимого профиля картинки');
+        const replaced=['swipe','regenerate'].includes(type)&&!chat.at(-1)?.is_user;
+        const result=await askForScene({getExtension:()=>extensionApi,getMediaSlots:()=>mediaSlots,libraryStore},{kind,npcs:settings().quick.auto.npcs,skipLast:replaced});
+        return {...result,kind};
+    },
+    // The task stands four messages deep, so that the story stays closest to the reply; one line at the very end reminds of it.
+    setPrompt:(task,reminder)=>{const st=context();st.setExtensionPrompt?.(SCENE_PROMPT_KEY,task,1,4,false,0);st.setExtensionPrompt?.(SCENE_PROMPT_KEY+'_end',reminder,1,0,false,0);},
+    watch:what=>{
+        const shown=document.querySelector('.spi-scene-coming');
+        if(!what){shown?.remove();replyShown?.observer.disconnect();replyShown=null;return;}
+        const block=[...document.querySelectorAll('#chat .mes')].at(-1)?.querySelector('.mes_block'),words=block?.querySelector('.mes_text');
+        // Called before the text is painted: nobody sees the hidden part.
+        if(words&&replyShown?.words!==words){
+            replyShown?.observer.disconnect();
+            const observer=new MutationObserver(()=>trimShown(words));observer.observe(words,{childList:true,subtree:true,characterData:true});replyShown={words,observer};
+        }
+        if(shown||what!=='scene')return;
+        if(block){
+            // The row brings its own styles, so it lives in a shadow root here as well.
+            const host=document.createElement('div'),style=document.createElement('style');host.className='spi-scene-coming';host.setAttribute('role','status');
+            style.textContent=ROW_CSS+'@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}';
+            host.attachShadow({mode:'open'}).append(style,waitingRow(document,{kind:'pen',text:'Ответ готов, дописывается сцена для картинки'}));block.append(host);
+        }
+    },
+    redraw:(index,message)=>context().updateMessageBlock?.(index,message),
+    onError:error=>console.warn('[SP Imagen] scene with the reply:',error),
+});
+let sceneTidy=null;
+/** Once SillyTavern is quiet: while it writes, the scene is still on its way. */
+function tidySceneLater(){
+    clearTimeout(sceneTidy);
+    sceneTidy=setTimeout(()=>{
+        if(document.body.dataset.generating||document.body.dataset.swiping){tidySceneLater();return;}
+        if(replyScene.tidy())void context().saveChat?.();
+    },600);
+}
 function addPictureFilesSwitch(body){
     const section=hubMenuGroup(body,'Картинки');
     const posts=input(settings().picturePosts??'','number');posts.min='1';posts.step='1';posts.inputMode='numeric';posts.placeholder='Под всеми';
@@ -3389,12 +3446,20 @@ globalThis[BRIDGE_KEY]=createPhoneConnect({
 });
 eventSource.on(event_types.APP_READY, initialize);
 // Recomputed right before a request too: the persona or the library may have changed since.
-if(event_types.GENERATION_AFTER_COMMANDS)eventSource.on(event_types.GENERATION_AFTER_COMMANDS,(type,_options,dryRun)=>{if(initialized&&!dryRun)refreshClosetNote(String(type||'normal'));});
+if(event_types.GENERATION_AFTER_COMMANDS)eventSource.on(event_types.GENERATION_AFTER_COMMANDS,async(type,_options,dryRun)=>{if(!initialized||dryRun)return;refreshClosetNote(String(type||'normal'));await replyScene.before(String(type||'normal'),dryRun);});
 // A picture right after a reply, see «Быстрый режим». Nothing happens while it is switched off.
 if(event_types.GENERATION_STARTED)eventSource.on(event_types.GENERATION_STARTED,(type,_options,dryRun)=>autoDraw.started(type,dryRun));
 if(event_types.GENERATION_STOPPED)eventSource.on(event_types.GENERATION_STOPPED,()=>autoDraw.halted());
+// Before the other extensions: none of them should see the hidden scene in the post.
+if(event_types.MESSAGE_RECEIVED)eventSource[typeof eventSource.makeFirst==='function'?'makeFirst':'on'](event_types.MESSAGE_RECEIVED,index=>replyScene.received(index));
+if(event_types.CHAT_COMPLETION_PROMPT_READY)eventSource.on(event_types.CHAT_COMPLETION_PROMPT_READY,data=>{if(!data?.dryRun&&Array.isArray(data?.chat))replyScene.sent(data.chat);});
+if(event_types.GENERATE_AFTER_COMBINE_PROMPTS)eventSource.on(event_types.GENERATE_AFTER_COMBINE_PROMPTS,data=>{if(data&&!data.dryRun&&data.prompt)data.prompt=replyScene.sent(data.prompt);});
+if(event_types.STREAM_TOKEN_RECEIVED)eventSource.on(event_types.STREAM_TOKEN_RECEIVED,text=>replyScene.streaming(text));
+for(const name of ['GENERATION_ENDED','GENERATION_STOPPED'])if(event_types[name])eventSource.on(event_types[name],()=>{replyScene.ended();tidySceneLater();});
+if(event_types.CHARACTER_MESSAGE_RENDERED)eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED,()=>tidySceneLater());
+if(event_types.MESSAGE_SWIPED)eventSource.on(event_types.MESSAGE_SWIPED,()=>tidySceneLater());
 if(event_types.CHARACTER_MESSAGE_RENDERED)eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED,(index,type)=>{if(initialized)autoDraw.replied(index,type);});
-if(event_types.CHAT_CHANGED)eventSource.on(event_types.CHAT_CHANGED,()=>autoDraw.forget());
+if(event_types.CHAT_CHANGED)eventSource.on(event_types.CHAT_CHANGED,()=>{autoDraw.forget();replyScene.forget();});
 if(event_types.PERSONA_CHANGED)eventSource.on(event_types.PERSONA_CHANGED,()=>followClothes());
 if(event_types.MESSAGE_DELETED)eventSource.on(event_types.MESSAGE_DELETED,()=>followClothes({deleted:true}));
 for(const name of ['GENERATION_ENDED','GENERATION_STOPPED'])if(event_types[name])eventSource.on(event_types[name],repaintAfterReply);

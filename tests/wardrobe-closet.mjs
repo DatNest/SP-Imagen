@@ -306,10 +306,10 @@ test('The wardrobe is connected to pictures, the phone, the menu and the chat', 
     assert.match(runtime, /if\(chatOnly\)return \{closet:await dress\(\)/);
     assert.match(index, /dressFromCloset:/);
     // A preview must not send anything to the model, a picture must.
-    assert.match(runtime, /options,targetIndex,\{translate:true,signal\}\)/);
+    assert.match(runtime, /\{translate=true\}=\{\}\)\{[\s\S]*options,targetIndex,\{translate,signal\}\)/);
     assert.match(runtime, /if\(translate\)try\{await getExtension/);
     // The stop button must not wait for the translation.
-    assert.match(runtime, /prepareRp\(request\.kind,request\.index,request\.includeText,progress\.signal\)/);
+    assert.match(runtime, /prepareRp\(request\.kind,request\.index,request\.includeText,progress\.signal,\{translate:!scene\}\)/);
     assert.match(runtime, /translateCloset\?\.\(who,signal\)/);
     assert.match(read('phone-adapter.js'), /readWardrobe\(endIndex,\{translate:true,signal\}\)/);
     assert.match(index, /\{chatOnly:true,translate,signal\}/);

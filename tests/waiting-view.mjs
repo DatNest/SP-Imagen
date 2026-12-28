@@ -113,7 +113,7 @@ test('The row of the prompt window: the words, what for, and its own styles', ()
     for (const name of ['spi-wait-tag', 'spi-wait-pen', 'spi-wait-line', 'spi-wait-time']) assert.ok(ROW_CSS.includes('.' + name), name + ': style.css does not reach a shadow root');
     const view = read('prompt-areas-view.js');
     assert.ok(view.indexOf('${ROW_CSS}') < view.indexOf('prefers-reduced-motion:reduce'), 'the switch for motion comes last');
-    assert.equal(view.match(/back\(\);/g).length, 4, 'every way out of a request puts the block back');
+    assert.equal(view.match(/back\(\);/g).length, 6, 'every way out of the three requests puts the block back');
 }));
 
 test('The clock stops when its window is gone', () => quiet(ticks => {

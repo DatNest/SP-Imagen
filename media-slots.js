@@ -965,7 +965,8 @@ export async function installSpImagenMediaSlots(options) {
     const areasMap = clone(config?.spImagenAreas) || {};
     // In the guide nothing is asked from the library or the model.
     const areas = mountPromptAreas(promptArea, { map: areasMap, kind, doc, isLocked: () => running || previewOnly && 'Это пример из гайда, здесь ничего не меняется.',
-      getTools: async () => previewOnly || guideDemo ? null : await extension?.promptTools?.() });
+      getTools: async () => previewOnly || guideDemo ? null : await extension?.promptTools?.(),
+      facts: [config?.aspect_ratio], story: () => collectPostPrompts(host.SillyTavern?.getContext?.()?.chat?.[index]).parsedScene });
     let initialPrompt = promptArea.value;
     let initialStyleText = styleInput.value;
     let running = false, keptStyle = initialStyle;

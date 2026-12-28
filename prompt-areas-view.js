@@ -1,6 +1,6 @@
 // The prompt editor by areas. It lives above an ordinary text field and that field stays the truth:
 // drafts, checks and sending go on reading it as before.
-import { splitPrompt, scenePieces, personPieces, byPanels, replacePiece, replacePrinted, removePerson, mentions, viewLabel, headCount, knownPerson } from './prompt-areas.js';
+import { splitPrompt, scenePieces, personPieces, byPanels, replacePiece, replacePrinted, removePerson, mentions, viewLabel, headCount, knownPerson, phrases, withoutPhrase } from './prompt-areas.js';
 import { matches } from './prompt-wardrobe.js';
 import { ROW_CSS, waitingRow } from './waiting-view.js';
 
@@ -69,19 +69,49 @@ button.outfit[aria-pressed=true] { border-color:currentColor; background:color-m
 /* While the model answers, the block is only the moving picture and the stop button; the note says the same to a screen reader. */
 .is-wait > :not(.wait,.row),.is-wait > .row > :not(.main) { display:none; }
 .note.is-told { position:absolute; width:1px; height:1px; margin:0; padding:0; overflow:hidden; clip-path:inset(50%); }
+.kit { margin-block-end:12px; border:1px solid var(--line); border-radius:14px; }
+.kit summary { display:flex; flex-wrap:wrap; align-items:center; gap:4px 9px; min-height:44px; padding:8px 12px; border-radius:13px; cursor:pointer; list-style:none; }
+.kit summary::-webkit-details-marker { display:none; }
+.kit summary:focus-visible { outline:2px solid currentColor; outline-offset:-3px; }
+.kit summary::before { content:''; flex:none; width:7px; height:7px; margin-inline:2px 3px; border:solid currentColor; border-width:0 2px 2px 0; rotate:-45deg; transition:rotate .15s ease-out; }
+.kit[open] summary::before { rotate:45deg; }
+.kit summary strong { font-weight:650; }
+.fact { padding:1px 8px; border-radius:7px; background:var(--soft); font-size:13px; }
+.kit-in { display:grid; gap:11px; padding:2px 12px 12px; }
+.line { display:grid; grid-template-columns:92px minmax(0,1fr); gap:4px 10px; align-items:start; }
+.line > span { padding-block-start:6px; color:var(--ink); font-size:13px; overflow-wrap:anywhere; }
+.chips { display:flex; flex-wrap:wrap; gap:6px; min-width:0; }
+button.chip { display:inline-flex; align-items:center; gap:7px; max-width:100%; min-height:32px; padding:4px 9px; border-color:color-mix(in srgb,var(--hue) 55%,transparent); border-radius:9px; background:color-mix(in srgb,var(--hue) 13%,transparent); font-size:13.5px; line-height:1.3; text-align:start; overflow-wrap:anywhere; }
+.chip::after { content:''; flex:none; width:11px; height:11px; background:linear-gradient(45deg,transparent 43%,currentColor 43% 57%,transparent 57%),linear-gradient(-45deg,transparent 43%,currentColor 43% 57%,transparent 57%); opacity:.7; transition:rotate .15s ease-out,opacity .15s ease-out; }
+.chip small { color:var(--ink); font-size:12.5px; }
+.ask { display:grid; gap:9px; padding-block-start:12px; border-block-start:1px solid var(--line); }
+.ask p { margin:0; color:var(--ink); font-size:13px; text-wrap:pretty; }
+.ask label { display:grid; gap:5px; font-weight:600; }
+.ask textarea { min-height:62px; }
+.past { margin:0; padding:0; display:grid; gap:4px; list-style:none; font-size:13px; }
+.past li { padding-inline-start:18px; position:relative; overflow-wrap:anywhere; }
+.past li::before { content:'✓'; position:absolute; inset-inline-start:2px; color:var(--ink); }
+@media(hover:hover) { button.chip:hover:not(:disabled) { background:color-mix(in srgb,var(--hue) 30%,transparent); } .chip:hover::after { rotate:90deg; opacity:1; } .kit summary:hover { background:var(--soft); } }
+@media(max-width:520px) { .line { grid-template-columns:minmax(0,1fr); } .line > span { padding-block-start:0; } }
+@media(max-width:767px),(pointer:coarse) { button.chip { min-height:40px; } }
 @keyframes rise { from { opacity:0; translate:0 6px; } }
 @media(hover:hover) { .outfit:hover img { scale:1.05; } .outfit:hover svg { rotate:-7deg; } }
 @media(max-width:767px),(pointer:coarse) { button { min-height:44px; } textarea,select,input { font-size:16px; } .rail { grid-template-columns:repeat(auto-fill,minmax(66px,1fr)); gap:6px; padding:2px; } .area { padding:9px 10px 11px; } }
 ${ROW_CSS}@media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none!important; animation:none!important; } }
 `;
+/** What an image rating is called, the player reads it among the facts of the picture. */
+const RATING = { sfw: 'SFW', nsfw: 'NSFW' };
+const BY_CODE = ['bubble', 'lettering', 'borders', 'tags'];
 const HANGER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.8 6.200a2.200 2.200 0 1 1 3.300 1.900c-.7.4-1.100.9-1.100 1.600v.8l8.300 5.700c1.200.8.6 2.800-.9 2.800H4.600c-1.500 0-2.100-2-.9-2.800l8.300-5.700"/></svg>';
 
 /**
  * `field`: the text field of the whole prompt. `map`: what the code remembers about its pieces, changed in place.
  * `getTools()`: views from the library, the composition catalogue and the request that rewrites the scene.
+ * `story()`: what happens in the posts, for a correction by a wish. `check(prompt)`: throws when such a prompt may not be sent.
+ * `facts`: what else is settled for this picture, the format for one.
  * `isLocked()`: a picture is being drawn from this text. `shown`: the element that hides together with the field.
  */
-export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools = async () => null, isLocked = () => false, shown = field, doc = document } = {}) {
+export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools = async () => null, isLocked = () => false, shown = field, story = () => '', check = () => {}, facts = [], doc = document } = {}) {
     const host = doc.createElement('div'), root = host.attachShadow({ mode: 'open' });
     host.setAttribute('data-prompt-areas', '');
     const el = (tag, cls = '', text = '', parent = null) => { const node = doc.createElement(tag); if (cls) node.className = cls; if (text) node.textContent = text; parent?.append(node); return node; };
@@ -97,7 +127,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
     const keepTyped = () => { if (typed !== null && field.value !== typed) { history.push({ text: typed, map: copyMap(), gone: [...gone] }); if (sceneWords(typed) !== sceneWords(field.value)) forgetFrames(); } typed = parts ? null : field.value; };
     const undo = button('↶ Вернуть', bar, () => { if (request || isLocked()) return; commit(); keepTyped(); const last = history.pop(); if (last) { restoreMap(last.map); gone = last.gone; open = ''; write(last.text, false); if (typed !== null) typed = field.value; } }, 'undo');
     const history = [], library = new Map();
-    let wished = () => false, gone = [], open = '', tools = null, request = null, closed = false, parts = true, focusOn = '', typed = null, editing = null, picked = '', requestName = '';
+    let wished = () => false, gone = [], open = '', tools = null, request = null, closed = false, parts = true, focusOn = '', typed = null, editing = null, picked = '', requestName = '', kitOpen = true, wishText = '';
     /** What is typed in an open part is taken in: nobody has to remember «Применить». Returns what moved in the text. */
     const commit = () => { const now = editing; editing = null; return now && !request && !isLocked() ? now.take() : null; };
     /** Nothing is changed under a picture that is being drawn, and the player is told so. */
@@ -126,12 +156,12 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
     }
     const known = (person, people) => knownPerson(map, person, people);
     /** One part gets other words (none: the part goes). The memory of the pieces goes along, so clothes stay clothes. */
-    function change(piece, person, words, extra = {}) {
+    function change(piece, person, words, extra = {}, stay = false) {
         let next = String(words || '').trim();
         const before = field.value, count = headCount(before);
         // The head count stands in the first part, but it belongs to the people, not to the description.
         if (!next && ['opening', 'scene'].includes(piece.kind) && count && count.from >= piece.from && count.to <= piece.to) next = count.words;
-        remember(); open = '';
+        remember(); if (!stay || !next) open = '';
         const saved = person && ['view', 'skin', 'wear'].includes(piece.kind) ? known(person, splitPrompt(before).people) : null;
         if (saved) saved[piece.kind] = next;
         if (saved && piece.kind === 'wear' && next && !saved.was) saved.was = before.slice(piece.from, piece.to); // the photo of these clothes is compared with it
@@ -171,6 +201,14 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
             el('label', '', 'Текст этой части', node).append(area2);
             const asIs = area2.value, differs = () => area2.value !== asIs;
             editing = { differs, take: () => differs() && field.value.slice(piece.from, piece.to) === words ? change(piece, person, area2.value) : null };
+            // One garment, one trait: taken out alone, no request is needed for that.
+            const small = BY_CODE.includes(piece.kind) ? [] : phrases(field.value, piece);
+            if (small.length > 1) {
+                const box = el('div', '', '', node), told = el('p', 'plain', 'Убрать по одному, без запроса:', box), chips = el('div', 'chips', '', box);
+                box.style.cssText = 'display:grid;gap:7px'; told.setAttribute('aria-hidden', 'true'); chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', 'Убрать по одному');
+                for (const phrase of small) chip(chips, field.value.slice(phrase.from, phrase.to), '', () => takeOut(piece, person, phrase, true), 'x' + chips.children.length);
+                area2.addEventListener('input', () => { box.style.display = differs() ? 'none' : 'grid'; });
+            }
             const row = el('div', 'row', '', node);
             button('Применить', row, () => { if (held()) return; focusOn = open; if (!commit()) { open = ''; draw(); } }, 'main');
             // A numbered panel is counted at the start and named in the characters: one button cannot take it out.
@@ -179,6 +217,92 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
             area2.addEventListener('input', () => { leave.textContent = differs() ? 'Не менять' : 'Закрыть'; });
             if (piece.kind === 'wear' && person) hangers(node, piece, words, person, area2);
         });
+    }
+    function chip(parent, text, small, action, key) {
+        const node = button('', parent, () => { if (request || held()) return; focusOn = key; action(); }, 'chip'), words = el('span', '', text, node);
+        if (small) { words.append(' '); el('small', '', small, words); }
+        node.title = 'Убрать'; node.setAttribute('aria-label', 'Убрать: ' + text); node.dataset.key = key; return node;
+    }
+    /** One phrase goes. `inside`: its part is open and stays so. */
+    function takeOut(piece, person, phrase, inside = false) {
+        const words = field.value.slice(phrase.from, phrase.to), moved = commit();
+        // What was typed in an open part has moved the text: the phrase is looked for again.
+        const shift = moved && moved.from < piece.from ? moved.shift : 0, here = { ...piece, from: piece.from + shift, to: piece.to + shift }, there = { from: phrase.from + shift, to: phrase.to + shift };
+        if (field.value.slice(there.from, there.to) !== words) { draw(); note.textContent = 'Эта часть только что изменилась. Нажми ещё раз.'; return; }
+        const now = person && splitPrompt(field.value).people.find(item => item.from === person.from + shift && item.name === person.name) || person;
+        change(here, now, withoutPhrase(field.value, here, there), {}, inside); (map.dropped ||= []).push(words);
+        note.textContent = 'Убрано: ' + words + '.';
+    }
+    /** Everything the picture is made of, at one glance: what is not wanted goes by one tap, no request is sent for that. */
+    function kit(text, base, people) {
+        const box = el('details', 'kit', '', list), head = el('summary', '', '', box), body = el('div', 'kit-in', '', box); let n = 0;
+        box.open = kitOpen; box.addEventListener('toggle', () => { kitOpen = box.open; });
+        el('strong', '', 'Собрано для картинки', head);
+        for (const fact of [...facts, RATING[map.rating], map.mood && 'композиция: ' + map.mood, map.place && 'место: ' + map.place]) if (fact) el('span', 'fact', fact, head);
+        const line = (label, hue) => { const row = el('div', 'line', '', body), name = el('span', '', label, row), chips = el('div', 'chips', '', row); row.style.setProperty('--hue', hue); chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', label); return { row, name, chips }; };
+        const parts = (label, hue, pieces, person) => {
+            const small = pieces.flatMap(piece => phrases(text, piece).map(phrase => ({ piece, phrase })));
+            if (!small.length) return;
+            const { chips } = line(label, hue);
+            for (const { piece, phrase } of small) chip(chips, text.slice(phrase.from, phrase.to), '', () => { open = ''; takeOut(piece, person, phrase); }, 'k' + n++);
+        };
+        if (people.length) {
+            const { chips } = line('В кадре', SCENE);
+            people.forEach((person, i) => {
+                const saved = known(person, people), view = saved?.frame || viewLabel(saved?.preset).toLowerCase();
+                chip(chips, person.name || 'Без имени', view, () => dismiss(i, person.name), 'k' + n++).style.setProperty('--hue', HUES[i % HUES.length]);
+            });
+        }
+        people.forEach((person, i) => parts('Одежда · ' + person.name, HUES[i % HUES.length], personPieces(text, person, known(person, people) || {}, library.get(person.name)?.views || {}).filter(piece => piece.kind === 'wear'), person));
+        const scene = scenePieces(text, map);
+        parts('Кадр', SCENE, scene.filter(piece => piece.kind === 'opening'), null);
+        // The panels of a page are read below: here they would be a wall of words.
+        parts('Место и свет', SCENE, scene.filter(piece => piece.kind === 'scene' && !piece.panel), null);
+        ask(body);
+    }
+    /** A correction in the player's own words. This one does cost a request. */
+    function ask(parent) {
+        if (!tools?.rewritePrompt) return;
+        const box = el('div', 'ask', '', parent); box.style.setProperty('--hue', SCENE);
+        const label = el('label', '', 'Что поправить?', box), wish = el('textarea', '', '', label);
+        wish.value = wishText; wish.placeholder = 'Встала у окна, без плаща, вид сверху'; wish.addEventListener('input', () => { wishText = wish.value; });
+        if (map.wishes?.length) { const past = el('ul', 'past', '', box); past.setAttribute('aria-label', 'Уже исправлено по пожеланиям'); for (const words of map.wishes) el('li', '', words, past); }
+        el('p', '', 'Режиссёр увидит этот промпт без всего, что убрано, и прошлые пожелания. Крестикам запрос не нужен.', box);
+        const row = el('div', 'row', '', box), go = button('Отправить режиссёру · 1 запрос', row, async () => {
+            if (request) { request.abort(Error('stopped')); return; }
+            if (held()) return;
+            const words = wish.value.trim();
+            if (!words) { note.textContent = 'Напиши, что поправить.'; wish.focus(); return; }
+            commit(); // redraws when something was typed below: the button of this very row may be gone
+            const before = field.value, own = request = new AbortController(), saved = copyMap(), live = go.isConnected ? { box, go, wish } : { box: list.querySelector('.ask'), go: list.querySelector('.ask .main'), wish: list.querySelector('.ask textarea') };
+            requestName = 'Режиссёр ещё исправляет промпт. Дождись ответа или нажми «Остановить».';
+            live.go.textContent = 'Остановить'; setBusy(true, live.go); live.wish.disabled = true;
+            const back = waiting(live.box, 'pen', 'Режиссёр правит промпт', words);
+            try {
+                const next = await tools.rewritePrompt(kind, before, { wish: words, map: saved, story: story() }, own.signal);
+                if (closed || own.signal.aborted) return;
+                if (field.value !== before || isLocked()) throw Error('Пока шёл запрос, промпт изменился. Правка не вставлена.');
+                check(next.prompt, next.map);
+                back(); setBusy(false); request = null; remember(); open = ''; wishText = '';
+                const same = sceneWords(before) === sceneWords(next.prompt);
+                restoreMap(next.map); write(next.prompt, false); if (!same) forgetFrames();
+                note.textContent = (next.prompt === before ? 'Режиссёр ничего не поменял.' : 'Промпт исправлен.' + (next.came.length ? ' В кадре теперь: ' + next.came.join(', ') + '.' : '') + (next.gone.length ? ' Больше нет: ' + next.gone.join(', ') + '.' : '') + ' Прежний вернёт кнопка «Вернуть».');
+                draw(); list.querySelector('.kit summary')?.focus({ preventScroll: true }); note.scrollIntoView?.({ block: 'nearest' });
+            } catch (error) {
+                if (closed) return;
+                back(); note.textContent = own.signal.aborted ? 'Остановлено. Промпт не изменён.' : String(error?.message || error);
+                live.go.textContent = 'Отправить режиссёру · 1 запрос'; setBusy(false); live.wish.disabled = false; note.scrollIntoView?.({ block: 'nearest' });
+            } finally { if (request === own) request = null; }
+        }, 'main');
+    }
+    /** Somebody leaves the picture: the section, the head count, the balloons. */
+    function dismiss(i, name) {
+        commit();
+        const now = splitPrompt(field.value).people, who = now[i]; if (who?.name !== name) return;
+        const count = headCount(field.value)?.words;
+        remember(); gone = [...gone, name]; open = ''; focusOn ||= 'scene';
+        const saved = known(who, now); if (saved) map.people.splice(map.people.indexOf(saved), 1);
+        (map.dropped ||= []).push(name); write(removePerson(field.value, i), false); note.textContent = name + ': персонаж убран' + (headCount(field.value)?.words !== count ? ', счёт людей исправлен.' : '. Счёт людей в промпте не изменился: если он там есть, поправь его в «Сцене».');
     }
     /** The wardrobe under the text of the clothes: find an outfit, tap it, agree to the replacement. */
     function hangers(sheetNode, piece, words, person, typedIn) {
@@ -358,6 +482,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
         const marks = left.flatMap(item => item.found).sort((a, b) => a.from - b.from).filter((mark, i, all) => !i || mark.from >= all[i - 1].to);
         editing = null; picked = ''; wished = () => false;
         list.replaceChildren();
+        kit(text, base, people);
         const scene = block(SCENE, 'Сцена', map.mood ? 'композиция: ' + map.mood : 'фон и композиция'), change = button('Другая композиция', scene.head, () => { if (request || held()) return; commit(); open = open === 'scene' ? '' : 'scene'; focusOn = 'scene'; draw(); });
         change.dataset.key = 'scene'; change.setAttribute('aria-expanded', String(open === 'scene'));
         fill(scene.area, base.from, base.to, byPanels(text, scenePieces(text, map)), 's', null, marks);
@@ -365,12 +490,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
         if (open === 'scene') sceneSheet(scene.area);
         people.forEach((person, i) => {
             const view = library.get(person.name), { area, head } = block(HUES[i % HUES.length], person.name || 'Без имени', SUBJECT[person.subject] + (view ? ', из библиотеки' : ''));
-            button('Убрать', head, () => { if (request || held()) return; commit();
-                const now = splitPrompt(field.value).people, who = now[i]; if (who?.name !== person.name) return;
-                const count = headCount(field.value)?.words;
-                remember(); gone = [...gone, person.name]; open = ''; focusOn = 'scene';
-                const saved = known(who, now); if (saved) map.people.splice(map.people.indexOf(saved), 1);
-                write(removePerson(field.value, i), false); note.textContent = person.name + ': персонаж убран' + (headCount(field.value)?.words !== count ? ', счёт людей исправлен.' : '. Счёт людей в промпте не изменился: если он там есть, поправь его в блоке «Сцена».'); }).setAttribute('aria-label', 'Убрать из кадра: ' + person.name);
+            button('Убрать', head, () => { if (request || held()) return; focusOn = 'scene'; dismiss(i, person.name); }).setAttribute('aria-label', 'Убрать из кадра: ' + person.name);
             fill(area, person.from, person.to, byPanels(text, personPieces(text, person, known(person, people) || {}, view?.views || {})), 'p' + i, person, marks);
         });
         if (printed) fill(block(PRINTED, 'Надписи', 'эти слова появятся на картинке').area, printed.from, printed.to, [], 't', null);
@@ -398,6 +518,7 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
             const chosen = parts && picked;
             commit(); if (!parts) keepTyped();
             if (request) return requestName;
+            if (parts && wishText.trim()) return 'Пожелание «' + wishText.trim() + '» написано, но ещё не отправлено режиссёру. Отправь его или сотри.';
             if (parts && picked) return 'Наряд «' + picked + '» выбран, но одежда в промпте прежняя. Нажми «Заменить» или «Отмена» под нарядами.';
             if (chosen) return 'Наряд «' + chosen + '» не поставлен: в промпт попал текст, набранный вручную. Проверь одежду и отправь ещё раз.';
             return parts && open === 'scene' && wished() ? 'Новая композиция выбрана, но сцена ещё не переписана. Нажми «Переписать сцену» или закрой этот выбор.' : '';

@@ -3939,6 +3939,10 @@ button.spw-send { cursor:pointer; }
 .spi-quick .spq-part>.spq-count { margin-bottom:14px; font-variant-numeric:tabular-nums; }
 .spi-quick .spq-part>.spi-field+.spi-field { margin-top:10px; }
 .spi-quick .spq-part>.spq-price { max-width:none; margin:12px 0 16px; padding:11px 13px; border-radius:12px; background:var(--st-tint); color:var(--st-text); }
+.spi-quick .spq-who { margin-top:16px; }
+.spi-quick .spq-who[hidden], .spi-quick .spq-more[hidden] { display:none; }
+.spi-quick .spq-more { max-width:64ch; margin:10px 0 0; color:var(--st-muted); font:400 13.5px/1.5 var(--st-font); text-wrap:pretty; }
+.spi-scene-coming { --hue:var(--SmartThemeQuoteColor,#b98a5e); --ink:color-mix(in srgb,currentColor 72%,transparent); margin-block-start:8px; }
 .spi-quick .spq-grid { align-items:start; }
 .spi-quick .spq-wide { grid-column:1/-1; }
 .spi-quick .spi-field[hidden], .spi-quick .spq-grid[hidden] { display:none!important; }

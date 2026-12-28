@@ -19,7 +19,7 @@ test('Nothing is switched on by itself, and broken settings do not switch it on'
         const quick = normalizeQuickMode(raw);
         assert.equal(quick.oneRequest, false); assert.equal(quick.auto.mode, 'off'); assert.equal(quick.auto.every, 1); assert.equal(quick.auto.words, '');
     }
-    const kept = { oneRequest: true, openCast: false, auto: { mode: 'ask', when: 'word', every: 250, words: 'снег', swipes: true, npcs: false, kind: 'comic' } };
+    const kept = { oneRequest: true, openCast: false, auto: { mode: 'ask', scene: 'reply', when: 'word', every: 250, words: 'снег', swipes: true, npcs: false, kind: 'comic' } };
     assert.deepEqual(normalizeQuickMode(kept), kept, 'the number of the player is not cut');
 });
 

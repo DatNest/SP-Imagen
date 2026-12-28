@@ -16,6 +16,8 @@ export function normalizeQuickMode(raw) {
         openCast: source.openCast !== false,
         auto: {
             mode: oneOf(auto.mode, ['off', 'ask', 'draw']),
+            // Who writes the scene: the director in a request of its own, or the chat model at the end of its reply.
+            scene: oneOf(auto.scene, ['apart', 'reply']),
             when: oneOf(auto.when, ['every', 'word']),
             every: Number.isSafeInteger(every) && every >= 1 ? every : 1,
             words: typeof auto.words === 'string' ? auto.words : '',
@@ -69,7 +71,8 @@ export function describeAuto(auto, { group = false } = {}) {
     const when = auto.when === 'word'
         ? 'Когда в ответе встретится одно из слов'
         : n === 1 ? 'После каждого ответа' : 'Раз в ' + n + ' ' + (teen || tail === 0 || tail > 4 ? 'ответов' : tail === 1 ? 'ответ' : 'ответа');
-    return when + ': 1 запрос к текстовой модели' + (auto.mode === 'draw' ? ' и сразу 1 платная картинка.' : '. Картинка закажется, только когда нажмёшь «Генерировать».')
+    const price = auto.scene === 'reply' ? 'отдельного запроса нет, сцена приходит вместе с ответом' : '1 запрос режиссёру сверх самого ответа';
+    return when + ': ' + price + (auto.mode === 'draw' ? (auto.scene === 'reply' ? ', и сразу 1 платная картинка.' : ' и сразу 1 платная картинка.') : '. Картинка закажется, только когда нажмёшь «Генерировать».')
         + (group ? ' Сейчас открыта группа: ответ каждого персонажа считается отдельно.' : '');
 }
 
