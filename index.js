@@ -3370,6 +3370,22 @@ const extensionApi = {
         // NovelAI is drawn from tags, the models that read sentences do better with phrases.
         format:libraryPhotoFormat,
     },
+    // Tags of a library card laid out by angles: the director's connection or a profile of SillyTavern, the jailbreak by its own tick.
+    tagLayout:{
+        prompt:()=>resolveCodePrompt(settings().codePrompts,'tag_layout'),
+        profiles:async()=>await listSillyTavernProfiles(context()),
+        director:()=>{const api=normalizeTextApiSettings(settings().textApi);return {mode:api.mode,profileId:api.profileId,model:api.model};},
+        jailbreak:()=>{const api=normalizeTextApiSettings(settings().textApi);return {on:api.jailbreak,text:api.jailbreakText};},
+        // The same text goes everywhere a jailbreak is sent: whether it is sent stays the choice of «Режиссёр».
+        saveJailbreak:text=>{settings().textApi={...settings().textApi,jailbreakText:String(text||'')};context().saveSettingsDebounced?.();},
+        // An answer cut by the player's own token limit is said as that, not taken for a refusal.
+        wasCut:since=>answerWasCut(since),
+        ask:async(messages,{profileId='',jailbreak=false}={},signal)=>{
+            const api=normalizeTextApiSettings(settings().textApi);
+            const chosen=profileId?{...api,mode:'st',profileId}:api;
+            return await generateTextCompletion({...chosen,jailbreak:Boolean(jailbreak)},messages,signal,context());
+        },
+    },
     openPrompts: openPromptCenter,
     openLastPrompt,
     quickGuide: launchQuickGuide,

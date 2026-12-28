@@ -123,7 +123,8 @@ function validateVisibilityMarkers(prompt,records){
 export function resolveScrapbookAppearance(name,appearance,records){
  const record=findCharacter(records,{name,id:name});
  if(record)return '[[NESS_VIS:'+record.id+':head]]';
- if(/NESS_VIS\s*:/i.test(appearance))throw Error('Scrapbook: не удалось однозначно определить персонажа «'+name+'» по библиотеке.');
+ // A marker under a name the library does not know may be somebody else's face: the player says who it is.
+ if(/NESS_VIS\s*:/i.test(appearance))throw Error('Scrapbook: не удалось однозначно определить персонажа «'+name+'» по библиотеке. Если в библиотеке он записан под другим именем, добавь «'+name+'» в «Другие имена и псевдонимы» его карточки.');
  return String(appearance||'').replace(/\[\[NESS_SKIN:[^\]\r\n]*\]\]/g,'').trim();
 }
 // Height is supplied separately to the structured director so it can describe
