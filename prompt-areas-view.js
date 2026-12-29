@@ -3,6 +3,7 @@
 import { frameWords } from './frame-picker.js';
 import { splitPrompt, scenePieces, personPieces, byPanels, replacePiece, replacePrinted, removePerson, mentions, viewLabel, headCount, knownPerson, phrases, withoutPhrase } from './prompt-areas.js';
 import { matches } from './prompt-wardrobe.js';
+import { looseCover, withoutHiddenFigure } from './loose-fit.js';
 import { ROW_CSS, waitingRow } from './waiting-view.js';
 
 const HUES = ['#d9688c', '#4f94d8', '#d08a2e', '#8f74dc', '#3f9f7c', '#b4688f'];
@@ -172,7 +173,35 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
         if (['opening', 'scene'].includes(piece.kind)) forgetFrames();
         if (piece.kind === 'borders') map.borders = next.replace(/^panel borders:\s*/iu, '');
         write(['bubble', 'lettering'].includes(piece.kind) ? replacePrinted(before, piece, next) : replacePiece(before, piece.from, piece.to, next), false);
-        return { from: piece.from, shift: field.value.length - before.length };
+        const view = piece.kind === 'wear' && person ? refit(person) : null;
+        return { from: view ? Math.min(view, piece.from) : piece.from, shift: field.value.length - before.length };
+    }
+    /** The person as it stands in the text now, and its view from the library. */
+    function viewOf(person) {
+        const entry = library.get(person.name), people = splitPrompt(field.value).people, now = people.find(item => item.from === person.from);
+        if (!entry?.views || !now) return null;
+        const view = personPieces(field.value, now, known(now, people) || {}, entry.views).find(item => item.kind === 'view');
+        return view ? { entry, now, view } : null;
+    }
+    /** The library words of a view, fitted to the clothes that stand beside them: loose ones hide the figure, as in a new picture. */
+    function fitted(person, view, words) {
+        const found = viewOf(person), now = found?.now || person, text = field.value;
+        const clothes = view ? text.slice(now.from, view.from) + ', ' + text.slice(view.to, now.to) : text.slice(now.from, now.to);
+        return withoutHiddenFigure(words, looseCover(clothes), { prose: Boolean(found?.entry.prose) });
+    }
+    /**
+     * Other clothes, the same view: the figure goes under loose ones and comes back under tight ones.
+     * Only words the library gave are changed: a view written by hand stays as it is. Returns where the view stands, or null.
+     */
+    function refit(person) {
+        const found = viewOf(person), raw = found && found.entry.views[found.view.preset];
+        if (!raw) return null;
+        const { view } = found, words = field.value.slice(view.from, view.to), prose = Boolean(found.entry.prose);
+        const ours = [[false, false], [true, false], [false, true], [true, true]].some(([top, bottom]) => withoutHiddenFigure(raw, { top, bottom }, { prose }).trim() === words.trim());
+        const next = ours && fitted(person, view, raw).trim();
+        if (!next || next === words.trim()) return null;
+        putView(found.now, view, view.preset, next);
+        return view.from;
     }
     const about = (piece, person) => piece.kind === 'view' && viewLabel(piece.preset) ? 'Ракурс: ' + viewLabel(piece.preset) + '. Внешность из библиотеки.'
         : piece.kind === 'looks' && person && library.get(person.name) ? 'Внешность. Ракурсы у этого персонажа в библиотеке не настроены, поэтому её записал режиссёр.'
@@ -394,6 +423,9 @@ export function mountPromptAreas(field, { map = {}, kind = 'snapshot', getTools 
     }
     function setView(person, piece, preset, words) {
         remember();
+        putView(person, piece, preset, fitted(person, piece, words).trim() || words);
+    }
+    function putView(person, piece, preset, words) {
         const saved = known(person, splitPrompt(field.value).people);
         if (saved) Object.assign(saved, { preset, view: words });
         else (map.people ||= []).push({ name: person.name, id: '', preset, view: words, skin: '', wear: '' });

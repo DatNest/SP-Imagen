@@ -3376,7 +3376,7 @@ const promptTools={
    const records=createFinalAppearanceVisibility(new Map([['person',{base:e.base,name:e.name,ranges:e.appearanceRanges||[],selections:e.appearanceSelections||{},appearanceFormat:e.appearanceFormat||'tags'}]]));
    for(const preset of Object.keys(NESS_APPEARANCE_PRESETS)){const report=[];insertVisibleAppearance('[[NESS_VIS:person:'+preset+']]',records,{report});if(report[0]?.text)views[preset]=report[0].text;}
   }
-  return {id:found.id,name:e.name,views};
+  return {id:found.id,name:e.name,views,prose:(e.appearanceFormat||'tags')==='prose'};
  },
  /** Outfits of the photo wardrobe for the clothes of one character. */
  get wardrobe(){return getExtension?.()?.promptWardrobe||null;},

@@ -1,5 +1,6 @@
 import { BASE_INHERITANCE } from './appearance-overlap.js';
 import { findCharacter } from './character-identity.js';
+import { looseCover, withoutHiddenFigure } from './loose-fit.js';
 import { NESS_APPEARANCE_REGIONS, NESS_APPEARANCE_VIEWS, NESS_APPEARANCE_ALWAYS, NESS_UPPER_REGIONS, NESS_APPEARANCE_PRESETS, NESS_APPEARANCE_RULES } from './shared-data.js';
 // One appearance implementation for both the library editor and image generation.
 // The director's existing instruction text is carried over unchanged.
@@ -194,7 +195,10 @@ export function insertVisibleAppearance(prompt,records,{headOnly=false,report=nu
  });
  validateVisibilityMarkers(repaired,records);
  const seen=new Set();
- const result=repaired.replace(/([ \t]*,[ \t]*)?\[\[NESS_VIS:([a-z][a-z0-9_]*):([^\]\r\n]+)\]\]([ \t]*[,;])?/g,(_,before,id,spec,after)=>{
+ const result=repaired.replace(/([ \t]*,[ \t]*)?\[\[NESS_VIS:([a-z][a-z0-9_]*):([^\]\r\n]+)\]\]([ \t]*[,;])?/g,(whole,before,id,spec,after,offset,source)=>{
+  // The clothes of this person stand in its own part of the prompt, as a rule after the marker: loose ones hide the words of the chest, the waist, the hips and the legs.
+  const ahead=source.slice(0,offset),from=Math.max(ahead.lastIndexOf('|'),ahead.lastIndexOf('\n'),ahead.lastIndexOf(']]'))+1;
+  const loose=looseCover(ahead.slice(from)+', '+source.slice(offset+whole.length).split(/[|\r\n]|\[\[NESS_VIS:/)[0]);
   if(!records.has(id)||seen.has(id))throw Error('Некорректная метка ракурса для «'+id+'». Запусти режиссёра заново.');
   seen.add(id);
   if(spec!=='none'&&!Object.hasOwn(NESS_APPEARANCE_PRESETS,spec))throw Error('Режиссёр должен выбрать один ракурс для «'+id+'». Запусти генерацию заново.');
@@ -215,12 +219,12 @@ export function insertVisibleAppearance(prompt,records,{headOnly=false,report=nu
   // "Always" tags still apply. A deliberately empty preset must NEVER cause
   // the entire base description to leak into a close-up or detail view.
   const fragments=!useBase&&(view.length||configured)
-   ? visibleAppearanceRanges(ranges,spec,selections,true).map(r=>r.text.trim()).filter(Boolean)
+   ? visibleAppearanceRanges(ranges,spec,selections,true).map(r=>withoutHiddenFigure(r.text,loose,{prose}).trim()).filter(Boolean)
    : [];
   // Missing view: there is no safe way to infer framing, so retain the exact
   // original base. Skin-only characters without view tags also need the base.
   const text=(useBase||!configured
-   ? String(base||'').trim()
+   ? withoutHiddenFigure(String(base||'').trim(),loose,{prose})
    : prose?joinProse(fragments):fragments.map(x=>x.replace(/[,;]+$/,'')).join(', '))
     .replace(prose?/[.,;!?\s]+$/:/[;,\s]+$/,'');
   if(text)report?.push({id,preset:useBase||!configured?'':spec,text});
@@ -248,8 +252,9 @@ export function insertVisibleAppearance(prompt,records,{headOnly=false,report=nu
   const candidates=ids.filter(([id,r])=>!seen.has(id)&&identityMatch(body,r));
   if(candidates.length!==1)return whole;
   const [id,record]=candidates[0];
-  const base=String(record.base).trim().replace(record.appearanceFormat==='prose'?/[.,;!?\s]+$/:/[;,\s]+$/);
-  if(!base||body.includes(base))return whole;
+  const full=String(record.base).trim().replace(record.appearanceFormat==='prose'?/[.,;!?\s]+$/:/[;,\s]+$/,'');
+  if(!full||body.includes(full))return whole;
+  const base=withoutHiddenFigure(full,looseCover(body),{prose:record.appearanceFormat==='prose'});
   const matched=identityMatch(body,record);
   if(!matched)return whole;
   seen.add(id);

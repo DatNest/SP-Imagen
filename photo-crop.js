@@ -161,6 +161,20 @@ const SIDES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 const pictures = count => plural(count, 'картинка', 'картинки', 'картинок');
 
 /**
+ * The two buttons of the window by their words. `on` answers for this photo only and goes to the next one, `take` ends with all of them.
+ * boxes: how many frames every photo has; seen: which photos were on the screen; lost: this one could not be opened.
+ */
+export function footWords({ boxes, at, seen, multiple, lost = false }) {
+    const framed = boxes.some(Boolean), all = pictures(boxes.reduce((sum, count) => sum + (count || 1), 0)), many = boxes.length > 1;
+    if (!many) return { on: '', take: !framed ? 'Взять целиком' : multiple ? 'Готово: ' + all : 'Вырезать' };
+    const last = at === boxes.length - 1;
+    return {
+        on: last ? '' : boxes[at] || lost ? 'Дальше' : 'Это фото целиком, дальше',
+        take: !framed ? 'Все целиком: ' + boxes.length : last || seen.every(Boolean) ? 'Готово: ' + all : 'Остальные целиком',
+    };
+}
+
+/**
  * cropPhotos(files, { multiple }): the pictures to use, or null when the window was closed. A photo without frames is given back untouched.
  * enabled(): the switch in the settings; when it is off, the files go on at once.
  */
@@ -177,7 +191,7 @@ export function createCropper({ shell, enabled = () => true }) {
     return cropPhotos;
 
     function ask(files, multiple) {
-        const photos = files.map(file => ({ file, boxes: [], lost: false }));
+        const photos = files.map(file => ({ file, boxes: [], lost: false, seen: false }));
         const { dialog, close, closed, leave, setGuard, setCollapsed } = shell('Обрезать фото', 'spi-wardrobe spi-wardrobe-options spi-crop', { back: true });
         dialog.parentElement?.classList.add('spi-over-library'); // the photo of a card is chosen in the library, and it lies above all the other windows
         const body = el('div', 'spw-options spq-body', '', dialog), status = el('p', 'spw-status', '', dialog); status.setAttribute('role', 'status');
@@ -220,7 +234,10 @@ export function createCropper({ shell, enabled = () => true }) {
 
         const foot = el('div', 'spw-actions spw-foot', '', dialog);
         control(foot, 'Отмена', () => leave(), { className: 'is-quiet', key: 'crop-cancel' });
-        const main = control(foot, '', () => void finish(), { className: 'is-main', key: 'crop-done' }), mainText = main.querySelector('span');
+        foot.classList.toggle('is-many', photos.length > 1);
+        let turned = 0; // On the last photo «Готово» stands where «Дальше» was: the second tap of a quick double one must not end everything.
+        const main = control(foot, '', () => { if (performance.now() - turned > 450) void finish(); }, { className: 'is-main', key: 'crop-done' }), mainText = main.querySelector('span');
+        const on = control(foot, '', () => { if (busy || performance.now() - turned < 250) return; turned = performance.now(); show(at + 1); pager.scrollIntoView({ block: 'nearest' }); if (on.hidden) main.focus({ preventScroll: true }); }, { className: 'is-main', key: 'crop-on' }), onText = on.querySelector('span');
 
         /** The sizes of a frame and of its small picture, without drawing them anew: a finger holds the node. */
         function place(index) {
@@ -261,9 +278,9 @@ export function createCropper({ shell, enabled = () => true }) {
             choose(Math.min(chosen, boxes.length - 1)); count();
         }
         function count() {
-            const { boxes } = now(), framed = photos.some(item => item.boxes.length), all = photos.reduce((sum, item) => sum + (item.boxes.length || 1), 0);
+            const { boxes } = now(), words = footWords({ boxes: photos.map(item => item.boxes.length), at, seen: photos.map(item => item.seen), multiple, lost: now().lost });
             total.textContent = boxes.length ? multiple ? 'Из этого фото: ' + pictures(boxes.length) : 'Получится так' : 'Фото целиком'; wipe.hidden = !boxes.length; put.hidden = Boolean(boxes.length) || now().lost;
-            mainText.textContent = !framed ? photos.length > 1 ? 'Взять целиком: ' + photos.length : 'Взять целиком' : multiple ? 'Готово: ' + pictures(all) : 'Вырезать';
+            mainText.textContent = words.take; onText.textContent = words.on; on.hidden = !words.on; main.classList.toggle('is-main', !words.on);
             where.textContent = 'Фото ' + (at + 1) + ' из ' + photos.length; back.disabled = !at; next.disabled = at === photos.length - 1;
         }
         const drop = index => { now().boxes.splice(index, 1); if (chosen >= index) chosen--; paint(); };
@@ -271,7 +288,7 @@ export function createCropper({ shell, enabled = () => true }) {
         let hold = null; // what the finger is doing
         function show(index) {
             if (busy || !photos[index]) return;
-            at = index; chosen = -1; map = null; ready = false; hold = null; say('');
+            at = index; now().seen = true; chosen = -1; map = null; ready = false; hold = null; say('');
             if (url) URL.revokeObjectURL(url);
             url = URL.createObjectURL(now().file); lost.hidden = !now().lost; photo.hidden = now().lost; image.src = url; paint();
         }
@@ -331,7 +348,7 @@ export function createCropper({ shell, enabled = () => true }) {
 
         async function finish() {
             if (busy) return;
-            busy = true; main.disabled = true; const out = [];
+            busy = true; main.disabled = on.disabled = true; const out = [];
             try {
                 for (const [index, item] of photos.entries()) {
                     if (!item.boxes.length) { out.push(item.file); continue; }
@@ -341,7 +358,7 @@ export function createCropper({ shell, enabled = () => true }) {
                 }
                 if (gone) return;
                 answer = out; close();
-            } catch (error) { say(String(error?.message || error), true); } finally { busy = false; main.disabled = false; }
+            } catch (error) { say(String(error?.message || error), true); } finally { busy = false; main.disabled = on.disabled = false; }
         }
         // A picture dropped or pasted here must not go to the chat behind.
         for (const type of ['dragover', 'drop']) dialog.addEventListener(type, event => { if (event.dataTransfer?.types?.includes('Files')) { event.preventDefault(); event.stopPropagation(); } });

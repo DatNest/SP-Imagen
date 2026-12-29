@@ -8,6 +8,7 @@ import { filterWardrobeForCoverage, wardrobeCoverage } from './wardrobe-state.js
 import { FACE_REQUEST, OUTER, SHOES, WEAR_END, WEAR_REQUEST, cleanNote, cleanPieceText, logName, readStory } from './wardrobe-story.js';
 import { hairColour, restyleEntry } from './wardrobe-hair.js';
 import { hasConfiguredAppearanceViews, visibleAppearanceRanges } from './appearance-visibility.js';
+import { looseCover, withoutHiddenFigure } from './loose-fit.js';
 import { FRAME_WORDS, NOBODY, NO_FACE, cardLook, frameClothes, hairFrame, handWords, isDrawView, plainStraight, showcase, straight, withoutHands } from './draw-view.js';
 import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, backPieces, cosmeticOf, hairLength, hasBack, hasClothes, isOwnSlot, isPaint, isPaintSlot, knowOwn, onlyFringe, paintOutfit, placesOf, shortPaint, spoken, wornKind, fingerNails, onNails, hasFar, wornNails, trinket, trinketHead } from './wardrobe-paint.js';
 import { plainShape, worded } from './paint-note.js';
@@ -907,9 +908,10 @@ export function tryOnPrompt({ entry: card, outfit, pieces: given, backdrop = '',
     const known = String(entry?.base || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/[\s,]+$/, '').trim(), appearance = behind ? eyeless(known) : known;
     // «Ракурс»: only the words of the card that this crop shows, as in the chat. A card without angles of its own gives all of it.
     // A portrait shows no hands: their words leave, unless the nails are drawn (`hands`): then the words of the card for the hands come, without any pose.
-    const frame = isDrawView(view) ? view : '', prose = card?.appearanceFormat === 'prose', seen = (crop, hands = false) => {
+    // Under loose clothes the words of the waist, the hips and the legs leave: with them the artist draws the clothes tight.
+    const frame = isDrawView(view) ? view : '', prose = card?.appearanceFormat === 'prose', loose = looseCover(all), seen = (crop, hands = false) => {
         const said = crop ? cardLook(card, crop, behind, front) : null;
-        let words = said === null ? known : said.replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+        let words = withoutHiddenFigure(said === null ? known : said.replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim(), loose, { prose });
         if (crop === 'portrait') words = [withoutHands(words, prose), hands ? handWords(card) : ''].filter(Boolean).join(prose ? ' ' : ', ');
         return behind ? eyeless(words) : words;
     };
