@@ -61,6 +61,7 @@ const ICONS = {
     off: '<path d="M10 7a2.200 2.200 0 1 1 3.300 1.900c-.9.500-1.300 1-1.300 1.900"/><path d="M12 11 4.500 16.700c-.8.600-.4 1.800.6 1.800H12M15 18.500h6"/>',
     more: '<path d="M5.500 12h.01M12 12h.01M18.500 12h.01" stroke-width="3"/>',
     next: '<path d="m9.500 6 6 6-6 6"/>',
+    prev: '<path d="m14.500 6-6 6 6 6"/>',
     idea: '<path d="M9 17.500h6M10 20.500h4"/><path d="M12 3.500a6 6 0 0 0-3.600 10.800c.7.600 1.100 1.300 1.100 2.200v1h5v-1c0-.9.400-1.600 1.100-2.200A6 6 0 0 0 12 3.500z"/>',
     lipstick: '<path d="M9 11V6.800l6-3.300V11"/><path d="M7.500 11h9v4h-9zM6.500 15h11v6h-11z"/>',
     polish: '<path d="M10 3.500h4V11h-4z"/><path d="M8.500 11h7v2.200l1.500 1.800v4a1.500 1.500 0 0 1-1.500 1.500h-7A1.500 1.500 0 0 1 7 19v-4l1.500-1.800z"/><path d="M7 16.500h10"/>',
@@ -1420,6 +1421,8 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         let depth = { at: '', count: 0 }, moreCards = () => false, nearEnd = null;
         function drawCards(rail, who, outfits, shelf = '') {
             nearEnd?.disconnect(); nearEnd = null;
+            // The window «Образ» leafs through the outfits in this order: the ones the player sees now, a collection included.
+            if (view) view.order = outfits.map(outfit => outfit.id);
             const at = JSON.stringify([tab, shelf, who?.key || '', filter, search]);
             if (depth.at !== at) depth = { at, count: 0 };
             let done = 0;
@@ -1625,11 +1628,71 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         body.addEventListener('input', event => { unsaved = event.target; });
         body.addEventListener('change', () => { unsaved = null; });
         let undo = null, hint = '', draft = { slot: 'top', text: '' };
+        // The next outfit without closing the window: a stroke of the finger, the arrows in the head, ← → of the keyboard.
+        // The order is the one of the rail when the window was opened; a deleted outfit is skipped.
+        const order = view.order?.includes(id) ? [...view.order] : [id], leafed = () => order.filter(other => other === id || find(other));
+        const pager = el('div', 'spw-flip');
+        pager.setAttribute('role', 'group'); pager.setAttribute('aria-label', 'Другие образы');
+        const before = control(pager, 'Предыдущий образ', () => flip(-1), { glyph: 'prev', iconOnly: true, className: 'is-quiet', key: 'flip-before' });
+        const count = el('span', 'spw-flip-count', '', pager);
+        const after = control(pager, 'Следующий образ', () => flip(1), { glyph: 'next', iconOnly: true, className: 'is-quiet', key: 'flip-after' });
+        dialog.querySelector('.spi-dialog-head > h2')?.after(pager);
+        function drawPager() {
+            const ids = leafed(), at = ids.indexOf(id), held = document.activeElement;
+            pager.hidden = ids.length < 2;
+            count.textContent = (at + 1) + ' / ' + ids.length;
+            for (const [node, way, word] of [[before, -1, 'Предыдущий'], [after, 1, 'Следующий']]) {
+                const other = find(ids[at + way]);
+                node.disabled = !other;
+                node.title = other ? word + ': «' + other.name + '»' : word + ' образ';
+                node.setAttribute('aria-label', node.title);
+            }
+            // The last outfit is reached by its arrow: the focus would fall out of the window with the arrow switched off.
+            if (held?.disabled && (held === before || held === after)) (held === before ? after : before).focus({ preventScroll: true });
+        }
+        // Only the window in front leafs: not while it is folded, not under another window of SP Imagen.
+        const onTop = () => { const box = dialog.closest('.spi-overlay'); return Boolean(box) && !box.classList.contains('spi-collapsed') && [...document.querySelectorAll('.spi-overlay:not(.spi-collapsed,.spi-parked)')].at(-1) === box; };
+        /** What closing the window keeps: the field being typed in, the new garment typed and not added. True: the empty draft is gone. */
+        function leave() {
+            unsaved?.dispatchEvent(new Event('change')); unsaved = null;
+            const outfit = find(id), typed = outfit && draft.text.trim() && normalizePiece({ slot: draft.slot, label: draft.text });
+            draft = { slot: 'top', text: '' };
+            if (typed) { outfit.pieces.push(typed); edited(); save(); say('Добавлено: ' + typed.label + '.'); }
+            // An abandoned empty draft should not hang on the rail.
+            if (outfit && !outfit.photo && !outfit.photoBack && !outfit.pieces.length && outfit.name === 'Новый образ') {
+                closet().outfits = closet().outfits.filter(item => item.id !== id);
+                for (const item of closet().collections) item.outfits = item.outfits.filter(other => other !== id);
+                save();
+                return true;
+            }
+            return false;
+        }
+        function flip(way) {
+            const ids = leafed(), next = ids[ids.indexOf(id) + way];
+            if (!next || !find(next) || !view || view.editor !== mine || !onTop()) return;
+            // A field still under the finger reports its words now, to its own outfit: the redraw would give them to the next one.
+            if (body.contains(document.activeElement)) document.activeElement.blur();
+            leave();
+            id = next; back = false; undo = null; hint = ''; touched.clear();
+            status.textContent = ''; status.classList.remove('is-error');
+            render();
+            dialog.scrollTop = 0; body.scrollTop = 0;
+            body.classList.remove('is-from-next', 'is-from-before'); void body.offsetWidth;
+            body.classList.add(way > 0 ? 'is-from-next' : 'is-from-before');
+        }
+        body.addEventListener('animationend', event => { if (event.target === body) body.classList.remove('is-from-next', 'is-from-before'); });
+        swipeTabs(dialog, { inside: '.spw-edit', turn: flip, ready: () => Boolean(view) && view.editor === mine && leafed().length > 1 && onTop() });
+        dialog.addEventListener('keydown', event => {
+            if (!/^Arrow(?:Left|Right)$/.test(event.key) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
+            if (event.target.closest?.('input,textarea,select,[contenteditable="true"],[role="slider"],[role="radiogroup"],[role="tablist"]') || view?.editor !== mine || !onTop()) return;
+            event.preventDefault(); flip(event.key === 'ArrowRight' ? 1 : -1);
+        });
 
         async function newPhoto(file) {
-            if (!file || jobs.has(id)) return;
-            const first = !find(id)?.photo;
-            try { await replacePhoto(id, file); if (first && closet().options.autoDescribe && !find(id)?.pieces.length) void describe(id); }
+            const was = id; // the window may leaf on while the photo is being saved
+            if (!file || jobs.has(was)) return;
+            const first = !find(was)?.photo;
+            try { await replacePhoto(was, file); if (first && closet().options.autoDescribe && !find(was)?.pieces.length) void describe(was); }
             catch (error) { say(String(error?.message || error), true); }
         }
         // Without this the browser would leave the chat and open the dropped file.
@@ -1653,7 +1716,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
             // Never redraw a field under the user's hands.
             if (active && /^(?:INPUT|TEXTAREA|SELECT)$/.test(active.tagName) && body.contains(active) && active.type !== 'radio') active.dispatchEvent(new Event('change'));
             const key = active?.dataset.key, busy = jobs.has(id);
-            body.replaceChildren(); workLine(work, id);
+            body.replaceChildren(); workLine(work, id); drawPager();
 
             const sided = Boolean(outfit.photoBack) || withBack(outfit.pieces).length > 0;
             if (!sided) back = false;
@@ -1681,7 +1744,9 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
                 wish.value = hint; wish.placeholder = 'Например: возьми только платье';
                 wish.addEventListener('input', () => { hint = wish.value; });
                 const look = control(left, outfit.pieces.length ? 'Посмотреть на фото заново' : 'Посмотреть на фото', async () => {
-                    if (await describe(id, hint) && replaced.has(id)) { undo = replaced.get(id); render(); }
+                    // The window may have leafed on to another outfit in the meantime: the way back belongs to this one.
+                    const was = id;
+                    if (await describe(was, hint) && replaced.has(was) && was === id) { undo = replaced.get(was); render(); }
                 }, { glyph: 'eye', className: outfit.pieces.length ? '' : 'is-main', key: 'look' });
                 look.disabled = busy;
                 standing = wishRow(left, () => { const people = view?.roster || [], now = find(id); return people.find(item => ownsOutfit(item, now)) || people.find(item => now?.owner && cardOf(item) === now.owner.split('@')[0]) || null; }, 'edit-wish');
@@ -1864,19 +1929,10 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
             for (const grow of growers) grow(); // the width is known only when everything is in place
             if (key) dialog.querySelector('[data-key="' + CSS.escape(key) + '"]')?.focus({ preventScroll: true });
         }
-        view.editor = { render, forget: () => { undo = null; }, say: (text, error) => { status.textContent = text; status.classList.toggle('is-error', error); } };
+        const mine = view.editor = { render, forget: () => { undo = null; }, say: (text, error) => { status.textContent = text; status.classList.toggle('is-error', error); } };
         void closed.then(() => {
             if (view) view.editor = null;
-            unsaved?.dispatchEvent(new Event('change'));
-            const outfit = find(id), typed = outfit && draft.text.trim() && normalizePiece({ slot: draft.slot, label: draft.text });
-            if (typed) { outfit.pieces.push(typed); edited(); save(); say('Добавлено: ' + typed.label + '.'); }
-            // An abandoned empty draft should not hang on the rail.
-            if (outfit && !outfit.photo && !outfit.photoBack && !outfit.pieces.length && outfit.name === 'Новый образ') {
-                closet().outfits = closet().outfits.filter(item => item.id !== id);
-                for (const item of closet().collections) item.outfits = item.outfits.filter(other => other !== id);
-                save();
-            }
-            else view?.render();
+            if (!leave()) view?.render();
             view?.focus('edit-' + id);
         });
         render();

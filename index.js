@@ -60,6 +60,7 @@ import { characterNameKeys } from './character-identity.js';
 import { createToasts } from './spi-toast.js';
 import { translateWords } from './wardrobe-vision.js';
 import { createWardrobe, shrinkPhoto, pictureSet } from './wardrobe-window.js';
+import { savePicture } from './picture-save.js';
 import { createCropper } from './photo-crop.js';
 import { NOW as STYLE_NOW, OWN as OWN_STYLE, isPinned, stateWithPin } from './mini-styles.js';
 import { createMover } from './move-window.js';
@@ -79,7 +80,7 @@ onCutAnswer(text=>globalThis.toastr?.warning(text,'SP Imagen',{timeOut:20000,ext
 const EXTENSION_KEY = 'spImagen';
 const SP_IMAGEN_FOLDER = new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
 // Change with every extension build. Including packaged hashes also detects changed shipped instructions.
-const SP_IMAGEN_BUNDLE_VERSION = '2.9.124';
+const SP_IMAGEN_BUNDLE_VERSION = '2.9.125';
 const PROFILE_LABELS = {
     sp_ness_snapshot_director: 'Snapshot',
     sp_ness_comic_director: 'Comic',
@@ -3512,6 +3513,8 @@ const extensionApi = {
     },
     // The avatar of a library card drawn by the artist of the chat (Nest, 29.12.2026). `entry` comes from the open card, with the edits not saved yet.
     libraryPortrait:{
+        open:(node,list,src)=>{const set=pictureSet(list,src),now=set.items[set.start];bigPicture(node,now.src,now.label,set);},
+        save:src=>savePicture(src,'sp-imagen'),
         about:()=>{const now=pictureSources();return {artist:{novelai:'NovelAI',naistera:'NAISTERA'}[now.provider]||settings().universalApi.model||'свой сервис',style:now.now?.name||''};},
         draw:async({entry,angle,wish='',signal,onStep})=>{
             // Every phrase by itself: a translated one comes back without commas.
@@ -3536,7 +3539,8 @@ const extensionApi = {
                 spImagenLooks:[{name,names:[name,...(entry.aliases||[])],outfit:'',off:[],near:true}]};
             const result=await generateImage(config,{signal,pictured:[name],onStep});
             onStep?.('save');
-            return await shrinkPhoto(await (await fetch(result.src)).blob());
+            // The very file of the artist: the player may look at it closely and take it away. «Фото персонажа» makes its own smaller copy.
+            return /^data:image\/(?:png|jpeg|webp);base64,/i.test(result.src)?result.src:await shrinkPhoto(await (await fetch(result.src)).blob(),4096);
         },
     },
     // Tags of a library card laid out by angles: the director's connection or a profile of SillyTavern, the jailbreak by its own tick.

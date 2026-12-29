@@ -1154,7 +1154,9 @@ label.spi-import-block { cursor:pointer; }
 #sp-imagen-review-panel .ness-portrait-drawn .ness-button[aria-pressed=true]{border-color:var(--ness-accent)!important;}
 #sp-imagen-review-panel .ness-portrait-drawn img{display:block;width:100%;height:100%;object-fit:cover;}
 #sp-imagen-review-panel .ness-character-icon-keep{display:flex;align-items:center;gap:9px;width:min(272px,100%);min-height:44px;font-size:13px;line-height:1.35;cursor:pointer;}
-#sp-imagen-review-panel .ness-character-icon-keep[hidden]{display:none;}
+#sp-imagen-review-panel .ness-character-icon-whole{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:min(272px,100%);}
+#sp-imagen-review-panel .ness-character-icon-whole .ness-button{min-height:44px!important;margin:0!important;padding:6px 8px!important;}
+#sp-imagen-review-panel :is(.ness-character-icon-keep,.ness-character-icon-whole)[hidden]{display:none;}
 #sp-imagen-review-panel .ness-character-icon-keep input{flex:none;margin:0;}
 #sp-imagen-review-panel[data-dialog=library] .ness-editor-identity-fields{
  display:flex;flex-direction:column;align-items:flex-start;gap:5px;
@@ -5759,3 +5761,14 @@ label.spi-import-move[hidden] { display:none; }
   .spx-back>.menu_button { flex:1 1 100%; }
 }
 @media(prefers-reduced-motion:reduce) { .spx-case g { transition:opacity .15s!important; } }
+
+/* The window «Образ» leafs through the outfits: one capsule in the head, ‹ 3 / 12 ›. */
+.spi-wardrobe .spw-flip { flex:none; display:inline-flex; align-items:center; height:40px; padding:0 2px; box-sizing:border-box; background:var(--spw-soft); border:1px solid var(--spw-line); border-radius:11px; }
+.spi-wardrobe .spw-flip[hidden] { display:none; }
+.spi-wardrobe .spw-flip .spw-btn { width:34px; min-width:34px; min-height:34px; height:34px; padding:0; border:0!important; background:none!important; box-shadow:none!important; border-radius:9px; color:inherit!important; }
+.spi-wardrobe .spw-flip .spw-btn:disabled { opacity:.3; }
+.spi-wardrobe .spw-flip-count { min-width:3.2em; text-align:center; font:600 13px/1 system-ui,sans-serif; font-variant-numeric:tabular-nums; color:var(--spw-muted, inherit); white-space:nowrap; }
+@media (hover:hover) { .spi-wardrobe .spw-flip .spw-btn:not(:disabled):hover { background:var(--spw-line)!important; } }
+@media (prefers-reduced-motion:no-preference) { .spi-wardrobe .spw-flip .spw-btn { transition:scale .15s ease-out; } .spi-wardrobe .spw-flip .spw-btn:active:not(:disabled) { scale:.96; } }
+@media (max-width:380px) { .spi-wardrobe .spw-flip-count { min-width:2.6em; font-size:12px; } .spi-wardrobe .spw-flip .spw-btn { width:30px; min-width:30px; } }
+.spi-overlay.spi-collapsed .spw-flip { display:none; }
