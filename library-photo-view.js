@@ -8,6 +8,7 @@ const GLYPHS = {
     frame: '<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M6.500 18.500c.8-2.800 2.800-4.200 5.500-4.200s4.700 1.400 5.500 4.200"/>',
     eye: '<path d="M2.500 12S6 5.800 12 5.800 21.500 12 21.500 12 18 18.200 12 18.200 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/>',
     down: '<path d="m6 9.5 6 6 6-6"/>',
+    pencil: '<path d="m4 20 1.200-4.600L15.800 4.800a1.700 1.700 0 0 1 2.400 0l1 1a1.700 1.700 0 0 1 0 2.400L8.600 18.800z"/><path d="m13.500 7 3.500 3.500"/>',
     check: '<path d="m5 12.500 4.500 4.500L19 7.500"/>',
 };
 function glyph(name) {
@@ -26,7 +27,7 @@ export function artistNote(target, { shown = false, portraits = false } = {}) {
 
 /**
  * state(): { entry, job } where job is null or { stage: 'looking' | 'ready' | 'failed', error }.
- * act: { choose(file), remove, show(on), describe, stop, open, zoom, artist(), portraits() }
+ * act: { choose(file), avatar(), remove, show(on), describe, stop, open, zoom, artist(), portraits() }
  */
 export function createPhotoStrip({ ui, parent, state, act }) {
     const { el, button, clear } = ui, root = el('section', undefined, parent, 'ness-photo');
@@ -49,8 +50,10 @@ export function createPhotoStrip({ ui, parent, state, act }) {
         const focused = root.contains(document.activeElement) ? document.activeElement.dataset.act : '';
         clear(body);
         const { entry, job, saving } = state(), photo = libraryPhoto(entry), looking = job?.stage === 'looking';
+        // While the card has no avatar, and later while a portrait is being drawn or waits to be seen: that news opens the folded strip.
+        const avatar = looking ? null : act.avatar?.();
         root.dataset.empty = String(!photo);
-        root.dataset.folded = String(Boolean(photo && folded && !job && !saving));
+        root.dataset.folded = String(Boolean(photo && folded && !job && !saving && !avatar?.news));
         const add = (label, name, action, variant = 'quiet') => { const node = button(label, row, action, variant); node.dataset.act = name; return node; };
         const fold = photo ? button('', body, () => { folded = !folded; render(); }, 'quiet ness-photo-fold') : null;
         if (fold) { fold.dataset.act = 'fold'; fold.append(glyph('down')); fold.setAttribute('aria-expanded', String(root.dataset.folded !== 'true')); fold.setAttribute('aria-label', 'Фото: показать кнопки'); }
@@ -72,12 +75,13 @@ export function createPhotoStrip({ ui, parent, state, act }) {
         const row = el('div', undefined, copy, 'ness-photo-actions');
         if (looking) add('Остановить', 'stop', act.stop);
         else if (!photo) add('Добавить фото', 'choose', () => picker.click(), 'primary');
-        else {
+        if (photo && !looking) {
             if (job?.stage === 'ready') add('Посмотреть описание', 'open', act.open, 'primary');
             else { const see = add('Описать по фото', 'describe', act.describe, 'primary'); see.prepend(glyph('eye')); see.title = 'Один запрос к модели, которая смотрит на фото в гардеробе'; }
             add('Заменить', 'choose', () => picker.click());
             add('Убрать', 'remove', act.remove);
         }
+        if (avatar) { const node = add(avatar.label, 'avatar', avatar.open); node.prepend(glyph('pencil')); node.title = 'Художник нарисует лицо по внешности из карточки'; }
         for (const node of row.children) node.disabled = Boolean(saving);
         if (photo) {
             const label = el('label', undefined, copy, 'ness-photo-show'), box = el('input', undefined, label);

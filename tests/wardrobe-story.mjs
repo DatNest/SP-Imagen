@@ -21,6 +21,20 @@ const put = (chat, extra = {}) => ({ c1: { id: 'office', off: [], at: anchorNow(
 const now = (chat, worn, story = {}) => wornOutfit(closet, worn, mira, { chat, follow: true, ...story });
 const shown = value => visiblePieces(value).map(piece => piece.label + (piece.note ? ' (' + piece.note + ')' : ''));
 
+test('"$$", "&nbsp;" and blanks that only look like spaces are spaces in the hidden line', () => {
+    const chat = [post('Утро.')], worn = put(chat);
+    for (const gap of ['$$', '&nbsp;', '&#160;', '\u00a0', '\u2800', '\u3164', '\u200b', ' $$ ']) {
+        const mark = '<!--[wear:' + gap + 'Mira' + gap + '|' + gap + 'чёрный' + gap + 'пиджак' + gap + '|' + gap + 'off]-->';
+        const message = post('Она сняла пиджак.\n' + mark);
+        assert.deepEqual(wearIn(message).events.map(event => [event.name, event.kind, event.garment]), [['Mira', 'off', 'чёрный пиджак']], JSON.stringify(gap));
+        assert.deepEqual(shown(now([...chat, message], worn)), ['белая рубашка', 'серая юбка'], 'the blazer is off: ' + JSON.stringify(gap));
+        assert.equal(stripWear('Она сняла пиджак.\n' + mark), 'Она сняла пиджак.', 'the line is hidden: ' + JSON.stringify(gap));
+    }
+    // Only the hidden line is read so: the dollars of the story stay as they were.
+    assert.equal(stripWear('Цена $$ 5. <!--[wear: Mira | пиджак | off]-->'), 'Цена $$ 5.');
+    assert.equal(stripWear('Цена $$ 5.'), 'Цена $$ 5.');
+});
+
 test('The hidden line is removed in every form a model may write it', () => {
     const good = ['<!--[wear: Mira | shirt | torn]-->', '<!-- wear: Mira | shirt | torn -->', '<!--[WEAR : Mira | shirt | torn]', '<!--\n[wear: Mira | shirt | torn]\n[wear: Mira | skirt | wet]\n-->', '<!--[wear: Mira | shirt | torn'];
     for (const mark of good) {
@@ -235,7 +249,8 @@ test('The same clothes again are the outfit, undressing takes everything off', (
     chat.push(post(wear('Mira | new | nothing')));
     assert.deepEqual(shown(now(chat, worn)), []);
     const people = { closet, worn, people: [mira], story: { chat, follow: true } };
-    assert.deepEqual(dressedPeople(people), [], 'the chat stays the source for the picture');
+    // Everything off: the person is undressed in the picture, the chat does not dress them again (decision of 30.12.2026).
+    assert.deepEqual(dressedPeople(people).map(row => [row.pieces.length, row.naked]), [[0, true]]);
     assert.match(closetNote(dressedPeople({ ...people, bare: true }), { log: true }), /Мира Лес has taken everything off; not worn now: чёрный пиджак, белая рубашка, серая юбка/);
     chat.push(post(wear('Mira | белая рубашка | on')));
     assert.deepEqual(shown(now(chat, worn)), ['белая рубашка']);

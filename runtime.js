@@ -1234,7 +1234,7 @@ function createReviewView({kind,manualMode,postCount}){
 // One state model for the review table, the saved review and the next parser pass.
 // Its controls never mutate a library record or the RP message.
 function createWardrobeReview({ui,parent,sceneEl,outfEl,getActors,saved,assessment}){
- const {el,button}=ui,manual=new Map();
+ const {el,button}=ui,manual=new Map(),seenByDirector=new Map();
  for(const row of Array.isArray(saved?.rows)?saved.rows:[]){
   if(typeof row?.id!=='string')continue;
   const override={};
@@ -1271,7 +1271,9 @@ function createWardrobeReview({ui,parent,sceneEl,outfEl,getActors,saved,assessme
    const wear=matches.length===1?matches[0][1]:matches.length===0?actor.wear:undefined;
    const automatic=wardrobeCoverage(wear),override=manual.get(actor.id)||{};
    const candidates=(activeAssessment()?.coverage||[]).filter(row=>actor.matches(row.name));
-   if(candidates.length===1){const observed=normalizeCoverage(candidates[0]);for(const part of ['upper','lower'])if(observed[part]!=='unknown')automatic[part]=observed[part];}
+   // Which regions the director decided by the scene: the label says so, not «по гардеробу». Not saved with the rows.
+   const decided=new Set();seenByDirector.set(actor.id,decided);
+   if(candidates.length===1){const observed=normalizeCoverage(candidates[0]);for(const part of ['upper','lower'])if(observed[part]!=='unknown'){automatic[part]=observed[part];decided.add(part);}}
    return {id:actor.id,name:actor.name,automatic,manual:{...override},coverage:{...automatic,...override}};
   });
  }
@@ -1280,7 +1282,7 @@ function createWardrobeReview({ui,parent,sceneEl,outfEl,getActors,saved,assessme
   node.textContent=state==='uncovered'?'Открыт':state==='covered'?'Закрыт':'Неясно';
   node.setAttribute('aria-label',row.name+' · '+(part==='upper'?'верх':'низ')+': '+node.textContent+'. Изменить');
   node.setAttribute('aria-pressed',String(state==='uncovered'));
-  node.title=row.manual[part]?'Выбрано вручную':'Определено по гардеробу';
+  node.title=row.manual[part]?'Выбрано вручную':seenByDirector.get(row.id)?.has(part)?'Решил режиссёр по сцене':'Определено по гардеробу';
  }
  function refresh(){
   const data=current(),keep=new Set();
@@ -1306,8 +1308,9 @@ function createWardrobeReview({ui,parent,sceneEl,outfEl,getActors,saved,assessme
   empty.hidden=data.length>0;table.hidden=!data.length;
   const mode=chosenMode||automaticMode();
   for(const [key,b] of modeButtons)b.setAttribute('aria-pressed',String(key===mode));
-  modeHint.textContent=chosenMode?'Выбрано вручную':'По сцене · можно изменить';
-  status.textContent=data.some(r=>Object.keys(r.manual).length)?'Есть ручные правки':'По гардеробу · можно изменить';
+  // Without the rating of the director the mode is only a guess by a few words such as «NSFW»: the player should know it.
+  modeHint.textContent=chosenMode?'Выбрано вручную':activeAssessment()?.rating?'Решил режиссёр · можно изменить':'Режиссёр не оценил · проверь';
+  status.textContent=data.some(r=>Object.keys(r.manual).length)?'Есть ручные правки':data.some(r=>seenByDirector.get(r.id)?.size)?'По сцене и гардеробу · можно изменить':'По гардеробу · можно изменить';
  }
  const onInput=()=>refresh();
  sceneEl.addEventListener('input',onInput);outfEl.addEventListener('input',onInput);
@@ -2808,11 +2811,16 @@ else if(filteredSource['CURRENT WARDROBE'])filteredSource['CURRENT WARDROBE']=fi
 // The info block of the user already describes the condition of the clothes the wardrobe has replaced.
 const chatRecords=(Array.isArray(v.sp_imagen_closet_used)?v.sp_imagen_closet_used:[]).filter(row=>row.record).map(row=>row.name+'_outfit: '+row.record).join('\n');
 const conditionRecords=filteredSource['CURRENT WARDROBE']?approvedCast.active?approvedWardrobeText(chatRecords,approvedCast,transformWardrobe):chatRecords:'';
-if(conditionRecords)filteredSource['CLOTHING CONDITION RECORDS']='Records from the posts, only for the condition of the clothes. CURRENT WARDROBE alone decides which garments are worn. If a record says that one of those garments is torn, wet, stained, open, displaced or taken off, add this condition in English right after the garment, or omit the garment that is taken off. Ignore garments that appear only here.\n'+conditionRecords;
+if(conditionRecords)filteredSource['CLOTHING CONDITION RECORDS']='Records from the posts, only for the condition of the clothes. CURRENT WARDROBE decides which garments are worn, unless the RP posts of this moment clearly show them taken off. If a record says that one of those garments is torn, wet, stained, open, displaced or taken off, add this condition in English right after the garment, or omit the garment that is taken off. Ignore garments that appear only here.\n'+conditionRecords;
 // Make-up from the dressing table, and not a word about the clothes: that is not an undressed person.
 const onlyPainted=paintedNames(readReviewedWardrobe(filteredSource['CURRENT WARDROBE'])).filter(name=>{const row=reviewForName(name);return !row||normalizeCoverage(row.coverage).upper!=='uncovered'&&normalizeCoverage(row.coverage).lower!=='uncovered';});
 if(onlyPainted.length)filteredSource['CLOTHES NOT RECORDED']='CURRENT WARDROBE holds only make-up, nails, a hairstyle or details worn over the clothes for: '+onlyPainted.join(', ')+'. Their clothes are simply not recorded, they are not undressed. Take the clothes from the RP posts; if the posts do not name them, choose clothes that suit the scene. Write the clothes first, then the listed make-up and hairstyle verbatim.';
-filteredSource['REVIEWED WARDROBE AND IMAGE RATING']=['Image rating: '+reviewMode.toUpperCase()+'.',reviewMode==='sfw'?'Use non-explicit framing and omit intimate library detail; keep established wardrobe facts.':'Respect the selected image rating and established wardrobe facts.',...reviewedRows.map(row=>row.name+': upper='+normalizeCoverage(row.coverage).upper+'; lower='+normalizeCoverage(row.coverage).lower+'. These confirmed states override conflicting wardrobe assumptions; retain accessories and never invent clothing for an uncovered region.')].join('\n');
+filteredSource['REVIEWED WARDROBE AND IMAGE RATING']=['Image rating: '+reviewMode.toUpperCase()+'.',reviewMode==='sfw'?'Use non-explicit framing and omit intimate library detail; keep established wardrobe facts.':'Respect the selected image rating and established wardrobe facts.',...reviewedRows.map(row=>{
+ // Only what the player set by hand is final. The rest came from the wardrobe or from the review of the scene, and the posts of this moment may have undressed the person since.
+ const c=normalizeCoverage(row.coverage),hand=row.manual&&typeof row.manual==='object'?['upper','lower'].filter(part=>row.manual[part]):[];
+ const said=hand.length===2?'The user has set these states: they override conflicting wardrobe assumptions':(hand.length?'The user has set '+hand[0]+': it overrides conflicting wardrobe assumptions. The other state comes':'These states come')+' from the wardrobe and the scene review: when the RP posts of this moment clearly show a region bared or a garment taken off, follow the posts';
+ return row.name+': upper='+c.upper+'; lower='+c.lower+'. '+said+'; retain accessories and never invent clothing for an uncovered region.';
+})].join('\n');
 const identityInstruction=/^(?:Prompt name|Subject):/m.test(filteredSource['FIXED CHARACTER APPEARANCE']) ? codePrompt('identity_fields') : '';
 const appearancePunctuation=codePrompt('appearance_punctuation');
 const npcLanguage=approvedCast.npc?(includeText?codePrompt('npc_language'):NPC_LANGUAGE_VISUAL_ONLY):'';

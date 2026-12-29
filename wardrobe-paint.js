@@ -34,6 +34,8 @@ const lingerie = piece => piece.slot === 'under' && !SOCKS.test(piece.text + ' '
 /** A young person is never drawn in underwear alone: it is left out and plain clothes come instead. `plain`: whether they are needed. */
 export const youngWear = left => covered(left) ? { pieces: left, plain: false } : { pieces: left.filter(piece => !lingerie(piece)), plain: hasClothes(left) };
 export const hasClothes = pieces => (Array.isArray(pieces) ? pieces : []).some(piece => !isPaint(piece));
+/** The outfit had clothes and none of them is in the picture: only make-up or nothing at all is left. An outfit of a hat alone had no clothes to take off. */
+export const stripped = (all, left) => (Array.isArray(all) ? all : []).some(piece => garment(piece) || piece?.slot === 'under' && !trinket(piece)) && !hasClothes(left);
 
 const ALONG = '(?:past|beyond|outside|inside|towards?|into|onto|up|down|out|through|between|beneath|below|above|near|to|all|the)\\b';
 const NAILS = /\b(?:nail (?:polish|varnish|lacquer|art)|(?:finger|toe)?nails?|(?:finger)?nail (?:beds?|tips?)|manicure|pedicure)$/i;

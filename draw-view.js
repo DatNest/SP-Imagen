@@ -110,7 +110,10 @@ export function handWords(card) {
  * null: the card has no angles of its own, the caller keeps the whole description.
  */
 export function cardLook(card, frame, behind = false, worn = []) {
-    const preset = PRESETS[frame]?.[behind ? 1 : 0];
+    return angleLook(card, PRESETS[frame]?.[behind ? 1 : 0], worn);
+}
+/** The words of one angle of the library: 'face', 'head', 'upper_front'… null: this card has no angles of its own. */
+export function angleLook(card, preset, worn = []) {
     if (!preset || !card?.base || !hasConfiguredAppearanceViews(card)) return null;
     let entry;
     try { entry = restyleEntry(withAutoRegionAssignments(prepareBodyAppearance(card)), worn); } catch { return null; }

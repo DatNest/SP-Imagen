@@ -1,4 +1,5 @@
 import { shortenHudMessages } from './hud-summary.js';
+import { unspaced } from './spacer.js';
 import { directTextOrigin, requireTrustedDirectEndpoint, credentialRequestOptions, hideSecrets, httpHint } from './security-network.js';
 
 export function defaultTextApiSettings() {
@@ -281,7 +282,10 @@ async function collectDirectStream(response, settings) {
 
 export async function generateTextCompletion(input, messages, signal, context = globalThis.SillyTavern?.getContext?.()) {
     const settings = normalizeTextApiSettings(input);
-    return await withinWait(settings, signal, async stop => settings.mode === 'st' ? await generateWithSillyTavernProfile(context, settings, messages, stop) : await generateDirectly(settings, messages, stop, context));
+    const answer = await withinWait(settings, signal, async stop => settings.mode === 'st' ? await generateWithSillyTavernProfile(context, settings, messages, stop) : await generateDirectly(settings, messages, stop, context));
+    // The jailbreak may make the model write "$$" instead of the spaces in its answer too. The request stays as it was,
+    // only the answer is read with plain spaces: otherwise the chosen mood, and with it the rating, did not match anything.
+    return typeof answer === 'string' ? unspaced(answer) : answer;
 }
 
 async function generateDirectly(settings, messages, signal, context) {

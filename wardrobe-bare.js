@@ -6,7 +6,7 @@
 import { formatSkinParts } from './appearance-board.js';
 import { withAutoRegionAssignments } from './appearance-mode-state.js';
 import { prepareBodyAppearance } from './legacy-body-migration.js';
-import { garment, hasClothes, trinket, trinketHead } from './wardrobe-paint.js';
+import { garment, hasClothes, stripped, trinket, trinketHead } from './wardrobe-paint.js';
 
 // A coat or a jacket with nothing under it is worn on the bare body (Sasha's decision): only a top or a dress covers the chest,
 // and of the outer things only those that close over the chest themselves. Trousers come only from the bottom or a dress.
@@ -50,8 +50,8 @@ export function bareParts(all, left) {
 }
 /** The things left on a bare body, without the words about the clothes they were on: "belt on jeans" is a belt. */
 export const bareThings = pieces => (Array.isArray(pieces) ? pieces : []).map(piece => trinket(piece) ? { ...piece, text: trinketHead(piece.text) } : piece);
-/** The outfit had clothes and none of them is in the picture: only make-up or nothing at all is left. An outfit of a hat alone had no clothes to take off. */
-export const stripped = (all, left) => (Array.isArray(all) ? all : []).some(piece => garment(piece) || piece?.slot === 'under' && !trinket(piece)) && !hasClothes(left);
+// It lives in wardrobe-paint.js now: the wardrobe of a scene needs it too.
+export { stripped };
 
 /**
  * A young person is never drawn bare below the waist, and a girl never with a bare chest: plain clothes take the place of what was left out.
