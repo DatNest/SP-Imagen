@@ -10,6 +10,7 @@ import { appearanceVisibilityInstruction, insertVisibleAppearance, resolveScrapb
 import { skinAppearanceInstruction, insertSkinAppearance } from './appearance-board.js';
 import { prepareBodyAppearance } from './legacy-body-migration.js';
 import { normalizeCharacterName, characterNameKeys, findCharacter } from './character-identity.js';
+import { novelAIKey } from './novelai.js';
 import { resolveGenerationPreset, publicGenerationSettings, fitsClothesToFrame, namesFrame } from './generation-presets.js';
 
 import { hairInRecord, restyleEntry } from './wardrobe-hair.js';
@@ -30,7 +31,7 @@ export function phoneSettings(state){
  const profiles=[{id:PHONE_PROFILE,name:PHONE_DIRECTOR_NAME,spiDirectorId:PHONE_PROFILE},...generationFormats(state,{visibleOnly:true}).map(p=>({id:p.id,name:p.name,spiDirectorId:p.id}))];
  // The legacy phone recognizes this schema; the token is a readiness sentinel,
  // never a real credential. Provider/model/style are resolved in SP Imagen.
- const ready=!!(state.novelai?.apiKey||state.naistera?.apiKey);
+ const ready=!!(novelAIKey(state.novelai)||state.naistera?.apiKey);
  return {spiConnect:true,spiWardrobe:true,spiDirectorId:PHONE_PROFILE,apiType:'sp-imagen',endpoint:'/scripts/extensions/third-party/',apiKey:ready?'SP_IMAGEN_LOCAL_BRIDGE':'',model:PHONE_MODEL,novelaiModel:PHONE_MODEL,aspectRatio:'1:1',novelaiAspectRatio:'1:1',maxRetries:0,styles:(state.novelai?.styles||[]).map(s=>({id:s.id,name:s.name})),activeStyleId:state.novelai?.activeStyleId||'',connectionProfiles:profiles,sendCharAvatar:false,sendUserAvatar:false,imageContextEnabled:false,npcList:[],npcReferences:[],novelaiPresets:[],lorebooks:[],additionalReferences:[],characterReferenceLibrary:{characters:{},users:{}}};
 }
 export function exposePhoneSettings(state){
@@ -128,7 +129,7 @@ export function createPhoneConnect({getState,getContext,readLibrary,generateText
     if(request.activeStyleId&&!state.novelai.styles.some(s=>s.id===request.activeStyleId))throw Error('Стиль удалён. Выбери другой стиль в телефоне.');
     if(request.activeStyleId!==undefined)state.novelai.activeStyleId=request.activeStyleId;
     const {provider,settings}=resolveGenerationPreset(state);
-    if(!settings.apiKey)throw Error('Настрой NovelAI / NAISTERA в SP Imagen.');
+    if(!(provider==='novelai'?novelAIKey(settings):settings.apiKey))throw Error('Настрой NovelAI / NAISTERA в SP Imagen.');
     const chosen=state.novelai.styles.find(s=>s.id===state.novelai.activeStyleId);
     const art=profile.parser?.options?.useArtStyle===false?{id:'',name:'Без стиля',value:''}:chosen||{id:'',name:'Без стиля',value:''};
     const preset=publicGenerationSettings(provider,settings);

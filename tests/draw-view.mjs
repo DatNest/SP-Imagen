@@ -183,7 +183,7 @@ test('The windows pass the chosen crop on; the manicure has no person and no «�
     assert.ok(show.indexOf("pickBox.append(createViewPill(") < show.indexOf('if (chosen.all.length) thingList(pickBox, chosen);'));
     assert.match(window, /view: view \|\| autoFrame\(worn, bare\)/);
     assert.match(vanity, /if \(partOf\(look\) === 'hair'\) \{/);
-    assert.match(vanity, /portrait\(person, look\.id, back, hairViews\.get\(look\.id\) \|\| auto\)/);
+    assert.match(vanity, /portrait\(person, look\.id, back, hairViews\.get\(hairView\(person, look\)\) \|\| auto\)/);
     // «Авто» of a hairstyle is drawn as the pill says, and only a hairstyle has one.
     assert.match(vanity, /const auto = partOf\(look\) === 'hair' \? hairFrame\(/);
     assert.doesNotMatch(vanity, /partOf\(look\) === 'nails'[^\n]*createViewPill/);

@@ -28,6 +28,24 @@ export function officialNovelAIEndpoint(raw) {
 }
 
 /**
+ * A proxy that speaks the language of NovelAI: the address before /ai/generate-image. It has a key of its own,
+ * the token of the NovelAI account never goes there.
+ */
+export function novelAIProxyBase(raw) {
+    let text = String(raw || '').trim();
+    if (!text) throw new Error('Впиши адрес прокси.');
+    if (!/^[a-z][a-z\d+.-]*:\/\//i.test(text)) {
+        const host = text.match(/^(\[[^\]]*\]|[^/:]*)/)[0];
+        text = (isHomeHost(host) ? 'http://' : 'https://') + text;
+    }
+    const url = parsedEndpoint(text, 'Прокси NovelAI');
+    if (url.protocol !== 'https:' && !isHomeHost(url.hostname)) throw new Error('Адрес прокси должен начинаться с https://, иначе ключ уйдёт без шифрования.');
+    if (/(?:^|\.)novelai\.net$/i.test(url.hostname)) throw new Error('Это адрес самого NovelAI. Для него выбери «Официальный».');
+    // An address copied for another kind of request leads to the same server.
+    return url.origin + url.pathname.replace(/\/{2,}/g, '/').replace(/\/$/, '').replace(/\/(?:v\d+(?:\/.*)?|ai\/generate-image)$/i, '');
+}
+
+/**
  * Direct OpenAI-compatible endpoints are optional user-owned provider addresses.
  * HTTP is allowed only for browser-local servers; all remote API calls require HTTPS.
  */

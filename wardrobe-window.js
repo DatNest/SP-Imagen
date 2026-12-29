@@ -289,7 +289,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         if (target.kind) return target.known ? { able: true, on: model + ' увидит само фото.', can: model + ' умеет смотреть на фото.' }
             : { able: true, on: 'Фото уйдёт вместе с описанием. Умеет ли «' + model + '» смотреть на фото, проверь у сервиса.', can: 'Умеет ли «' + model + '» смотреть на фото, проверь у сервиса.' };
         const name = { novelai: 'NovelAI', naistera: 'NAISTERA' }[target.provider];
-        return { able: false, why: name ? name + ' здесь рисует только по описанию. Nano Banana и ChatGPT Image умеют смотреть на фото, они подключаются во вкладке «Свой сервис».' : 'С таким шаблоном запроса фото не отправить: картинка рисуется по описанию. Возьми готовую заготовку в подключении.' };
+        return { able: false, why: name ? name + ' здесь рисует только по описанию. Nano Banana и ChatGPT Image умеют смотреть на фото, они подключаются в окне «Художник», карточка «Свой сервис».' : 'С таким шаблоном запроса фото не отправить: картинка рисуется по описанию. Возьми готовую заготовку в подключении.' };
     }
     function drawPhotoSwitch(parent) {
         const route = photoRoute(), on = closet().options.sendPhotos;

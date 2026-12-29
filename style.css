@@ -3271,7 +3271,7 @@ button.spw-send { cursor:pointer; }
 .spi-dialog .spi-novelai-tabbar { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:4px; margin:18px 0 16px; padding:4px; border:0; border-radius:13px; background:var(--st-raise); }
 .spi-dialog:not(.spi-wardrobe) .spi-novelai-tabbar>.menu_button { width:auto; min-height:38px; padding:7px 8px; border:0!important; border-radius:10px; background:transparent!important; color:var(--st-muted)!important; white-space:normal; }
 .spi-dialog:not(.spi-wardrobe) .spi-novelai-tabbar>.menu_button[aria-selected=true] { background:var(--st-tint)!important; color:var(--st-text)!important; font-weight:650; }
-.spi-novelai-tabbody { min-width:0; }
+.spi-novelai-tabbody { min-width:0; overflow-x:hidden; }
 .spi-dialog:not(.spi-wardrobe) :is(.spi-style-library,.spi-style-editor) { padding:14px; border:0; border-radius:15px; background:var(--st-raise); }
 .spi-dialog:not(.spi-wardrobe) .spi-style-layout { gap:12px; }
 .spi-dialog:not(.spi-wardrobe) .spi-style-editor { gap:10px; }
@@ -3303,6 +3303,11 @@ button.spw-send { cursor:pointer; }
 .spi-dialog .spi-profile-icon.menu_button[aria-label^="Редакт"]::after { content:'Изменить'; }
 .spi-dialog .spi-profile-icon.menu_button[aria-label^="Создать копию"]::after { content:'Копия'; }
 .spi-dialog .spi-profile-segment { gap:3px; padding:3px; border:0; border-radius:12px; background:var(--st-lift); }
+.spi-dialog .spi-nai-way { display:flex; }
+.spi-dialog .spi-nai-way>.menu_button { flex:1 1 0; width:auto; min-height:40px; white-space:normal; }
+.spi-connection-window .spi-nai-offer { display:grid; justify-items:start; gap:10px; margin:0 0 16px; padding:12px 14px; border-radius:13px; background:var(--st-tint); }
+.spi-connection-window .spi-nai-offer p { margin:0; line-height:1.45; }
+.spi-connection-window .spi-nai-offer .menu_button { width:auto; min-height:40px; margin:0; }
 .spi-dialog:not(.spi-wardrobe) .spi-profile-segment>.menu_button { min-height:34px; padding:6px 11px!important; border-radius:9px; color:var(--st-muted)!important; opacity:1; font-size:13px; }
 .spi-dialog:not(.spi-wardrobe) .spi-profile-segment>.menu_button[aria-pressed=true] { background:var(--st-tint)!important; color:var(--st-text)!important; }
 @media(min-width:621px) {
@@ -3626,6 +3631,7 @@ button.spw-send { cursor:pointer; }
   .spi-connection-window>.spi-dialog-actions, .spi-novelai-tabbody>.spi-dialog-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
   .spi-dialog:not(.spi-wardrobe) .spi-dialog-actions>.menu_button { white-space:normal; }
   .spi-connection-window>.spi-dialog-actions>.menu_button, .spi-novelai-tabbody>.spi-dialog-actions>.menu_button { width:100%; max-width:none; margin:0; }
+  .spi-novelai-tabbody>.spi-dialog-actions>.menu_button:first-child:nth-last-child(3) { grid-column:1/-1; }
   .spi-prompt-center .spi-profile-versions>.spi-profile-icons { margin-inline-start:0; }
   .spi-dialog .spi-profile-icon.menu_button { height:44px; }
   .spi-prompt-center .spi-profile-card-head { align-items:center; gap:10px; }
@@ -4583,6 +4589,10 @@ label.spi-import-move[hidden] { display:none; }
 .spv-gone { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:4px 4px 4px 14px; border-radius:12px; background:var(--spw-tint); }
 .spv-gone > span { min-width:0; overflow-wrap:anywhere; }
 .spi-wardrobe .spv-gone > .spw-btn { flex:none; min-height:44px; }
+/* A whole phrase and two answers: the words take the row, the buttons stand under them. */
+.spv-gone.is-tall { flex-wrap:wrap; justify-content:flex-start; gap:10px 8px; padding:12px 14px; }
+.spv-gone.is-tall > span { flex:1 1 100%; line-height:1.45; }
+.spi-wardrobe .spv-gone.is-tall > .spw-btn { flex:0 1 auto; max-width:100%; overflow-wrap:anywhere; }
 .spv-parts small { font-size:12px; font-variant-numeric:tabular-nums; }
 /* "Was - will be" of the hair: the card on the left of the words, the result under it. */
 .spv-swapped { display:grid; gap:6px; padding:12px 14px; border-radius:12px; background:var(--spw-soft); }

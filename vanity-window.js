@@ -15,6 +15,7 @@ import { miniForArtist } from './mini-styles.js';
 import { hairLength } from './wardrobe-paint.js';
 import { askDelete, binButton, leafButton, openMenu, rise } from './wardrobe-menu.js';
 import { rewrite } from './thing-words.js';
+import { commonPhotoWish, dropCommonPhotoWish, photoWish, setPhotoWish } from './wardrobe-wishes.js';
 
 /** A look without a picture: its own cosmetics laid out together. Nobody's face is drawn here. */
 export function thingsFigure(pieces) {
@@ -72,6 +73,7 @@ export function createVanity(kit) {
     const painted = new Map(); // file of a portrait -> the things it was drawn with
     let orphans = null; // { name, keys }: things of a deleted look that have stayed in the bag
     let shownWho = ''; // the person and the chat the table was open for
+    const halfTyped = new Map(); // the same → what is typed there and not sent yet: it waits for its own hero
     let undo = null; // { id, pieces }: the list a new answer has replaced. With { gone, at, prev }: one thing was taken out
     const queue = new Set(); // photos that wait for their turn
     /** Things found on another photo or in another look: { found, picked, from }, until the player decides. They outlive the window. */
@@ -104,7 +106,7 @@ export function createVanity(kit) {
     const hasThing = (look, key) => Boolean(look?.pieces.some(piece => thingKey(piece) === key));
     const bagged = kind => hasBag(kind);
     const bag = createBag(kit, {
-        part: () => part, vars, words: () => wordsOf(part), asks: (kind, way) => asks(kind, way), wish: kind => wishOf(kind), inLook: hasThing, toggle: (look, thing) => toggleThing(look, thing), wear: (look, things) => layOut(look, things),
+        part: () => part, vars, words: () => wordsOf(part), asks: (kind, way) => asks(kind, way), wish: kind => wishOf(kind, view?.who()), inLook: hasThing, toggle: (look, thing) => toggleThing(look, thing), wear: (look, things) => layOut(look, things),
         begin: thing => { sitDown(); layOut(null, [thing]); },
         open: id => { standUp(); const look = get(id), person = view?.who(); if (look && look.owner && !(person && ownsOutfit(person, look))) { redraw(); say('«' + look.name + '» есть только у: ' + ownersOf(look).map(one => one.name).filter(Boolean).join(', ') + '.'); return; } choose(id); redraw(); },
         extra: look => look && looks().some(other => other !== look && partOf(other) === partOf(look) && other.pieces.length) && { label: wordsFor(look).other, note: 'Без запроса к модели', glyph: 'lipstick', key: 'more-look', run: () => { item = 'from'; called = 'opened'; redraw(); } },
@@ -228,8 +230,8 @@ export function createVanity(kit) {
         settle(id, seen, first, true);
     }, { kind: 'sketch-' + wordsFor(get(id)).busy });
     /** Another photo for a look that is ready: the list of what was found waits for the player's choice. The photo itself is not kept. */
-    const moreFromPhoto = (id, file) => job(id, wordsFor(get(id)).look, async signal => {
-        const kind = partOf(get(id)), seen = await lookFromPhoto({ imageDataUrl: await kit.shrinkPhoto(file, 896), hint: wishOf(kind), nails: hasSlot(get(id), 'nails'), ...asks(kind, 'photo'), vision: closet().vision, textApi: kit.textApi(), context: kit.context(), signal });
+    const moreFromPhoto = (id, file, hint) => job(id, wordsFor(get(id)).look, async signal => {
+        const kind = partOf(get(id)), seen = await lookFromPhoto({ imageDataUrl: await kit.shrinkPhoto(file, 896), hint, nails: hasSlot(get(id), 'nails'), ...asks(kind, 'photo'), vision: closet().vision, textApi: kit.textApi(), context: kit.context(), signal });
         if (signal.aborted) throw new Error('Остановлено');
         if (get(id)) offer(id, seen.pieces, 'С другого фото', true);
     }, { kind: 'see-' + wordsFor(get(id)).busy });
@@ -242,15 +244,15 @@ export function createVanity(kit) {
         open = true; say(from + ': отметь, что взять.');
         if (!kit.windowOpen()) kit.toast({ title: '«' + get(id).name + '»: можно добавить', lines: [found.map(piece => piece.label).join(', ')], key: 'wardrobe' });
     }
-    const WISH = { makeup: 'lookWish', hair: 'hairWish', nails: 'nailWish' }, wishOf = kind => (isOwnSlot(kind) ? shelfOf(kind)?.wish : closet()[WISH[kind]]) || '', setWish = (kind, text) => { if (!isOwnSlot(kind)) closet()[WISH[kind]] = text; else if (shelfOf(kind)) shelfOf(kind).wish = text; };
+    const wishOf = (kind, person) => photoWish(closet(), person, kind);
     async function fromPhotos(who, files) {
-        const kind = part;
+        const kind = part, ask = wishOf(kind, who);
         let first = true; // the photo that is being read is in the mirror, the others wait on the shelf
         for (const file of files) {
             let look;
             try {
                 const photo = await kit.storeImage(await kit.shrinkPhoto(file));
-                look = create(who, { kind, photo, ask: wishOf(kind) }, first && !making); first = false; kit.save();
+                look = create(who, { kind, photo, ask }, first && !making); first = false; kit.save();
             } catch (error) { say(String(error?.message || error), true); continue; }
             if (!closet().options.autoDescribe) continue;
             // One after another, with the pause from the settings of the wardrobe: some services refuse several requests at once.
@@ -370,11 +372,12 @@ export function createVanity(kit) {
         // The cards and the category go at once, the files of the pictures after them.
         const files = looks().filter(one => one.kind === id).map(look => remove(look.id, true)); closet().bag = closet().bag.filter(piece => piece.slot !== id); if (!undo && !orphans) bag.sweep();
         closet().shelves = closet().shelves.filter(other => other.id !== id);
+        for (const own of Object.values(closet().wishes.photos)) delete own[id];
         if (part === id) toShelf('makeup');
         kit.save(); await Promise.all(files); say('Категория «' + shelf.name + '» удалена.');
     }
     // «Ракурс» of a hairstyle chosen by hand, look → frame. '' is «Авто»: the length of the hair decides. Forgotten with the page.
-    const hairViews = new Map();
+    const hairViews = new Map(), hairView = (person, look) => (person?.key || '') + '\n' + look.id; // one card may belong to two heroes
     const portrait = (who, id, behind = false, view = '') => job(id, 'Готовлю промпт', async signal => {
         const library = await kit.readLibrary(), entry = library.personas?.[who.card || who.key] || library.characters?.[who.card || who.key];
         if (!entry) throw new Error('Для портрета нужна внешность: добавь ' + who.name + ' в библиотеку.');
@@ -495,9 +498,9 @@ export function createVanity(kit) {
                 const paint = control(acts, back ? drawn ? 'Со спины заново' : 'Нарисовать со спины' : 'Нарисовать', () => {}, { glyph: 'brush', key: back ? 'portrait-back' : 'portrait', title: back ? 'Коса, пучок и длина лучше видны сзади. Портрет останется. Тратит одну генерацию' : hands ? 'Только руки, крупно, без лица. Тратит одну генерацию' : 'Как ' + person.name + ' выглядит с ' + words.drawn.slice(2) + '. Тратит одну генерацию' });
                 // Hair down to the tailbone is cut by a portrait: the player may step back or come nearer. «Авто» is drawn as the pill says it.
                 const auto = partOf(look) === 'hair' ? hairFrame(hairLength(english(look), { floor: 'floor-length hair', long: 'long hair' }[person.hairCard] || '')) : '';
-                askTwice(paint, 'Нарисовать 1 картинку?', () => void portrait(person, look.id, back, hairViews.get(look.id) || auto)); paint.disabled = jobs.has(look.id);
+                askTwice(paint, 'Нарисовать 1 картинку?', () => void portrait(person, look.id, back, hairViews.get(hairView(person, look)) || auto)); paint.disabled = jobs.has(look.id);
                 if (partOf(look) === 'hair') {
-                    parent.insertBefore(createViewPill(document, { value: hairViews.get(look.id) || '', auto: { frame: auto, why: autoReason(auto, true) }, key: 'hair-view', pick: value => { if (value) hairViews.set(look.id, value); else hairViews.delete(look.id); render(); } }), acts);
+                    parent.insertBefore(createViewPill(document, { value: hairViews.get(hairView(person, look)) || '', auto: { frame: auto, why: autoReason(auto, true) }, key: 'hair-view', pick: value => { if (value) hairViews.set(hairView(person, look), value); else hairViews.delete(hairView(person, look)); render(); } }), acts);
                 }
                 // A face in the style spoils a manicure at once, so there the style is always named.
                 kit.miniStyles.line(parent, hands ? 'nails' : 'looks', { always: hands });
@@ -627,18 +630,24 @@ export function createVanity(kit) {
             const words = wordsOf(part), own = isOwnSlot(part), box = el('div', 'spv-add', '', table), row = el('div', 'spw-actions', '', box); adds = [];
             const toggle = (name, label, glyph, note) => adds.push({ name, label, glyph, note, key: 'add-' + name });
             const foreign = person ? looks().filter(look => partOf(look) === part && look.owner && !ownsOutfit(person, look) && look.pieces.length) : [];
-            const worn = part === 'hair' || own ? [] : takeable(person, part), mixed = part === 'nails' ? mine(person, 'makeup').filter(look => ready(look, ['nails']).length) : [], said = wishOf(part).trim();
+            const worn = part === 'hair' || own ? [] : takeable(person, part), mixed = part === 'nails' ? mine(person, 'makeup').filter(look => ready(look, ['nails']).length) : [], said = wishOf(part, person).trim(), old = said ? '' : commonPhotoWish(closet(), part);
             if (!bagged(part)) adds.push({ label: 'Собрать самой', note: 'Пустая карточка, без модели', glyph: 'pencil', key: 'wish-hand', run: () => { asking = ''; create(person); item = 'new'; kit.save(); byKey('new-label')?.focus({ preventScroll: true }); byKey('new-label')?.scrollIntoView({ block: 'center' }); } });
             if (worn.length) toggle('outfits', 'С образа', 'hanger', 'Уже прочитано с фото одежды: ' + worn.length); else if (asking === 'outfits') asking = '';
             if (mixed.length) toggle('mixed', 'Из мейка', 'lipstick', 'Мейки, где уже есть ногти: ' + mixed.length); else if (asking === 'mixed') asking = '';
             if (foreign.length) toggle('others', 'От другого героя', 'mirror', 'Одна карточка на нескольких: ' + foreign.length); else if (asking === 'others') asking = '';
-            toggle('ask', 'Пожелания к фото', 'pencil', 'Что брать с новых фото, а что нет');
+            toggle('ask', 'Пожелания к фото', 'pencil', 'Что брать с новых фото, а что нет. У каждого героя своё');
             if (queue.size) control(row, 'Остановить очередь: ' + queue.size, () => { queue.clear(); redraw(); say('Остальные фото не разбираю. Они остались на столике.'); }, { className: 'is-quiet', key: 'queue-stop' });
             if (asking === 'ask') {
-                wishField(box, 'Что взять с фото, а что нет', 'photos-ask', wishOf(part), value => setWish(part, value));
-                el('p', 'spw-hint', 'Учту для каждого фото, которое добавишь после этого. То, что уже на полке, не меняется.', box);
+                const shelf = part;
+                wishField(box, 'Что взять с фото, а что нет' + (person ? '. Только для героя: ' + person.name : ''), 'photos-ask', wishOf(part, person), value => setPhotoWish(closet(), person, shelf, value));
+                el('p', 'spw-hint', 'Учту для каждого фото, которое добавишь ' + (person ? 'этому герою ' : '') + 'дальше. Остальным героям это пожелание не уйдёт. То, что уже на полке, не меняется.', box);
                 control(el('div', 'spw-actions', '', box), 'Готово', () => { asking = ''; render(); }, { key: 'ask-done' });
-            } else if (said) el('p', 'spw-hint spv-said', 'Для новых фото: «' + said + '».', box);
+            } else if (said) el('p', 'spw-hint spv-said', 'Для новых фото' + (person ? ' (' + person.name + ')' : '') + ': «' + said + '».', box);
+            if (old) {
+                const gone = el('div', 'spv-gone is-tall', '', box); el('span', '', 'Раньше это пожелание шло всем героям: «' + old + '». Теперь у каждого своё, и само оно никому не уйдёт.', gone).lang = 'ru';
+                control(gone, 'Оставить' + (person ? ' герою ' + person.name : ''), () => { setPhotoWish(closet(), person, part, old); kit.save(); say('Теперь это пожелание только ' + (person ? 'для героя ' + person.name : 'для общих карточек') + '.'); render(); }, { key: 'old-wish-keep' });
+                control(gone, 'Убрать', () => { dropCommonPhotoWish(closet(), part); kit.save(); render(); }, { className: 'is-quiet', key: 'old-wish-drop' });
+            }
             if (!row.childElementCount) row.remove();
             if (asking === 'words') {
                 const field = el('label', 'spw-field', '', box); el('span', '', words.words, field);
@@ -753,7 +762,7 @@ export function createVanity(kit) {
                 // The whole description once more, as an outfit has it. It stands in sight and not behind the pencil.
                 if (referenceOf(look)) control(steps, 'Посмотреть на фото заново', () => void describe(look.id), { glyph: 'eye', key: 'look-anew', title: 'Модель опишет всё заново. Один запрос, прежнее можно вернуть' });
                 if (look.wish) control(steps, 'Придумать заново', () => void invent(look.id), { glyph: 'pencil', key: 'wish-anew', title: 'По твоим словам: «' + look.wish + '». Один запрос, прежнее можно вернуть' });
-                if (!near) control(steps, 'Добавить с другого фото', () => kit.pickFiles({}, ([file]) => void moreFromPhoto(look.id, file)), { glyph: 'camera', key: 'more-photo', title: 'Один запрос к модели. Она покажет список, а ты отметишь, что взять' });
+                if (!near) control(steps, 'Добавить с другого фото', () => { const hint = wishOf(partOf(look), who()); kit.pickFiles({}, ([file]) => void moreFromPhoto(look.id, file, hint)); }, { glyph: 'camera', key: 'more-photo', title: 'Один запрос к модели. Она покажет список, а ты отметишь, что взять' });
                 if (!near && looks().some(other => other !== look && partOf(other) === partOf(look) && other.pieces.length)) control(steps, words.other, () => { item = item === 'from' ? '' : 'from'; render(); }, { glyph: 'plus', key: 'more-look', title: 'Без запроса к модели' }).setAttribute('aria-expanded', String(item === 'from'));
             }
             if (!brief && referenceOf(look) && item !== 'ask' && !busy && !queue.has(look.id)) control(steps, look.ask?.trim() ? 'Пожелание: «' + look.ask.trim() + '»' : 'Пожелание к фото', () => { item = 'ask'; render(); byKey('ask-text')?.focus({ preventScroll: true }); }, { glyph: 'pencil', className: 'is-quiet spv-ask', key: 'look-ask', title: 'Что взять с этого фото, а что оставить' });
@@ -995,7 +1004,13 @@ export function createVanity(kit) {
         function paint() {
             const person = who(), { sources } = person ? faceNow(person) : { sources: {} };
             const here = JSON.stringify([person?.key || '', kit.context?.()?.chatId ?? '']);
-            if (here !== shownWho) { if (shownWho) { chosen = ''; item = ''; litNow = undefined; orphans = null; bag.leave(); sweepDraft(); bare = making; } shownWho = here; }
+            if (here !== shownWho) {
+                // The words typed for one hero wait for them and do not turn up under another.
+                if (shownWho) halfTyped.set(shownWho, { wish, label: draft.label, text: draft.text, bag: bag.typed() });
+                const own = halfTyped.get(here); if (shownWho || own) { wish = own?.wish || ''; draft.label = own?.label || ''; draft.text = own?.text || ''; bag.typed(own?.bag || {}); }
+                if (shownWho) { chosen = ''; item = ''; litNow = undefined; orphans = null; bag.leave(); sweepDraft(); bare = making; }
+                shownWho = here;
+            }
             if (isOwnSlot(part) && !shelfOf(part)) toShelf('makeup');
             if (making && !bagged(part)) standUp();
             const list = mine(person, part);

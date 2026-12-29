@@ -1,6 +1,6 @@
 import { stylePicture } from './style-pictures.js';
 import { extractNovelAiPng, imageBlobDataUrl } from './zip-image.js';
-import { OFFICIAL_NOVELAI_ORIGIN, officialNovelAIEndpoint, credentialRequestOptions } from './security-network.js';
+import { OFFICIAL_NOVELAI_ORIGIN, officialNovelAIEndpoint, novelAIProxyBase, credentialRequestOptions, hideSecrets } from './security-network.js';
 export const NOVELAI_MODELS = Object.freeze({
     'nai-diffusion-5-full': 'NAI V5 Full',
     'nai-diffusion-5-full-medium': 'NAI V5 Full Medium',
@@ -17,6 +17,9 @@ export const NOVELAI_SAMPLERS = Object.freeze({
     k_dpmpp_2s_ancestral: 'DPM++ 2S Ancestral',
     k_dpmpp_sde: 'DPM++ SDE',
 });
+
+/** The key of the way that is switched on: the account of NovelAI or a proxy. The two are never mixed. */
+export const novelAIKey = settings => String((settings?.proxyOn === true ? settings.proxyKey : settings?.apiKey) || '').trim();
 
 export const MEDIUM_MODEL = 'nai-diffusion-5-full-medium';
 export const V5_FULL_MODEL = 'nai-diffusion-5-full';
@@ -55,6 +58,9 @@ export function defaultNovelAISettings() {
         enabled: true,
         endpoint: OFFICIAL_NOVELAI_ORIGIN,
         apiKey: '',
+        proxyOn: false,
+        proxyEndpoint: '',
+        proxyKey: '',
         model: 'nai-diffusion-5-full',
         mode: 'anime',
         neverSpendAnlas: true,
@@ -117,6 +123,8 @@ export function normalizeNovelAISettings(value) {
     settings.fitClothes = settings.fitClothes !== false;
     settings.endpoint = String(settings.endpoint || defaults.endpoint).trim().replace(/\/+$/, '');
     settings.apiKey = String(settings.apiKey || '').trim();
+    settings.proxyOn = settings.proxyOn === true;
+    for (const key of ['proxyEndpoint', 'proxyKey']) settings[key] = String(settings[key] || '').trim();
     if (!Object.hasOwn(NOVELAI_MODELS, settings.model)) settings.model = defaults.model;
     settings.mode = normalizeNovelAIMode(settings.mode);
     settings.qualityPreset=Object.hasOwn(QUALITY_PRESETS,settings.qualityPreset)?settings.qualityPreset:'none';
@@ -143,7 +151,8 @@ export function normalizeNovelAISettings(value) {
 function resolveRequestSettings(input) {
     const settings = normalizeNovelAISettings(input);
     const medium = settings.model === MEDIUM_MODEL;
-    if (settings.neverSpendAnlas) {
+    // A proxy does not spend the Anlas of the player: there the size and the steps are the ones they have set.
+    if (settings.neverSpendAnlas && !settings.proxyOn) {
         settings.resolution = 'normal';
         settings.steps = settings.model.startsWith('nai-diffusion-4-5-') ? 28 : 23;
     }
@@ -168,7 +177,7 @@ function splitCharacterPrompts(prompt, baseLettering = false) {
 
 function validate(settings, aspectRatio) {
     const errors = [];
-    if (!settings.apiKey) errors.push('Укажи постоянный API-токен NovelAI.');
+    if (!novelAIKey(settings)) errors.push(settings.proxyOn ? 'Укажи ключ прокси NovelAI.' : 'Укажи постоянный API-токен NovelAI.');
     if (!Object.hasOwn(NOVELAI_MODELS, settings.model)) errors.push('Выбери модель NovelAI.');
     if (!DIMENSIONS[settings.resolution]?.[aspectRatio]) errors.push('Выбери поддерживаемый размер и формат.');
     if (!Number.isInteger(settings.steps) || settings.steps < 1 || settings.steps > 50) errors.push('Steps: целое число от 1 до 50.');
@@ -230,6 +239,7 @@ function buildParameters(settings, prompt, negativePrompt, aspectRatio, profileI
 }
 
 function requestUrl(settings) {
+    if (settings.proxyOn) return novelAIProxyBase(settings.proxyEndpoint) + '/ai/generate-image';
     // Reject tampered saved settings, then use the canonical URL.
     officialNovelAIEndpoint(settings.endpoint);
     return OFFICIAL_NOVELAI_ORIGIN + '/ai/generate-image';
@@ -255,9 +265,24 @@ export function novelAIProblem(status, said = '', drawing = true) {
     if (status >= 500) return 'Неполадка на стороне NovelAI, твои настройки ни при чём. Попробуй через несколько минут.' + code;
     return (drawing ? 'NovelAI не нарисовал картинку.' : 'Не удалось проверить подписку NovelAI.') + ' Проверь подписку и настройки в кабинете NovelAI.' + code;
 }
-async function problemOf(response, drawing) {
+/** A proxy has rules of its own, so its own words are shown, without the key and the prompt in them. */
+export function proxyProblem(status, said = '', secrets = {}) {
+    let words = '';
+    try { const data = JSON.parse(said); words = [data?.error?.message, data?.error, data?.message, data?.detail].find(text => typeof text === 'string' && text.trim()) || ''; } catch { /* a page instead of an answer */ }
+    words = hideSecrets(words, secrets).trim().replace(/[.\s]+$/, '');
+    const hint = status === 401 || status === 403 ? 'Прокси не принял ключ. Нужен ключ именно от прокси, а не токен NovelAI.'
+        : status === 402 ? 'На счёте прокси кончились деньги или кредиты.'
+        : status === 404 || status === 405 ? 'По этому адресу нет входа NovelAI (/ai/generate-image), или прокси не знает такую модель. Проверь адрес и модель в стиле.'
+        : status === 429 ? 'Слишком много запросов, или кончился лимит прокси. Подожди немного и повтори.'
+        : status === 400 || status === 422 ? 'Прокси не подошло что-то из настроек стиля. Чаще всего это Steps больше 28, размер Big или модель.'
+        : status >= 500 ? 'Неполадка на стороне прокси. Попробуй через несколько минут.' : 'Прокси не нарисовал картинку.';
+    return hint + (words ? ' Ответ прокси: «' + words + '».' : '') + ' (Прокси ответил: ' + status + ')';
+}
+async function problemOf(response, drawing, secrets = null) {
     let said = '';
-    try { said = (await response.text()).slice(0, 4000); } catch { /* the number is enough */ }
+    try { said = await response.text(); } catch { /* the number is enough */ }
+    if (secrets) return Object.assign(new Error(proxyProblem(response.status, said, secrets)), { status: response.status });
+    said = said.slice(0, 4000);
     return Object.assign(new Error(novelAIProblem(response.status, said, drawing)), { status: response.status });
 }
 
@@ -293,7 +318,8 @@ async function fetchWithTimeout(url, options, timeoutMs, outerSignal) {
 }
 
 export async function checkNovelAISubscription(input, signal) {
-    const settings = normalizeNovelAISettings(input);
+    // The subscription belongs to the account: this question never goes to a proxy.
+    const settings = { ...normalizeNovelAISettings(input), proxyOn: false };
     if (!settings.apiKey) throw new Error('Сначала укажи API-токен NovelAI.');
     officialNovelAIEndpoint(settings.endpoint);
     const url = new URL(requestUrl(settings));
@@ -319,16 +345,16 @@ export async function generateNovelAI({ settings: input, prompt, style = '', asp
     const combined = [String(style || '').trim(), String(prompt || '').trim()].filter(Boolean).join(', ');
     if (!combined) throw new Error('Промпт изображения пуст.');
     const fullPrompt = applyNovelAIMode(combined,settings.mode);
-    officialNovelAIEndpoint(settings.endpoint);
+    const address = requestUrl(settings);
     const { parameters, basePrompt } = buildParameters(settings, fullPrompt, settings.negativePrompt, aspectRatio, profileId, baseLettering);
-    if (settings.neverSpendAnlas) await verifyFreeAccess(settings, signal);
+    if (settings.neverSpendAnlas && !settings.proxyOn) await verifyFreeAccess(settings, signal);
     onStep?.('draw');
-    const response = await fetchWithTimeout(requestUrl(settings), {
+    const response = await fetchWithTimeout(address, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${settings.apiKey}`, 'Content-Type': 'application/json', Accept: 'application/zip, application/octet-stream, application/json' },
+        headers: { Authorization: `Bearer ${novelAIKey(settings)}`, 'Content-Type': 'application/json', Accept: 'application/zip, application/octet-stream, application/json' },
         body: JSON.stringify({ action: 'generate', model: settings.model, input: basePrompt, parameters }),
     }, 600000, signal);
-    if (!response.ok) throw await problemOf(response, true);
+    if (!response.ok) throw await problemOf(response, true, settings.proxyOn ? { keys: [settings.proxyKey], prompt: fullPrompt } : null);
     onStep?.('process');
     const contentType = response.headers.get('content-type') || '';
     let src;

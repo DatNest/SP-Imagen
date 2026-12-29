@@ -169,17 +169,18 @@ export function createBag(kit, table) {
         const slot = table.part();
         if (jobs.has(READING)) {
             if (photos[0]?.slot !== slot) { say('Ещё смотрю на прошлое фото. Добавь это, когда закончу.', true); return; }
-            photos.push(...files.map(file => ({ file, slot }))); say('Добавила в очередь: ' + files.length + '.'); return;
+            photos.push(...files.map(file => ({ file, slot, hint: table.wish(slot) }))); say('Добавила в очередь: ' + files.length + '.'); return;
         }
-        photos.splice(0, photos.length, ...files.map(file => ({ file, slot })));
+        // The wish of the hero these photos were given for: another one may stand before the mirror when the turn comes.
+        photos.splice(0, photos.length, ...files.map(file => ({ file, slot, hint: table.wish(slot) })));
         return job(READING, 'Смотрю на фото…', async signal => {
             const seen = [], failed = []; let bad = 0, rest = 0;
             try {
                 for (let at = 0; at < photos.length; at++) {
-                    const { file } = photos[at];
+                    const { file, hint } = photos[at];
                     if (photos.length > 1) kit.step(READING, 'Смотрю на фото', (at + 1) + ' из ' + photos.length);
                     try {
-                        const look = await kit.turns.take(async () => signal.aborted ? false : lookFromPhoto({ imageDataUrl: await kit.shrinkPhoto(file, 896), hint: table.wish(slot), nails: false, extra: isOwnSlot(slot) ? ONE_OF_KIND : ONE_THING, ...table.asks(slot, 'photo'), vision: closet().vision, textApi: kit.textApi(), context: kit.context(), signal }), { alive: () => !signal.aborted });
+                        const look = await kit.turns.take(async () => signal.aborted ? false : lookFromPhoto({ imageDataUrl: await kit.shrinkPhoto(file, 896), hint, nails: false, extra: isOwnSlot(slot) ? ONE_OF_KIND : ONE_THING, ...table.asks(slot, 'photo'), vision: closet().vision, textApi: kit.textApi(), context: kit.context(), signal }), { alive: () => !signal.aborted });
                         if (signal.aborted) throw new Error('Остановлено');
                         seen.push(...look.pieces.filter(piece => piece.slot === slot)); bad = 0;
                     } catch (error) { if (signal.aborted) throw error; failed.push(error); if (++bad >= 2 && at + 1 < photos.length) { rest = photos.length - at - 1; break; } }
@@ -321,7 +322,7 @@ export function createBag(kit, table) {
         el('small', '', own ? 'кожа этого чата: ' + own : 'кожа: ' + toneName(set), about);
         const inside = el('div', 'spv-edit', '', box);
         // The buttons come first, what they draw with is under them.
-        const cost = source.provider !== 'novelai' ? 'Каждая картинка идёт отдельным запросом к твоему сервису и может быть платной.' : !source.free ? 'Защита Anlas выключена: каждая картинка может их потратить.' : source.limited ? 'Сейчас ' + source.modelName + ': эти картинки входят в бесплатный лимит V5 подписки Opus. У V4.5 такого лимита нет.' : 'Сейчас ' + source.modelName + ': на подписке Opus Anlas не тратятся.';
+        const cost = source.provider !== 'novelai' || source.proxy ? 'Каждая картинка идёт отдельным запросом к твоему сервису и может быть платной.' : !source.free ? 'Защита Anlas выключена: каждая картинка может их потратить.' : source.limited ? 'Сейчас ' + source.modelName + ': эти картинки входят в бесплатный лимит V5 подписки Opus. У V4.5 такого лимита нет.' : 'Сейчас ' + source.modelName + ': на подписке Opus Anlas не тратятся.';
         const acts = el('div', 'spw-actions', '', inside);
         if (running) control(acts, 'Остановить', () => jobs.get(DRAWING)?.controller.abort(), { key: 'minis-stop' }).dataset.stops = DRAWING;
         else {
@@ -385,6 +386,8 @@ export function createBag(kit, table) {
         reset: () => { kind = ''; needle = ''; picked = ''; form = ''; tidy = false; },
         /** Another person or another chat: what was removed there is not offered back here. */
         leave: () => { back = null; form = ''; picked = ''; },
+        /** The words of a thing typed and not put in yet. With an argument they are replaced. */
+        typed: next => { const now = { ...draft }; if (next) Object.assign(draft, { label: '', text: '' }, next); return now; },
         /** Miniatures of things that are nowhere any more go with their files. */
         sweep: () => { if (back || jobs.has(DRAWING)) return; const files = lostMinis(closet()); if (files.length) { kit.saveQuietly(); for (const file of files) void Promise.resolve(kit.dropImage(file)).catch(() => {}); } },
     };

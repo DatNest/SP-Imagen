@@ -825,15 +825,16 @@ export function createShow(kit) {
 
     /** One window for every picture of an outfit: on whom, from which side, before what. The hero or the mannequin is remembered until the page is reloaded. */
     let drawOn = 'hero', dummyOpen = false, thingsOpen = true;
-    // What was left in or out by hand in this window: outfit → thing → { drawn, off }. What is worn in the chat does not change.
+    // What was left in or out by hand in this window: hero and outfit → thing → { drawn, off }. What is worn in the chat does not change.
     // `off`: whether it was taken off in the chat at that moment. Once that changes, the newer word counts and the pick is forgotten.
     const drawPicks = new Map();
-    // «Ракурс» chosen by hand for an outfit: '' is «Авто». Forgotten with the page, like the picks.
+    // «Ракурс» chosen by hand for an outfit of a hero: '' is «Авто». Forgotten with the page, like the picks.
     const drawViews = new Map();
     function openDraw(id, backKey, back = false) {
         if (!find(id) || !kit.view() || kit.view().child) return;
         const { dialog, body, close, child } = childWindow('Нарисовать образ', 'spi-wardrobe-editor spw-draw-window', backKey);
         let who = kit.person();
+        const mine = () => (who?.key || '') + '\n' + id; // a common outfit is ticked for every hero apart
         body.classList.add('spw-draw-room');
         const hero = () => Boolean(who?.inLibrary) && drawOn === 'hero', slot = () => hero() ? back ? fromBehind(who.key) : who.key : back ? fromBehind(ON_MANNEQUIN) : ON_MANNEQUIN;
         const drawn = outfit => outfit?.tryOns[slot()];
@@ -842,7 +843,7 @@ export function createShow(kit) {
         let editing = null, commit = () => {}, painting = false;
         /** The things this very picture may show, as they are ticked now. */
         function things() {
-            const outfit = find(id), whole = hero() ? kit.drawable(who, id) : { pieces: outfit.pieces.filter(piece => !isPaint(piece)), off: kit.drawable(who, id).off }, picks = drawPicks.get(id);
+            const outfit = find(id), whole = hero() ? kit.drawable(who, id) : { pieces: outfit.pieces.filter(piece => !isPaint(piece)), off: kit.drawable(who, id).off }, picks = drawPicks.get(mine());
             const taken = piece => { const off = whole.off.has(piece.id), pick = picks?.get(piece.id); return pick && pick.off === off ? pick.drawn : !off; };
             const without = new Set(whole.pieces.filter(piece => !taken(piece)).map(piece => piece.id));
             // From behind only what is seen from there is offered; if nothing is, the drawing itself says so.
@@ -911,7 +912,7 @@ export function createShow(kit) {
             el('strong', '', 'Что рисовать: ' + (on.length === all.length ? 'всё' : on.length + ' из ' + all.length), about);
             el('small', '', on.map(piece => piece.label).join(', ') || 'ничего не отмечено', about);
             fold.open = thingsOpen; fold.addEventListener('toggle', () => { thingsOpen = fold.open; });
-            const set = (list, value) => { const picks = drawPicks.get(id) || new Map(); for (const piece of list) picks.set(piece.id, { drawn: value, off: off.has(piece.id) }); drawPicks.set(id, picks); repaint(); };
+            const set = (list, value) => { const picks = drawPicks.get(mine()) || new Map(); for (const piece of list) picks.set(piece.id, { drawn: value, off: off.has(piece.id) }); drawPicks.set(mine(), picks); repaint(); };
             if (plain) el('p', 'spw-hint', 'Герой юный, поэтому без одежды не рисуется: на картинке будут простые белая футболка и шорты.', parent);
             else if (bare) el('p', 'spw-hint', bare, parent);
             const grid = el('div', 'spw-draw-list', '', fold); grid.setAttribute('role', 'group'); grid.setAttribute('aria-label', 'Что рисовать на этой картинке');
@@ -958,8 +959,8 @@ export function createShow(kit) {
             if (hasClothes(outfit.pieces)) kit.sideSwitch(choice('С какой стороны'), back, value => { back = value; turnTo(); }, 'draw-side');
             if (outfit.pieces.length) drawBackdrop(set, outfit, who, 'draw');
             // «Авто» goes by the lowest thing that is drawn: without shoes nobody needs the feet.
-            const auto = autoFrame(chosen.on, chosen.naked ? 'nude' : ''), view = drawViews.get(id) || '', frameNow = () => { const { on, naked } = things(); return view || autoFrame(on, naked ? 'nude' : ''); }; // the words may change until the press
-            if (outfit.pieces.length && (onHero || hasClothes(outfit.pieces))) pickBox.append(createViewPill(document, { value: view, auto: { frame: auto, why: autoReason(auto) }, key: 'draw-view', pick: value => { if (value) drawViews.set(id, value); else drawViews.delete(id); turnTo(); } }));
+            const auto = autoFrame(chosen.on, chosen.naked ? 'nude' : ''), view = drawViews.get(mine()) || '', frameNow = () => { const { on, naked } = things(); return view || autoFrame(on, naked ? 'nude' : ''); }; // the words may change until the press
+            if (outfit.pieces.length && (onHero || hasClothes(outfit.pieces))) pickBox.append(createViewPill(document, { value: view, auto: { frame: auto, why: autoReason(auto) }, key: 'draw-view', pick: value => { if (value) drawViews.set(mine(), value); else drawViews.delete(mine()); turnTo(); } }));
             if (chosen.all.length) thingList(pickBox, chosen);
             // On a person everything may be left out (the hint says what comes then); an empty mannequin is nothing to draw.
             const go = el('div', 'spw-draw-go is-near', '', acts), nothing = chosen.all.length > 0 && !chosen.on.length && !chosen.naked;

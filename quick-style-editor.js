@@ -105,7 +105,7 @@ export function drawQuickStyleEditor(host,id,{state,save,back,done,more,resized,
  saving.hidden=true;body.append(saving);
 
  const medium=()=>drawn&&[MEDIUM_MODEL,'novelai-v5-medium'].includes(model.value);
- const lock=()=>{if(!drawn)return;const on=medium();negative.disabled=steps.disabled=on;fixed.hidden=!on;saving.hidden=on||provider!=='novelai'||!state().novelai.neverSpendAnlas;};
+ const lock=()=>{if(!drawn)return;const on=medium();negative.disabled=steps.disabled=on;fixed.hidden=!on;saving.hidden=on||provider!=='novelai'||state().novelai.proxyOn===true||!state().novelai.neverSpendAnlas;};
  function fill(){
   const now=readQuickStyle(state(),id),v=now.settings;
   if(name)name.value=now.name;
