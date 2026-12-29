@@ -15,6 +15,9 @@ import { NSFW_AREAS } from './appearance-mode-state.js';
 import { cardPieces, newAliases, supplementCard } from './card-merge.js';
 import { createPiecePicker } from './card-merge-view.js';
 import { otherNames } from './move-people.js';
+import { inLibrary } from './npc-record.js';
+import { textFormat } from './people-import.js';
+import { normalizeAppearanceRanges, normalizeAppearanceSelections } from './appearance-visibility.js';
 import { applyEntryImport } from './library-entry-transfer.js';
 import { findCharacter, buildCharacterDirectory, normalizeCharacterName } from './character-identity.js';
 import { versionEntries } from './library-versions.js';
@@ -3456,6 +3459,73 @@ globalThis[BRIDGE_KEY]=createPhoneConnect({
     closetLooks:records=>closetLooks({dressed:inEnglish(dressedNow({everyone:true})),records}),
     readWardrobe:async(endIndex,{translate=false,signal=null}={})=>{const {utilities:u}=await getRuntime();const options=u.loadGen2Settings();return u.collectConfiguredRp('snapshot',options.wardrobe,options,endIndex,{chatOnly:true,translate,signal});},
     persistImage:async source=>{
+    // An NPC of a scene written into the library from «Подготовка» (Nest, 29.12.2026). Nobody is written twice:
+    // a name or alias the library has already is said, not doubled.
+    npcRecord:{
+        prompt:()=>resolveCodePrompt(settings().codePrompts,'npc_looks'),
+        save:async({name,aliases=[],base,subject='',shelf=true})=>{
+            const {utilities}=await getLibraryRuntime();await libraryStore.refresh();
+            const draft=utilities.loadMasterLibrary(),raw=utilities.masterLibraryRaw(),people=utilities.libraryEntries(draft).map(row=>[row.id,row.entry]);
+            const who=String(name||'').trim(),text=String(base||'').trim();
+            if(!who)throw Error('Впиши имя.');if(!text)throw Error('Впиши внешность.');
+            const same=inLibrary(who,people);
+            if(same){const known=String((draft.personas[same]||draft.characters[same])?.name||same).trim();throw Error('«'+who+'» уже есть в библиотеке'+(known.toLowerCase()===who.toLowerCase()?'.':': это '+known+'.'));}
+            const taken=new Set(people.map(([id])=>id));let id;do{id='character_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);}while(taken.has(id));
+            // The field is «Внешность тегами»: two or three short tags are tags too; sentences stay prose.
+            const parts=text.split(',').map(part=>part.trim()).filter(Boolean),short=parts.every(part=>part.split(/\s+/).length<=4)&&!/[.!?](?:\s|$)/u.test(text);
+            const entry={name:who,aliases:[],base:text,appearanceFormat:textFormat(text)==='tags'||short?'tags':'prose',...(subject?{subject}:{})};
+            entry.aliases=newAliases(aliases,entry,otherNames(draft,{id}));
+            draft.characters[id]=entry;
+            if(shelf){
+                const org=draft.organizer&&typeof draft.organizer==='object'?draft.organizer:(draft.organizer={version:3,tags:[],characters:{},filterTagId:'*'});
+                if(!Array.isArray(org.tags))org.tags=[];if(!org.characters||typeof org.characters!=='object')org.characters={};
+                let tag=org.tags.find(item=>String(item?.name||'').trim().toLowerCase()==='npc');
+                if(!tag){let tagId;do{tagId='tag_npc_'+Math.random().toString(36).slice(2,8);}while(org.tags.some(item=>item?.id===tagId));tag={id:tagId,name:'NPC',color:'#9cc5b4'};org.tags.push(tag);}
+                org.characters[id]={tagIds:[tag.id]};
+            }
+            await utilities.saveMasterLibrary(draft,raw,{preserveUserFields:true});refreshCloset();
+            const color=shelf?draft.organizer.tags.find(item=>String(item?.name||'').trim().toLowerCase()==='npc')?.color:'';
+            return {id,name:who,subject,entry:{...entry},color};
+        },
+        // «Да, это она»: the words of the posts become more names of the card.
+        addAlias:async(id,words)=>{
+            const {utilities}=await getLibraryRuntime();await libraryStore.refresh();
+            const draft=utilities.loadMasterLibrary(),raw=utilities.masterLibraryRaw(),record=draft.personas[id]||draft.characters[id];
+            if(!record)throw Error('Этой карточки в библиотеке уже нет.');
+            const asked=[].concat(words).map(word=>String(word||'').trim()).filter(Boolean);
+            const names=newAliases(asked,record,otherNames(draft,{id}));
+            if(!names.length)throw Error(asked.map(word=>'«'+word+'»').join(', ')+(asked.length>1?' уже имена':' уже имя')+' другого человека в библиотеке.');
+            record.aliases=[...(Array.isArray(record.aliases)?record.aliases:[]),...names];
+            await utilities.saveMasterLibrary(draft,raw,{preserveUserFields:true});refreshCloset();
+            return {...record};
+        },
+        // The clothes of the scene as an outfit of the new card; the first outfit is worn by itself.
+        hang:(owner,ownerName,text)=>{
+            const words=String(text||'').trim();if(!words)return null;
+            if(onlySkin(words))return 'skin';
+            const closet=ensureCloset(settings());
+            const pieces=roughPieces(words),list=pieces.length?pieces:[{slot:'acc',text:words,label:words}],same=JSON.stringify(list.map(piece=>piece.text));
+            if(closet.outfits.some(outfit=>outfit.owner===owner&&JSON.stringify(outfit.pieces.map(piece=>piece.text))===same))return null;
+            if(closet.outfits.length>=MAX_OUTFITS)throw Error('В гардеробе уже '+MAX_OUTFITS+' нарядов: удали лишние.');
+            const outfit=normalizeOutfit({id:closetId(),owner,ownerName,name:nameOfPieces(list)||'Из сцены',pieces:list,partial:looksPartial('other',list),createdAt:Date.now()});
+            closet.outfits.push(outfit);
+            if(!closet.favourites[owner])closet.favourites[owner]=outfit.id;
+            saveSettings();refreshCloset();
+            return outfit;
+        },
+        // The angles of the card laid out in its own window: written straight into the library.
+        layout:async(id,next,base)=>{
+            const {utilities}=await getLibraryRuntime();await libraryStore.refresh();
+            const draft=utilities.loadMasterLibrary(),raw=utilities.masterLibraryRaw(),record=draft.personas[id]||draft.characters[id];
+            if(!record)throw Error('Этой карточки в библиотеке уже нет.');
+            if(String(record.base||'')!==String(base||''))throw Error('Карточку поменяли в библиотеке. Разложи её там.');
+            record.base=next.base;
+            const ranges=normalizeAppearanceRanges(next.base,next.ranges),selections=normalizeAppearanceSelections(next.base,next.selections);
+            if(ranges.length)record.appearanceRanges=ranges;else delete record.appearanceRanges;
+            if(Object.keys(selections).length)record.appearanceSelections=selections;else delete record.appearanceSelections;
+            await utilities.saveMasterLibrary(draft,raw,{preserveUserFields:true});refreshCloset();
+        },
+    },
         const match=String(source||'').match(/^data:image\/(png|jpe?g|webp);base64,([a-z\d+/=]+)$/i);
         if(!match)return source;
         const ext=/^png$/i.test(match[1])?'png':/^webp$/i.test(match[1])?'webp':'jpeg';

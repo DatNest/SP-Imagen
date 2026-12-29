@@ -20,6 +20,8 @@ import { readStoredRegionAssignments, writeStoredRegionAssignments, autoRegionAs
 import { bulkTagState, setBulkTag, deleteLibraryRecords, untouchedCard, restoreLibraryRecord } from './library-bulk-actions.js';
 import { createEntryExport, parseEntryImport, applyEntryImport, validateEntryData } from './library-entry-transfer.js';
 import { openTagLayoutWindow } from './tag-layout-view.js';
+import { suggestFormsAll } from './name-forms.js';
+import { subjectOf } from './npc-record.js';
 // Generated from NESS_GEN2_STUDIO/modules.
 export function createSpImagenLibraryRuntime({ getExtension, libraryStore } = {}){
 const NESS_RECOVERED_BODY={
@@ -346,7 +348,7 @@ function createNessChildDialog(D,panel,{title,marker,onClose=()=>{}}){
 }
 
 // Module: alias_tags
-function createAliasTags(D,values,onChange){
+function createAliasTags(D,values,onChange,nameOf=null,womanOf=null){
  const ui=createUiKit(D),element=ui.el('div',undefined,undefined,'ness-aliases');
  ui.el('span','Другие имена и псевдонимы',element,'ness-label');
  element.setAttribute('role','group');element.setAttribute('aria-label','Другие имена и псевдонимы');
@@ -370,6 +372,18 @@ function createAliasTags(D,values,onChange){
   if(changed){render();onChange();}return changed;
  }
  function commit(){const text=input.value;input.value='';return add(text);}
+ // Other cases of the name are never guessed (Nest, 29.12.2026): SP offers them, and the player taps the right ones.
+ if(nameOf){
+  const formsRow=ui.el('div',undefined,element,'ness-alias-forms'),formsNote=ui.el('p','',element,'ness-note ness-alias-forms-note');formsNote.hidden=true;
+  const suggest=ui.button('Подсказать формы',formsRow,()=>{
+   const name=String(nameOf()||'').trim(),woman=womanOf?.(),all=name?suggestFormsAll([name,...items],{woman}):[],forms=all.filter(form=>!items.includes(form));
+   for(const node of [...formsRow.querySelectorAll('.ness-alias-form')])node.remove();
+   formsNote.hidden=false;
+   formsNote.textContent=!name?'Сначала впиши имя на первой вкладке.':!all.length?'Для «'+name+'» форм не придумать: впиши их вручную, если нужны.':!forms.length?'Все формы уже среди имён.':'Нажми те, что встречаются в чате: «Дару», «Дарой». SP узнаёт человека только по вписанным именам.';
+   for(const form of forms){const offer=ui.button('+ '+form,formsRow,()=>{add(form);offer.remove();if(!formsRow.querySelector('.ness-alias-form'))formsNote.textContent='Все формы уже среди имён.';},'quiet ness-alias-form');offer.setAttribute('aria-label','Добавить форму '+form);}
+  },'quiet ness-alias-suggest');
+  suggest.setAttribute('aria-label','Подсказать другие падежи имени');
+ }
  input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();commit();}};
  input.oninput=()=>{if(/[\r\n]/.test(input.value))commit();else onChange();};
  input.onpaste=e=>{const text=e.clipboardData?.getData('text/plain');if(text&&/[\r\n]/.test(text)){e.preventDefault();commit();add(text);}};
@@ -1622,7 +1636,7 @@ async function openLibraryEditor(){
   }
   formatTags.onclick=()=>selectAppearanceFormat('tags');
   formatText.onclick=()=>selectAppearanceFormat('prose');
-  const aliasesTab=tabs.add('Другие имена'),aliases=createAliasTags(document,entry.aliases||[],()=>changed(true));aliasesTab.appendChild(aliases.element);
+  const aliasesTab=tabs.add('Другие имена'),aliases=createAliasTags(document,entry.aliases||[],()=>changed(true),()=>fields.name?.value||entry.name,()=>{const kind=String(fields.subject?.value??entry.subject??'').trim().toLowerCase()||subjectOf(fields.base?.value??entry.base);return kind==='girl'?true:kind==='boy'?false:undefined;});aliasesTab.appendChild(aliases.element);
   const promptTab=tabs.add('Данные для промпта'),promptGrid=el('div',undefined,promptTab,'ness-grid');
   fields.promptName=field(promptGrid,labels.promptName,input(entry.promptName||''));fields.promptName.placeholder='Kian';
   fields.subject=field(promptGrid,labels.subject,input(entry.subject||''));fields.subject.placeholder='girl / boy / other';

@@ -173,6 +173,12 @@ export const NESS_UI_CSS = String.raw`
 #sp-imagen-review-panel .ness-aliases{display:flex;flex-direction:column;gap:8px;padding-bottom:10px;}
 #sp-imagen-review-panel .ness-alias-chip{display:inline-flex;align-items:center;gap:2px;max-width:100%;padding-left:10px;border:1px solid var(--ness-border);border-radius:18px;background:var(--ness-surface);font-size:13px;overflow-wrap:anywhere;}
 #sp-imagen-review-panel .ness-alias-chip>span{min-width:0;}
+#sp-imagen-review-panel .ness-alias-forms{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-alias-suggest{min-height:32px;padding:0 12px;border:1px solid var(--ness-border)!important;border-radius:18px;font-size:13px;}
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-alias-form{min-height:32px;padding:0 11px;border:1px dashed color-mix(in srgb,var(--ness-accent) 55%,var(--ness-border))!important;border-radius:18px;color:var(--ness-text)!important;font-size:13px;transition:background-color .15s ease,scale .15s ease;}
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-alias-form:hover{background:color-mix(in srgb,var(--ness-accent) 14%,transparent)!important;}
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-alias-form:active{scale:.96;}
+#sp-imagen-review-panel .ness-alias-forms-note{margin:0;}
 #sp-imagen-review-panel .ness-alias-chip>.ness-button.ness-icon{width:30px;height:32px;min-width:30px;min-height:32px;font-size:18px!important;}
 /* Settings: one responsive form; the chat-theme palette supplies all colors. */
 #sp-imagen-review-panel[data-dialog=settings]{width:min(980px,100%)!important;}
@@ -264,6 +270,53 @@ export const NESS_UI_CSS = String.raw`
 #sp-imagen-review-panel :is(.ness-tag-layout-added,.ness-tag-layout-skipped)>span:first-child{opacity:.75;}
 #sp-imagen-review-panel .ness-tag-layout-retry{align-self:flex-start;min-height:32px;padding:4px 12px;}
 @media(prefers-reduced-motion:reduce){#sp-imagen-review-panel .ness-tag-layout-wait::after{animation:none;width:100%;opacity:.5;}}
+/* NPC of the scene into the library: the newcomers, the questions about a case of a name, the window. */
+#sp-imagen-review-panel .ness-npc-offers{display:flex;flex-direction:column;gap:6px;margin:0 0 10px;}
+#sp-imagen-review-panel .ness-npc-offers[hidden]{display:none;}
+#sp-imagen-review-panel .ness-npc-offers-head{margin:4px 0 0;color:var(--ness-muted);font-size:12px;}
+#sp-imagen-review-panel .ness-npc-newcomer{display:grid;grid-template-columns:32px minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:6px 4px 6px 8px;border:1px solid var(--ness-border);border-radius:12px;background:var(--ness-surface);}
+#sp-imagen-review-panel .ness-npc-disc{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:hsl(var(--npc-hue,200) 42% 40%);box-shadow:inset 0 0 0 1px rgb(255 255 255 / .18),0 1px 2px rgb(0 0 0 / .25);color:#fff;font:600 14px/1 system-ui;}
+#sp-imagen-review-panel .ness-npc-who{display:flex;flex-direction:column;min-width:0;}
+#sp-imagen-review-panel .ness-npc-who strong{font-size:14px;overflow-wrap:anywhere;}
+#sp-imagen-review-panel .ness-npc-who small{color:var(--ness-muted);font-size:12px;line-height:1.3;}
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-npc-record,#sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-npc-yes{min-height:32px;padding:4px 12px!important;border:1px solid color-mix(in srgb,var(--ness-accent) 55%,var(--ness-border))!important;border-radius:9px!important;color:var(--ness-text)!important;font-size:13px!important;transition-property:background-color,scale;transition-duration:150ms;}
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-npc-record:hover,#sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-npc-yes:hover{background:color-mix(in srgb,var(--ness-accent) 14%,transparent)!important;}
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-npc-record:active,#sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-npc-yes:active{scale:.96;}
+#sp-imagen-review-panel .ness-npc-question{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;padding:8px 10px;border:1px dashed color-mix(in srgb,var(--ness-accent) 50%,var(--ness-border));border-radius:12px;}
+#sp-imagen-review-panel .ness-npc-pair{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 100%;}
+#sp-imagen-review-panel .ness-npc-forms-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;}
+#sp-imagen-review-panel .ness-npc-forms-head .ness-npc-offers-head{flex:1 1 220px;margin:0;}
+#sp-imagen-review-panel .ness-npc-tail{margin:0;font-size:13px;line-height:1.4;flex:1 1 auto;}
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-npc-word{min-height:28px;padding:2px 10px!important;border:1px dotted color-mix(in srgb,var(--ness-accent) 70%,var(--ness-border))!important;border-radius:14px!important;color:var(--ness-text)!important;font-size:13px!important;font-weight:600;transition-property:opacity,background-color,scale;transition-duration:.15s;}
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-npc-word:disabled{opacity:1;cursor:default;}
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-npc-word[aria-pressed="false"]{opacity:.5;text-decoration:line-through;border-style:dashed!important;}
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-npc-word:not(:disabled):hover{background:color-mix(in srgb,var(--ness-accent) 12%,transparent)!important;}
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-npc-word:not(:disabled):active{scale:.96;}
+#sp-imagen-review-panel .ness-npc-known{color:var(--ness-accent);}
+#sp-imagen-review-panel .ness-npc-answers{display:flex;flex-wrap:wrap;gap:6px;}
+#sp-imagen-review-panel .ness-npc-enter{animation:ness-npc-in .22s cubic-bezier(.2,0,0,1);}
+@keyframes ness-npc-in{from{opacity:0;translate:0 4px;}}
+#sp-imagen-review-panel .ness-npc-form{display:flex;flex-direction:column;gap:12px;margin-top:10px;}
+#sp-imagen-review-panel .ness-npc-form .ness-field{margin:0;}
+#sp-imagen-review-panel .ness-npc-aliases{display:flex;flex-direction:column;gap:6px;}
+#sp-imagen-review-panel .ness-npc-looks{display:flex;flex-direction:column;gap:6px;}
+#sp-imagen-review-panel .ness-npc-from{margin:0;}
+#sp-imagen-review-panel .ness-npc-gather{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;}
+#sp-imagen-review-overlay #sp-imagen-review-panel .ness-button.ness-npc-ask{min-height:32px;padding:4px 12px!important;border:1px solid color-mix(in srgb,var(--ness-accent) 55%,var(--ness-border))!important;border-radius:9px!important;color:var(--ness-text)!important;font-size:12px!important;}
+#sp-imagen-review-panel .ness-npc-jail{margin-left:auto;font-size:12px;color:var(--ness-muted);}
+#sp-imagen-review-panel .ness-npc-state{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--ness-border);border-left:3px solid var(--ness-accent);border-radius:12px;background:var(--ness-surface);}
+#sp-imagen-review-panel .ness-npc-state[hidden]{display:none;}
+#sp-imagen-review-panel .ness-npc-state[data-kind=fail]{border-left-color:#c8574b;}
+#sp-imagen-review-panel .ness-npc-state[data-kind=note]{border-left-color:var(--ness-border);}
+#sp-imagen-review-panel .ness-npc-done{display:flex;align-items:center;gap:12px;}
+#sp-imagen-review-panel .ness-npc-done strong{font-size:15px;}
+#sp-imagen-review-panel .ness-npc-done p{margin:2px 0 0;}
+#sp-imagen-review-panel .ness-npc-done-mark{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--ness-accent);color:var(--ness-bg);font:700 18px/1 system-ui;animation:ness-npc-mark .3s cubic-bezier(.2,0,0,1);}
+@keyframes ness-npc-mark{from{opacity:0;scale:.25;filter:blur(4px);}}
+#sp-imagen-review-panel .ness-npc-wear,#sp-imagen-review-panel .ness-npc-next{display:flex;flex-direction:column;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--ness-border);}
+#sp-imagen-review-panel .ness-npc-wear:empty,#sp-imagen-review-panel .ness-npc-next:empty{display:none;}
+#sp-imagen-review-panel .ness-npc-wear .ness-note,#sp-imagen-review-panel .ness-npc-next .ness-note{margin:0;}
+@media(prefers-reduced-motion:reduce){#sp-imagen-review-panel .ness-npc-enter,#sp-imagen-review-panel .ness-npc-done-mark{animation:none;}}
 #sp-imagen-review-panel .ness-coder-faq{font-size:13px;line-height:1.65;white-space:pre-line;padding-bottom:12px;}
 #sp-imagen-review-panel .ness-coder-result{margin-top:12px;}
 #sp-imagen-review-panel .ness-coder-preview{padding:9px 11px;margin:8px 0 12px;border-left:2px solid var(--ness-accent);background:var(--ness-surface);color:var(--ness-text);font-size:14px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;}
