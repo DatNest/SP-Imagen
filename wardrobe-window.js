@@ -2315,6 +2315,8 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
     }
     return {
         open, keep: keepOutfit, update, translate,
+        // Photos are being read or drawn right now: the wardrobe must not be replaced under them.
+        busy: () => jobs.size > 0,
         // `take`: pictures from elsewhere, [{ item: { name, from, text, image or load, hair }, person }]. Its course is shown by `part`.
         moving: { part: outfitsPart, take: picked => void moveIn(picked), here: movedAlready, room: () => MAX_OUTFITS - closet().outfits.length, people: loadRoster, left: () => foreignNews(), found: () => foreignLeft(), any: () => foreignRails().some(rail => rail.items.length), rest: () => unsorted().length, halted: () => Boolean(run.stopped) && unsorted().length > 0, busy: () => Boolean(moving), queue: showQueue, looking: queued, turns, pauseField, settle: () => { closet().moveHidden = true; } },
     };

@@ -1349,6 +1349,8 @@ label.spi-import-block { cursor:pointer; }
  padding:4px 8px!important;line-height:1.3!important;
 }
 #sp-imagen-review-panel[data-dialog=library] .ness-unified-tag-row{flex-wrap:nowrap;gap:0}
+#sp-imagen-review-panel[data-dialog=library] .ness-unified-tag-row[data-told=true]{flex-wrap:wrap;gap:4px}
+#sp-imagen-review-panel .ness-unified-tag-row .ness-tagboard-add-status{max-width:34ch;font-size:12px}
 #sp-imagen-review-panel[data-dialog=library] .ness-tagboard-rename-input{
  min-height:29px!important;min-width:3ch!important;padding:4px 7px!important;
 }
@@ -4578,7 +4580,10 @@ label.spi-import-move[hidden] { display:none; }
 .spi-wardrobe .spi-vanity .spw-chips { flex:none; flex-wrap:wrap; overflow:visible; }
 .spi-wardrobe .spi-vanity .spw-chips .spw-btn[aria-pressed=false] { border-color:var(--spw-line); }
 .spi-wardrobe .spv-ask { max-width:100%; white-space:normal; text-align:start; }
-.spi-wardrobe .spv-ask > span,.spv-add > .spv-said { min-width:0; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; }
+.spv-own { display:flex; flex-direction:column; align-items:flex-start; gap:4px; min-width:0; margin-block:-4px 2px; }
+.spi-wardrobe .spv-own > .spw-btn { justify-content:flex-start; max-width:100%; min-height:44px; text-align:start; }
+.spi-wardrobe .spv-own.is-said > .spw-btn { background:var(--spw-tint); color:inherit; }
+.spi-wardrobe .spv-ask > span,.spv-add .spv-said { min-width:0; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; }
 @media (max-width:700px) { .spi-wardrobe .spi-vanity .spw-chips .spw-btn { min-height:44px; } }
 
 /* -- The common cosmetics bag: tiles with miniatures, one opened thing, the skin of the miniatures -- */
@@ -5605,3 +5610,74 @@ label.spi-import-move[hidden] { display:none; }
 .spw-negative-was.is-going p { color:var(--spw-muted); text-decoration:line-through; }
 .spi-negative .spw-status:has(.spw-btn) { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; max-height:none; color:var(--spw-text); }
 @media(prefers-reduced-motion:reduce) { .spw-negative-row { transition:none; } }
+/* The copy of the whole extension: a suitcase that is packed and unpacked. */
+.spi-dialog.spi-suitcase { width:min(560px,100%); }
+.spx-room { display:grid; gap:16px; min-width:0; }
+.spx-top { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); align-items:center; gap:20px; padding:16px 18px; border-radius:16px; background:var(--st-raise); }
+.spx-words { display:grid; gap:6px; min-width:0; overflow-wrap:anywhere; }
+.spx-words strong { outline:none; font:700 19px/1.25 var(--st-font); letter-spacing:-.01em; text-wrap:balance; }
+.spx-words span { font:400 13px/1.5 var(--st-font); color:var(--st-muted); text-wrap:pretty; }
+.spx-case svg { display:block; width:100%; height:auto; overflow:visible; }
+.spx-case g { transition:transform .45s var(--st-ease),opacity .3s var(--st-ease); }
+.spx-floor { fill:#000; opacity:.2; }
+.spx-shell { fill:color-mix(in srgb,var(--st-accent) 58%,var(--st-bg)); stroke:color-mix(in srgb,var(--st-accent) 80%,var(--st-text)); stroke-width:1.5; }
+.spx-lid>.spx-shell { fill:color-mix(in srgb,var(--st-accent) 40%,var(--st-bg)); }
+.spx-lining { fill:color-mix(in srgb,var(--st-accent) 16%,var(--st-bg)); }
+.spx-quilt { fill:none; stroke:var(--st-accent); stroke-width:.8; opacity:.28; }
+.spx-stitch { fill:none; stroke:var(--st-text); stroke-width:1; stroke-dasharray:5 4; opacity:.4; }
+.spx-corner { fill:color-mix(in srgb,var(--st-accent) 78%,var(--st-text)); }
+.spx-handle { fill:none; stroke:color-mix(in srgb,var(--st-accent) 78%,var(--st-text)); stroke-width:5; stroke-linecap:round; }
+.spx-paper { fill:color-mix(in srgb,var(--st-text) 88%,var(--st-bg)); }
+.spx-fill { fill:var(--st-accent); }
+.spx-deep { fill:color-mix(in srgb,var(--st-accent) 62%,var(--st-text)); }
+.spx-ink { fill:var(--st-bg); }
+.spx-line { fill:none; stroke:var(--st-bg); stroke-width:2; stroke-linecap:round; }
+.spx-item[data-part=wardrobe] .spx-line:first-child { stroke:var(--st-text); }
+.spx-lock rect { fill:color-mix(in srgb,var(--st-text) 80%,var(--st-accent)); }
+.spx-lid { transform-origin:120px 106px; }
+.spx-item[data-in=false] { transform:translateY(-34px); opacity:0; }
+.spx-item[data-in=true][data-peek] { transform:translateY(-9px); transition-duration:.2s; }
+.spx-item[data-part=wardrobe] { transition-delay:.06s; }
+.spx-item[data-part=styles] { transition-delay:.12s; }
+.spx-item[data-part=rest] { transition-delay:.18s; }
+.spx-item[data-peek] { transition-delay:0s; }
+.spx-cover { transform:translateY(-16px); opacity:0; }
+.spx-lock { transform:translateY(-7px); opacity:0; }
+/* Shutting: the things go down, the lid folds, the cover lies on top, the locks click. */
+.spx-case[data-shut=true] .spx-item[data-in=true] { transform:translateY(46px); opacity:0; }
+.spx-case[data-shut=true] .spx-lid { transform:scaleY(.06); opacity:0; transition-delay:.28s; }
+.spx-case[data-shut=true] .spx-cover { transform:none; opacity:1; transition-delay:.42s; }
+.spx-case[data-shut=true] .spx-lock { transform:none; opacity:1; transition-delay:.72s; transition-duration:.18s; }
+.spi-dialog .spx-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:0; padding:0; list-style:none; }
+.spx-row { min-width:0; margin:0; padding:12px 14px; border-radius:13px; background:var(--st-raise); }
+.spx-text { display:grid; gap:3px; min-width:0; }
+.spx-text strong { font:600 14px/1.4 var(--st-font); }
+.spx-text small { font:400 13px/1.45 var(--st-font); color:var(--st-muted); overflow-wrap:anywhere; }
+.spi-dialog div.spx-list { grid-template-columns:minmax(0,1fr); }
+.spx-row.is-choice { display:grid; grid-template-columns:auto minmax(0,1fr); gap:12px; align-items:start; cursor:pointer; }
+.spx-row.is-choice:has(input:disabled) { cursor:default; opacity:.55; }
+.spx-row.is-choice small { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 14px; }
+.spx-row.is-choice b { font-weight:500; color:var(--st-text); }
+.spi-dialog .spx-rest { margin:0!important; font-size:13px; text-wrap:pretty; }
+.spx-work { display:flex; flex-wrap:wrap; gap:10px; }
+.spx-work>.menu_button { min-height:46px; margin:0; white-space:nowrap; }
+.spx-work>.spx-go { flex:1 1 240px; }
+.spx-progress { flex:1 1 100%; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px 14px; font:400 13px/1.4 var(--st-font); font-variant-numeric:tabular-nums; }
+.spx-progress[hidden] { display:none; }
+.spx-progress progress { grid-column:1; width:100%; height:8px; accent-color:var(--st-accent); }
+.spx-progress .menu_button { grid-area:1/2/3/3; min-height:44px; margin:0; }
+.spx-back { display:flex; flex-wrap:wrap; align-items:center; gap:12px 16px; padding:14px; border-radius:13px; border:1px dashed var(--st-edge); transition:background-color .15s,border-color .15s; }
+.spx-back[data-over] { background:var(--st-tint); border-color:var(--st-accent); }
+.spx-back>.spx-text { flex:1 1 220px; }
+.spx-back>.menu_button { min-height:44px; margin:0; white-space:nowrap; }
+.spx-back.spx-undo { border-style:solid; }
+.spi-dialog .spx-status { margin:12px 0 0!important; }
+.spx-status.is-bad { color:var(--st-text)!important; padding:12px 14px; border-radius:13px; background:color-mix(in srgb,var(--st-danger,#df9d9f) 20%,var(--st-bg)); }
+@media(hover:hover) { .spx-row.is-choice:not(:has(input:disabled)):hover { background:var(--st-lift); } }
+@media(max-width:430px) {
+  .spx-top { gap:14px; padding:14px; }
+  .spx-words strong { font-size:17px; }
+  .spx-row.is-choice small { grid-template-columns:minmax(0,1fr); }
+  .spx-back>.menu_button { flex:1 1 100%; }
+}
+@media(prefers-reduced-motion:reduce) { .spx-case g { transition:opacity .15s!important; } }

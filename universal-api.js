@@ -124,7 +124,7 @@ function spokenAnswer(data) {
     return words.join(' ').replace(/\s+/g, ' ').trim().slice(0, 300);
 }
 const BASE64 = /^[A-Za-z0-9+/=\r\n]+$/;
-const mimeOf = base64 => base64.startsWith('/9j/') ? 'image/jpeg' : base64.startsWith('UklGR') ? 'image/webp' : 'image/png';
+export const mimeOf = base64 => base64.startsWith('/9j/') ? 'image/jpeg' : base64.startsWith('UklGR') ? 'image/webp' : 'image/png';
 const KEPT = /^image\/(?:png|jpe?g|webp)$/i;
 /** Only PNG, JPEG and WebP are stored. Another picture is redrawn as PNG: it is already paid for. */
 async function storable(src) {
@@ -139,7 +139,7 @@ async function storable(src) {
     } catch { /* the message below */ }
     throw new Error('Сервис прислал картинку в формате, который нельзя сохранить (' + (mime || 'неизвестный') + '). Нужен PNG, JPEG или WebP.');
 }
-async function imageUrlToDataUrl(link, endpoint, signal) {
+export async function imageUrlToDataUrl(link, endpoint, signal) {
     if (/^data:image\//i.test(link)) return await storable(link);
     // The key, the cookies and the address of the Tavern do not go to the site of the picture. A redirect is usual here and allowed.
     const response = await fetch(pictureLink(link, endpoint), {signal, cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer'});
@@ -185,7 +185,8 @@ export async function generateUniversalImage({settings: input,prompt,style='',as
         let detail='';
         try { const data=await response.clone().json(); detail=hideSecrets([data?.error?.message,data?.error,data?.message].find(text=>typeof text==='string'&&text)||'',secrets); } catch {}
         const hint=images.length&&[400,404,405,413,415,422].includes(response.status)?' Вместе с запросом ушли фото-образцы ('+images.length+'). Если модель их не принимает, выключи их в настройках гардероба.':'';
-        throw new Error('Сервис картинок ответил ошибкой HTTP '+response.status+(detail?': '+detail.replace(/[.\s]+$/,''):'')+'.'+(hint||httpHint(response.status)));
+        const native=[400,422].includes(response.status)&&/\/ai\/generate-image\/?$/.test(endpoint.pathname)?' Это адрес самого NovelAI, запросы у него свои. Выбери карточку «NovelAI», нажми «Прокси, свой адрес» и впиши этот адрес и ключ туда.':'';
+        throw new Error('Сервис картинок ответил ошибкой HTTP '+response.status+(detail?': '+detail.replace(/[.\s]+$/,''):'')+'.'+(native||hint||httpHint(response.status)));
     }
     onStep?.('process');
     const type=response.headers.get('content-type')||'';

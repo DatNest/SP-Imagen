@@ -169,10 +169,11 @@ export function createBag(kit, table) {
         const slot = table.part();
         if (jobs.has(READING)) {
             if (photos[0]?.slot !== slot) { say('Ещё смотрю на прошлое фото. Добавь это, когда закончу.', true); return; }
-            photos.push(...files.map(file => ({ file, slot, hint: table.wish(slot) }))); say('Добавила в очередь: ' + files.length + '.'); return;
+            const hint = table.wish(slot); photos.push(...files.map(file => ({ file, slot, hint }))); say('Добавила в очередь: ' + files.length + '.'); return;
         }
         // The wish of the hero these photos were given for: another one may stand before the mirror when the turn comes.
-        photos.splice(0, photos.length, ...files.map(file => ({ file, slot, hint: table.wish(slot) })));
+        const hint = table.wish(slot); // taken once for all of them: a wish for one time is gone after that
+        photos.splice(0, photos.length, ...files.map(file => ({ file, slot, hint })));
         return job(READING, 'Смотрю на фото…', async signal => {
             const seen = [], failed = []; let bad = 0, rest = 0;
             try {

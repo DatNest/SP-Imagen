@@ -1621,7 +1621,7 @@ async function openLibraryEditor(){
         Object.entries(before.selections||{}).map(([id,list])=>[id,remap(list,true)])
       ))
     };
-    inlineBoard.refresh();
+    inlineBoard.refresh(oldBase);
     markAppearanceEdited();
   }
   visibility.setFormat(appearanceFormat.value);
@@ -1947,6 +1947,6 @@ async function openLibraryEditor(){
 }
 
 // Module: library_exports
-return {bundleVersion: '2.9.121',openLibraryEditor,openFirstVisibleRecordForGuide:()=>guideOpenFirstRecord(),routeImages,utilities:{loadMasterLibrary,saveMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw,restoreLibraryBodyFields}};
+return {bundleVersion: '2.9.122',openLibraryEditor,openFirstVisibleRecordForGuide:()=>guideOpenFirstRecord(),routeImages,utilities:{loadMasterLibrary,saveMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw,restoreLibraryBodyFields}};
 
 }

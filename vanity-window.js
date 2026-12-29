@@ -15,7 +15,7 @@ import { miniForArtist } from './mini-styles.js';
 import { hairLength } from './wardrobe-paint.js';
 import { askDelete, binButton, leafButton, openMenu, rise } from './wardrobe-menu.js';
 import { rewrite } from './thing-words.js';
-import { commonPhotoWish, dropCommonPhotoWish, photoWish, setPhotoWish } from './wardrobe-wishes.js';
+import { commonPhotoWish, dropCommonPhotoWish, dropShelfWishes, everyPhotoWish, photoWish, setEveryPhotoWish, setPhotoWish, wordsForPhoto } from './wardrobe-wishes.js';
 
 /** A look without a picture: its own cosmetics laid out together. Nobody's face is drawn here. */
 export function thingsFigure(pieces) {
@@ -73,6 +73,7 @@ export function createVanity(kit) {
     const painted = new Map(); // file of a portrait -> the things it was drawn with
     let orphans = null; // { name, keys }: things of a deleted look that have stayed in the bag
     let shownWho = ''; // the person and the chat the table was open for
+    const heard = new Map(); // look -> the wish its description was made with, once the wish has been changed after it
     const halfTyped = new Map(); // the same → what is typed there and not sent yet: it waits for its own hero
     let undo = null; // { id, pieces }: the list a new answer has replaced. With { gone, at, prev }: one thing was taken out
     const queue = new Set(); // photos that wait for their turn
@@ -106,7 +107,7 @@ export function createVanity(kit) {
     const hasThing = (look, key) => Boolean(look?.pieces.some(piece => thingKey(piece) === key));
     const bagged = kind => hasBag(kind);
     const bag = createBag(kit, {
-        part: () => part, vars, words: () => wordsOf(part), asks: (kind, way) => asks(kind, way), wish: kind => wishOf(kind, view?.who()), inLook: hasThing, toggle: (look, thing) => toggleThing(look, thing), wear: (look, things) => layOut(look, things),
+        part: () => part, vars, words: () => wordsOf(part), asks: (kind, way) => asks(kind, way), wish: kind => wordsForPhoto(closet(), view?.who(), kind), inLook: hasThing, toggle: (look, thing) => toggleThing(look, thing), wear: (look, things) => layOut(look, things),
         begin: thing => { sitDown(); layOut(null, [thing]); },
         open: id => { standUp(); const look = get(id), person = view?.who(); if (look && look.owner && !(person && ownsOutfit(person, look))) { redraw(); say('«' + look.name + '» есть только у: ' + ownersOf(look).map(one => one.name).filter(Boolean).join(', ') + '.'); return; } choose(id); redraw(); },
         extra: look => look && looks().some(other => other !== look && partOf(other) === partOf(look) && other.pieces.length) && { label: wordsFor(look).other, note: 'Без запроса к модели', glyph: 'lipstick', key: 'more-look', run: () => { item = 'from'; called = 'opened'; redraw(); } },
@@ -222,6 +223,8 @@ export function createVanity(kit) {
         if (signal.aborted) throw new Error('Остановлено');
         if (get(id) && referenceOf(get(id)) !== photo) throw new Error('Фото сменилось, пока модель смотрела. Разбери его ещё раз.');
         settle(id, seen, first);
+        if ((get(id)?.ask || '') === hint) heard.delete(id); else heard.set(id, hint); // changed while the model was looking
+        redraw();
     }, { kind: 'see-' + wordsFor(get(id)).busy, photo: referenceOf(get(id)) });
     const invent = id => job(id, wordsFor(get(id)).invent, async signal => {
         const asked = get(id)?.wish, first = !get(id)?.pieces.length;
@@ -245,8 +248,10 @@ export function createVanity(kit) {
         if (!kit.windowOpen()) kit.toast({ title: '«' + get(id).name + '»: можно добавить', lines: [found.map(piece => piece.label).join(', ')], key: 'wardrobe' });
     }
     const wishOf = (kind, person) => photoWish(closet(), person, kind);
-    async function fromPhotos(who, files) {
-        const kind = part, ask = wishOf(kind, who);
+    /** `own`: the words written for exactly these photos. They go into their cards and are not kept for the next ones. */
+    async function fromPhotos(who, files, own = '') {
+        if (!files.length) return;
+        const kind = part, ask = wordsForPhoto(closet(), who, kind, own);
         let first = true; // the photo that is being read is in the mirror, the others wait on the shelf
         for (const file of files) {
             let look;
@@ -259,6 +264,8 @@ export function createVanity(kit) {
             const { id } = look; queue.add(id); redraw();
             void kit.turns.take(() => queue.delete(id) && get(id) && !get(id).pieces.length ? describe(id) : false, { alive: () => Boolean(get(id)) && queue.has(id) }).catch(error => console.warn('[SP Imagen] make-up queue:', error)).finally(() => { if (queue.delete(id)) redraw(); });
         }
+        // No photo has come in: the words wait for another try.
+        if (own && !first && wishOf(kind, who) === own) { setPhotoWish(closet(), who, kind, ''); if (asking === 'ask') asking = ''; kit.saveQuietly(); }
         redraw();
     }
     function fromWords(who, text) {
@@ -372,7 +379,7 @@ export function createVanity(kit) {
         // The cards and the category go at once, the files of the pictures after them.
         const files = looks().filter(one => one.kind === id).map(look => remove(look.id, true)); closet().bag = closet().bag.filter(piece => piece.slot !== id); if (!undo && !orphans) bag.sweep();
         closet().shelves = closet().shelves.filter(other => other.id !== id);
-        for (const own of Object.values(closet().wishes.photos)) delete own[id];
+        dropShelfWishes(closet(), id);
         if (part === id) toShelf('makeup');
         kit.save(); await Promise.all(files); say('Категория «' + shelf.name + '» удалена.');
     }
@@ -630,23 +637,41 @@ export function createVanity(kit) {
             const words = wordsOf(part), own = isOwnSlot(part), box = el('div', 'spv-add', '', table), row = el('div', 'spw-actions', '', box); adds = [];
             const toggle = (name, label, glyph, note) => adds.push({ name, label, glyph, note, key: 'add-' + name });
             const foreign = person ? looks().filter(look => partOf(look) === part && look.owner && !ownsOutfit(person, look) && look.pieces.length) : [];
-            const worn = part === 'hair' || own ? [] : takeable(person, part), mixed = part === 'nails' ? mine(person, 'makeup').filter(look => ready(look, ['nails']).length) : [], said = wishOf(part, person).trim(), old = said ? '' : commonPhotoWish(closet(), part);
+            const worn = part === 'hair' || own ? [] : takeable(person, part), mixed = part === 'nails' ? mine(person, 'makeup').filter(look => ready(look, ['nails']).length) : [], said = everyPhotoWish(closet(), person, part).trim(), old = said ? '' : commonPhotoWish(closet(), part);
             if (!bagged(part)) adds.push({ label: 'Собрать самой', note: 'Пустая карточка, без модели', glyph: 'pencil', key: 'wish-hand', run: () => { asking = ''; create(person); item = 'new'; kit.save(); byKey('new-label')?.focus({ preventScroll: true }); byKey('new-label')?.scrollIntoView({ block: 'center' }); } });
             if (worn.length) toggle('outfits', 'С образа', 'hanger', 'Уже прочитано с фото одежды: ' + worn.length); else if (asking === 'outfits') asking = '';
             if (mixed.length) toggle('mixed', 'Из мейка', 'lipstick', 'Мейки, где уже есть ногти: ' + mixed.length); else if (asking === 'mixed') asking = '';
             if (foreign.length) toggle('others', 'От другого героя', 'mirror', 'Одна карточка на нескольких: ' + foreign.length); else if (asking === 'others') asking = '';
-            toggle('ask', 'Пожелания к фото', 'pencil', 'Что брать с новых фото, а что нет. У каждого героя своё');
+            toggle('ask', 'С фото и пожеланием', 'camera', 'Слова уйдут только с этим фото');
+            toggle('every', 'Пожелание ко всем новым', 'pencil', 'Уйдёт с каждым новым фото этого героя');
             if (queue.size) control(row, 'Остановить очередь: ' + queue.size, () => { queue.clear(); redraw(); say('Остальные фото не разбираю. Они остались на столике.'); }, { className: 'is-quiet', key: 'queue-stop' });
-            if (asking === 'ask') {
-                const shelf = part;
-                wishField(box, 'Что взять с фото, а что нет' + (person ? '. Только для героя: ' + person.name : ''), 'photos-ask', wishOf(part, person), value => setPhotoWish(closet(), person, shelf, value));
-                el('p', 'spw-hint', 'Учту для каждого фото, которое добавишь ' + (person ? 'этому герою ' : '') + 'дальше. Остальным героям это пожелание не уйдёт. То, что уже на полке, не меняется.', box);
-                control(el('div', 'spw-actions', '', box), 'Готово', () => { asking = ''; render(); }, { key: 'ask-done' });
-            } else if (said) el('p', 'spw-hint spv-said', 'Для новых фото' + (person ? ' (' + person.name + ')' : '') + ': «' + said + '».', box);
-            if (old) {
-                const gone = el('div', 'spv-gone is-tall', '', box); el('span', '', 'Раньше это пожелание шло всем героям: «' + old + '». Теперь у каждого своё, и само оно никому не уйдёт.', gone).lang = 'ru';
-                control(gone, 'Оставить' + (person ? ' герою ' + person.name : ''), () => { setPhotoWish(closet(), person, part, old); kit.save(); say('Теперь это пожелание только ' + (person ? 'для героя ' + person.name : 'для общих карточек') + '.'); render(); }, { key: 'old-wish-keep' });
-                control(gone, 'Убрать', () => { dropCommonPhotoWish(closet(), part); kit.save(); render(); }, { className: 'is-quiet', key: 'old-wish-drop' });
+            if (asking === 'ask' || asking === 'every') {
+                const shelf = part, every = asking === 'every', acts = el('div', 'spw-actions'), key = every ? 'photos-every' : 'photos-ask';
+                wishField(box, every ? 'Что брать со всех новых фото, а что нет' + (person ? '. Герой: ' + person.name : '') : 'Что взять с фото, которое сейчас выберешь, а что нет', key, every ? everyPhotoWish(closet(), person, shelf) : wishOf(shelf, person), value => (every ? setEveryPhotoWish : setPhotoWish)(closet(), person, shelf, value));
+                el('p', 'spw-hint', every ? 'Уйдёт с каждым новым фото' + (person ? ' этого героя' : '') + ', пока не уберёшь. То, что уже на полке, не меняется.' : 'Запишется в карточку выбранного фото, а если выберешь несколько, то каждого из них. С другими фото не уйдёт.', box);
+                box.append(acts);
+                if (!every) control(acts, 'Выбрать фото', () => kit.pickFiles({ multiple: true }, files => void fromPhotos(person, files, wishOf(shelf, person))), { glyph: 'camera', className: 'is-main', key: 'ask-pick' });
+                control(acts, every ? 'Готово' : 'Закрыть', () => { asking = ''; render(); }, { className: every ? '' : 'is-quiet', key: 'ask-done' });
+            } else if (said) {
+                const line = el('div', 'spv-gone is-tall', '', box);
+                el('span', 'spv-said', 'Ко всем новым фото' + (person ? ' (' + person.name + ')' : '') + ': «' + said + '»', line).lang = 'ru';
+                control(line, 'Изменить', () => { asking = 'every'; render(); byKey('photos-every')?.focus({ preventScroll: true }); }, { glyph: 'pencil', className: 'is-quiet', key: 'said-edit' });
+                control(line, 'Убрать', () => { setEveryPhotoWish(closet(), person, part, ''); kit.save(); say('Пожелание убрано. С новыми фото оно не уйдёт.'); render(); }, { glyph: 'cross', className: 'is-quiet', key: 'said-drop' });
+            }
+            const left = asking ? '' : wishOf(part, person).trim();
+            if (left) {
+                // Written and not sent with any photo, or kept from the version where it went with every one: it must not lie unseen.
+                const line = el('div', 'spv-gone is-tall', '', box), shelf = part;
+                el('span', 'spv-said', 'Пожелание ждёт фото: «' + left + '»', line).lang = 'ru';
+                control(line, 'Выбрать фото', () => { asking = 'ask'; render(); byKey('photos-ask')?.scrollIntoView({ block: 'nearest' }); byKey('ask-pick')?.focus({ preventScroll: true }); }, { glyph: 'camera', className: 'is-quiet', key: 'left-pick' });
+                control(line, 'Ко всем новым', () => { setEveryPhotoWish(closet(), person, shelf, wordsForPhoto(closet(), person, shelf, left)); setPhotoWish(closet(), person, shelf, ''); kit.save(); say('Уйдёт с каждым новым фото, пока не уберёшь.'); render(); }, { className: 'is-quiet', key: 'left-every' });
+                control(line, 'Убрать', () => { setPhotoWish(closet(), person, shelf, ''); kit.save(); say('Пожелание убрано.'); render(); }, { glyph: 'cross', className: 'is-quiet', key: 'left-drop' });
+            }
+            if (old && !asking) {
+                const gone = el('div', 'spv-gone is-tall', '', box);
+                el('span', '', 'Раньше это пожелание шло со всеми фото у всех героев: «' + old + '». Теперь само никуда не уходит. Если оно было к одному фото, убери его здесь и напиши у самой карточки.', gone).lang = 'ru';
+                control(gone, 'Убрать', () => { dropCommonPhotoWish(closet(), part); kit.save(); render(); }, { key: 'old-wish-drop' });
+                control(gone, 'Ко всем новым' + (person ? ': ' + person.name : ''), () => { setEveryPhotoWish(closet(), person, part, old); dropCommonPhotoWish(closet(), part); kit.save(); say('Уйдёт со всеми новыми фото' + (person ? ', герой: ' + person.name : '') + '.'); render(); }, { className: 'is-quiet', key: 'old-wish-keep' });
             }
             if (!row.childElementCount) row.remove();
             if (asking === 'words') {
@@ -743,10 +768,9 @@ export function createVanity(kit) {
             if (jobs.has(look.id) || !near && (item !== piece.id || look.pieces.length < 2)) return;
             control(spot, 'Убрать только это: ' + piece.label, () => takeOut(look, piece), { glyph: 'cross', iconOnly: true, className: 'spv-out', key: near ? 'out-' + piece.id : 'cell-drop', title: 'Убрать только это' });
         }
-        /** What is opened: one thing, another look to take from, the wish for the photo. */
+        /** What is opened: one thing or another look to take from. */
         function drawOpened(parent, look) {
             if (item === 'from') return drawFrom(parent, look);
-            if (item === 'ask' && referenceOf(look)) return drawAsk(parent, look);
             const piece = look.pieces.find(one => one.id === item);
             if (piece) drawThing(parent, look, piece);
         }
@@ -762,10 +786,9 @@ export function createVanity(kit) {
                 // The whole description once more, as an outfit has it. It stands in sight and not behind the pencil.
                 if (referenceOf(look)) control(steps, 'Посмотреть на фото заново', () => void describe(look.id), { glyph: 'eye', key: 'look-anew', title: 'Модель опишет всё заново. Один запрос, прежнее можно вернуть' });
                 if (look.wish) control(steps, 'Придумать заново', () => void invent(look.id), { glyph: 'pencil', key: 'wish-anew', title: 'По твоим словам: «' + look.wish + '». Один запрос, прежнее можно вернуть' });
-                if (!near) control(steps, 'Добавить с другого фото', () => { const hint = wishOf(partOf(look), who()); kit.pickFiles({}, ([file]) => void moreFromPhoto(look.id, file, hint)); }, { glyph: 'camera', key: 'more-photo', title: 'Один запрос к модели. Она покажет список, а ты отметишь, что взять' });
+                if (!near) control(steps, 'Добавить с другого фото', () => { const kind = partOf(look), person = who(); kit.pickFiles({}, ([file]) => { if (file) void moreFromPhoto(look.id, file, wordsForPhoto(closet(), person, kind)); }); }, { glyph: 'camera', key: 'more-photo', title: 'Один запрос к модели. Она покажет список, а ты отметишь, что взять' });
                 if (!near && looks().some(other => other !== look && partOf(other) === partOf(look) && other.pieces.length)) control(steps, words.other, () => { item = item === 'from' ? '' : 'from'; render(); }, { glyph: 'plus', key: 'more-look', title: 'Без запроса к модели' }).setAttribute('aria-expanded', String(item === 'from'));
             }
-            if (!brief && referenceOf(look) && item !== 'ask' && !busy && !queue.has(look.id)) control(steps, look.ask?.trim() ? 'Пожелание: «' + look.ask.trim() + '»' : 'Пожелание к фото', () => { item = 'ask'; render(); byKey('ask-text')?.focus({ preventScroll: true }); }, { glyph: 'pencil', className: 'is-quiet spv-ask', key: 'look-ask', title: 'Что взять с этого фото, а что оставить' });
             if (!steps.childElementCount) steps.remove();
         }
         /** The inside of a ready look in one glance. A press on a thing seats the hero before the mirror with this look. */
@@ -792,7 +815,7 @@ export function createVanity(kit) {
                 name.addEventListener('change', () => { const live = get(look.id), next = name.value.replace(/\s+/g, ' ').trim() || words.fresh; if (live && next !== live.name) { live.name = next; kit.saveQuietly(); } });
                 control(row, 'Готово', () => { const { id } = look; standUp(); if (get(id)) choose(id); render(); toTop('look-' + id); if (get(id)) say('«' + get(id).name + '» на полке готовых.'); }, { glyph: 'check', key: 'make-done', title: 'Вернуться к готовым. Всё уже сохранено' });
                 drawGone(look);
-                const opened = el('div', 'spv-opened', '', table); if (arrived.has(look.id)) drawArrived(opened, look); drawOpened(opened, look); drawSteps(opened, look, { near: true });
+                const opened = el('div', 'spv-opened', '', table); if (arrived.has(look.id)) drawArrived(opened, look); drawPhotoWish(opened, look); drawOpened(opened, look); drawSteps(opened, look, { near: true });
                 if (!opened.childElementCount) opened.remove();
             }
             bag.draw(table, look);
@@ -834,13 +857,22 @@ export function createVanity(kit) {
             if (!others.length) el('p', 'spw-hint', 'Больше ничего нет.', strip);
             control(el('div', 'spw-actions', '', box), 'Закрыть', () => { item = ''; render(); }, { className: 'is-quiet', key: 'from-close' });
         }
-        function drawAsk(parent, look) {
-            const box = el('div', 'spv-edit', '', parent), row = () => el('div', 'spw-actions', '', box);
-            wishField(box, 'Что взять с этого фото, а что нет', 'ask-text', look.ask || '', value => { const live = get(look.id); if (!live) return; if (value.trim()) live.ask = value; else delete live.ask; });
-            el('p', 'spw-hint', look.pieces.length ? 'Всё опишется заново, прежнее можно вернуть. Один запрос к модели.' : 'Один запрос к модели.', box);
-            const acts = row();
-            control(acts, look.pieces.length ? 'Разобрать заново' : 'Разобрать фото', () => { item = ''; void describe(look.id); }, { glyph: 'eye', className: 'is-main', key: 'ask-go' }).disabled = jobs.has(look.id) || queue.has(look.id);
-            control(acts, 'Закрыть', () => { item = ''; render(); }, { className: 'is-quiet', key: 'ask-close' });
+        /** The words for the photo of this very card, in sight under its name: nobody looks for them in a drawer. */
+        function drawPhotoWish(parent, look) {
+            if (!referenceOf(look)) return;
+            const said = look.ask?.trim(), waits = jobs.has(look.id) || queue.has(look.id);
+            if (item !== 'ask') {
+                const line = el('div', 'spv-own' + (said ? ' is-said' : ''), '', parent);
+                control(line, said ? 'Пожелание к этому фото: «' + said + '»' : 'Пожелание к этому фото', () => { item = 'ask'; render(); byKey('ask-text')?.focus({ preventScroll: true }); byKey('ask-text')?.scrollIntoView({ block: 'nearest' }); }, { glyph: 'pencil', className: 'is-quiet spv-ask', key: 'look-ask', title: 'Что взять с этого фото, а что оставить. На другие карточки не действует' });
+                if (look.pieces.length && heard.has(look.id) && heard.get(look.id).trim() !== (said || '')) el('p', 'spw-hint', 'Описание пока прежнее: пожелание сработает, когда нажмёшь на него и посмотришь на фото заново.', line);
+                return;
+            }
+            const box = el('div', 'spv-edit', '', parent), shown = el('div', 'spw-actions');
+            wishField(box, 'Пожелание только к этому фото', 'ask-text', look.ask || '', value => { const live = get(look.id); if (!live) return; if (!heard.has(look.id)) heard.set(look.id, live.ask || ''); if (value.trim()) live.ask = value; else delete live.ask; });
+            el('p', 'spw-hint', look.pieces.length ? 'Описание изменится, когда модель посмотрит на фото заново. Это один запрос, прежнее можно вернуть.' : 'Один запрос к модели.', box);
+            box.append(shown);
+            control(shown, look.pieces.length ? 'Посмотреть на фото заново' : 'Посмотреть на фото', () => { item = ''; void describe(look.id); }, { glyph: 'eye', className: 'is-main', key: 'ask-go' }).disabled = waits;
+            control(shown, 'Закрыть', () => { item = ''; render(); }, { className: 'is-quiet', key: 'ask-close' });
         }
         function drawThing(parent, look, piece) {
             const edit = el('div', 'spv-edit', '', parent), live = () => get(look.id)?.pieces.find(one => one.id === piece.id), noted = hasFar(piece.slot);
@@ -996,7 +1028,7 @@ export function createVanity(kit) {
                     if (!now) { await kit.dropImage(photo); return; }
                     const old = now.photo; now.photo = photo; shown = 'photo'; turned = false; if (old) now.newPhoto = true; kit.save();
                     if (old) await dropFile(old).catch(() => {});
-                    if (!now.pieces.length && closet().options.autoDescribe) void describe(look.id); else say('Фото заменено. Состав прежний.');
+                    if (!now.pieces.length && closet().options.autoDescribe) void describe(look.id); else say('Фото заменено. Состав прежний.' + (now.ask ? ' Пожелание «' + now.ask.trim() + '» теперь относится к новому фото.' : ''));
                 } catch (error) { say(String(error?.message || error), true); }
             }), { glyph: 'camera', key: 'look-photo' }).disabled = busy;
         }
@@ -1029,7 +1061,7 @@ export function createVanity(kit) {
                 el('p', 'spw-hint', words.empty, empty);
                 const things = el('div', 'spv-samples', '', empty); things.setAttribute('aria-hidden', 'true');
                 for (const [slot, text] of words.samples) things.append(thingFigure({ slot, text }));
-            } else { drawHead(look); if (part === 'hair') drawSwap(person, look); if (bagged(part)) drawInside(person, look); else drawDrawer(look); drawPins(person, look); }
+            } else { drawHead(look); drawPhotoWish(table, look); if (part === 'hair') drawSwap(person, look); if (bagged(part)) drawInside(person, look); else drawDrawer(look); drawPins(person, look); }
             lineOf(look);
         }
         const lineOf = look => workLine(work, [look?.id, ...looks().map(one => one.id), bag.job()]);
@@ -1085,7 +1117,7 @@ export function createVanity(kit) {
         host.addEventListener('input', typed); host.addEventListener('change', typed);
         view = { render, more: false, who, field: fieldOf, stops: () => lineOf(get(chosen)), focus: key => byKey(key)?.focus({ preventScroll: true }) };
         if (!undo && !orphans) bag.sweep();
-        return { render, drop: files => void (making ? bag.readPhotos(files) : fromPhotos(who(), files)), leave: () => { const last = unsaved; unsaved = null; last?.dispatchEvent(new Event('change')); host.removeEventListener('input', typed); host.removeEventListener('change', typed); view = null; if (born && !get(born)?.pieces.length) sweepDraft(); host.replaceChildren(); } };
+        return { render, drop: files => void (making ? bag.readPhotos(files) : fromPhotos(who(), files, asking === 'ask' ? wishOf(part, who()) : '')), leave: () => { const last = unsaved; unsaved = null; last?.dispatchEvent(new Event('change')); host.removeEventListener('input', typed); host.removeEventListener('change', typed); view = null; if (born && !get(born)?.pieces.length) sweepDraft(); host.replaceChildren(); } };
     }
 
     return {

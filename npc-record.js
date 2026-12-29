@@ -133,14 +133,14 @@ export function formQuestions(scene, people, declined = []) {
   return result.map(row => ({ ...row, words: [...row.words] }));
 }
 
-/** The request that writes the looks of one NPC as Danbooru tags.
+/** The request that writes the looks of one NPC: the type, the name tag and the looks, each in its own line.
  * The player's own wishes beat the canon: a time skip makes an adult, ears and a tail are added. */
 export function appearanceRequest({ name, fandom = '', wishes = '', posts = '', current = '' }) {
   const parts = [
     'NPC: ' + oneLine(name),
     fandom.trim() ? 'Fandom: ' + oneLine(fandom) + ' (a canon character: use what you know of the canon looks)' : 'Not from a fandom: an original character of this roleplay.',
     wishes.trim() ? 'Player wishes (they override the canon and the posts; an age given here replaces the canon age):\n' + wishes.trim() : '',
-    current.trim() ? 'Tags already written by the player (keep them unless a wish changes them):\n' + current.trim() : '',
+    current.trim() ? 'Looks already written by the player (keep what they say, emphasis included, unless a wish changes them; a feature said here and by you is one phrase):\n' + current.trim() : '',
     posts.trim() ? 'Posts where this person appears:\n' + posts.trim() : 'No posts describe this person.'
   ].filter(Boolean);
   return parts.join('\n\n');
@@ -239,4 +239,88 @@ export function cleanTags(answer) {
   const lines = value.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
   if (lines.length > 1 && /:$/u.test(lines[0])) lines.shift();
   return lines.map(line => line.replace(/^(?:[-*•]\s+|\d+[.)]\s+)/u, '')).filter(Boolean).join(', ').replace(/\s*,\s*(?:,\s*)+/gu, ', ').replace(/^["«]|["»]$/gu, '').trim();
+}
+
+/** Parts of the looks by commas; a comma inside {{…}}, (…) or […] does not split. */
+export function looksParts(text) {
+  const parts = [];let depth = 0, part = '';
+  for (const char of String(text ?? '')) {
+    if ('{[('.includes(char)) depth++;
+    else if ('}])'.includes(char)) depth = Math.max(0, depth - 1);
+    if (char === ',' && !depth) { parts.push(part);part = ''; } else part += char;
+  }
+  parts.push(part);
+  return parts.map(value => value.trim()).filter(Boolean);
+}
+
+const bare = value => String(value ?? '').replace(/[{}]/gu, '').replace(/_/gu, ' ').replace(/\s+/gu, ' ').trim().toLowerCase();
+const typeWord = value => {
+  const word = bare(value).replace(/^\d+\s*/u, '');
+  return /^(?:girls?|women|woman|female)$/u.test(word) ? 'girl' : /^(?:boys?|men|man|male)$/u.test(word) ? 'boy' : /^others?$/u.test(word) ? 'other' : '';
+};
+// The «Type:» line may say more than one word: «boy (adult man)».
+const typeOfLine = value => {
+  const line = bare(value);
+  // \b knows no Cyrillic: the Russian words of a model that answers in Russian are looked for apart.
+  return /\b(?:girl|woman|female)\b|девушк|женщин|девочк/u.test(line) ? 'girl' : /\b(?:boy|man|male)\b|парень|парн[яюе]|мужчин|мальчик/u.test(line) ? 'boy'
+    : /\bother\b|друго[ей]/u.test(line) ? 'other' : '';
+};
+
+const braces = value => (String(value).match(/[{}]/gu) || []).length;
+
+/**
+ * The looks without what has fields of its own (Nest, 29.12.2026): «1boy» and «boy» go into the type, the name
+ * and the name tag are said by the card, so they are not written twice in the prompt. The fandom stays: it is the
+ * copyright tag of a canon character, and the library has no field of its own for it.
+ * A phrase written twice stays once, the stressed one of the two. Every {{stress}} stays (Sasha, 29.12.2026):
+ * the player takes off what is too much, the code does not.
+ */
+export function tidyLooks(looks, { names = [] } = {}) {
+  const own = new Set(names.map(bare).filter(Boolean));
+  const place = new Map(), kept = [];let type = '';
+  for (const part of looksParts(looks)) {
+    const kind = typeWord(part);
+    if (kind) { type ||= kind;continue; }
+    const key = bare(part);
+    if (!key || key === 'solo' || own.has(key)) continue;
+    if (place.has(key)) {
+      // «grey eyes, {{grey eyes}}»: the stress is the meaning of the second one.
+      const at = place.get(key);
+      if (braces(part) > braces(kept[at])) kept[at] = part;
+      continue;
+    }
+    place.set(key, kept.length);kept.push(part);
+  }
+  return { looks: kept.join(', '), type };
+}
+
+/**
+ * The answer of the model by fields: «Type:», «Name tag:» and «Looks:» lines.
+ * An answer without them (a prompt the player wrote over) is all looks.
+ * → { subject: 'girl' | 'boy' | 'other' | '', promptName, looks }
+ */
+export function parseLooks(answer, { name = '', aliases = [], canon = true } = {}) {
+  const text = String(answer ?? '').replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/giu, '').replace(/^\s*```[a-z]*\s*|\s*```\s*$/giu, '').trim();
+  const got = { type: null, tag: null, looks: null }, rest = [];let into = null;
+  for (const line of text.split(/\r?\n/u)) {
+    // A model that answers in Russian may say the labels in Russian too.
+    const label = line.match(/^\s*[*_•-]*\s*(type|name\s*tag|looks|appearance|тип|тег\s+имени|имя\s+для\s+промпта|внешность)\s*[*_]*\s*:\s*[*_]*\s*(.*)$/iu);
+    if (label) {
+      into = /^(?:type|тип)$/iu.test(label[1]) ? 'type' : /^(?:name|тег|имя)/iu.test(label[1]) ? 'tag' : 'looks';
+      got[into] = got[into] === null ? label[2] : got[into] + '\n' + label[2];
+      continue;
+    }
+    if (into === 'looks') got.looks += '\n' + line;
+    else if (into && line.trim()) rest.push(line);
+  }
+  // «Type:» and «Name tag:» given and the looks below them without their label: those lines are the looks.
+  const said = got.looks === null ? (into ? rest.join('\n') : text) : got.looks.trim() ? got.looks : rest.join('\n');
+  let tag = String(got.tag ?? '').trim().replace(/^["«']|["»']$/gu, '').replace(/_/gu, ' ').replace(/\s+/gu, ' ').trim();
+  if (/^(?:none|no|n\/?a|empty|-+|—|original|original character)$/iu.test(tag)) tag = '';
+  // An original character has no tag of a canon: the card says its name. The tag the model gave is still out of the looks.
+  const named = tag;
+  if (!canon || (tag && bare(tag) === bare(name))) tag = '';
+  const tidy = tidyLooks(cleanTags(said), { names: [name, ...aliases, named] });
+  const subject = typeOfLine(got.type ?? '') || tidy.type || subjectOf(tidy.looks);
+  return { subject, promptName: tag, looks: tidy.looks };
 }

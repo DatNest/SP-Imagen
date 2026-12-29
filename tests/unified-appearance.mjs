@@ -255,6 +255,69 @@ test('Pencil renames tag text in-place, retaining the catalog ID and camera sele
  assert.ok(state.base.includes('freckles across nose'));
 });
 
+const penBoard=(start,extra={})=>{
+ const ui=makeUI(),box={state:start,nsfw:{...(extra.nsfw||{})},busy:false,changes:0,undo:false};
+ const board=createAppearanceBoard({ui,parent:ui.parent,initialSkin:extra.skin||{},initialCatalog:{},initialMode:extra.mode||'base',
+  readBaseState:()=>box.state,writeBaseState:next=>{box.state=next;},readNsfwState:()=>box.nsfw,writeNsfwState:next=>{box.nsfw={...next};},
+  changed:()=>{box.changes++;},readOnly:()=>box.busy});
+ board.element.querySelectorAll('button').find(b=>b.textContent==='✎').onclick();
+ return {board,box,fields:()=>board.element.querySelectorAll('.ness-tagboard-rename-input'),field:text=>board.element.querySelectorAll('.ness-tagboard-rename-input').find(e=>e.value===text),said:()=>board.element.querySelectorAll('.ness-tagboard-add-status').map(e=>e.textContent).join('|')};
+};
+const taken=(state,id)=>(state.selections[id]||[]).map(r=>r.text).sort();
+const at=(text,nth,of)=>parseBaseTags(of).filter(t=>t.text===text)[nth];
+
+test('A tag that stands twice in the card is renamed as one and does not come back',()=>{
+ const text='tall, ash hair, fair skin, ash hair, blue eyes';
+ const {board,box,field,fields}=penBoard({base:text,ranges:[],selections:{face:[at('ash hair',0,text)],head:[at('ash hair',1,text)]}});
+ assert.equal(box.changes,0,'opening writes nothing');
+ field('ash hair').value='dirty hair';field('ash hair')?.onchange();fields().find(e=>e.value==='dirty hair').onchange();
+ assert.equal(box.state.base,'tall, dirty hair, fair skin, blue eyes;');
+ assert.deepEqual([taken(box.state,'face'),taken(box.state,'head')],[['dirty hair'],['dirty hair']]);
+ board.refresh();assert.ok(!board.getCatalog().modes.base.tags.some(t=>t.text==='ash hair'));
+ board.undo();assert.equal(box.state.base,text);
+});
+
+test('A name that is taken: the tag is renamed all the same, the two become one with the angles of both',()=>{
+ const text='dirty hair, tall, ash hair, blue eyes';
+ const {board,box,field,said}=penBoard({base:text,ranges:[],selections:{face:[at('dirty hair',0,text)],head:[at('ash hair',0,text)],inheritance_v1:[],exclude_head:[at('dirty hair',0,text)]}});
+ const f=field('ash hair');f.value='Dirty Hair';f.onchange();
+ assert.equal(box.state.base,'tall, Dirty Hair, blue eyes;');
+ assert.deepEqual([taken(box.state,'face'),taken(box.state,'head'),taken(box.state,'exclude_head')],[['Dirty Hair'],['Dirty Hair'],[]]);
+ assert.deepEqual(board.getCatalog().modes.base.tags.map(t=>t.text),['tall','Dirty Hair','blue eyes']);
+ assert.match(said(),/Такой тег уже был/);
+ board.undo();assert.equal(box.state.base,text);assert.equal(board.getCatalog().modes.base.tags.length,4);
+});
+
+test('A tag reworded in the text does not stay on the board next to the new one',()=>{
+ const start='tall, ash hair, blue eyes',{board,box}=penBoard({base:start,ranges:[],selections:{}});
+ const tags=()=>board.getCatalog().modes.base.tags.map(t=>t.text),id=board.getCatalog().modes.base.tags[1].id;
+ const type=next=>{const before=box.state.base;box.state={...box.state,base:next};board.refresh(before);};
+ type('tall, dirty hair, blue eyes');assert.deepEqual(tags(),['tall','dirty hair','blue eyes']);assert.equal(board.getCatalog().modes.base.tags[1].id,id);
+ type('dirty hair, blue eyes, long lashes, small nose');assert.deepEqual(tags().sort(),['blue eyes','dirty hair','long lashes','small nose']);
+ type('blue eyes, blue eyes');assert.deepEqual(tags(),['blue eyes']);
+ const cut=box.state.base;type('');box.state={...box.state,base:'blue eyes, tall'};board.refresh(cut);assert.deepEqual(tags(),['blue eyes','tall'],'cut and pasted back');
+});
+
+test('The same in «Под одеждой» and in the regions',()=>{
+ const one=penBoard({base,ranges:[],selections:{}},{mode:'skin',skin:{tags:[{id:'s1',text:'scar',section:''},{id:'s2',text:'long scar',section:''}],selections:{arms:['s1'],upper_front:['s2'],always:[]},sections:[]}});
+ const f=one.field('scar');f.value='long scar';f.onchange();
+ const skinNow=one.board.getSkin();assert.deepEqual(skinNow.tags.map(t=>[t.id,t.text]),[['s1','long scar']]);assert.deepEqual([skinNow.selections.arms,skinNow.selections.upper_front],[['s1'],['s1']]);
+ const two=penBoard({base,ranges:[],selections:{}},{mode:'nsfw',nsfw:{nsfwChest:'mole, small mole',nsfwLowerBack:'mole'}});
+ const g=two.field('mole');g.value='small mole';g.onchange();
+ assert.deepEqual([two.box.nsfw.nsfwChest,two.box.nsfw.nsfwLowerBack],['small mole','small mole']);
+});
+
+test('What is typed is taken by a save although the cursor is still in the field, and is never thrown away',()=>{
+ const {board,box,field,said}=penBoard({base:'tall, ash hair',ranges:[],selections:{}});
+ let f=field('ash hair');f.value='dirty hair';
+ assert.equal(board.flushPending(),true);assert.equal(box.state.base,'tall, dirty hair;');
+ box.busy=true;f.value='red hair';f.onblur();assert.equal(f.value,'red hair','a save on its way does not wipe the words');assert.equal(box.state.base,'tall, dirty hair;');
+ box.busy=false;assert.equal(board.flushPending(),true);assert.equal(box.state.base,'tall, red hair;');
+ f.value='red hair, wavy';f.onblur();assert.equal(f.value,'red hair, wavy');assert.match(said(),/нельзя запятую/);assert.equal(board.flushPending(),true,'the rest of the card is saved');
+ f.value='red wavy hair';f.onblur();assert.equal(said(),'');assert.equal(box.state.base,'tall, red wavy hair;');
+ f.value=' ';f.onblur();assert.equal(f.value,'red wavy hair');
+});
+
 test('Text editing of skin/NSFW keeps assignments and cannot change base prose format',()=>{
  const ui=makeUI();
  let state={base,ranges:[],selections:{face:[parseBaseTags(base)[0]]}};
