@@ -3242,73 +3242,6 @@ const extensionApi = {
             return await generateTextCompletion({...chosen,jailbreak:Boolean(jailbreak)},messages,signal,context());
         },
     },
-    openPrompts: openPromptCenter,
-    openLastPrompt,
-    quickGuide: launchQuickGuide,
-    persistImageSource,
-    // Finished pictures of chats that were closed while they were being drawn.
-    get waitingPictures(){const state=settings();return Array.isArray(state.waitingPictures)?state.waitingPictures:(state.waitingPictures=[]);},
-    saveWaitingPictures:()=>context().saveSettingsDebounced?.(),
-    directGenerationEnabled,
-    generateImage,
-    snapshotGenerationConfig,
-    fitsClothesToFrame: () => fitsClothesToFrame(settings()),
-    promptTools: async () => (await getRuntime()).promptTools,
-    namesFrame: page => namesFrame(settings(), page),
-    chooseDirectorRatio: (legacy,kind)=>chooseGenerationRatio(settings(),kind,legacy,{advance:true}),
-    listImageStyles,
-    saveImageStyle,
-    getDirector,
-    getActiveProfile: kind => experimentalProfileFor(kind)||profileById(settings(),kind),
-    get cleanPostFiles(){return settings().cleanPostFiles===true;},
-    get picturePosts(){return settings().picturePosts;},
-    get scenesKept(){return settings().scenesKept;},
-    picturesDeleted: offerPictureCleanup,
-    getProfileBaseKind: kind => baseKindFor(settings(),kind),
-    getGenerationProfiles: () => generationFormats(settings()),
-    getVisibleGenerationProfiles: () => generationFormats(settings(),{visibleOnly:true}),
-    answerWasCut,
-    setupNeeded,
-    getGenerationProfileLabel: kind => generationFormats(settings()).find(p=>p.id===kind)?.name||(Object.hasOwn(PROFILE_KINDS,kind)?PROFILE_KINDS[kind]+' · архив':'Свой профиль'),
-    getGlobalDirectorRules: () => normalizeProfileStore(settings()).rules.filter(r=>r.enabled),
-    getCodePrompt: key => resolveCodePrompt(settings().codePrompts,key),
-    generateText,
-    // Remembered with the picture, so that a repeat uses the clothes it was made with.
-    hairOf,
-    closetLooks: (records,{until}={}) => closetLooks({dressed:inEnglish(dressedNow({everyone:true,until})),records}),
-    closetPaint,
-    scenePlace:where=>places.brief(where),
-    translateCloset,
-    promptWardrobe,
-    viewImage: bigPicture,
-    // "Without tags" in the photo wardrobe: clothes are read neither from the posts nor from the card.
-    ignoresClothesTags: () => settings().closet.options.priority==='only',
-    dressFromCloset: (records,{canonical,library,scene,everyone,until}={}) => applyClosetToWardrobe(records,inEnglish(dressedNow({library,scene,everyone,until})),{priority:settings().closet.options.priority,canonical,keepRecords:followedBy(settings().closet.options)==='chat'}),
-};
-
-// For the extensions that clean chats: they ask here and need not know how SP Imagen keeps its data.
-// measure(chat): { scenes, doubles, drafts }, each { bytes, posts }. trim(chat): takes the spare off the given messages
-// and returns { bytes, changed, undo }. Saving and a copy are the work of the one who calls.
-globalThis.SPImagenChatWeight=Object.freeze({
-    version:1,
-    measure:(chat=context().chat)=>weighSpare(chat,{keep:settings().scenesKept}),
-    trim:(chat=context().chat,{what=['scenes','doubles']}={})=>{
-        const done=takeSpare(chat,{what,keep:settings().scenesKept}),now=context();
-        if(what.includes('drafts')&&now.chat===chat)forgetDrafts(now,done.changed);
-        return done;
-    },
-    isWorking:(chat=context().chat)=>runtime?.isWorking?.(chat)===true,
-});
-
-// Publish a single module-independent compatibility entry point. The phone
-// imports src/*, never a second copy of this UI or runtime.
-globalThis[BRIDGE_KEY]=createPhoneConnect({
-    getState:settings,getContext:context,
-    readLibrary:async()=>{const origin=context();const raw=await libraryStore.refresh();if(context().chat!==origin.chat||context().chatId!==origin.chatId)throw Error('Чат изменился.');return activeLibraryForChat(raw?JSON.parse(raw):{personas:{},characters:{}},origin,message=>toastr.warning(message,'SP Imagen'));},
-    generateText,generateImage,createProgress:createSpImagenProgress,closetPaint,
-    closetLooks:records=>closetLooks({dressed:inEnglish(dressedNow({everyone:true})),records}),
-    readWardrobe:async(endIndex,{translate=false,signal=null}={})=>{const {utilities:u}=await getRuntime();const options=u.loadGen2Settings();return u.collectConfiguredRp('snapshot',options.wardrobe,options,endIndex,{chatOnly:true,translate,signal});},
-    persistImage:async source=>{
     // An NPC of a scene written into the library from «Подготовка» (Nest, 29.12.2026). Nobody is written twice:
     // a name or alias the library has already is said, not doubled.
     npcRecord:{
@@ -3376,6 +3309,73 @@ globalThis[BRIDGE_KEY]=createPhoneConnect({
             await utilities.saveMasterLibrary(draft,raw,{preserveUserFields:true});refreshCloset();
         },
     },
+    openPrompts: openPromptCenter,
+    openLastPrompt,
+    quickGuide: launchQuickGuide,
+    persistImageSource,
+    // Finished pictures of chats that were closed while they were being drawn.
+    get waitingPictures(){const state=settings();return Array.isArray(state.waitingPictures)?state.waitingPictures:(state.waitingPictures=[]);},
+    saveWaitingPictures:()=>context().saveSettingsDebounced?.(),
+    directGenerationEnabled,
+    generateImage,
+    snapshotGenerationConfig,
+    fitsClothesToFrame: () => fitsClothesToFrame(settings()),
+    promptTools: async () => (await getRuntime()).promptTools,
+    namesFrame: page => namesFrame(settings(), page),
+    chooseDirectorRatio: (legacy,kind)=>chooseGenerationRatio(settings(),kind,legacy,{advance:true}),
+    listImageStyles,
+    saveImageStyle,
+    getDirector,
+    getActiveProfile: kind => experimentalProfileFor(kind)||profileById(settings(),kind),
+    get cleanPostFiles(){return settings().cleanPostFiles===true;},
+    get picturePosts(){return settings().picturePosts;},
+    get scenesKept(){return settings().scenesKept;},
+    picturesDeleted: offerPictureCleanup,
+    getProfileBaseKind: kind => baseKindFor(settings(),kind),
+    getGenerationProfiles: () => generationFormats(settings()),
+    getVisibleGenerationProfiles: () => generationFormats(settings(),{visibleOnly:true}),
+    answerWasCut,
+    setupNeeded,
+    getGenerationProfileLabel: kind => generationFormats(settings()).find(p=>p.id===kind)?.name||(Object.hasOwn(PROFILE_KINDS,kind)?PROFILE_KINDS[kind]+' · архив':'Свой профиль'),
+    getGlobalDirectorRules: () => normalizeProfileStore(settings()).rules.filter(r=>r.enabled),
+    getCodePrompt: key => resolveCodePrompt(settings().codePrompts,key),
+    generateText,
+    // Remembered with the picture, so that a repeat uses the clothes it was made with.
+    hairOf,
+    closetLooks: (records,{until}={}) => closetLooks({dressed:inEnglish(dressedNow({everyone:true,until})),records}),
+    closetPaint,
+    scenePlace:where=>places.brief(where),
+    translateCloset,
+    promptWardrobe,
+    viewImage: bigPicture,
+    // "Without tags" in the photo wardrobe: clothes are read neither from the posts nor from the card.
+    ignoresClothesTags: () => settings().closet.options.priority==='only',
+    dressFromCloset: (records,{canonical,library,scene,everyone,until}={}) => applyClosetToWardrobe(records,inEnglish(dressedNow({library,scene,everyone,until})),{priority:settings().closet.options.priority,canonical,keepRecords:followedBy(settings().closet.options)==='chat'}),
+};
+
+// For the extensions that clean chats: they ask here and need not know how SP Imagen keeps its data.
+// measure(chat): { scenes, doubles, drafts }, each { bytes, posts }. trim(chat): takes the spare off the given messages
+// and returns { bytes, changed, undo }. Saving and a copy are the work of the one who calls.
+globalThis.SPImagenChatWeight=Object.freeze({
+    version:1,
+    measure:(chat=context().chat)=>weighSpare(chat,{keep:settings().scenesKept}),
+    trim:(chat=context().chat,{what=['scenes','doubles']}={})=>{
+        const done=takeSpare(chat,{what,keep:settings().scenesKept}),now=context();
+        if(what.includes('drafts')&&now.chat===chat)forgetDrafts(now,done.changed);
+        return done;
+    },
+    isWorking:(chat=context().chat)=>runtime?.isWorking?.(chat)===true,
+});
+
+// Publish a single module-independent compatibility entry point. The phone
+// imports src/*, never a second copy of this UI or runtime.
+globalThis[BRIDGE_KEY]=createPhoneConnect({
+    getState:settings,getContext:context,
+    readLibrary:async()=>{const origin=context();const raw=await libraryStore.refresh();if(context().chat!==origin.chat||context().chatId!==origin.chatId)throw Error('Чат изменился.');return activeLibraryForChat(raw?JSON.parse(raw):{personas:{},characters:{}},origin,message=>toastr.warning(message,'SP Imagen'));},
+    generateText,generateImage,createProgress:createSpImagenProgress,closetPaint,
+    closetLooks:records=>closetLooks({dressed:inEnglish(dressedNow({everyone:true})),records}),
+    readWardrobe:async(endIndex,{translate=false,signal=null}={})=>{const {utilities:u}=await getRuntime();const options=u.loadGen2Settings();return u.collectConfiguredRp('snapshot',options.wardrobe,options,endIndex,{chatOnly:true,translate,signal});},
+    persistImage:async source=>{
         const match=String(source||'').match(/^data:image\/(png|jpe?g|webp);base64,([a-z\d+/=]+)$/i);
         if(!match)return source;
         const ext=/^png$/i.test(match[1])?'png':/^webp$/i.test(match[1])?'webp':'jpeg';
