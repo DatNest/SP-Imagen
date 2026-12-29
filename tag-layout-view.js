@@ -11,16 +11,20 @@ const tagsWord = n => n + ' ' + plural(n, 'тег', 'тега', 'тегов');
 /**
  * `dialog`: a child window of the library, `board`: the tag board of the card (readBase, takeLayout, showPreset),
  * `api`: getExtension().tagLayout, `name`: the name of the card, `format`: tags or prose.
+ * A card written from a scene has no board on screen (no `showPreset`): the layout goes into the library at once.
  */
 export function openTagLayoutWindow({ dialog, board, api, name = '', format = 'tags' }) {
     const { el, button, body, actions } = dialog;
     const saved = remembered();
     let wantAll = saved.all === true, all = wantAll, add = saved.add === true, profileId = String(saved.profileId || ''), useProfile = saved.useProfile === true && Boolean(profileId);
     const jail = api.jailbreak();
-    let sendJail = typeof saved.jailbreak === 'boolean' ? saved.jailbreak : jail.on, jailText = jail.text, controller = null, retry = null;
+    let sendJail = typeof saved.jailbreak === 'boolean' ? saved.jailbreak : jail.on, jailText = jail.text, controller = null, retry = null, saving = false;
     dialog.box.classList.add('ness-tag-layout');
+    const onBoard = typeof board.showPreset === 'function';
 
-    el('p', 'Модель прочитает теги и скажет, где на теле виден каждый. По её ответу теги сами лягут в нужные ракурсы. Сами теги не меняются, а всё сделанное отменяет ↶ на доске.', body, 'ness-note ness-tag-layout-lead');
+    el('p', onBoard
+        ? 'Модель прочитает теги и скажет, где на теле виден каждый. По её ответу теги сами лягут в нужные ракурсы. Сами теги не меняются, а всё сделанное отменяет ↶ на доске.'
+        : 'Модель прочитает теги и скажет, где на теле виден каждый. По её ответу теги сами лягут в нужные ракурсы карточки. Посмотреть и поправить их можно потом в библиотеке.', body, 'ness-note ness-tag-layout-lead');
 
     // Which tags.
     const which = el('div', undefined, body, 'ness-tag-layout-group');
@@ -112,7 +116,7 @@ export function openTagLayoutWindow({ dialog, board, api, name = '', format = 't
         jailCheck.disabled = Boolean(controller);
         if (jailEmpty) jailMore.open = true;
         const busy = Boolean(controller), wanted = all ? tags.length : loose.length;
-        run.disabled = busy ? false : !wanted || (useProfile && !profileId) || jailEmpty || changed && sendJail;
+        run.disabled = saving || (busy ? false : !wanted || (useProfile && !profileId) || jailEmpty || changed && sendJail);
         run.textContent = busy ? 'Остановить' : 'Разложить' + (wanted ? ' ' + tagsWord(wanted) : '');
         run.title = jailEmpty ? 'Jailbreak отмечен, но его текст пуст' : changed && sendJail ? 'Сначала сохрани текст jailbreak' : '';
         for (const node of [fillCheck, profiles, asDirector, asProfile, jailArea]) node.disabled = busy;
@@ -120,6 +124,7 @@ export function openTagLayoutWindow({ dialog, board, api, name = '', format = 't
     }
 
     async function start(again = null) {
+        if (saving) return;
         if (controller) { controller.abort(); return; }
         const state = board.readBase(), every = cardTags(state);
         const tags = again?.tags || (all ? every : unplacedTags(state)), adding = again ? again.add : add;
@@ -152,7 +157,14 @@ export function openTagLayoutWindow({ dialog, board, api, name = '', format = 't
         const now = board.readBase();
         if (now.base !== state.base) { retry = null;show('fail', 'Карточку поменяли, пока модель думала. Теги не тронуты: нажми «Разложить» ещё раз.');sync();return; }
         const done = applyLayout(now, layout, { format });
-        if (!board.takeLayout(done.state)) { show('fail', 'Карточка сейчас недоступна для правки.');sync();return; }
+        // A card of the library is written there before the window says so; the board of the library takes it at once.
+        let took;
+        saving = true;sync();
+        try { took = await board.takeLayout(done.state); }
+        catch (failure) { saving = false;if (dialog.closed) return;retry = null;show('fail', 'Раскладка не записалась: ' + String(failure?.message || failure));sync();return; }
+        saving = false;
+        if (dialog.closed) return;
+        if (!took) { show('fail', 'Карточка сейчас недоступна для правки.');sync();return; }
         retry = done.skipped.length ? { tags: layout.skipped, add: false } : null;
         show('done', done);sync();
     }
@@ -167,13 +179,13 @@ export function openTagLayoutWindow({ dialog, board, api, name = '', format = 't
             return;
         }
         const done = value;
-        el('p', plural(done.placed, 'Разложен ', 'Разложено ', 'Разложено ') + tagsWord(done.placed) + (done.added.length ? ', дописано ' + done.added.length : '') + '. Нажми ракурс, чтобы посмотреть.', result, 'ness-tag-layout-message');
+        el('p', plural(done.placed, 'Разложен ', 'Разложено ', 'Разложено ') + tagsWord(done.placed) + (done.added.length ? ', дописано ' + done.added.length : '') + (onBoard ? '. Нажми ракурс, чтобы посмотреть.' : '. Карточка в библиотеке.'), result, 'ness-tag-layout-message');
         const views = el('div', undefined, result, 'ness-tag-layout-views');
         for (const [id, count] of Object.entries(done.views)) {
             if (!count) continue;
-            const chip = button('', views, () => { board.showPreset(id); dialog.finish(); }, 'quiet ness-tag-layout-view');
+            const chip = onBoard ? button('', views, () => { board.showPreset(id); dialog.finish(); }, 'quiet ness-tag-layout-view') : el('span', undefined, views, 'ness-button ness-quiet ness-tag-layout-view');
             el('span', viewLabel(id), chip);el('b', String(count), chip);
-            chip.title = 'Открыть «' + viewLabel(id) + '» на доске';
+            if (onBoard) chip.title = 'Открыть «' + viewLabel(id) + '» на доске';
         }
         if (done.added.length) {
             const list = el('p', undefined, result, 'ness-tag-layout-added');

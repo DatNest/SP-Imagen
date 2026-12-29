@@ -9,7 +9,7 @@ import { dropNothingInPrompt } from './nothing-on.js';
 import { hairInRecord, restyleEntry } from './wardrobe-hair.js';
 import { normalizeRecordedWardrobe, wardrobeCoverage, readReviewedWardrobe, partitionRegionalAppearance, normalizeCoverage, filterWardrobeForCoverage, deriveReviewMode, parseReviewAssessment } from './wardrobe-state.js';
 import { findCharacter, normalizeCharacterName, characterNameKeys } from './character-identity.js';
-import { nameFinder, sameName, samePerson, namePair, ownNameWords, wordFinder } from './name-forms.js';
+import { sameName, samePerson, namePair, ownNameWords, exactPersonFinder, exactWordFinder } from './name-forms.js';
 import { findNpcNames, isTown } from './npc-finder.js';
 import { stripWear } from './wardrobe-story.js';
 import { shortenHudScene } from './hud-summary.js';
@@ -31,6 +31,9 @@ import { savePostDraft, readPostDraft, discardPostDraft, clearDraftsForOtherPost
 import { rememberPostPrompts } from './post-prompt-state.js';
 import { rollScenes } from './chat-diet.js';
 import { createChatSaver } from './chat-save.js';
+import { formQuestions, hudClothes, mawsPeople, parseNpcCard } from './npc-record.js';
+import { createNpcOffers, openNpcRecordWindow } from './npc-record-view.js';
+import { openTagLayoutWindow } from './tag-layout-view.js';
 import { normalizeAppearanceRules, normalizeAppearanceRanges, normalizeAppearanceSelections, appearanceVisibilityInstruction, insertVisibleAppearance, createFinalAppearanceVisibility, removeDirectorHeightFromCharacterSections, hasConfiguredAppearanceViews, resolveScrapbookAppearance } from './appearance-visibility.js';
 import { hasSkinSelections, skinAppearanceInstruction, insertSkinAppearance } from './appearance-board.js';
 import { prepareBodyAppearance } from './legacy-body-migration.js';
@@ -990,7 +993,23 @@ function createChatCastPicker(D,entries,initialIds,selectedIds,persist,organizer
  }
  addBox.ontoggle=()=>renderResults();search.oninput=()=>{if(timer!==null)clearTimeout(timer);timer=setTimeout(()=>renderResults(true),140);};search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();renderResults(true);}};
  update(ids);
- return {element,checks,flush:()=>pending,dispose(){disposed=true;if(timer!==null)clearTimeout(timer);addBox.ontoggle=null;search.oninput=null;list.dispose();},get rosterIds(){return ids.slice();}};
+ // A card written or renamed from this window: on the list and ticked, without reopening it.
+ function include(id,entry,color){
+  if(disposed)return pending;
+  if(entry){const fresh=!library.has(id);library.set(id,entry);const item={id,entry,search:norm([id,entry.name,...(entry.aliases||[])].join('\n'))},at=index.findIndex(row=>row.id===id);if(at>=0)index[at]=item;else index.push(item);if(fresh&&color)colors.set(id,color);}
+  if(!library.has(id))return pending;
+  if(ids.includes(id)){syncChecks();selected.add(id);const check=checks.find(row=>row.id===id);if(check&&!check.cb.checked){check.cb.checked=true;onChanged();}return pending;}
+  // A save of the list is under way: the new person waits for it instead of being lost.
+  if(busy){const wait=pending;return wait.then(()=>include(id),()=>include(id));}
+  return update([...ids,id],id);
+ }
+ // «Нет, это другой человек»: the tick of a guess comes off; the person stays on the list.
+ function untick(id){
+  if(disposed)return;
+  const check=checks.find(row=>row.id===id);
+  if(check?.cb.checked){check.cb.checked=false;onChanged();}
+ }
+ return {element,checks,include,untick,flush:()=>pending,dispose(){disposed=true;if(timer!==null)clearTimeout(timer);addBox.ontoggle=null;search.oninput=null;list.dispose();},get rosterIds(){return ids.slice();}};
 }
 
 // The previous release offered this in-place save choice at both interruption points.
@@ -2078,13 +2097,16 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
 
 
   const castEntries=Object.entries({...master.personas,...master.characters});
-  // A name counts in any case: «Марка», «Аду», «с Глебом». «Марк Грей» is also found as «Марк» or «Грей»,
-  // unless another person of the library has that word too. Somebody the posts show acting is not a form of a library name:
-  // «Евгения улыбнулась» does not tick «Евгений».
+  // A name counts only as the player wrote it, the name or an alias (Nest, 29.12.2026): «Дару» of «Дара» is asked about
+  // in the NPC part, and «да» writes it among the aliases. «Марк Грей» is also found as «Марк» or «Грей»,
+  // unless another person of the library has that word too.
   const detectedNpcs=manualMode?{count:0,text:'',acting:[]}:parserNpcCards(scene,new Map(castEntries),[st.name1,st.name2]);
-  const inScene=nameFinder(scene,detectedNpcs.acting),wordInScene=wordFinder(scene,detectedNpcs.acting);
+  const inScene=exactPersonFinder(scene),wordInScene=exactWordFinder(scene);
   const ownWords=ownNameWords(castEntries.map(([id,e])=>[id,[e.name,...(e.aliases||[])]]));
-  const mentioned=castEntries.filter(([id,e])=>!manualMode&&([e.name,...(e.aliases||[])].some(inScene)||(ownWords.get(id)||[]).some(wordInScene))).map(([id])=>id);
+  // Somebody the posts name only in another case («Дару») is ticked as before while the question waits: an unanswered
+  // question does not drop the person from the picture. «Нет» takes the tick off.
+  const guessed=new Set(manualMode?[]:formQuestions(scene,castEntries,Array.isArray(v.sp_imagen_name_not_same)?v.sp_imagen_name_not_same:[]).map(row=>row.id));
+  const mentioned=castEntries.filter(([id,e])=>!manualMode&&(inScene([e.name,...(e.aliases||[])])||(ownWords.get(id)||[]).some(wordInScene)||guessed.has(id))).map(([id])=>id);
   const initialRoster=Array.isArray(resumeReview?.castIds)?resumeReview.castIds:Array.isArray(v.sp_imagen_chat_cast_ids)?v.sp_imagen_chat_cast_ids:[...new Set([...(Array.isArray(v.sp_imagen_present_ids)?v.sp_imagen_present_ids:[]),...mentioned])];
   // Every save sends the whole chat: the crosses would not answer meanwhile. The list is kept at once and saved after a pause,
   // with the window or when the page goes to the background.
@@ -2146,13 +2168,81 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
    wardrobeReview.refresh();
   };
   refreshWardrobe();
+  // New people of the scene are offered «В библиотеку», and another case of a library name is a question,
+  // never a guess (Nest, 29.12.2026). The answers are kept for this chat.
+  const npcApi=getExtension?.()?.npcRecord,layoutApi=getExtension?.()?.tagLayout;
+  let libraryPeople=castEntries.slice(),npcWindowStop=null,offersTimer=null;
+  const npcSaver=createChatSaver({getContext:()=>SillyTavern.getContext(),failed:message=>globalThis.toastr?.warning?.('Ответ про NPC не сохранился: '+message,'SP Imagen'),pause:3000,atOnce:false});
+  const chatList=key=>{const list=SillyTavern.getContext().chatMetadata?.variables?.[key];return Array.isArray(list)?list.filter(item=>typeof item==='string'):[];};
+  const keepAnswer=(key,value)=>{
+   const now=SillyTavern.getContext();if(now.chat!==startChat||now.chatId!==startId)throw Error('Чат изменился. Открой окно заново.');
+   (now.chatMetadata.variables||={})[key]=[...new Set([...chatList(key),...[].concat(value)])];npcSaver.soon();
+  };
+  const openNpcLayout=written=>{
+   let state={base:String(written.entry.base||''),ranges:[],selections:{}},stop=null,dialog;
+   try{dialog=createNessChildDialog(document,view.panel,{title:'Разложить по ракурсам · '+written.name,marker:'data-tag-layout',onClose:()=>stop?.()});}
+   catch(e){globalThis.toastr?.info?.(String(e?.message||e),'SP Imagen');return;}
+   // The window waits for the library: a failed save leaves the card as it was, and «Разложить» can be pressed again.
+   const board={readBase:()=>({...state}),takeLayout:async next=>{
+    const wanted={base:next.base,ranges:next.ranges||[],selections:next.selections||{}};
+    await npcApi.layout(written.id,wanted,state.base);
+    state=wanted;
+    const entry=actorDirectory.get(written.id);
+    if(entry){entry.base=state.base;entry.appearanceRanges=state.ranges;entry.appearanceSelections=state.selections;}
+    written.entry.base=state.base;
+    return true;
+   }};
+   stop=openTagLayoutWindow({dialog,board,api:layoutApi,name:written.name,format:written.entry.appearanceFormat==='prose'?'prose':'tags'}).stop;
+  };
+  const openNpcRecord=row=>{
+   let dialog;
+   try{dialog=createNessChildDialog(document,view.panel,{title:'NPC в библиотеку',marker:'data-npc-record',onClose:()=>{npcWindowStop?.();npcWindowStop=null;}});}
+   catch(e){globalThis.toastr?.info?.(String(e?.message||e),'SP Imagen');return;}
+   const card=npcCardRecords(npcEl.value).find(item=>sameNpc(item.name,row.name)),looks=card?parseNpcCard(card.raw):{appearance:row.appearance,clothing:row.clothing};
+   npcWindowStop=openNpcRecordWindow({dialog,api:{prompt:npcApi.prompt,ask:layoutApi.ask,jailbreak:layoutApi.jailbreak,wasCut:layoutApi.wasCut,save:npcApi.save,hang:npcApi.hang},
+    seed:{name:row.name,tags:row.tags,appearance:looks.appearance||row.appearance,clothing:looks.clothing||row.clothing||hudClothes(sceneEl.value,row.name)||hudClothes(scene,row.name),confirmed:row.confirmed},
+    chat:SillyTavern.getContext().chat,
+    onSaved:written=>{
+     if(done)return;
+     libraryPeople.push([written.id,written.entry]);actorDirectory.set(written.id,written.entry);
+     // The library card stands for the person now: the NPC card of the same name would put them in twice.
+     const names=[written.name,...(written.entry.aliases||[])],cards=npcCardRecords(npcEl.value),left=cards.filter(item=>!names.some(name=>sameNpc(item.name,name)));
+     const removedCard=left.length!==cards.length;
+     if(removedCard)npcEl.value=left.map(item=>item.raw).join('\n\n');
+     void castManager.include(written.id,written.entry,written.color);
+     offers?.refresh();
+     return {removedCard};
+    },
+    onLayout:openNpcLayout}).stop;
+  };
+  const offers=npcApi&&layoutApi&&!manualMode?createNpcOffers({ui,parent:view.npcSlot,
+   read:()=>({scene,people:libraryPeople,cards:npcCardRecords(npcEl.value),maws:mawsPeople(SillyTavern.getContext().chatMetadata),skip:[st.name1,st.name2],declinedNames:chatList('sp_imagen_npc_not_record'),declinedForms:chatList('sp_imagen_name_not_same')}),
+   onRecord:row=>{if(!done)openNpcRecord(row);},
+   onDismiss:name=>keepAnswer('sp_imagen_npc_not_record',name),
+   onAlias:async question=>{
+    const record=await npcApi.addAlias(question.id,question.words);if(done)return;
+    // A word the player took off is somebody else: not asked again in this chat.
+    if(question.skipped?.length)keepAnswer('sp_imagen_name_not_same',question.skipped.map(word=>question.id+'|'+word));
+    libraryPeople=libraryPeople.map(([id,entry])=>id===question.id?[id,record]:[id,entry]);actorDirectory.set(question.id,record);
+    await castManager.include(question.id,record);
+   },
+   onNotSame:question=>{
+    keepAnswer('sp_imagen_name_not_same',question.words.map(word=>question.id+'|'+word));
+    const word=question.words[0];
+    if(!npcCardRecords(npcEl.value).some(item=>question.words.some(other=>sameNpc(item.name,other))))npcEl.add(word,'',true);
+    // Ticked only by that guess: the tick comes off. Named as written somewhere in the posts: it stays.
+    const entry=libraryPeople.find(([id])=>id===question.id)?.[1];
+    if(entry&&!inScene([entry.name,...(entry.aliases||[])])&&!(ownWords.get(question.id)||[]).some(wordInScene))castManager.untick(question.id);
+   }}):null;
+  if(offers)view.npcSlot.insertBefore(offers.element,npcEl.element);
+  {const wardrobeOnly=refreshWardrobe;refreshWardrobe=()=>{wardrobeOnly();if(!offers||done)return;clearTimeout(offersTimer);offersTimer=setTimeout(()=>{if(!done)offers.refresh();},250);};}
   let npcStop=null,moodStop=null;
   npcSuggest.onclick=async()=>{
     if(npcStop){npcStop.abort();return;}
     if(done)return;
     const now=SillyTavern.getContext();if(now.chat!==startChat||now.chatId!==startId){npcInfo.textContent='Чат изменился. Открой окно заново.';return;}
     const previousText=npcEl.value;
-    const npcTitle=npcSuggest.textContent;npcStop=new AbortController();npcSuggest.textContent='Остановить';next.disabled=true;npcInfo.textContent='Подбираю NPC и проверяю интернет-справки…';
+    const npcTitle=npcSuggest.textContent;npcStop=new AbortController();npcSuggest.textContent='Остановить';next.disabled=true;npcInfo.textContent='Подбираю NPC по постам…';
     try{
       v.sp_imagen_npc_request_scene=sceneEl.value.trim();
       if(done)return;await prepareNpc({isActive:()=>!done,signal:npcStop.signal});
@@ -2213,7 +2303,7 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
     let asking=false;
     const onKey=e=>{if(document.querySelector('.spi-guide-explain-overlay'))return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();void askCancel();}};
     const close=(status,force=false)=>{
-      if(done||(committing&&!force))return;done=true;npcStop?.abort();moodStop?.abort();wardrobeReview.dispose();castManager.dispose();document.removeEventListener('spi-window-folded',saveFolded);void rosterSaver.flush();
+      if(done||(committing&&!force))return;done=true;npcStop?.abort();moodStop?.abort();npcWindowStop?.();clearTimeout(offersTimer);wardrobeReview.dispose();castManager.dispose();document.removeEventListener('spi-window-folded',saveFolded);void rosterSaver.flush();void npcSaver.flush();
       document.removeEventListener('keydown',onKey,true);
       stopViewportTracking();overlay.remove();previousFocus?.focus?.();resolve(status);
     };
@@ -2533,15 +2623,15 @@ async function runNpcRequest(st,scene,isActive,signal){
   const master=loadMasterLibrary();
   const libraryPeople=Object.entries({...master.personas,...master.characters});
   const known=libraryPeople.map(([,e])=>({name:e.name,aliases:e.aliases||[]}));
-  // Somebody the posts show acting is not a form of a library name: «Евгения улыбнулась» is not «Евгений».
-  const acting=findNpcNames(scene,known.flatMap(e=>[e.name,...e.aliases]));
-  const ownWords=ownNameWords(libraryPeople.map(([id,e])=>[id,[e.name,...(e.aliases||[])]])),wordInScene=wordFinder(scene,acting);
+  const ownWords=ownNameWords(libraryPeople.map(([id,e])=>[id,[e.name,...(e.aliases||[])]])),wordInScene=exactWordFinder(scene);
   const normalize=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ').trim();
   const escapeRegex=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
   const inText=(text,name)=>Boolean(name)&&new RegExp('(?:^|[^\\p{L}\\p{N}_])'+escapeRegex(name)+'(?=$|[^\\p{L}\\p{N}_])','iu').test(text);
-  // Library people are known to the model in any case of their name: «Марка», «с Адой».
-  const inScene=nameFinder(scene,acting);
-  const knownMatches=known.filter((e,index)=>[e.name,...e.aliases].some(inScene)||(ownWords.get(libraryPeople[index][0])||[]).some(wordInScene));
+  // Library people are matched as the player wrote them; the model itself reads «Марка», «с Адой» in the posts.
+  const inScene=exactPersonFinder(scene);
+  // A form the player has not answered about yet is still that person, as in «Подготовка».
+  const guessed=new Set(formQuestions(scene,libraryPeople,Array.isArray(v.sp_imagen_name_not_same)?v.sp_imagen_name_not_same:[]).map(row=>row.id));
+  const knownMatches=known.filter((e,index)=>inScene([e.name,...e.aliases])||(ownWords.get(libraryPeople[index][0])||[]).some(wordInScene)||guessed.has(libraryPeople[index][0]));
   const kind=v.sp_imagen_active_kind||'snapshot';
   const instruction=codePrompt('npc_presence');
   async function generate(system,data){

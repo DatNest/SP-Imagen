@@ -65,7 +65,8 @@ export function startsSentence(text, index) {
 }
 
 // The places of the words of a name in the raw text, so that the stops before them stay visible.
-const rawPattern = pieces => new RegExp('(?<![\\p{L}\\p{N}])(' + pieces.join('[^\\p{L}\\p{N}]+') + ')(?![\\p{L}\\p{N}])', 'giu');
+// The words of one name stand side by side: a stop, a comma or a new line between them parts two people («Марка. Грея»).
+const rawPattern = pieces => new RegExp('(?<![\\p{L}\\p{N}])(' + pieces.join('[^\\p{L}\\p{N}.!?;:…,()\\n]+') + ')(?![\\p{L}\\p{N}])', 'giu');
 
 /** Finds names in one text. The text is folded once, however many names are asked about.
  * skip: words that are somebody else in this text, such as «Евгения» found acting while «Евгений» is asked about. */
@@ -91,6 +92,150 @@ export function nameFinder(text, skip = []) {
 
 /** Whether a name occurs in the text in any of its forms. */
 export const nameInText = (text, name) => nameFinder(text)(name);
+
+/** Finds names only as the player wrote them: the name or one of its aliases, whole, in any letter case.
+ * A changed ending is no longer the same person by itself (Nest, 29.12.2026): it is asked about, see formGuesses. */
+export function exactNameFinder(text) {
+  const lower = ' ' + normalizeCharacterName(text) + ' ';
+  return name => {
+    const key = normalizeCharacterName(name);
+    return Boolean(key) && lower.includes(' ' + key + ' ');
+  };
+}
+
+// Whether a folded name is another case of a folded name of the same person: «веру» of «вера», «марка грея» of
+// «марк грей», «марка» of a word of «марк грей».
+function changedFormOf(key, other) {
+  if (!key || !other || key === other) return false;
+  const parts = key.split(' '), words = other.split(' ');
+  const fits = (part, word) => { const piece = wordForms(word); return part === word || Boolean(piece) && new RegExp('^(?:' + piece + ')$', 'u').test(part); };
+  if (parts.length === words.length) return parts.every((part, index) => fits(part, words[index]));
+  return parts.length === 1 && words.some(word => word !== parts[0] && fits(parts[0], word));
+}
+
+/** Finds a person by the names the player wrote: [name, ...aliases]. The name and an alias of its own are found in any
+ * letter case, as before. An alias that is only another case of the person's name («Веру» of «Вера», «Марка» of
+ * «Марк Грей», written by «Да» to a question) counts with a capital letter, as a name: never «потеряла веру», «марка чая». */
+export function exactPersonFinder(text) {
+  const inText = exactNameFinder(text), raw = fold(text), cache = new Map();
+  const withCapital = key => {
+    if (!cache.has(key)) cache.set(key, [...raw.matchAll(rawPattern(key.split(' ').map(escape)))].some(match => capital(match[1][0])));
+    return cache.get(key);
+  };
+  return names => {
+    const list = (Array.isArray(names) ? names : [names]).filter(value => typeof value === 'string' && value.trim());
+    const keys = list.map(normalizeCharacterName);
+    return keys.some((key, index) => {
+      if (!key || !inText(key)) return false;
+      if (index === 0) return true;
+      return !keys.some((other, place) => place !== index && changedFormOf(key, other)) || withCapital(key);
+    });
+  };
+}
+
+/** Finds a single word of a name, as written, with a capital letter: «Марк» of «Марк Грей», never «марка». */
+export function exactWordFinder(text) {
+  const raw = fold(text);
+  const cache = new Map();
+  return word => {
+    const key = normalizeCharacterName(word);
+    if (!key || key.includes(' ')) return false;
+    if (!cache.has(key)) cache.set(key, [...raw.matchAll(rawPattern([escape(key)]))].some(match => capital(match[1][0])));
+    return cache.get(key);
+  };
+}
+
+/** The words of the text that look like another case of a name, as the text writes them: «Дару», «Дарой» of «Дара».
+ * Only a guess for a question to the player: «Это Дара из библиотеки?». The name itself is not among them. */
+export function formsInText(text, name) {
+  const forms = formsOf(normalizeCharacterName(name));
+  if (!forms) return [];
+  const raw = fold(text), key = normalizeCharacterName(name), result = [];
+  for (const match of raw.matchAll(rawPattern(forms.pieces))) {
+    // «Тристана⠀Кингсли»: a blank that only looks like a space is written as a space.
+    const word = match[1].replace(/[\p{Z}\p{Cf}\u2800\s]+/gu, ' ');
+    if (!capital(word[0]) || startsSentence(raw, match.index) || normalizeCharacterName(word) === key) continue;
+    if (!result.some(other => normalizeCharacterName(other) === normalizeCharacterName(word))) result.push(word);
+  }
+  return result;
+}
+
+const HUSHING = 'гкхжшчщ', SOFT_O = 'жшчщц';
+// The endings of one word in the genitive, dative, accusative, instrumental and prepositional, or [] when it does not change.
+function caseEndings(word) {
+  const lower = word.toLowerCase().replace(/ё/g, 'е');
+  if (!/^[а-я]+$/u.test(lower) || lower.length < 3) return [];
+  const last = lower.at(-1), before = lower.at(-2), stem = word.slice(0, -1);
+  if (last === 'а') return [[stem, HUSHING.includes(before) ? 'и' : 'ы', 'е', 'у', SOFT_O.includes(before) ? 'ей' : 'ой', 'е']];
+  if (last === 'я') return lower.endsWith('ия') ? [[stem, 'и', 'и', 'ю', 'ей', 'и']] : [[stem, 'и', 'е', 'ю', 'ей', 'е']];
+  if (last === 'й') return lower.endsWith('ий') ? [[stem, 'я', 'ю', 'я', 'ем', 'и']] : [[stem, 'я', 'ю', 'я', 'ем', 'е']];
+  // «Игорь» and «Любовь»: both are offered, the player knows which one is meant.
+  if (last === 'ь') return [[stem, 'я', 'ю', 'я', 'ем', 'е'], [stem, 'и', 'и', 'ь', 'ью', 'и']];
+  if (!CONSONANT.includes(last)) return [];
+  // A vowel that drops away: «Льва», «Петра».
+  const full = lower === 'лев' ? word.slice(0, 1) + 'ьв' : lower === 'павел' ? word.slice(0, 3) + word.slice(4) : lower === 'петр' ? word.replace(/ё/u, 'е').replace(/Ё/u, 'Е') : word;
+  return [[full, 'а', 'у', 'а', SOFT_O.includes(last) ? 'ем' : 'ом', 'е']];
+}
+
+// Russian surnames that change like adjectives: «Каренина» → «Карениной», «Каренин» → «Карениным», «Вяземский» → «Вяземского».
+function surnameEndings(word) {
+  const lower = word.toLowerCase().replace(/ё/g, 'е');
+  if (!/^[а-я]+$/u.test(lower)) return null;
+  if (/(?:ов|ев|ин|ын)а$/u.test(lower)) return [[word.slice(0, -1), 'ой', 'ой', 'у', 'ой', 'ой']];
+  if (/(?:ов|ев|ин|ын)$/u.test(lower)) return [[word, 'а', 'у', 'а', 'ым', 'е']];
+  if (/[сц]кая$/u.test(lower)) return [[word.slice(0, -2), 'ой', 'ой', 'ую', 'ой', 'ой']];
+  if (/[сц]кий$/u.test(lower)) return [[word.slice(0, -2), 'ого', 'ому', 'ого', 'им', 'ом']];
+  return null;
+}
+
+/** Other forms of a name to offer in the library, for the player to tick: «Дара» → «Дары», «Даре», «Дару», «Дарой».
+ * Every word of the name changes together: «Марк Грей» → «Марка Грея». Nothing is added by itself. */
+export function suggestForms(name, { woman: known } = {}) {
+  const words = String(name ?? '').trim().split(/\s+/u).filter(Boolean);
+  if (!words.length) return [];
+  // A woman's name or surname that ends in a consonant does not change: «Анны Грей», «Эстер Холм», not «Эстера Холма».
+  // Whether she is a woman comes from the card when it is known, and is guessed by the first name otherwise.
+  const sure = typeof known === 'boolean', woman = sure ? known : words.length > 1 && /[ая]$/iu.test(words[0]);
+  const womanEndings = part => {
+    if (/[ая]$/iu.test(part)) return caseEndings(part);
+    // «Любовь» → «Любови», never «Любовя».
+    return /ь$/iu.test(part) ? caseEndings(part).slice(1) : [];
+  };
+  const options = words.map((word, place) => {
+    const parts = word.split('-');
+    const sets = parts.map(part => {
+      const surname = place > 0 ? surnameEndings(part) : null;
+      // «Каренин» on a woman's card is kept as it is: only «Каренина» changes for her.
+      if (surname && !(woman && sure && !/[ая]$/iu.test(part))) return surname;
+      return woman && (sure || place > 0) ? womanEndings(part) : caseEndings(part);
+    });
+    return { word, parts, sets };
+  });
+  if (options.every(option => option.sets.every(set => !set.length))) return [];
+  const variants = Math.max(...options.flatMap(option => option.sets.map(set => set.length)));
+  const result = [];
+  for (let variant = 0; variant < variants; variant++) for (let place = 1; place <= 5; place++) {
+    const form = options.map(({ parts, sets }) => parts.map((part, index) => {
+      const set = sets[index][variant] || sets[index][0];
+      // «ДАРА» → «ДАРЫ», not «ДАРы».
+      const loud = part.length > 1 && part === part.toUpperCase() && part !== part.toLowerCase();
+      return set ? set[0] + (loud ? set[place].toUpperCase() : set[place]) : part;
+    }).join('-')).join(' ');
+    if (form !== words.join(' ') && !result.includes(form)) result.push(form);
+  }
+  return result;
+}
+
+/** Forms of every name of one person: the main name is often English («Ivan Holm») and the Russian one is among the others.
+ * A name that is itself a form of another one («Тристана» of «Тристан») is not changed again. Forms already among the names are kept in the answer. */
+export function suggestFormsAll(names, options = {}) {
+  const list = [...new Set((names || []).map(value => String(value ?? '').trim()).filter(Boolean))];
+  const formsOfEach = new Map(list.map(value => [value, suggestForms(value, options)]));
+  const derived = new Set([...formsOfEach.values()].flat());
+  const result = [];
+  for (const value of list) if (!derived.has(value)) for (const form of formsOfEach.get(value)) if (!result.includes(form)) result.push(form);
+  return result;
+}
 
 /** Whether the word is this single name in another case: «Тимура» of «Тимур», «Аду» of «Ада». Not the name itself. */
 export function isFormOf(word, name) {
