@@ -31,9 +31,28 @@ export function wishedOutfits(closet, person, roster = []) {
     return closet.outfits.filter(outfit => outfit.owner && his(outfit.owner));
 }
 
+/**
+ * What to take from new photos on the dressing table and what to leave out: every hero has their own words for every shelf.
+ * The untidy bun of one hero must not come out on the head of another.
+ */
+export const photoWish = (closet, person, shelf) => { const all = closet.wishes?.photos || {}, card = cardOf(person), own = Object.hasOwn(all, card) ? all[card] : null, text = own && Object.hasOwn(own, shelf) ? own[shelf] : ''; return typeof text === 'string' ? text : ''; };
+export function setPhotoWish(closet, person, shelf, text) {
+    const all = closet.wishes.photos, card = cardOf(person), own = Object.hasOwn(all, card) ? all[card] : (all[card] = {});
+    if (text.trim()) own[shelf] = text; else delete own[shelf];
+    if (!Object.keys(own).length) delete all[card];
+}
+/** The words from the days when one wish went to everybody. Whose they were is not known, so they go to nobody until the player says. */
+const COMMON = { makeup: 'lookWish', hair: 'hairWish', nails: 'nailWish' }, shelfIn = (closet, id) => (closet.shelves || []).find(shelf => shelf.id === id);
+export const commonPhotoWish = (closet, shelf) => String((Object.hasOwn(COMMON, shelf) ? closet[COMMON[shelf]] : shelfIn(closet, shelf)?.wish) || '').trim();
+export function dropCommonPhotoWish(closet, shelf) { if (Object.hasOwn(COMMON, shelf)) closet[COMMON[shelf]] = ''; else if (shelfIn(closet, shelf)) shelfIn(closet, shelf).wish = ''; }
+
 /** The hero has got a card in the library: the wishes written before it go there. */
 export function keepWishes(closet, roster) {
-    const people = closet.wishes.people;
+    const people = closet.wishes.people, photos = closet.wishes.photos || {};
+    for (const key of Object.keys(photos).filter(one => one.startsWith('name:'))) {
+        const own = cardFor(roster, key);
+        if (own) { photos[own] = { ...photos[key], ...photos[own] }; delete photos[key]; }
+    }
     for (const key of Object.keys(people).filter(one => one.startsWith('name:'))) {
         const own = cardFor(roster, key);
         if (!own) continue;

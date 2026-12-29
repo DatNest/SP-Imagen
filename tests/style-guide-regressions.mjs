@@ -332,7 +332,7 @@ test('Mobile library uses one compact action bar, collapsible search and shared 
  assert.doesNotMatch(index,/formField\(grid, 'Генерировать напрямую через NovelAI'/);
  assert.match(index,/function directGenerationEnabled\(config, reuseSnapshot = false, useActiveStyle = false\)/);
  assert.match(index,/resolveGenerationPreset\(settings\(\),config,\{reuseSnapshot,useActiveStyle\}\)/);
- assert.match(index,/Boolean\(resolved.apiKey\)/);
+ assert.match(index,/Boolean\(provider==='novelai'\?novelAIKey\(resolved\):resolved\.apiKey\)/);
  assert.ok(guide.some(s=>s.text.includes('SillyImages не используется')));
 });
 

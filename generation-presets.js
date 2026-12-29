@@ -50,7 +50,9 @@ export function resolveGenerationPreset(state,config,{reuseSnapshot=false,useAct
  const override=snapshot?{...captured,...(provider==='novelai'?{mode:captured.mode||'anime',qualityPreset:captured.qualityPreset||'none',ucPreset:captured.ucPreset||'none',complexity:captured.complexity||'none',transparentBackground:captured.transparentBackground===true}:{})}:styled;
  const merged={...current,...resolveSnapshotCfg(current,override),apiKey:current?.apiKey||''};
  if(provider==='novelai'){
+  // Neither a style nor an old picture chooses where the key goes.
   merged.endpoint=current.endpoint;merged.enabled=true;
+  for(const key of ['proxyOn','proxyEndpoint','proxyKey'])merged[key]=current[key];
   // Safety is global, never changed by a style or by historical image metadata.
   merged.neverSpendAnlas=current.neverSpendAnlas;
   delete merged.styles;delete merged.activeStyleId;

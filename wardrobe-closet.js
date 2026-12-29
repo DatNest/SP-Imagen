@@ -325,6 +325,7 @@ export function defaultCloset() {
         // Pictures for the image service are opt-in: they cost input tokens and leave the computer.
         options: { autoDescribe: true, readMakeup: true, cropPhotos: true, tagWords: false, tellModel: true, priority: 'closet', sendPhotos: false, sendPortraits: false, tryNew: false, track: 'marker', trackFace: true, face: 'strips', photoPause: PHOTO_PAUSE, coverHeat: 1 },
         vision: { mode: 'director', profileId: '', endpoint: '', approvedOrigin: '', apiKey: '', model: '', maxTokens: null },
+        // Wishes for new photos that were once common to all heroes. Now every hero has their own, in `wishes.photos`; these are only offered.
         // What to take or to leave out when make-up is read from any new photo.
         lookWish: '',
         // The same for hairstyles.
@@ -356,6 +357,9 @@ export function ensureCloset(state) {
     if (!plain(closet.wishes)) closet.wishes = {};
     if (typeof closet.wishes.all !== 'string') closet.wishes.all = '';
     if (!plain(closet.wishes.people)) closet.wishes.people = {};
+    // The dressing table: card of the hero → shelf → the words.
+    if (!plain(closet.wishes.photos)) closet.wishes.photos = {};
+    for (const [card, shelves] of Object.entries(closet.wishes.photos)) if (!plain(shelves)) delete closet.wishes.photos[card];
     if (!Array.isArray(closet.shelves)) closet.shelves = [];
     for (const key of ['bag', 'bagOff']) if (!Array.isArray(closet[key])) closet[key] = [];
     if (!plain(closet.minis)) closet.minis = {};
