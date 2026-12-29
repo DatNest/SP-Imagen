@@ -28,7 +28,7 @@ import { moveOldPictures } from './late-picture.js';
 import { mountViewportOverlay } from './viewport-overlay.js';
 import { liftOverInput, windowsChanged } from './dialog-shell.js';
 import { watchWindows } from './window-marks.js';
-import { applyNessTheme, loadNessTheme, activeNessThemeForEditor } from './theme-runtime.js';
+import { applyNessTheme, loadNessTheme, activeNessThemeForEditor, themeSettingsLocation, NESS_THEME_MODE_KEY, NESS_CUSTOM_THEME_KEY } from './theme-runtime.js';
 import { createSpImagenProgress } from './progress-ui.js';
 import { eventSource, event_types, getRequestHeaders } from '../../../../script.js';
 import { createLibraryStore, createLibraryFileTransport } from './library-persistence.js';
@@ -45,7 +45,7 @@ import { pageTextEnabled } from './page-text-mode.js';
 import { experimentalProfileFor, experimentalDirectorPrompt, scrapbookDirectorPrompt, migrateScrapbookTemplates, SCRAPBOOK_PROFILE_MARKER, hasLoadedDirectorText } from './experimental-director.js';
 import { decidePromptUpdate, DIRECTOR_MECHANICS_REVISION, directorSlots, directorUpdateMode, directorMechanicsWarnings, synchronizeDirectorProfiles, setDirectorUpdateMode, resetDirectorProfile } from './update-policy.js';
 import { NAISTERA_MODELS, NAISTERA_ORIGIN, normalizeNaisteraSettings, validateNaisteraSettings, checkNaisteraConnection, generateNaistera, publicNaisteraSettings } from './naistera.js';
-import { novelAIKey, NOVELAI_MODELS, NOVELAI_MODEL_CHOICES, QUALITY_PRESETS, UC_PRESETS, ASPECT_POLICIES, V5_FULL_MODEL, MEDIUM_MODEL, novelAIModelControls, novelAIModelFromControls, NOVELAI_SAMPLERS, checkNovelAISubscription, defaultNovelAISettings, generateNovelAI, normalizeNovelAISettings, cfgValidationErrors } from './novelai.js';
+import { novelAIKey, NOVELAI_MODELS, NOVELAI_MODEL_CHOICES, QUALITY_PRESETS, UC_PRESETS, ASPECT_POLICIES, V5_FULL_MODEL, MEDIUM_MODEL, novelAIModelControls, novelAIModelFromControls, NOVELAI_SAMPLERS, checkNovelAISubscription, defaultNovelAISettings, generateNovelAI, normalizeNovelAISettings, cfgValidationErrors, forgetProxyHabits, novelAIProxyModels } from './novelai.js';
 import { TEXT_SAMPLING_FIELDS, answerWasCut, defaultTextApiSettings, generateTextCompletion, isTokenLimit, isWait, listSillyTavernProfiles, onCutAnswer, normalizeTextApiSettings, reasoningRequestOptions, testSillyTavernProfile, testTextApi } from './text-api.js';
 import { OFFICIAL_NOVELAI_ORIGIN, directTextOrigin, officialNovelAIEndpoint, novelAIProxyBase, isHomeHost, isLocalGalleryImage } from './security-network.js';
 import { normalizeUniversalApiSettings, generateUniversalImage, universalReferences, universalEndpoint, universalProblem, UNIVERSAL_PRESETS } from './universal-api.js';
@@ -68,7 +68,9 @@ import { chatPictures } from './gallery-file-cleanup.js';
 import { describePerson } from './appearance-photo.js';
 import { afterPress, choiceCards, glyph, formatGlyph, FORMAT_HINTS, paintStudio } from './studio-view.js';
 import { createPictureGallery } from './picture-gallery.js';
-import { createChatDiet } from './chat-diet-window.js';
+import { blockedReason, createChatDiet } from './chat-diet-window.js';
+import { createFullCopy } from './full-copy-window.js';
+import { BEFORE_FILE } from './full-copy.js';
 import { createStyleCopies } from './style-copies-window.js';
 import { forgetDrafts, scenesKept, takeSpare, weighSpare } from './chat-diet.js';
 onCutAnswer(text=>globalThis.toastr?.warning(text,'SP Imagen',{timeOut:20000,extendedTimeOut:10000,preventDuplicates:true}));
@@ -76,7 +78,7 @@ onCutAnswer(text=>globalThis.toastr?.warning(text,'SP Imagen',{timeOut:20000,ext
 const EXTENSION_KEY = 'spImagen';
 const SP_IMAGEN_FOLDER = new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
 // Change with every extension build. Including packaged hashes also detects changed shipped instructions.
-const SP_IMAGEN_BUNDLE_VERSION = '2.9.121';
+const SP_IMAGEN_BUNDLE_VERSION = '2.9.122';
 const PROFILE_LABELS = {
     sp_ness_snapshot_director: 'Snapshot',
     sp_ness_comic_director: 'Comic',
@@ -206,7 +208,8 @@ const hash = async value => {
 function context() {
     return SillyTavern.getContext();
 }
-const libraryStore=createLibraryStore({transport:createLibraryFileTransport({headers:getRequestHeaders}),legacy:()=>{
+const userFiles=createLibraryFileTransport({headers:getRequestHeaders});
+const libraryStore=createLibraryStore({transport:userFiles,legacy:()=>{
     const global=context()?.extensionSettings?.variables?.global||{};
     return {current:global[MASTER_LIBRARY_KEY],previous:global[MASTER_BACKUP_KEY]};
 }});
@@ -1757,8 +1760,13 @@ function renderNovelAIConnection({dialog,close,onSaved,artist='novelai'}) {
     const official=button('Официальный',ways,()=>{proxyOn=false;paintWay();}),proxied=button('Прокси, свой адрес',ways,()=>{proxyOn=true;paintWay();});
     const token=tokenField('API-токен NovelAI',state.novelai.apiKey,'Постоянный токен pst-. Отправляется только на официальный сервер.');
     const proxyAddress=input(state.novelai.proxyEndpoint);proxyAddress.inputMode='url';proxyAddress.autocomplete='off';proxyAddress.spellcheck=false;proxyAddress.placeholder='https://api.example.com';
-    formField(grid,'Адрес прокси',proxyAddress,'Прокси должен понимать запросы самого NovelAI: SP Imagen допишет к адресу /ai/generate-image.');
+    formField(grid,'Адрес прокси',proxyAddress,'Только сам адрес, без хвоста: остальное SP Imagen допишет сама.');
     const proxyKey=tokenField('Ключ прокси',state.novelai.proxyKey,'Ключ от прокси, а не токен NovelAI. На этот адрес уходят ключ и промпты.');
+    let proxyRoute=state.novelai.proxyRoute==='plain'?'plain':'native';
+    const route=document.createElement('div'),routeTitle=document.createElement('span'),routes=document.createElement('div'),routeNote=document.createElement('small');
+    route.className='spi-field';routeTitle.textContent='Как отправлять';routes.className='spi-profile-segment spi-nai-way';routes.setAttribute('role','group');routes.setAttribute('aria-label','Как отправлять');
+    route.append(routeTitle,routes,routeNote);grid.append(route);
+    const nativeRoute=button('Как в NovelAI',routes,()=>{proxyRoute='native';paintWay();}),plainRoute=button('Обычный адрес',routes,()=>{proxyRoute='plain';paintWay();});
     const neverSpend=input('','checkbox');neverSpend.checked=state.novelai.neverSpendAnlas;
     formField(grid,'Ни в коем случае не тратить Anlas',neverSpend,'Глобальная защита NovelAI, не зависит от пресета.');
     const proxyToken=tokenField('Токен NAISTERA',state.naistera.apiKey,'Токен из бота NAISTERA. Картинки расходуют её квоту.');
@@ -1770,6 +1778,8 @@ function renderNovelAIConnection({dialog,close,onSaved,artist='novelai'}) {
         wayNote.textContent=proxyOn?'Модель, негатив, Steps, CFG и sampler работают как обычно, они во вкладке «Стили». Защита Anlas на прокси не действует: лимиты у него свои.':'Твой аккаунт на novelai.net.';
         way.hidden=naistera;row(proxyToken).hidden=!naistera;
         for(const node of [proxyAddress,proxyKey])row(node).hidden=naistera||!proxyOn;
+        route.hidden=naistera||!proxyOn;nativeRoute.setAttribute('aria-pressed',String(proxyRoute!=='plain'));plainRoute.setAttribute('aria-pressed',String(proxyRoute==='plain'));
+        routeNote.textContent=proxyRoute==='plain'?'Запасной путь, /v1/images/generations. Все герои идут одним промптом: в сцене на двоих внешность и одежда могут перепутаться.':'У каждого героя свои внешность и одежда. Если прокси так не умеет, SP Imagen сама перейдёт на обычный адрес.';
         for(const node of [token,neverSpend])row(node).hidden=naistera||proxyOn;
         if(checkNovel)checkNovel.textContent=proxyOn?'Проверить прокси':'Проверить NovelAI';
     }
@@ -1778,8 +1788,12 @@ function renderNovelAIConnection({dialog,close,onSaved,artist='novelai'}) {
         try{
             if(proxy){const models=await checkNaisteraConnection({...state.naistera,apiKey:proxyToken.value.trim()});status.textContent='NAISTERA подключена. Модели: '+models.map(id=>NAISTERA_MODELS[id]||id).join(', ');}
             else if(proxyOn){
-                const answer=await askServer(novelAIProxyBase(proxyAddress.value)+'/ai/generate-image');
-                status.textContent=answer.status===404?'Сервер отвечает, но входа NovelAI (/ai/generate-image) по этому адресу, похоже, нет. Проверь адрес.':'Сервер отвечает (HTTP '+answer.status+'). Ключ и модель проверит только первая картинка.';
+                const base=novelAIProxyBase(proxyAddress.value),key=proxyKey.value.trim();
+                if(!key)throw new Error('Впиши ключ прокси.');
+                const models=await novelAIProxyModels({endpoint:base,key});
+                if(models?.length)status.textContent='Прокси отвечает. Модели NovelAI: '+models.map(id=>NOVELAI_MODELS[id].replace('NAI ','')).join(', ')+'.'+(models.includes(MEDIUM_MODEL)?'':' Medium у него нет, вместо него будет V5 Full.')+' Ключ проверит первая картинка.';
+                else if(models)status.textContent='Прокси отвечает, но моделей NovelAI в его списке нет. Проверь, входят ли они в твой тариф.';
+                else{const answer=await askServer(base+(proxyRoute==='plain'?'/v1/images/generations':'/ai/generate-image'));status.textContent='Прокси отвечает (HTTP '+answer.status+'), но списка моделей не показывает. Ключ и модель проверит первая картинка.';}
             }
             else{const sub=await checkNovelAISubscription({...state.novelai,apiKey:token.value.trim()});status.textContent='NovelAI подключён: '+(sub?.tier===3?'Opus':'уровень '+(sub?.tier??'?'));}
         }catch(error){status.textContent=String(error?.message||error);}finally{control.disabled=false;}
@@ -1787,7 +1801,7 @@ function renderNovelAIConnection({dialog,close,onSaved,artist='novelai'}) {
     if(naistera)button('Проверить NAISTERA',actions,e=>void check(e,true));
     else checkNovel=button('Проверить NovelAI',actions,e=>void check(e,false));
     paintWay();
-    const values=()=>JSON.stringify([token.value,proxyToken.value,neverSpend.checked,fitClothes.checked,proxyOn,proxyAddress.value,proxyKey.value]),initial=values();
+    const values=()=>JSON.stringify([token.value,proxyToken.value,neverSpend.checked,fitClothes.checked,proxyOn,proxyAddress.value,proxyKey.value,proxyRoute]),initial=values();
     const dirty=()=>initial!==values();
     button('Отмена',actions,()=>close());
     const save=()=>{
@@ -1797,7 +1811,7 @@ function renderNovelAIConnection({dialog,close,onSaved,artist='novelai'}) {
             try{address=novelAIProxyBase(address);}catch(error){status.textContent=String(error?.message||error);return false;}
             if(!proxyKey.value.trim()){status.textContent='Впиши ключ прокси.';return false;}
         }
-        Object.assign(root.novelai,{proxyOn,proxyEndpoint:address,proxyKey:proxyKey.value.trim()});
+        Object.assign(root.novelai,{proxyOn,proxyEndpoint:address,proxyKey:proxyKey.value.trim(),proxyRoute});forgetProxyHabits();
         root.novelai.apiKey=token.value.trim();
         root.novelai.neverSpendAnlas=neverSpend.checked;root.novelai.fitClothes=fitClothes.checked;
         saveSettings();return true;
@@ -2589,6 +2603,56 @@ const diet=createChatDiet({
     notify:(kind,message)=>toastr[kind](message,'SP Imagen'),
     onCleaned:()=>mediaSlots?.refresh?.(),
 });
+// The whole extension in one file, and back. SillyTavern keeps the settings of SP Imagen in three places, all of them are here.
+const SCENE_SETTINGS_KEY='sp_ness_user_settings_v1';
+const fullCopy=createFullCopy({
+    shell,notify:(kind,message)=>toastr[kind](message,'SP Imagen'),
+    here:{
+        version:SP_IMAGEN_BUNDLE_VERSION,
+        read:async()=>{
+            const {global}=themeSettingsLocation(),data=clone(settings());
+            const theme={mode:global[NESS_THEME_MODE_KEY]??null,value:global[NESS_CUSTOM_THEME_KEY]??null},scene=global[SCENE_SETTINGS_KEY]??null;
+            let library='',trouble='';
+            try{library=await libraryStore.refresh();}catch(error){trouble=String(error?.message||error);}
+            return {settings:data,library,trouble,theme,scene};
+        },
+        write:values=>{
+            const {global}=themeSettingsLocation(),put=(key,value)=>{if(value===null||value===undefined)delete global[key];else global[key]=value;};
+            context().extensionSettings[EXTENSION_KEY]=clone(values.settings);settings();
+            if('theme' in values){put(NESS_THEME_MODE_KEY,values.theme?.mode);put(NESS_CUSTOM_THEME_KEY,values.theme?.value);}
+            if('scene' in values)put(SCENE_SETTINGS_KEY,values.scene);
+        },
+        saveLibrary:async raw=>{
+            const {global}=themeSettingsLocation(),before=libraryStore.raw;
+            await libraryStore.restore(raw);
+            if(before&&before!==raw)global[MASTER_BACKUP_KEY]=before;
+            global[MASTER_LIBRARY_KEY]=raw;
+        },
+        // SillyTavern swallows its own failure to save, so the file is asked whether the mark has reached it.
+        save:async()=>{
+            // Asked for only here: a SillyTavern without this function must not lose the whole extension.
+            const mark=closetId(),{saveSettings:saveTavernSettings=()=>context().saveSettingsDebounced?.()}=await import('../../../../script.js');
+            for(let tries=0;tries<3;tries++){
+                if(tries)await new Promise(resolve=>setTimeout(resolve,1000*tries));
+                context().extensionSettings[EXTENSION_KEY].savedMark=mark;
+                try{
+                    await saveTavernSettings();
+                    const response=await fetch('/api/settings/get',{method:'POST',credentials:'same-origin',cache:'no-store',headers:getRequestHeaders(),body:'{}'});
+                    if(response.ok&&JSON.parse((await response.json()).settings)?.extension_settings?.[EXTENSION_KEY]?.savedMark===mark)return true;
+                }catch(error){console.warn('[SP Imagen] full copy:',error);}
+            }
+            return false;
+        },
+        keepBefore:async text=>{await userFiles.write(BEFORE_FILE,text);if(await userFiles.read(BEFORE_FILE)!==text)throw Error('Не удалось сохранить нынешнее состояние, поэтому ничего не изменилось. Попробуй ещё раз.');},
+        readBefore:()=>userFiles.read(BEFORE_FILE),
+        profiles:async()=>{try{return (await listSillyTavernProfiles(context())).map(profile=>String(profile.id));}catch{return null;}},
+        storePicture:(data,folder,name,ending)=>saveBase64AsFile(data,folder,name,ending),
+        // The chat itself is not touched, so it may be closed or empty.
+        blocked:()=>wardrobe.busy()?'В гардеробе ещё идёт работа с фото. Дождись её или останови.':blockedReason({chatId:'any',chat:[{}]},{working:runtime?.isWorking?.(context().chat)===true}),
+        made:value=>{settings().copyMadeAt=value;saveSettings();},
+        madeAt:()=>settings().copyMadeAt,
+    },
+});
 const SCENES_KEPT_LABEL='Хранить собранные посты у последних картинок';
 function addChatDiet(body,openChild){
     const section=hubMenuGroup(body,'Очистка');
@@ -2733,6 +2797,7 @@ const HUB_ICONS = Object.freeze({
     novelai: '<path d="M12 3.5c-5 0-8.5 3.6-8.5 8.2 0 4.8 3.8 8.8 8.3 8.8 1.4 0 2.1-.9 2.1-1.9 0-1.4-1.2-1.7-1.2-2.8 0-.9.7-1.5 1.8-1.5h2.2c2.300 0 3.800-1.600 3.800-3.900 0-4-3.700-6.900-8.500-6.900z"/><path d="M7.600 11.500h.01M10 7.900h.01M14.300 7.900h.01"/>',
     move: '<path d="M4 13.500V19a1.500 1.500 0 0 0 1.500 1.500h13A1.500 1.500 0 0 0 20 19v-5.500"/><path d="M12 3.500v11M7.500 10.200l4.500 4.500 4.500-4.500"/>',
     phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+    copy: '<path d="M5.500 8.500h13A1.500 1.500 0 0 1 20 10v8.500a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 18.500V10a1.500 1.500 0 0 1 1.500-1.500z"/><path d="M9 8.500V6a1.500 1.500 0 0 1 1.500-1.500h3A1.500 1.500 0 0 1 15 6v2.500M8 8.500V20M16 8.500V20"/>',
     diet: '<path d="M14.500 3.500 11 10.500M7.500 9.800l7.200 3.600c.8 2.600-.2 5.300-1.700 7.100L4 16.600c1.700-1.700 2.800-4 3.500-6.800z"/><path d="m8.200 18.400 1.300-2.700M18 6.500h3M17 10h3.500"/>',
     guide: '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3h.01"/>',
     arrow: '<path d="m9 6 6 6-6 6"/>',
@@ -2814,6 +2879,7 @@ function openHub(page = 'home') {
             hubMenuAction(tools,{id:'quick',title:'Быстрый режим',description:quickSummary(),icon:'quick'},()=>openQuickMode());
             hubMenuAction(tools,{id:'novelai',title:'Художник · кто рисует',description:'Художник и стили',icon:'novelai'},()=>void openNovelAISettings({back:true}));
             hubMenuAction(tools,{id:'move',title:'Перенести из других расширений',description:'Наряды, персонажи, места и стили',icon:'move'},()=>void openRuntimeChild(()=>mover.open()));
+            hubMenuAction(tools,{id:'copy',title:'Скачать копию',description:'Вся SP Imagen одним файлом. Здесь же восстановить',icon:'copy'},()=>void openRuntimeChild(()=>fullCopy.open()));
             hubMenuAction(tools,{id:'connect',title:'Подключить телефон',description:'Кошка-телефон и Ness Fork',icon:'phone'},()=>render('connect'));
             addPictureFilesSwitch(body);
             addChatDiet(body,openRuntimeChild);
@@ -3130,6 +3196,8 @@ function chooseGenerationRatio(state,kind,legacy,{advance=false}={}){
     return ratio;
 }
 
+/** What a proxy could not do as asked is told once, not under every picture. */
+const toldNotices=new Set();
 async function generateImage(config, { reuseSnapshot = false, useActiveStyle = false, signal, pictured = null, onStep } = {}) {
     // Every kind of miniature may have a style and a model of its own; those of the bag are always square.
     const {spImagenMini:mini,...rest}=config;config=rest;
@@ -3190,6 +3258,7 @@ async function generateImage(config, { reuseSnapshot = false, useActiveStyle = f
         signal,
         onStep,
     });
+    if(result.notice&&!toldNotices.has(result.notice)){toldNotices.add(result.notice);toastr.info(result.notice,'SP Imagen');}
     const publicSettings = {
         model: result.settings.model, mode: result.settings.mode, neverSpendAnlas: result.settings.neverSpendAnlas,
         resolution: result.settings.resolution, steps: result.settings.steps,
@@ -3460,7 +3529,7 @@ const extensionApi = {
     // a name or alias the library has already is said, not doubled.
     npcRecord:{
         prompt:()=>resolveCodePrompt(settings().codePrompts,'npc_looks'),
-        save:async({name,aliases=[],base,subject='',shelf=true})=>{
+        save:async({name,aliases=[],base,subject='',promptName='',shelf=true})=>{
             const {utilities}=await getLibraryRuntime();await libraryStore.refresh();
             const draft=utilities.loadMasterLibrary(),raw=utilities.masterLibraryRaw(),people=utilities.libraryEntries(draft).map(row=>[row.id,row.entry]);
             const who=String(name||'').trim(),text=String(base||'').trim();
@@ -3468,9 +3537,11 @@ const extensionApi = {
             const same=inLibrary(who,people);
             if(same){const known=String((draft.personas[same]||draft.characters[same])?.name||same).trim();throw Error('«'+who+'» уже есть в библиотеке'+(known.toLowerCase()===who.toLowerCase()?'.':': это '+known+'.'));}
             const taken=new Set(people.map(([id])=>id));let id;do{id='character_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);}while(taken.has(id));
-            // The field is «Внешность тегами»: two or three short tags are tags too; sentences stay prose.
-            const parts=text.split(',').map(part=>part.trim()).filter(Boolean),short=parts.every(part=>part.split(/\s+/).length<=4)&&!/[.!?](?:\s|$)/u.test(text);
-            const entry={name:who,aliases:[],base:text,appearanceFormat:textFormat(text)==='tags'||short?'tags':'prose',...(subject?{subject}:{})};
+            // Short phrases by commas are tags, two or three of them too; sentences stay prose.
+            // «short spiky black hair with blonde streaks» is one phrase of the looks, not a sentence.
+            const parts=text.split(',').map(part=>part.trim()).filter(Boolean),short=parts.every(part=>part.split(/\s+/).length<=8)&&!/[.!?](?:\s|$)/u.test(text);
+            const tag=String(promptName||'').trim();
+            const entry={name:who,aliases:[],base:text,appearanceFormat:textFormat(text)==='tags'||short?'tags':'prose',...(subject?{subject}:{}),...(tag?{promptName:tag}:{})};
             entry.aliases=newAliases(aliases,entry,otherNames(draft,{id}));
             draft.characters[id]=entry;
             if(shelf){

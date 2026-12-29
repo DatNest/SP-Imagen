@@ -52,7 +52,7 @@ export function resolveGenerationPreset(state,config,{reuseSnapshot=false,useAct
  if(provider==='novelai'){
   // Neither a style nor an old picture chooses where the key goes.
   merged.endpoint=current.endpoint;merged.enabled=true;
-  for(const key of ['proxyOn','proxyEndpoint','proxyKey'])merged[key]=current[key];
+  for(const key of ['proxyOn','proxyEndpoint','proxyKey','proxyRoute'])merged[key]=current[key];
   // Safety is global, never changed by a style or by historical image metadata.
   merged.neverSpendAnlas=current.neverSpendAnlas;
   delete merged.styles;delete merged.activeStyleId;

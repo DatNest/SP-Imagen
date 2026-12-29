@@ -191,6 +191,22 @@ export function appendNsfwTag(source,tag){
  const separator=/,\s*$/.test(core)?' ':', ';
  return core+separator+String(tag).trim()+(ends?';':'')+trailing;
 }
+/** The same tag written twice becomes one, with the angles of both: an edit of one copy would leave the other to come back in its place. */
+export function oneOfEachTag(state,same=text=>norm(text)){
+ const kept=new Map(),list=[];
+ for(const tag of parseBaseTags(state.base)){
+  const key=same(tag.text),first=kept.get(key);
+  if(first)first.also.push(tag.start);
+  else{const own={...tag,also:[]};kept.set(key,own);list.push(own);}
+ }
+ return list.some(tag=>tag.also.length)?withoutLostExclusions(reorderBaseTags(state,list)):state;
+}
+/** Taken for an angle and excluded from it at once: the choice wins, as it does when a tag is put on by hand. */
+function withoutLostExclusions(state){
+ const selections={...state.selections};
+ for(const key of Object.keys(selections))if(key.startsWith('exclude_'))selections[key]=selections[key].filter(r=>!(selections[key.slice(8)]||[]).some(t=>r.start<t.end&&t.start<r.end));
+ return {...state,selections};
+}
 /** Preserve character source ordering, all surviving offsets and selection ownership. */
 export function reorderBaseTags(state,reordered){
  const before=parseBaseTags(state.base),oldRanges=state.ranges||[],oldSelections=state.selections||{};
@@ -198,7 +214,9 @@ export function reorderBaseTags(state,reordered){
  let offset=0;
  const destinations=new Map();
  for(const tag of reordered){
-  if(Number.isInteger(tag.start))destinations.set(tag.start,{start:offset,end:offset+tag.text.length,text:tag.text});
+  const place={start:offset,end:offset+tag.text.length,text:tag.text};
+  if(Number.isInteger(tag.start))destinations.set(tag.start,place);
+  for(const start of tag.also||[])destinations.set(start,{...place,whole:true}); // a twin gives its angles to the one that stays
   offset+=tag.text.length+2;
  }
  const mapRanges=(ranges,unclassified)=>{
@@ -208,8 +226,8 @@ export function reorderBaseTags(state,reordered){
    if(a>=b)continue;
    const target=destinations.get(old.start);
    if(!target)continue;
-   const full=a===old.start&&b===old.end;
-   const start=target.start+a-old.start;
+   const full=target.whole||a===old.start&&b===old.end;
+   const start=target.whole?target.start:target.start+a-old.start;
    const end=full?target.end:Math.min(target.end,target.start+b-old.start);
    if(start<end)moved.push({...r,start,end,text:text.slice(start,end)});
   }
@@ -250,7 +268,7 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
  for(const [id,icon,label] of [['edit','✎','Переименовывать теги'],['delete','🗑','Удалять теги'],['move','✥','Менять порядок тегов'],['transfer','⇄','Перенести тег в раздел или режим']]){
   const control=button(icon,toolModes,()=>{
    if(readOnly())return;
-   const previous=toolMode;toolMode=toolMode===id?'':id;
+   flushFields();const previous=toolMode;toolMode=toolMode===id?'':id;
    focusTagId='';closeTransfer();if(layout==='board'&&previous!=='edit'&&toolMode!=='edit')syncToolMode();else render();
   },'quiet ness-tagboard-tool');
   control.title=label;control.setAttribute('aria-label',label);
@@ -360,7 +378,9 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
  function redoAction(){if(readOnly()||!redo.length)return;undo.push(snapshot());applySnapshot(redo.pop());}
  function after(rebuild=true){changed();if(rebuild)render();else refreshSelection();}
  const availablePresets=()=>mode==='base'?{always:'✦ Показывать всегда',...Object.fromEntries(Object.entries(NESS_APPEARANCE_PRESETS).map(([id,v])=>[id,v.label]))}:mode==='skin'?{always:'✦ Для всех открытых областей',...SKIN_PRESETS}:NSFW_PRESETS;
- const baseState=()=>readBaseState();
+ // Reading writes nothing: the twins are gone from the card with the first edit. In a plain text a repeated phrase is the player's own.
+ const merged=new WeakMap();
+ const baseState=()=>{const state=readBaseState();if(appearanceFormat==='prose')return state;if(!merged.has(state))merged.set(state,oneOfEachTag(state));return merged.get(state);};
  const baseSelected=id=>visibleAppearanceRanges(baseState().ranges,id,baseState().selections,false);
  const inheritanceActive=()=>Object.hasOwn(baseState().selections||{},'inheritance_v1');
  function syncInheritance(){inheritSetting.hidden=mode!=='base';inheritCheck.checked=inheritanceActive();inheritCheck.disabled=readOnly();if(layoutTags){layoutTags.hidden=mode!=='base';layoutTags.disabled=readOnly();}}
@@ -851,22 +871,83 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
   if(mode==='nsfw')writeNsfwState(cleanNsfwTags(readNsfwState(),tag.text));
   after();
  }
+ /** Tags that are no more on the board: the headings below move up. */
+ function dropFromBoard(gone){
+  const old=items();
+  modeCatalog.modes[mode].sections=sectionsForMode().map(x=>({...x,before:x.before-old.slice(0,x.before).filter(t=>gone.has(t)).length}));
+  modeCatalog.modes[mode].tags=old.filter(t=>!gone.has(t));
+ }
+ /**
+  * The text was edited by hand. The list keeps tags that stand in no text, so without this a reworded tag was left there next to the new one.
+  * A text that is emptied is usually about to be pasted back: then the list waits.
+  */
+ function followText(before){
+  const after=readBaseState().base;
+  if(!after.trim())return;
+  const board=modeCatalog.modes.base,here=new Set(parseBaseTags(after).map(t=>norm(t.text))),was=mode,gone=new Set();
+  for(const {from,to} of pairBaseTags(before,after)){
+   if(here.has(norm(from.text))){if(to&&norm(to.text)===norm(from.text)){const tag=board.tags.find(t=>norm(t.text)===norm(from.text));if(tag)tag.text=to.text;}continue;}
+   const tag=board.tags.find(t=>!gone.has(t)&&norm(t.text)===norm(from.text));
+   if(!tag)continue;
+   if(to&&!board.tags.some(t=>norm(t.text)===norm(to.text)))tag.text=to.text;else gone.add(tag);
+  }
+  if(gone.size){mode='base';dropFromBoard(gone);mode=was;}
+ }
+ /** What is typed in the list and not taken yet: on an iPhone the cursor stays in the field when a button is pressed. */
+ function flushFields(){
+  for(const field of content.querySelectorAll('.ness-tagboard-rename-input'))field.onchange?.();
+  for(const field of content.querySelectorAll('.ness-tagboard-section-input'))field.onblur?.();
+ }
+ /** Says next to the tag what has become of it: the line at the top of the board is out of sight in a long list. */
+ function tellAt(id,message,error=false){
+  const row=[...content.querySelectorAll('.ness-unified-tag-row')].find(node=>node.dataset.tagId===id);
+  if(!row)return;
+  let said=row.querySelector('.ness-tagboard-add-status');
+  if(!message){if(said){said.remove();row.dataset.told='';}return;}
+  if(!said){said=el('span','',row,'ness-tagboard-add-status');said.setAttribute('role','status');}
+  said.dataset.error=String(error);said.textContent=message;row.dataset.told='true';
+ }
+ /** False: the words stay in the field and the reason stands next to them. */
  function renameTag(tag,next){
-  const text=String(next||'').trim().replace(/[,;]+$/,'').trim();
-  if(!text||text===tag.text||readOnly())return;
-  if(/[,\r\n]/.test(text)){warn('В одном теге нельзя использовать запятую.');return;}
-  if(items().some(x=>x!==tag&&norm(x.text)===norm(text))){warn('Такой тег уже есть в этом режиме.');return;}
-  if(mode==='base'&&appearanceFormat==='prose'&&parseBaseTags(baseState().base).some(t=>norm(t.text)===norm(tag.text))){warn('Для обычного текста меняй фразу в текстовом режиме, чтобы сохранить абзац.');return;}
+  const text=String(next||'').trim().replace(/[,;]+$/,'').trim(),refuse=message=>{tellAt(tag.id,message,true);return false;};
+  if(readOnly())return false;
+  if(!text)return refuse('Пустой тег не записан. Удалить его можно корзиной.');
+  if(text===tag.text){tellAt(tag.id,'');return true;}
+  if(/[,\r\n]/.test(text))return refuse('Пока не записано: в одном теге нельзя запятую. Второй тег добавь через ＋.');
+  if(mode==='base'&&appearanceFormat==='prose'&&parseBaseTags(baseState().base).some(t=>norm(t.text)===norm(tag.text)))return refuse('Пока не записано: это обычный текст, меняй фразу в режиме «Текст».');
   record();
-  const previous=tag.text,source=parseBaseTags(baseState().base);
-  const existing=mode==='base'?source.find(x=>norm(x.text)===norm(previous)):null;
-  if(existing)writeBaseState(reorderBaseTags(baseState(),source.map(x=>x.start===existing.start?{...x,text}:x)));
-  if(mode==='skin'){const st=skinTag(tag);if(st)st.text=text;}
-  if(mode==='nsfw')writeNsfwState(cleanNsfwTags(readNsfwState(),previous,text));
-  tag.text=text;changed();
+  const previous=tag.text,twins=items().filter(x=>x!==tag&&norm(x.text)===norm(text));
+  if(mode==='base'){
+   // The tag stays where it is edited and takes over the angles of the one that already had this name.
+   const source=parseBaseTags(baseState().base),own=source.find(x=>norm(x.text)===norm(previous));
+   if(own){
+    const others=source.filter(x=>x!==own&&norm(x.text)===norm(text));
+    writeBaseState(withoutLostExclusions(reorderBaseTags(baseState(),source.filter(x=>!others.includes(x)).map(x=>x===own?{...x,text,also:others.map(t=>t.start)}:x))));
+   }
+  }
+  if(mode==='skin'){
+   const st=skinTag(tag),others=skin.tags.filter(t=>t!==st&&norm(t.text)===norm(text));
+   if(st){
+    st.text=text;
+    for(const other of others)for(const id of Object.keys(skin.selections))if(skin.selections[id].includes(other.id))setSkinSelection(id,skin.selections[id].map(x=>x===other.id?st.id:x));
+    if(others.length){skin.tags=skin.tags.filter(t=>!others.includes(t));if(skin.selections.always)setSkinSelection('always',skin.selections.always);}
+   }
+  }
+  if(mode==='nsfw'){
+   const state={...readNsfwState()},has=(value,name)=>parseBaseTags(value).some(t=>norm(t.text)===norm(name));
+   for(const id of Object.keys(NSFW_PRESETS))if(has(state[id],previous)&&norm(previous)!==norm(text)&&has(state[id],text))state[id]=editNsfwTag(state[id],text);
+   writeNsfwState(cleanNsfwTags(state,previous,text));
+  }
+  tag.text=text;
+  if(twins.length){
+   dropFromBoard(new Set(twins));after();tellAt(tag.id,'Такой тег уже был. Теперь он один, ракурсы обоих вместе.');
+   return true;
+  }
+  changed();tellAt(tag.id,'');
   const row=[...content.querySelectorAll('.ness-unified-tag-row')].find(node=>node.dataset.tagId===tag.id),field=row?.querySelector('.ness-tagboard-rename-input');
   if(field){field.value=text;field.style.width=Math.max(3,Math.min(30,text.length+1))+'ch';field.setAttribute('aria-label','Изменить '+text);}
   refreshSelection();
+  return true;
  }
  function preview(){
   if(mode==='skin'){
@@ -904,6 +985,7 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
   return {done(text){apply.textContent='✓ Применено';apply.setAttribute('data-waits','done');tell(text);apply.focus?.({preventScroll:true});}};
  }
  function flushModeText(){
+  flushFields();
   if(!textDraft||layout!=='text'||mode==='base')return true;
   const source=textDraft.value,previous=items().slice();
   if(source===previous.map(t=>t.text).join(', '))return true;
@@ -1258,16 +1340,17 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
     if(field)return;
     chip?.remove();chip=null;
     field=el('input',undefined,row,'ness-input ness-tagboard-rename-input');
-    field.value=tag.text;field.setAttribute('aria-label','Изменить '+tag.text);
+    field.value=tag.text;field.setAttribute('aria-label','Изменить '+tag.text);field.setAttribute('enterkeyhint','done');
     field.style.width=Math.max(3,Math.min(30,tag.text.length+1))+'ch';
     field.oninput=()=>{field.style.width=Math.max(3,Math.min(30,field.value.length+1))+'ch';};
     const input=field;
-    const commitRename=()=>{if(input.value!==tag.text)renameTag(tag,input.value);if(input.value!==tag.text)input.value=tag.text;};
+    // While the library is being saved nothing is taken, and nothing that is typed may be thrown away either.
+    const commitRename=()=>{if(input.value===tag.text)return;if(renameTag(tag,input.value)||!readOnly()&&!input.value.trim())input.value=tag.text;};
     field.onchange=commitRename;field.onblur=commitRename;
-    field.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Enter'){e.preventDefault();e.stopPropagation?.();commitRename();field.blur?.();}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation?.();input.value=tag.text;field.blur?.();}};
+    field.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Enter'){e.preventDefault();e.stopPropagation?.();commitRename();field.blur?.();}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation?.();input.value=tag.text;tellAt(tag.id,'');field.blur?.();}};
    }else{
     if(chip)return;
-    if(field){const old=field;field=null;old.onblur=null;old.onchange=null;old.remove();}
+    if(field){const old=field;field=null;old.onblur=null;old.onchange=null;old.remove();tellAt(tag.id,'');}
     chip=button((marked?'✓ ':inherited?'✦ ':'＋ ')+tag.text,row,()=>{
      if(toolMode==='delete'){removeTag(tag,false);return;}
      if(toolMode==='transfer'){showTransfer(tag);return;}
@@ -1423,7 +1506,7 @@ export function createAppearanceBoard({ui,parent,readBaseState,writeBaseState,re
   else if((key==='y'||key==='z'&&e.shiftKey)&&redo.length){e.preventDefault();redoAction();}
  });
  render();
- return {element:frame,historyHost:toolHistory,takeLayout,showPreset:id=>{if(mode!=='base')basic.click();selectPreset(id);},readBase:()=>copy(baseState()),closeBoard:()=>{closeWarning();closeTransfer();},flushPending:()=>!pendingWarning&&flushModeText(),unapplied:()=>Boolean(textDraft)&&layout==='text'&&mode!=='base'&&textDraft.value!==items().map(t=>t.text).join(', '),rememberRibbon:rememberViewport,restoreRibbon:()=>{const ribbon=activeRibbon();if(ribbon)ribbon.scrollLeft=viewportByMode[mode].ribbon;},getHintPinned:()=>helpPinned,isHintPeek:()=>helpPeek,setHintPinned,toggleHintPeek,getToolMode:()=>toolMode,syncTools:updateToolBar,undo:undoAction,redo:redoAction,canUndo:()=>undo.length>0,canRedo:()=>redo.length>0,getSkin:()=>normalizeSkinTags(skin),getSections:()=>normalizeAppearanceSections(modeCatalog.modes.base.sections,readBaseState().base),getCatalog,refresh:()=>{modeCatalog=normalizeAppearanceModeCatalog(getCatalog(),readBaseState().base,skin,readNsfwState(),initialSections);render();},getMode:()=>mode,setModeLayout(value){if(!flushModeText())return false;layouts[mode]=value==='prose'?'text':'board';layout=layouts[mode];render();return true;},setAvailableFormat(value){appearanceFormat=value==='prose'?'prose':'tags';layouts.base=appearanceFormat==='prose'?'text':'board';if(mode==='base')layout=layouts.base;render();}};
+ return {element:frame,historyHost:toolHistory,takeLayout,showPreset:id=>{if(mode!=='base')basic.click();selectPreset(id);},readBase:()=>copy(baseState()),closeBoard:()=>{closeWarning();closeTransfer();},flushPending:()=>!pendingWarning&&flushModeText(),unapplied:()=>Boolean(textDraft)&&layout==='text'&&mode!=='base'&&textDraft.value!==items().map(t=>t.text).join(', '),rememberRibbon:rememberViewport,restoreRibbon:()=>{const ribbon=activeRibbon();if(ribbon)ribbon.scrollLeft=viewportByMode[mode].ribbon;},getHintPinned:()=>helpPinned,isHintPeek:()=>helpPeek,setHintPinned,toggleHintPeek,getToolMode:()=>toolMode,syncTools:updateToolBar,undo:undoAction,redo:redoAction,canUndo:()=>undo.length>0,canRedo:()=>redo.length>0,getSkin:()=>normalizeSkinTags(skin),getSections:()=>normalizeAppearanceSections(modeCatalog.modes.base.sections,readBaseState().base),getCatalog,refresh:before=>{if(typeof before==='string')followText(before);modeCatalog=normalizeAppearanceModeCatalog(getCatalog(),readBaseState().base,skin,readNsfwState(),initialSections);render();},getMode:()=>mode,setModeLayout(value){if(!flushModeText())return false;layouts[mode]=value==='prose'?'text':'board';layout=layouts[mode];render();return true;},setAvailableFormat(value){appearanceFormat=value==='prose'?'prose':'tags';layouts.base=appearanceFormat==='prose'?'text':'board';if(mode==='base')layout=layouts.base;render();}};
 }
 /** One additional marker in the existing director call; no extra model requests. */
 const hasVisibleRegionData=record=>hasSkinSelections(record.skinTags)||hasRegionalSelections(record);

@@ -32,7 +32,7 @@ export function wishedOutfits(closet, person, roster = []) {
 }
 
 /**
- * What to take from new photos on the dressing table and what to leave out: every hero has their own words for every shelf.
+ * What to take from a new photo on the dressing table and what to leave out: every hero has their own words for every shelf.
  * The untidy bun of one hero must not come out on the head of another.
  */
 export const photoWish = (closet, person, shelf) => { const all = closet.wishes?.photos || {}, card = cardOf(person), own = Object.hasOwn(all, card) ? all[card] : null, text = own && Object.hasOwn(own, shelf) ? own[shelf] : ''; return typeof text === 'string' ? text : ''; };
@@ -41,6 +41,16 @@ export function setPhotoWish(closet, person, shelf, text) {
     if (text.trim()) own[shelf] = text; else delete own[shelf];
     if (!Object.keys(own).length) delete all[card];
 }
+/**
+ * Words about one photo go only with the photo that is chosen right after them: the untidy bun of one hairstyle must not come out on every next one.
+ * What is wanted for all new photos of a hero is written apart, and only the player puts it there.
+ */
+const EVERY = 'every:';
+export const everyPhotoWish = (closet, person, shelf) => photoWish(closet, person, EVERY + shelf);
+export const setEveryPhotoWish = (closet, person, shelf, text) => setPhotoWish(closet, person, EVERY + shelf, text);
+/** What a new photo is read with: the words for all of them and its own. */
+export const wordsForPhoto = (closet, person, shelf, own = '') => [...new Set([everyPhotoWish(closet, person, shelf), own].map(text => String(text || '').trim()).filter(Boolean))].join(', ');
+export function dropShelfWishes(closet, shelf) { for (const own of Object.values(closet.wishes.photos)) { delete own[shelf]; delete own[EVERY + shelf]; } }
 /** The words from the days when one wish went to everybody. Whose they were is not known, so they go to nobody until the player says. */
 const COMMON = { makeup: 'lookWish', hair: 'hairWish', nails: 'nailWish' }, shelfIn = (closet, id) => (closet.shelves || []).find(shelf => shelf.id === id);
 export const commonPhotoWish = (closet, shelf) => String((Object.hasOwn(COMMON, shelf) ? closet[COMMON[shelf]] : shelfIn(closet, shelf)?.wish) || '').trim();

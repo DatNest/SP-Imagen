@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exactNameFinder, exactWordFinder, formsInText, suggestForms, suggestFormsAll } from '../name-forms.js';
-import { appearanceRequest, cleanTags, formQuestions, inLibrary, mawsPeople, mawsPerson, parseNpcCard, postsAbout } from '../npc-record.js';
+import { appearanceRequest, cleanTags, formQuestions, inLibrary, looksParts, mawsPeople, mawsPerson, parseLooks, parseNpcCard, postsAbout, tidyLooks } from '../npc-record.js';
 import { CODE_PROMPT_DEFAULTS, CODE_PROMPT_LABELS } from '../code-prompts.js';
 
 test('A library name counts only as the player wrote it: another case is a question, not a match', () => {
@@ -121,12 +121,75 @@ test('The request for the looks carries the wishes over the canon, and the posts
   const request = appearanceRequest({ name: 'Рина', fandom: 'Some Anime', wishes: 'таймскип, взрослая; акулий хвост', posts, current: 'girl' });
   assert.match(request, /Fandom: Some Anime/u);
   assert.match(request, /Player wishes \(they override the canon[^\n]*\n таймскип|Player wishes \(they override the canon[^\n]*\nтаймскип/u);
-  assert.match(request, /Tags already written by the player[^\n]*\ngirl/u);
+  assert.match(request, /Looks already written by the player[^\n]*emphasis included[^\n]*\ngirl/u);
   assert.match(appearanceRequest({ name: 'Дара' }), /original character[\s\S]*No posts describe this person/u);
   const prompt = CODE_PROMPT_DEFAULTS.npc_looks;
   assert.match(prompt, /Player wishes override the canon/u);
   assert.match(prompt, /no clothes/u);
   assert.equal(CODE_PROMPT_LABELS.npc_looks, 'Библиотека: внешность NPC тегами');
+});
+
+test('The task of the looks: the type and the name tag apart, every feature once, stress seldom (Nest, Sasha, 29.12.2026)', () => {
+  const prompt = CODE_PROMPT_DEFAULTS.npc_looks;
+  assert.match(prompt, /^Type: girl, boy or other$/mu);
+  assert.match(prompt, /^Name tag: /mu);
+  assert.match(prompt, /^Looks: /mu);
+  assert.match(prompt, /never write 1girl, 1boy, girl, boy or the name in Looks/u);
+  assert.match(prompt, /every feature only once/u);
+  assert.match(prompt, /most people need none[\s\S]*Usually one is enough[\s\S]*When in doubt, use none/u);
+  assert.doesNotMatch(prompt, /Never more than one/u, 'Nest stresses two features in her example');
+  assert.match(prompt, /Looks of a canon character begin with the Danbooru tag of the work/u, 'the fandom is a tag of the picture, not a field');
+  assert.doesNotMatch(prompt, /Order: who \(1girl/u, 'the old order asked for 1girl and 1boy');
+  assert.doesNotMatch(prompt, /put the Danbooru tag of the character first/u, 'the name tag is not a part of the looks');
+});
+
+test('The answer of the model is laid out by the fields of the card', () => {
+  assert.deepEqual(parseLooks('Type: boy\nName tag: kurogane_akira\nLooks: some anime, adult man, tall muscular build, short spiky black hair with blonde streaks, brown eyes', { name: 'Ян Холм' }),
+    { subject: 'boy', promptName: 'kurogane akira', looks: 'some anime, adult man, tall muscular build, short spiky black hair with blonde streaks, brown eyes' }, 'the fandom stays in the looks');
+  // Bold labels, a thinking block, a list under «Looks:», «-» for no tag.
+  assert.deepEqual(parseLooks('<think>hm</think>**Type:** Girl (adult woman)\n**Name tag:** -\n**Looks:**\n- adult woman\n- grey eyes', { name: 'Нора' }),
+    { subject: 'girl', promptName: '', looks: 'adult woman, grey eyes' });
+  // A prompt the player wrote over answers without labels: all of it is looks, and «1boy» and the name go away, the fandom stays.
+  assert.deepEqual(parseLooks('1boy, Ян Холм, some_anime, adult, black hair, black hair, solo', { name: 'Ян Холм' }),
+    { subject: 'boy', promptName: '', looks: 'some_anime, adult, black hair' });
+  // The name tag the same as the name is not needed: the card says the name.
+  assert.equal(parseLooks('Type: girl\nName tag: Нора\nLooks: adult woman', { name: 'Нора' }).promptName, '');
+  assert.equal(parseLooks('Type: other\nName tag: none\nLooks: small robot, round chrome body', { name: 'Бип' }).subject, 'other');
+  // No type line: the type comes from «1girl» or from «adult woman».
+  assert.equal(parseLooks('Looks: adult woman, red hair', { name: 'Нора' }).subject, 'girl');
+});
+
+test('Rare answers: Russian labels, the looks without a label, a name tag of an original character', () => {
+  assert.deepEqual(parseLooks('Тип: девушка, girl\nИмя для промпта: —\nВнешность: adult woman, freckles', { name: 'Нора' }),
+    { subject: 'girl', promptName: '', looks: 'adult woman, freckles' });
+  assert.deepEqual(parseLooks('Sure!\nType: boy\nName tag: kurogane akira\n\nadult man, grey eyes', { name: 'Ян' }),
+    { subject: 'boy', promptName: 'kurogane akira', looks: 'adult man, grey eyes' }, 'the lines after the labels are the looks; the line before them is not');
+  assert.deepEqual(parseLooks('• Type: boy\n• Looks: adult man', { name: 'Ян' }), { subject: 'boy', promptName: '', looks: 'adult man' });
+  assert.equal(parseLooks('Тип: парень\nВнешность: grey eyes', { name: 'Ян' }).subject, 'boy');
+  assert.equal(parseLooks('Тип: другое\nВнешность: small robot', { name: 'Бип' }).subject, 'other');
+  // Not a fandom: the model's tag is no field, and not in the looks either.
+  assert.deepEqual(parseLooks('Type: boy\nName tag: yan holm\nLooks: yan holm, adult man', { name: 'Ян', canon: false }),
+    { subject: 'boy', promptName: '', looks: 'adult man' });
+  assert.equal(parseLooks('Type: boy\nName tag: kurogane akira\nLooks: adult man', { name: 'Ян', canon: true }).promptName, 'kurogane akira');
+  assert.deepEqual(parseLooks('', { name: 'Ян' }), { subject: '', promptName: '', looks: '' });
+  assert.deepEqual(parseLooks('Type: boy\nName tag:\nLooks:', { name: 'Ян' }), { subject: 'boy', promptName: '', looks: '' }, 'empty looks are told as empty');
+});
+
+test('Stress stays, every one: the player takes off what is too much (Sasha, 29.12.2026)', () => {
+  assert.deepEqual(looksParts('{{many scars, scarred back}}, red hair, (freckles, moles)'), ['{{many scars, scarred back}}', 'red hair', '(freckles, moles)']);
+  assert.equal(parseLooks('Type: boy\nName tag:\nLooks: adult man, {{{tall sculpted flat-top haircut}}}, {{{angular high-top fade}}}, short black hair', { name: 'Ян' }).looks,
+    'adult man, {{{tall sculpted flat-top haircut}}}, {{{angular high-top fade}}}, short black hair');
+  assert.equal(tidyLooks('{{a}}, {{b}}, {{c}}').looks, '{{a}}, {{b}}, {{c}}');
+  assert.equal(tidyLooks('grey eyes, {{grey eyes}}, red hair, red hair').looks, '{{grey eyes}}, red hair', 'of a phrase written twice the stressed one stays');
+  assert.equal(tidyLooks('{{{grey eyes}}}, {{grey eyes}}').looks, '{{{grey eyes}}}');
+  assert.equal(parseLooks('Type: boy\nName tag:\nLooks: adult man, short black hair', { name: 'Ян' }).looks, 'adult man, short black hair', 'nobody gets a stress the model did not write');
+});
+
+test('The looks of MAWS or of a card: «boy» goes to the type, the name out, a phrase written twice stays once', () => {
+  assert.deepEqual(tidyLooks('boy, Ян, adult man, Grey Eyes, grey eyes', { names: ['Ян'] }), { looks: 'adult man, Grey Eyes', type: 'boy' });
+  assert.deepEqual(tidyLooks('1girl, female, adult woman', {}), { looks: 'adult woman', type: 'girl' });
+  assert.deepEqual(tidyLooks('rose tattoo, human, manly jaw', { names: ['Rose'] }), { looks: 'rose tattoo, human, manly jaw', type: '' }, 'a word of a name inside a phrase is no name');
+  assert.deepEqual(tidyLooks('', {}), { looks: '', type: '' });
 });
 
 test('The answer of the model becomes one line of tags', () => {

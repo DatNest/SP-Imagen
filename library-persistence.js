@@ -1,8 +1,10 @@
 // Stable account-scoped SillyTavern user files, independent of extension builds.
 export const LIBRARY_FILE='sp-imagen-library-store-v1.json';
 export const BACKUP_FILE='sp-imagen-library-backup-v1.json';
+/** A library file that could not be read, kept aside when a copy of the player takes its place. */
+export const BROKEN_FILE='sp-imagen-library-broken-v1.json';
 const asRaw=value=>typeof value==='string'?value:value?JSON.stringify(value):'';
-function validateRaw(raw){
+export function validateRaw(raw){
  const data=JSON.parse(raw);
  if(!data||data.version!==1||!data.personas||!data.characters||
   [data.personas,data.characters].some(x=>typeof x!=='object'||Array.isArray(x)))throw Error('Повреждённый формат библиотеки');
@@ -52,6 +54,20 @@ export function createLibraryStore({transport,legacy=()=>({}),locks=globalThis.n
   const concurrent=await load();if(concurrent){state=concurrent;return state.current;}
   await writeVerified(LIBRARY_FILE,JSON.stringify(initial));state=initial;return raw;
  }
+ async function commitUnlocked(raw,expected,{amend=false}={}){
+  validateRaw(raw);const current=await refreshUnlocked();
+  if(current!==asRaw(expected))throw Error('Библиотека уже изменилась в другом окне. Открой редактор заново.');
+  if(raw===current)return current;
+  const previous=state;
+  // The backup file keeps the state before the sitting too, so an automatic save has no second big file to write.
+  if(!amend){
+   if(previous)await writeVerified(BACKUP_FILE,JSON.stringify(previous));
+   const latest=await load();
+   if((latest?.current||'')!==current)throw Error('Библиотека изменилась во время сохранения. Открой редактор заново.');
+  }
+  const next={format:'sp-imagen-library-store-v1',current:raw,history:historyOf(raw,[...(amend?[]:[current]),...(previous?.history||[])])};
+  await writeVerified(LIBRARY_FILE,JSON.stringify(next));state=next;return raw;
+ }
  return {
   get raw(){return state?.current||'';},
   get history(){return [...(state?.history||[])];},
@@ -62,19 +78,23 @@ export function createLibraryStore({transport,legacy=()=>({}),locks=globalThis.n
    return {history:[...new Set(items.filter(raw=>raw&&raw!==state?.current))],skipped};
   }),
   // amend: one more automatic save of the same sitting. The state before the sitting must not be pushed out of the history.
-  commit:(raw,expected,{amend=false}={})=>exclusive(async()=>{
-   validateRaw(raw);const current=await refreshUnlocked();
-   if(current!==asRaw(expected))throw Error('Библиотека уже изменилась в другом окне. Открой редактор заново.');
-   if(raw===current)return current;
-   const previous=state;
-   // The backup file keeps the state before the sitting too, so an automatic save has no second big file to write.
-   if(!amend){
-    if(previous)await writeVerified(BACKUP_FILE,JSON.stringify(previous));
-    const latest=await load();
-    if((latest?.current||'')!==current)throw Error('Библиотека изменилась во время сохранения. Открой редактор заново.');
+  commit:(raw,expected,options)=>exclusive(()=>commitUnlocked(raw,expected,options)),
+  // The library out of a copy that the player has chosen. Unlike a usual save, it may stand in place of a lost or spoilt file.
+  restore:raw=>exclusive(async()=>{
+   validateRaw(raw);let current;
+   try{current=await refreshUnlocked();}
+   catch{
+    const text=await transport.read(LIBRARY_FILE);let whole=null;
+    if(text!==null)try{whole=decode(text);}catch{}
+    if(!whole){
+     if(text)await writeVerified(BROKEN_FILE,text);
+     let older=[];try{const kept=decode(await transport.read(BACKUP_FILE));older=[kept.current,...kept.history];}catch{}
+     const next={format:'sp-imagen-library-store-v1',current:raw,history:historyOf(raw,older)};
+     await writeVerified(LIBRARY_FILE,JSON.stringify(next));state=next;return raw;
+    }
+    state=whole;current=whole.current;
    }
-   const next={format:'sp-imagen-library-store-v1',current:raw,history:historyOf(raw,[...(amend?[]:[current]),...(previous?.history||[])])};
-   await writeVerified(LIBRARY_FILE,JSON.stringify(next));state=next;return raw;
+   return commitUnlocked(raw,current);
   })
  };
 }

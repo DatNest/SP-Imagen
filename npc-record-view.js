@@ -1,6 +1,6 @@
 // The NPC part of «Подготовка»: new NPCs of the scene offered «В библиотеку», the questions «Дару — это Дара?»,
 // and the window that writes one NPC into the library (Nest, 29.12.2026). The rules are in npc-record.js.
-import { appearanceRequest, aliasList, cleanTags, formQuestions, newcomers, postsAbout, subjectOf } from './npc-record.js';
+import { appearanceRequest, aliasList, formQuestions, looksParts, newcomers, parseLooks, postsAbout, subjectOf, tidyLooks } from './npc-record.js';
 import { suggestFormsAll } from './name-forms.js';
 
 const STORE = 'sp-imagen-npc-record';
@@ -117,7 +117,7 @@ export function openNpcRecordWindow({ dialog, seed, api, chat = [], onSaved = ()
     let controller = null, before = null, written = null;
     dialog.box.classList.add('ness-npc-window');
 
-    el('p', 'Карточка ляжет в библиотеку, и дальше SP сам подтянет внешность, когда человек в сцене. Тегов много не нужно: хватит тех, что его отличают.', body, 'ness-note ness-npc-lead');
+    el('p', 'Карточка ляжет в библиотеку, и дальше SP сам подтянет внешность, когда человек в сцене. Длинной внешности не нужно: хватит того, что его отличает, и каждую черту один раз.', body, 'ness-note ness-npc-lead');
     const form = el('div', undefined, body, 'ness-npc-form');
 
     const nameBox = el('label', undefined, form, 'ness-field');
@@ -135,11 +135,11 @@ export function openNpcRecordWindow({ dialog, seed, api, chat = [], onSaved = ()
     suggest.setAttribute('aria-label', 'Подсказать другие падежи имени');
     function showForms() {
         for (const node of [...formsRow.querySelectorAll('.ness-alias-form')]) node.remove();
-        const who = name.value.trim(), have = aliasList(aliases.value, who), kind = subjectOf(looks.value), all = who ? suggestFormsAll([who, ...have], { woman: kind ? kind === 'girl' : undefined }) : [], forms = all.filter(form => !have.includes(form));
+        const who = name.value.trim(), have = aliasList(aliases.value, who), kind = type.value || subjectOf(looks.value), all = who ? suggestFormsAll([who, ...have], { woman: kind ? kind === 'girl' : undefined }) : [], forms = all.filter(form => !have.includes(form));
         formsNote.hidden = false;
         formsNote.textContent = !who ? 'Сначала впиши имя.' : !all.length ? 'Для «' + who + '» форм не придумать: впиши их вручную, если нужны.' : !forms.length ? 'Все формы уже среди имён.' : 'Нажми те, что встречаются в чате. SP узнаёт человека только по вписанным именам.';
         for (const form of forms) {
-            const offer = button('+ ' + form, formsRow, () => { aliases.value = [...aliasList(aliases.value, who), form].join(', ');offer.remove();if (!formsRow.querySelector('.ness-alias-form')) formsNote.textContent = 'Все формы уже среди имён.'; }, 'quiet ness-alias-form');
+            const offer = button('+ ' + form, formsRow, () => { aliases.value = [...aliasList(aliases.value, who), form].join(', ');offer.remove();if (!formsRow.querySelector('.ness-alias-form')) formsNote.textContent = 'Все формы уже среди имён.';checkExtra(); }, 'quiet ness-alias-form');
             offer.setAttribute('aria-label', 'Добавить форму ' + form);
         }
     }
@@ -159,20 +159,61 @@ export function openNpcRecordWindow({ dialog, seed, api, chat = [], onSaved = ()
 
     const looksBox = el('div', undefined, form, 'ness-field ness-npc-looks');
     const looksLabel = el('label', undefined, looksBox);
-    el('span', 'Внешность тегами', looksLabel, 'ness-label');
-    const looks = area(seed.tags || seed.appearance || '');looks.rows = 3;looksLabel.appendChild(looks);
-    looks.placeholder = 'girl, adult, red hair, freckles, green eyes';
+    el('span', 'Внешность', looksLabel, 'ness-label');
+    // «1boy» and the name have fields of their own (Nest, 29.12.2026): out of the looks, so the prompt does not say them twice.
+    const first = tidyLooks(seed.tags || seed.appearance || '', { names: [seed.name || ''] });
+    const looks = area(first.looks);looks.rows = 3;looksLabel.appendChild(looks);
+    looks.placeholder = 'adult woman, slim build, freckles, long wavy red hair, green eyes';
     const from = el('p', '', looksBox, 'ness-note ness-npc-from');
     from.textContent = seed.tags ? (seed.confirmed === false ? 'Взято из MAWS. Он сам предложил этого человека, проверь теги.' : 'Взято из MAWS.') : seed.appearance ? 'Взято из карточки NPC.' : 'Пусто: впиши вручную или собери по постам.';
+    // «boy» and the name typed into the looks by hand: told, and taken off only on the player's press (Sasha, 29.12.2026).
+    const extra = el('div', undefined, looksBox, 'ness-npc-extra');extra.hidden = true;
+    const extraText = el('p', '', extra, 'ness-note');
+    const shown = () => [name.value.trim(), ...aliasList(aliases.value, name.value.trim()), tag.value.trim()];
+    const clean = button('Убрать', extra, () => {
+        const tidy = tidyLooks(looks.value, { names: shown() });
+        before = { looks: looks.value, type: type.value, tag: tag.value };
+        looks.value = tidy.looks;if (tidy.type && !type.value) type.value = tidy.type;
+        status('', '');sync();
+    }, 'quiet ness-npc-clean');clean.setAttribute('aria-label', 'Убрать из внешности тип, имя и повторы');
+    function checkExtra() {
+        // Counted, not a set: «freckles, freckles» keeps one, and the second is told too.
+        const left = new Map();
+        for (const part of looksParts(tidyLooks(looks.value, { names: shown() }).looks)) left.set(part, (left.get(part) || 0) + 1);
+        const gone = [...new Set(looksParts(looks.value).filter(part => {
+            const count = left.get(part) || 0;
+            if (count) left.set(part, count - 1);
+            return !count;
+        }))];
+        extra.hidden = !gone.length;
+        if (gone.length) extraText.textContent = 'Уже есть в полях выше или повторяется: ' + gone.map(part => '«' + part + '»').join(', ') + '.';
+    }
     const gather = el('div', undefined, looksBox, 'ness-npc-gather');
     const ask = button('', gather, () => void collect(), 'quiet ness-npc-ask');
-    const undo = button('↶ Как было', gather, () => { if (before === null) return;looks.value = before;before = null;status('', '');sync(); }, 'quiet ness-npc-undo');undo.hidden = true;
+    const undo = button('↶ Как было', gather, () => { if (before === null) return;looks.value = before.looks;type.value = before.type;tag.value = before.tag;before = null;status('', '');sync(); }, 'quiet ness-npc-undo');undo.hidden = true;
     const jailLine = el('label', undefined, gather, 'ness-tag-layout-switch ness-npc-jail');
     const jailCheck = el('input', undefined, jailLine);jailCheck.type = 'checkbox';
     jailCheck.checked = typeof saved.jailbreak === 'boolean' ? saved.jailbreak : Boolean(api.jailbreak?.().on);
     el('span', 'jailbreak', jailLine);jailLine.title = 'Отправить jailbreak из «Режиссёр» вместе с запросом';
     jailCheck.onchange = () => remember({ jailbreak: jailCheck.checked });
     const state = el('div', undefined, looksBox, 'ness-npc-state');state.setAttribute('role', 'status');state.hidden = true;
+
+    // Who and the name for the prompt: «| boy, kurogane akira, <looks>». The model fills them, the player corrects them.
+    // Above the looks, in the order of the prompt: the type, the name, then the looks.
+    const identity = el('div', undefined, form, 'ness-npc-identity');form.insertBefore(identity, looksBox);
+    const typeBox = el('label', undefined, identity, 'ness-field');
+    el('span', 'Тип', typeBox, 'ness-label');
+    const type = el('select', undefined, typeBox, 'ness-input');type.setAttribute('aria-label', 'Тип персонажа для промпта');
+    for (const [value, text] of [['', 'Не указан'], ['girl', 'Девушка · girl'], ['boy', 'Парень · boy'], ['other', 'Другое · other']]) {
+        const option = el('option', text, type);option.value = value;
+    }
+    type.value = first.type || subjectOf(first.looks);
+    const tagBox = el('label', undefined, identity, 'ness-field');
+    el('span', 'Имя для промпта', tagBox, 'ness-label');
+    const tag = input('');tagBox.appendChild(tag);tag.setAttribute('autocomplete', 'off');tag.setAttribute('aria-label', 'Имя для промпта');
+    tag.placeholder = 'kurogane akira';
+    for (const field of [looks, name, aliases, tag]) field.addEventListener('input', checkExtra);
+    el('p', 'Идут в промпт перед внешностью, во внешность их писать не нужно. Имя для промпта — тег героя из фандома, у своего персонажа пусто.', identity, 'ness-note ness-npc-identity-note');
 
     const shelfLine = el('label', undefined, form, 'ness-tag-layout-switch');
     const shelf = el('input', undefined, shelfLine);shelf.type = 'checkbox';shelf.checked = saved.shelf !== false;
@@ -194,7 +235,8 @@ export function openNpcRecordWindow({ dialog, seed, api, chat = [], onSaved = ()
         ask.textContent = asking ? 'Остановить' : fandomCheck.checked ? '✦ Собрать по канону и постам' : '✦ Собрать по постам';
         ask.setAttribute('aria-label', asking ? 'Остановить запрос' : 'Собрать внешность моделью');
         undo.hidden = before === null || asking;
-        for (const node of [name, aliases, looks, wishes, fandom, fandomCheck, jailCheck, save]) node.disabled = asking;
+        for (const node of [name, aliases, looks, type, tag, wishes, fandom, fandomCheck, jailCheck, save, clean]) node.disabled = asking;
+        checkExtra();
     }
 
     async function collect() {
@@ -216,29 +258,34 @@ export function openNpcRecordWindow({ dialog, seed, api, chat = [], onSaved = ()
             const stopped = controller.signal.aborted;controller = null;
             if (dialog.closed) return;
             const said = String(failure?.message || failure);
-            status(stopped ? '' : 'fail', stopped ? 'Остановлено. Теги не тронуты.' : 'Ответ от модели не пришёл. ' + (/не вернул текст|пуст(ой|ое)? ответ|без итогового текста|empty/i.test(said) ? 'Возможно, цензура.' + (jailCheck.checked ? '' : ' Можно отметить jailbreak и повторить.') : said));
+            status(stopped ? '' : 'fail', stopped ? 'Остановлено. Внешность не тронута.' : 'Ответ от модели не пришёл. ' + (/не вернул текст|пуст(ой|ое)? ответ|без итогового текста|empty/i.test(said) ? 'Возможно, цензура.' + (jailCheck.checked ? '' : ' Можно отметить jailbreak и повторить.') : said));
             sync();return;
         }
         controller = null;
         if (dialog.closed) return;
-        const tags = cleanTags(raw);
+        const got = parseLooks(raw, { name: who, aliases: aliasList(aliases.value, who), canon: fandomCheck.checked });
+        const tags = got.looks;
         if (!tags) {
             status('fail', api.wasCut?.(since) ? 'Ответ модели оборвался: не хватило лимита токенов. Увеличь «Токенов на ответ» в «Режиссёр» и повтори.' : 'Модель ответила пусто. Возможно, цензура.' + (jailCheck.checked ? '' : ' Можно отметить jailbreak и повторить.'));
             sync();return;
         }
-        before = looks.value;looks.value = tags;
+        before = { looks: looks.value, type: type.value, tag: tag.value };looks.value = tags;
+        if (got.subject) type.value = got.subject;
+        if (got.promptName) tag.value = got.promptName;
         status('done', 'Готово. Поправь, если что-то не так.' + (api.wasCut?.(since) ? ' Ответ мог оборваться на лимите токенов: проверь конец.' : ''));sync();
     }
 
     const fail = (text, field) => { error.textContent = text;error.hidden = false;error.scrollIntoView?.({ block: 'nearest' });field?.focus(); };
     async function write() {
         error.hidden = true;
-        const who = name.value.trim(), tags = looks.value.trim();
+        const who = name.value.trim(), others = aliasList(aliases.value, who), promptName = tag.value.trim();
+        // What the player typed by hand is saved as typed: nothing of it is taken off without being seen (Sasha, 29.12.2026).
+        const tags = looks.value.trim();
         if (!who) { fail('Впиши имя.', name);return; }
-        if (!tags) { fail('Впиши внешность: хотя бы пару тегов, или нажми «Собрать по постам».', looks);return; }
+        if (!tags) { fail('Впиши внешность: хотя бы пару черт, или нажми «Собрать по постам».', looks);return; }
         save.disabled = true;cancel.disabled = true;
         try {
-            written = await api.save({ name: who, aliases: aliasList(aliases.value, who), base: tags, subject: subjectOf(tags), shelf: shelf.checked });
+            written = await api.save({ name: who, aliases: others, base: tags, subject: type.value || tidyLooks(tags).type || subjectOf(tags), promptName, shelf: shelf.checked });
         } catch (failure) {
             if (dialog.closed) return;
             save.disabled = false;cancel.disabled = false;fail(String(failure?.message || failure));return;
