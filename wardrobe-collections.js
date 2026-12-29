@@ -10,6 +10,7 @@ import { NO_FACE, frameClothes, isDrawView, straight } from './draw-view.js';
 import { backPieces, hasClothes, isPaint, undressed, wornNails, youngWear } from './wardrobe-paint.js';
 import { bareThings, bareWords, youngWords } from './wardrobe-bare.js';
 import { isYoung } from './prompt-import.js';
+import { looseCover, withoutHiddenFigure } from './loose-fit.js';
 
 const list = value => Array.isArray(value) ? value : [];
 const oneLine = value => String(value ?? '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -406,7 +407,8 @@ export function coverPrompt({ entry: card = null, mannequin = null, outfit: whol
     const dress = mannequin ? '' : young ? (youngWear(all).plain ? 'plain white t-shirt, plain knee-length shorts' : youngWords(card, all, worn)) : bareWords(card, all, worn);
     const outfit = dress ? { ...whole, pieces: bareThings(worn) } : { ...whole, pieces: worn }, idea = young ? youngScene(scene) : scene;
     const subject = /^(?:girl|boy|cat|dog|other)$/i.test(String(entry?.subject || '').trim()) ? entry.subject.trim().toLowerCase() : '';
-    const appearance = oneLine(entry?.base).replace(/[\s,]+$/, '');
+    // Loose clothes on the cover too: without the words of the waist and the legs under them.
+    const appearance = withoutHiddenFigure(oneLine(entry?.base).replace(/[\s,]+$/, ''), looseCover(outfit.pieces), { prose: entry?.appearanceFormat === 'prose' });
     const who = mannequin ? ['other', mannequinWords(mannequinFor(mannequin, outfit))] : [subject || 'other', appearance];
     // The scene names the camera itself. The usual framing is only for a scene that says nothing about it.
     const framed = /\b(?:full[- ]body|upper[- ]body|cowboy shot|portrait|close[- ]?up|(?:long|wide|medium|low|high|dutch|bird'?s|worm'?s)[- ](?:eye[- ])?(?:full[- ])?(?:angle|shot|view)|from (?:above|below|behind|the side|side))\b/i.test(idea);

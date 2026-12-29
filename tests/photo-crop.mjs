@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { boxBetween, cutLines, createCropper, gridBoxes, hitBox, inkMap, moveBox, resizeBox } from '../photo-crop.js';
+import { boxBetween, cutLines, createCropper, footWords, gridBoxes, hitBox, inkMap, moveBox, resizeBox } from '../photo-crop.js';
 import { ensureCloset } from '../wardrobe-closet.js';
 
 const near = (a, b, by = 1e-9) => assert.ok(Math.abs(a - b) <= by, a + ' is not ' + b);
@@ -92,4 +92,20 @@ test('Escape over the library closes the window above it, not the card below', (
     const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
     assert.match(read('library-runtime.js'), /const onKey=e=>\{if\(overlay\.inert\|\|document\.querySelector\('[^']*\.spi-over-library:not\(\.spi-collapsed\)'\)\)return;/);
     for (const name of ['photo-crop.js', 'move-window.js']) assert.match(read(name), /classList\.add\('spi-over-library'\)/);
+});
+
+test('Several photos: one button answers for this photo, the other for all of them', () => {
+    const words = (boxes, at, seen = boxes.map((_, n) => n <= at)) => footWords({ boxes, at, seen, multiple: true });
+    assert.deepEqual(words([0, 0, 0], 0), { on: 'Это фото целиком, дальше', take: 'Все целиком: 3' });
+    assert.equal(footWords({ boxes: [0, 0], at: 0, seen: [true, false], multiple: true, lost: true }).on, 'Дальше', 'a file that did not open is not promised whole');
+    assert.deepEqual(words([1, 0, 0], 0), { on: 'Дальше', take: 'Остальные целиком' });
+    assert.deepEqual(words([1, 0, 0], 1), { on: 'Это фото целиком, дальше', take: 'Остальные целиком' });
+    assert.deepEqual(words([1, 0, 2], 2), { on: '', take: 'Готово: 4 картинки' }, 'the last one has nowhere to go');
+    assert.deepEqual(words([0, 0, 0], 2), { on: '', take: 'Все целиком: 3' });
+    assert.deepEqual(words([1, 0, 2], 0, [true, true, true]), { on: 'Дальше', take: 'Готово: 4 картинки' }, 'all were seen, the player came back');
+});
+test('One photo keeps its former single button', () => {
+    assert.deepEqual(footWords({ boxes: [0], at: 0, seen: [true], multiple: true }), { on: '', take: 'Взять целиком' });
+    assert.deepEqual(footWords({ boxes: [2], at: 0, seen: [true], multiple: true }), { on: '', take: 'Готово: 2 картинки' });
+    assert.deepEqual(footWords({ boxes: [1], at: 0, seen: [true], multiple: false }), { on: '', take: 'Вырезать' });
 });
