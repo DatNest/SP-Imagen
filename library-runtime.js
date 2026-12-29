@@ -342,7 +342,7 @@ function createNessChildDialog(D,panel,{title,marker,onClose=()=>{}}){
  const head=el('div',undefined,box,'ness-child-head');el('h4',title,head);const close=button('×',head,undefined,'icon quiet');close.setAttribute('aria-label','Закрыть: '+title);
  const body=el('div',undefined,box,'ness-child-body'),actions=el('div',undefined,box,'ness-child-actions');let closed=false;
  function finish(){if(closed)return;closed=true;closeNessTooltip();D.removeEventListener('keydown',key,true);for(const [e,inert]of siblings)e.inert=inert;shade.remove();previous?.focus?.();onClose();}
- const key=e=>{if(document.querySelector('.spi-guide-explain-overlay'))return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();finish();}else if(e.key==='Tab'){const nodes=[...box.querySelectorAll('button,input,textarea,select,summary')].filter(n=>!n.disabled&&!n.hidden&&n.getClientRects?.().length);if(!nodes.length)return;const first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&D.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&D.activeElement===last){e.preventDefault();first.focus();}}};
+ const key=e=>{if(document.querySelector('.spi-guide-explain-overlay,[data-ms=image-viewer]'))return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();finish();}else if(e.key==='Tab'){const nodes=[...box.querySelectorAll('button,input,textarea,select,summary')].filter(n=>!n.disabled&&!n.hidden&&n.getClientRects?.().length);if(!nodes.length)return;const first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&D.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&D.activeElement===last){e.preventDefault();first.focus();}}};
  D.addEventListener('keydown',key,true);close.onclick=finish;shade.onclick=e=>{if(e.target===shade)finish();};close.focus();
  return {...ui,shade,box,body,actions,finish,get closed(){return closed;}};
 }
@@ -1331,7 +1331,8 @@ async function openLibraryEditor(){
    if(!portraits.has(key))portraits.set(key,{list:[],job:null,error:'',angle:'face',wish:'',fresh:false,tell:null});
    const work=portraits.get(key),look=()=>resolveLibraryEntry(findDraftRecord(id),versionId),said=()=>String((editor?.photoKey===key?editor.visibility?.base:null)??look().base??'').trim(),bare='Сначала добавь внешность в карточку: художник рисует по ней.';
    return {
-    state:()=>work,watch:tell=>{work.tell=tell;},about:artist.about,ready:()=>Boolean(said()),stop:()=>work.job?.controller.abort(),
+    state:()=>work,watch:tell=>{work.tell=tell;},about:artist.about,save:artist.save,
+    open:(node,src)=>artist.open(node,work.list.map(item=>({src:item,label:'Портрет: '+look().name})),src),ready:()=>Boolean(said()),stop:()=>work.job?.controller.abort(),
     hasPhoto:()=>Boolean(libraryPhoto(look())),
     keepPhoto:photos?src=>void fetch(src).then(answer=>answer.blob()).then(blob=>putPhoto(new File([blob],'portrait.jpg',{type:blob.type}))).catch(e=>status('Большой портрет не сохранился: '+String(e?.message||e))):null,
     start:()=>{
@@ -1438,7 +1439,7 @@ async function openLibraryEditor(){
    describe:()=>void describePhoto(''),
    stop:()=>{photoState()?.controller?.abort();},
    open:()=>openSeen(),
-   zoom:()=>getExtension?.()?.viewImage?.(document.activeElement,'/'+libraryPhoto(entry),'Фото: '+entry.name)
+   zoom:()=>{const api=getExtension?.(),src='/'+libraryPhoto(entry),label='Фото: '+entry.name;if(api?.libraryPortrait)api.libraryPortrait.open(document.activeElement,[{src,label}],src);else api?.viewImage?.(document.activeElement,src,label);}
   }});
   async function describePhoto(hint){
    const path=libraryPhoto(findDraftRecord(id)&&resolveLibraryEntry(findDraftRecord(id),versionId));
@@ -1992,6 +1993,6 @@ async function openLibraryEditor(){
 }
 
 // Module: library_exports
-return {bundleVersion: '2.9.124',openLibraryEditor,openFirstVisibleRecordForGuide:()=>guideOpenFirstRecord(),routeImages,utilities:{loadMasterLibrary,saveMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw,restoreLibraryBodyFields}};
+return {bundleVersion: '2.9.125',openLibraryEditor,openFirstVisibleRecordForGuide:()=>guideOpenFirstRecord(),routeImages,utilities:{loadMasterLibrary,saveMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw,restoreLibraryBodyFields}};
 
 }

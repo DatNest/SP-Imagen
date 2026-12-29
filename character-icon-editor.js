@@ -27,6 +27,14 @@ export function openCharacterIconEditor(D, panel, {createDialog, initial='', res
  const zoom=input('1','range');zoom.min='1';zoom.max='4';zoom.step='0.02';zoom.value='1';zoomLabel.appendChild(zoom);
  const cropHelp=button('?',preview,()=>openExplanation('Масштаб и обрезка','Перемещай картинку внутри квадрата пальцем или мышью, а масштаб регулируй ползунком. Сохраняется выбранный квадратный кадр. Изображение можно загрузить файлом, вставить из буфера или по прямой ссылке; для внешней ссылки нужен доступ CORS.'),'quiet ness-character-icon-help');
  cropHelp.title='Помощь по обрезке';cropHelp.setAttribute('aria-label','Помощь по обрезке и масштабу');
+ // The square cuts the picture: the whole one opens over the window and goes to the device of the player.
+ const whole=el('div',undefined,preview,'ness-character-icon-whole');whole.hidden=true;canvas.after(whole);
+ const wholeButton=(text,name,action)=>{const node=button(text,whole,action);node.dataset.act=name;return node;};
+ const wide=wholeButton('На весь экран','portrait-open',()=>draw.open(wide,drawn));
+ const save=wholeButton('Скачать','portrait-save',async()=>{
+  if(save.disabled)return;save.disabled=true;status('');
+  try{await draw.save(drawn);}catch(e){status('Не удалось скачать: '+String(e?.message||e));}finally{save.disabled=false;}
+ });
  // The icon is small; the drawn picture itself may stay in the card as its photo.
  const keep=el('label',undefined,preview,'ness-character-icon-keep'),keepBox=el('input',undefined,keep),keepText=el('span',undefined,keep);keepBox.type='checkbox';keep.hidden=true;
  keepBox.onchange=()=>{asPhoto=keepBox.checked;};
@@ -48,7 +56,7 @@ export function openCharacterIconEditor(D, panel, {createDialog, initial='', res
   ctx.drawImage(image,(size-w)/2+x,(size-h)/2+y,w,h);
  }
  function load(url,objectURL=false,fromArtist=false){
-  drawn=fromArtist?url:'';keep.hidden=!drawn||!draw?.keepPhoto;
+  drawn=fromArtist?url:'';whole.hidden=!drawn;keep.hidden=!drawn||!draw?.keepPhoto;
   if(!keep.hidden){keepBox.checked=asPhoto;keepText.textContent=draw.hasPhoto()?'Поставить большой портрет вместо фото персонажа':'Сохранить и большой портрет, в «Фото персонажа»';}
   if(imageObjectURL){URL.revokeObjectURL(imageObjectURL);imageObjectURL='';}
   if(objectURL)imageObjectURL=url;

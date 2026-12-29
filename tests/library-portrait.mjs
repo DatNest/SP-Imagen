@@ -51,3 +51,9 @@ test('The drawing belongs to the library: closing the small window loses nothing
     assert.match(editor, /draw\?\.watch\(null\)/);
     assert.match(editor, /coming!==next/);
 });
+test('The whole portrait opens over the small window and can be taken away', () => {
+    const editor = readFileSync(new URL('../character-icon-editor.js', import.meta.url), 'utf8'), library = readFileSync(new URL('../library-runtime.js', import.meta.url), 'utf8');
+    assert.match(editor, /'portrait-open',\(\)=>draw\.open\(wide,drawn\)/);
+    assert.match(editor, /await draw\.save\(drawn\)/);
+    assert.match(library, /\.spi-guide-explain-overlay,\[data-ms=image-viewer\]/, 'Escape and Tab belong to the big picture while it is open');
+});
