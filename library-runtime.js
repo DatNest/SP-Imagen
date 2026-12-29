@@ -826,7 +826,7 @@ async function openLibraryEditor(){
   }
   if(!editor||editor.id!==id)return false;
   editor.visibility?.closeBoard?.();editor=null;closeTagPicker();closeNessTooltip();
-  if(!restoreLibraryRecord(draft,saved,id)){selected.delete(id);recordTagScroll.delete(id);}
+  if(!restoreLibraryRecord(draft,saved,id)){selected.delete(id);recordTagScroll.delete(id);dropPortraits(id);}
   dirty=JSON.stringify(draft)!==JSON.stringify(saved);saveFailed=false;discardAsked=false;revision++;
   if(!dirty)pendingEntryTransfer=recoveryPending=held=false;
   view.resetEditor();view.saveState(dirty?'dirty':'saved');status(dirty?'Не сохранено':'Все изменения сохранены');renderList();
@@ -836,6 +836,8 @@ async function openLibraryEditor(){
  const warningStorage=()=>{try{return window.localStorage;}catch{return undefined;}};
  let tagWarnings=duplicateWarningsEnabled(warningStorage());
  const setTagWarnings=value=>{tagWarnings=Boolean(value);setDuplicateWarnings(warningStorage(),tagWarnings);};
+ const portraits=new Map(); // drawn avatars by card and version, kept while the library is open
+ const dropPortraits=id=>{for(const [key,work] of portraits)if(key.startsWith(id+':')){portraits.delete(key);work.job?.controller.abort();}}; // the card is gone, nobody waits for its picture
  const photoJobs=new Map(),uploadedPhotos=new Set(),uploads=new Set(); // photos being looked at, files that no save mentions yet, files on their way
  // A photo that is still on its way belongs to the draft too: saving or closing waits for it.
  async function photosArrived(){
@@ -1240,7 +1242,8 @@ async function openLibraryEditor(){
   const heading=el('div',undefined,form,'ness-editor-heading');
   const back=button('←',heading,()=>void leaveEditor(),'quiet ness-editor-back');back.title='К списку персонажей';back.setAttribute('aria-label',back.title);
   const identityCard=el('div',undefined,heading,'ness-editor-identity');
-  const emblem=button('✦',identityCard,()=>openCharacterIconEditor(document,panel,{
+  const openIcon=drawFirst=>openCharacterIconEditor(document,panel,{
+   draw:portraitWork(),drawFirst,onClosed:()=>{if(!done)photoStrip?.render();},
    createDialog:createNessChildDialog,initial:entry.libraryIconData||'',
    restoreCandidate:(()=>{
     if(entry.libraryIconData)return '';
@@ -1308,8 +1311,9 @@ async function openLibraryEditor(){
     drawEmblem();
     status(dirty?'Иконка сохранена. Остальные изменения пока не сохранены.':'Иконка сохранена в библиотеке.');
    }
-  }),'ness-editor-emblem');
-  emblem.title='Выбрать или обрезать иконку персонажа';
+  });
+  const emblem=button('✦',identityCard,()=>openIcon(false),'ness-editor-emblem');
+  emblem.title='Иконка персонажа: нарисовать, выбрать или обрезать';
   emblem.setAttribute('aria-label','Изменить иконку персонажа');
   function drawEmblem(){
    clear(emblem);
@@ -1320,6 +1324,37 @@ async function openLibraryEditor(){
    }
   }
   drawEmblem();
+  // The avatar is drawn by the artist of the chat. The work belongs to the card and its version, not to the small window.
+  function portraitWork(){
+   const artist=getExtension?.()?.libraryPortrait,key=id+':'+versionId;
+   if(!artist)return null;
+   if(!portraits.has(key))portraits.set(key,{list:[],job:null,error:'',angle:'face',wish:'',fresh:false,tell:null});
+   const work=portraits.get(key),look=()=>resolveLibraryEntry(findDraftRecord(id),versionId),said=()=>String((editor?.photoKey===key?editor.visibility?.base:null)??look().base??'').trim(),bare='Сначала добавь внешность в карточку: художник рисует по ней.';
+   return {
+    state:()=>work,watch:tell=>{work.tell=tell;},about:artist.about,ready:()=>Boolean(said()),stop:()=>work.job?.controller.abort(),
+    hasPhoto:()=>Boolean(libraryPhoto(look())),
+    keepPhoto:photos?src=>void fetch(src).then(answer=>answer.blob()).then(blob=>putPhoto(new File([blob],'portrait.jpg',{type:blob.type}))).catch(e=>status('Большой портрет не сохранился: '+String(e?.message||e))):null,
+    start:()=>{
+     if(work.job||busy||done)return;
+     if(!said())throw Error(bare); // a new version starts empty
+     if(!tryFlush())throw Error('Карточка не сохраняется: '+message.textContent);
+     const entry=cloneLibrary(look());
+     if(!String(entry.base||'').trim())throw Error(bare);
+     const controller=new AbortController(),job=work.job={controller,since:Date.now(),text:'Готовлю промпт'};work.error='';work.tell?.();
+     const told=text=>{if(done||portraits.get(key)!==work)return;status(text);if(editor?.photoKey===key)editor.photoStrip?.render();}; // on a phone the line of the library is folded away, the strip is in sight
+     const stopped=new Promise((_,fail)=>controller.signal.addEventListener('abort',()=>fail(Error('stop')),{once:true}));
+     const words={words:'Перевожу пожелание',draw:'Рисую портрет',process:'Обрабатываю',save:'Готовлю картинку'};
+     const drawing=artist.draw({entry,angle:work.angle,wish:work.wish,signal:controller.signal,onStep:step=>{if(work.job===job&&words[step]){job.text=words[step];work.tell?.();}}});
+     void Promise.race([drawing,stopped]).then(src=>{
+      work.job=null;work.list.push(src);work.fresh=true;
+      if(work.tell)work.tell(src);else told('Портрет готов: '+entry.name+'.');
+     },e=>{
+      work.job=null;work.error=controller.signal.aborted?'':String(e?.message||e);
+      if(work.tell)work.tell();else told(work.error?'Портрет не нарисован: '+work.error:'Рисование остановлено.');
+     });
+    },
+   };
+  }
   view.help(identityCard,'Иконка персонажа',emblem);
   const identity=el('div',undefined,identityCard,'ness-editor-identity-fields');
   const nameRow=el('div',undefined,identity,'ness-editor-name-row');
@@ -1369,11 +1404,8 @@ async function openLibraryEditor(){
    for(const target of [entry,editor?.original])if(target)setLibraryPhoto(target,'main',path,shown);
    changed();drawEmblem();
   };
-  const photoStrip=!photos?null:createPhotoStrip({ui:{el,button,clear},parent:pages,state:()=>({entry,job:photoState(),saving:photoState()?.stage==='saving'}),act:{
-   artist:photos.artist,portraits:photos.portraits,
-   choose:async file=>{
+  async function putPhoto(file){
     if(busy||done||photoState()?.stage==='saving')return;
-    if(photos.crop){const cut=await photos.crop([file]);if(!cut?.length||busy||done||photoState()?.stage==='saving')return;file=cut[0];}
     photoState()?.controller?.abort();photoJobs.set(photoKey,{stage:'saving'});photoStrip.render();
     let arrived,whole=true;const upload=new Promise(resolve=>{arrived=resolve;});uploads.add(upload);
     try{
@@ -1388,6 +1420,18 @@ async function openLibraryEditor(){
     }catch(e){whole=false;photoJobs.set(photoKey,{stage:'failed',error:String(e?.message||e)});}
     finally{uploads.delete(upload);arrived(whole);}
     if(!done)(editor?.photoKey===photoKey?editor.photoStrip:null)?.render();
+  }
+  const photoStrip=!photos?null:createPhotoStrip({ui:{el,button,clear},parent:pages,state:()=>({entry,job:photoState(),saving:photoState()?.stage==='saving'}),act:{
+   artist:photos.artist,portraits:photos.portraits,
+   avatar:()=>{
+    if(!getExtension?.()?.libraryPortrait)return null;
+    const work=portraits.get(id+':'+versionId),label=work?.job?'Рисую портрет…':work?.error?'Портрет не вышел. Почему?':work?.fresh?'Портрет готов. Посмотреть':entry.libraryIconData?'':'Нарисовать аватарку';
+    return label?{label,news:Boolean(work?.job||work?.error||work?.fresh),open:()=>openIcon(true)}:null;
+   },
+   choose:async file=>{
+    if(busy||done||photoState()?.stage==='saving')return;
+    if(photos.crop){const cut=await photos.crop([file]);if(!cut?.length||busy||done||photoState()?.stage==='saving')return;file=cut[0];}
+    await putPhoto(file);
    },
    remove:()=>{if(busy||photoState()?.stage==='saving')return;photoState()?.controller?.abort();photoJobs.delete(photoKey);writePhoto('',false);photoStrip.render();renderList();status('Фото убрано. Описание осталось.');},
    show:on=>{if(!busy)writePhoto(libraryPhoto(entry),on);},
@@ -1685,7 +1729,7 @@ async function openLibraryEditor(){
    if(editor&&chosen.has(editor.id)){editor.visibility?.closeBoard?.();editor=null;}
    amend=false; // what was before this goes to the copies
    deleteLibraryRecords(draft,chosen);
-   for(const {id} of records){selected.delete(id);recordTagScroll.delete(id);}
+   for(const {id} of records){selected.delete(id);recordTagScroll.delete(id);dropPortraits(id);}
    dialog.finish();if(!editor)view.resetEditor();changed(true);renderList();
    if(!editor)view.add.focus({preventScroll:true});
    status('Удалено: '+records.length+'.');
@@ -1927,6 +1971,7 @@ async function openLibraryEditor(){
   const finish=()=>{if(done)return;done=true;clearTimeout(quietTimer);
    document.removeEventListener('visibilitychange',onHide);window.removeEventListener('beforeunload',onUnload);
    for(const job of photoJobs.values())job.controller?.abort();
+   for(const work of portraits.values())work.job?.controller.abort();
    if(!saving&&!quiet)dropUnsavedPhotos();
    editor?.visibility?.closeBoard?.();guideOpenFirstRecord=()=>false;rulesDialog?.finish();deleteDialog?.finish();recoveryDialog?.finish();entryTransferDialog?.finish();leaveDialog?.finish();versionDialog?.finish();closeTagPicker();if(searchTimer!==null)clearTimeout(searchTimer);virtualList.dispose();view.disposeView();document.removeEventListener('keydown',onKey,true);stopViewport();overlay.remove();previousFocus?.focus?.();resolve('Библиотека закрыта');};
   onChatSwitch=()=>finish(); // Discard stale modal state when the chat changes.
@@ -1947,6 +1992,6 @@ async function openLibraryEditor(){
 }
 
 // Module: library_exports
-return {bundleVersion: '2.9.123',openLibraryEditor,openFirstVisibleRecordForGuide:()=>guideOpenFirstRecord(),routeImages,utilities:{loadMasterLibrary,saveMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw,restoreLibraryBodyFields}};
+return {bundleVersion: '2.9.124',openLibraryEditor,openFirstVisibleRecordForGuide:()=>guideOpenFirstRecord(),routeImages,utilities:{loadMasterLibrary,saveMasterLibrary,validateMasterLibrary,libraryEntries,masterLibraryRaw,restoreLibraryBodyFields}};
 
 }

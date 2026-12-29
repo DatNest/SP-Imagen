@@ -60,7 +60,7 @@ test('A hidden line about one thing never takes off another one', () => {
     for (const row of ['nails | natural, no polish', 'nails | без покрытия', 'makeup | no nail polish']) assert.equal(after(row), [DRESS, FACE, HAIR].join(', '), row);
     assert.equal(absent('без стрелок').thing, 'стрелки'); // as the thing is called in the drawer
     assert.equal(after('hair | loose, no ribbon'), [DRESS, FACE, HAIR + ' (loose)', NAILS].join(', '));
-    assert.equal(after('long green dress | no clothes'), [FACE, HAIR, NAILS].join(', '));
+    assert.equal(after('long green dress | no clothes'), ['no clothing', FACE, HAIR, NAILS].join(', '), 'everything off: undressed, decision of 30.12.2026');
     assert.equal(after('new | nothing but a towel'), ['towel', FACE, HAIR, NAILS].join(', '));
     assert.equal(after('new | red dress, makeup: none'), ['red dress', HAIR, NAILS].join(', '));
 });
@@ -70,8 +70,8 @@ test('New clothes named together with what is absent', () => {
     assert.equal(after('new | white towel, bare nails'), ['white towel', FACE, HAIR].join(', '));
     assert.equal(after('new | red dress, no hairdo'), ['red dress', FACE, NAILS].join(', '));
     assert.equal(after('new | no makeup'), [DRESS, HAIR, NAILS].join(', '));
-    for (const row of ['new | nothing', 'new | no clothes', 'new | completely naked', 'everything | off']) assert.equal(after(row), [FACE, HAIR, NAILS].join(', '), row);
-    assert.equal(after('new | без одежды, без макияжа'), [HAIR, NAILS].join(', '));
+    for (const row of ['new | nothing', 'new | no clothes', 'new | completely naked', 'everything | off']) assert.equal(after(row), ['no clothing', FACE, HAIR, NAILS].join(', '), row);
+    assert.equal(after('new | без одежды, без макияжа'), ['no clothing', HAIR, NAILS].join(', '));
     // Painted again later.
     assert.equal(after('makeup | no makeup', 'makeup | on'), after());
 });

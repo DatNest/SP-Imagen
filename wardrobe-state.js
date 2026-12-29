@@ -55,7 +55,10 @@ export function wardrobeCoverage(value){
  if(normalized===null)return {upper:'unknown',lower:'unknown'};
  if(normalized==='no clothing')return {upper:'uncovered',lower:'uncovered'};
  let u=false,l=false,uncertain=false;
- const parts=pieces(normalized).filter((_,i)=>i%2===0).map(x=>x.trim()).filter(x=>x&&garmentPart(x)!=='paint');
+ const all=pieces(normalized).filter((_,i)=>i%2===0).map(x=>x.trim()).filter(x=>x&&garmentPart(x)!=='paint');
+ // "no clothing, red nails": the wardrobe has undressed the person and left the make-up on.
+ const parts=all.filter(x=>!emptyRecord.test(x));
+ if(parts.length<all.length&&!parts.length)return {upper:'uncovered',lower:'uncovered'};
  for(const part of parts){
   const k=garmentPart(part);
   u||=k==='upper'||k==='both';l||=k==='lower'||k==='both';
@@ -97,16 +100,32 @@ export function deriveReviewMode(scene){
 }
 // The existing composition analysis may return a rating and explicitly observed
 // coverage in the same response. Plain legacy category responses remain valid.
+// A category written a little otherwise ("romance /  attraction") is still that category. A mood that is no category
+// at all only loses the mood: the rating and the coverage of the same answer stay, the scene decides them, not the mood.
+const moodKey=text=>String(text).normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
+function catalogMood(text,catalog){
+ if(typeof text!=='string')return null;
+ if(moodKey(text)==='none')return '';
+ if(Object.hasOwn(catalog,text))return text;
+ return Object.keys(catalog).find(name=>moodKey(name)===moodKey(text))??null;
+}
 export function parseReviewAssessment(raw,catalog={}){
  const answer=String(raw||'').trim();
- if(answer==='NONE'||Object.hasOwn(catalog,answer))return {mood:answer==='NONE'?'':answer,rating:null,coverage:[]};
+ const plain=catalogMood(answer,catalog);
+ if(plain!==null)return {mood:plain,rating:null,coverage:[]};
  const json=answer.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
- let value;try{value=JSON.parse(json);}catch{return null;}
+ let value;try{value=JSON.parse(json);}catch{
+  // Some models say a word before the JSON or after it.
+  const from=json.indexOf('{'),to=json.lastIndexOf('}');
+  try{value=from>=0&&to>from?JSON.parse(json.slice(from,to+1)):null;}catch{return null;}
+ }
  if(!value||typeof value!=='object'||Array.isArray(value))return null;
- const mood=value.mood==='NONE'?'':typeof value.mood==='string'&&Object.hasOwn(catalog,value.mood)?value.mood:null;
- if(mood===null)return null;
- const rating=['sfw','nsfw'].includes(value.rating)?value.rating:null;
- const coverage=(Array.isArray(value.coverage)?value.coverage:[]).filter(row=>typeof row?.name==='string'&&row.name.trim().length>0).map(row=>({name:row.name.trim(),...normalizeCoverage(row)}));
+ const mood=catalogMood(value.mood,catalog)??'';
+ const said=typeof value.rating==='string'?value.rating.trim().toLowerCase():'';
+ const rating=['sfw','nsfw'].includes(said)?said:null;
+ const state=x=>typeof x==='string'?x.trim().toLowerCase():x;
+ const coverage=(Array.isArray(value.coverage)?value.coverage:[]).filter(row=>typeof row?.name==='string'&&row.name.trim().length>0).map(row=>({name:row.name.trim(),...normalizeCoverage({upper:state(row.upper),lower:state(row.lower)})}));
+ if(!mood&&rating===null&&!coverage.length&&value.mood===undefined)return null;
  return {mood,rating,coverage};
 }
 // Only explicit, named records are classified; no row is not a blank row.

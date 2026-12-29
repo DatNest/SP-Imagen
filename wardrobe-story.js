@@ -7,6 +7,7 @@ import { characterNameKeys, normalizeCharacterName } from './character-identity.
 import { wardrobeCoverage } from './wardrobe-state.js';
 import { absent, isBare, isBodyPart, isFaint, isNothing, isSkin, nothingOf } from './nothing-on.js';
 import { cosmeticOf, isOwnSlot, isPaint, isPaintSlot, offStand, paintKind, placeOf } from './wardrobe-paint.js';
+import { spaced } from './spacer.js';
 
 export const OUTER = /(?:jacket|coat|parka|blazer|cloak|пальто|куртк|пиджак|плащ|шуб|пухов)/iu;
 export const SHOES = /(?:shoe|boot|sneaker|sandal|slipper|loafer|heels|туфл|ботин|кроссов|сапог|сандал|тапо)/iu;
@@ -65,7 +66,8 @@ export function guessSlot(text) {
 const OPEN = /<!--(?=\s*\[?\s*wear\s*:)/gi;
 const CUT = /<!--\s*(?:\[?\s*wear\s*:[^\r\n]*?(?=\]|-->|[\r\n]|$)\]?\s*)+(?:-->)?/iy;
 const ROW_START = /^\s*\[?\s*wear\s*:/i;
-const mayHold = text => text.includes('<!--') && /wear\s*:/i.test(text);
+// "$$" and the blanks that only look like spaces are spaces here: spacer.js.
+const mayHold = text => text.includes('<!--') && /wear\s*:/i.test(spaced(text));
 
 /** Hidden lines of a text: [{ start, end, rows }]. */
 function findMarks(text) {
@@ -93,7 +95,7 @@ export function stripWear(text) {
     if (!mayHold(raw)) return raw;
     // Only the lines themselves and the gap before them: blank lines of the author stay as they are.
     let out = '', from = 0;
-    for (const { start, end } of findMarks(raw)) {
+    for (const { start, end } of findMarks(spaced(raw))) {
         const before = raw.slice(from, start), kept = before.trimEnd();
         const broken = /[\r\n]/.test(before.slice(kept.length) + raw.slice(start, end));
         out += kept + (broken && /\S/.test(raw[end] || ' ') ? '\n' : '');
@@ -226,7 +228,7 @@ export function wearIn(message) {
     if (!mayHold(text)) return NOTHING;
     const known = read.get(message);
     if (known?.text === text) return known;
-    const spoken = text.replace(/<(think|thinking|reasoning|analysis|reflection)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+    const spoken = spaced(text).replace(/<(think|thinking|reasoning|analysis|reflection)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
     const rows = findMarks(spoken).flatMap(mark => mark.rows);
     // Every event remembers its own line: that is how a line the user has already answered is told from a new one.
     const result = { text, sign: rows.map(hashOf).join('.'), events: rows.flatMap(row => [parseRow(row)].flat().filter(Boolean).map(event => ({ ...event, row: hashOf(row) }))) };

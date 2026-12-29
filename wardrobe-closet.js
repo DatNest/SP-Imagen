@@ -9,8 +9,8 @@ import { FACE_REQUEST, OUTER, SHOES, WEAR_END, WEAR_REQUEST, cleanNote, cleanPie
 import { hairColour, restyleEntry } from './wardrobe-hair.js';
 import { hasConfiguredAppearanceViews, visibleAppearanceRanges } from './appearance-visibility.js';
 import { looseCover, withoutHiddenFigure } from './loose-fit.js';
-import { FRAME_WORDS, NOBODY, NO_FACE, cardLook, frameClothes, hairFrame, handWords, isDrawView, plainStraight, showcase, straight, withoutHands } from './draw-view.js';
-import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, backPieces, cosmeticOf, hairLength, hasBack, hasClothes, isOwnSlot, isPaint, isPaintSlot, knowOwn, onlyFringe, paintOutfit, placesOf, shortPaint, spoken, wornKind, fingerNails, onNails, hasFar, wornNails, trinket, trinketHead } from './wardrobe-paint.js';
+import { FRAME_WORDS, NOBODY, NO_FACE, angleLook, cardLook, frameClothes, hairFrame, handWords, isDrawView, plainStraight, showcase, straight, withoutHands } from './draw-view.js';
+import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, backPieces, cosmeticOf, hairLength, hasBack, hasClothes, stripped, isOwnSlot, isPaint, isPaintSlot, knowOwn, onlyFringe, paintOutfit, placesOf, shortPaint, spoken, wornKind, fingerNails, onNails, hasFar, wornNails, trinket, trinketHead } from './wardrobe-paint.js';
 import { plainShape, worded } from './paint-note.js';
 import { isYoung } from './prompt-import.js';
 import { normalizeMiniStyles } from './mini-styles.js';
@@ -678,11 +678,13 @@ export function dressedPeople({ closet, worn, people, scene = '', everyone = fal
         }
         if ((wear.auto || guest) && !everyone && !person.active && !mentioned(person)) continue;
         const pieces = visiblePieces(wear);
-        // No pieces means "not described yet" or "everything taken off". Neither may
-        // become an explicit "no clothing" record: the chat stays the source then.
-        if (!pieces.length && !(bare && wear.outfit.pieces.length)) continue;
         const outfit = wear.change ? storyOutfit(wear.change) : wear.outfit;
-        result.push({ person, outfit, pieces, auto: wear.auto, change: wear.change, off: outfit.pieces.filter(piece => wear.off.has(piece.id)) });
+        // The outfit had clothes and every one of them is off, by the story or by hand: the person is undressed,
+        // the old tag of the chat does not dress them again (decision of Sasha and the author, 30.12.2026).
+        const naked = stripped(outfit.pieces, pieces);
+        // No pieces of an outfit never described: the chat stays the source then.
+        if (!pieces.length && !naked && !(bare && wear.outfit.pieces.length)) continue;
+        result.push({ person, outfit, pieces, auto: wear.auto, change: wear.change, off: outfit.pieces.filter(piece => wear.off.has(piece.id)), ...(naked ? { naked } : {}) });
     }
     return result;
 }
@@ -748,8 +750,15 @@ export const followedBy = options => options.priority === 'only' ? 'off' : optio
 
 export function applyClosetToWardrobe(wardrobe, dressed, { priority = 'closet', canonical = name => name, keepRecords = false } = {}) {
     const used = [];
-    for (const { person, outfit, pieces } of dressed) {
+    for (const { person, outfit, pieces, naked } of dressed) {
         const name = canonical(person.name);
+        // Everything taken off: nothing of the old tag is worn. A young person gets a plain tank top and shorts, as in «Нарисовать».
+        // With «Метки» first a tag of the post still wins, if there is one.
+        if (naked && !(priority === 'chat' && wardrobe.get(name) !== undefined)) {
+            wardrobe.set(name, [person.young ? 'plain white tank top, plain knee-length shorts' : 'no clothing', ...pieces.map(pieceWords)].join(', '));
+            used.push({ name, outfit: outfit.name });
+            continue;
+        }
         const record = wardrobe.get(name);
         // The tag in the post wins over the outfit. It says nothing about the make-up put on at the table.
         // What the story has made of it (another hairstyle, a washed lip) belongs to it as well.
@@ -825,8 +834,9 @@ function handsOnly(text) {
 }
 // The opening was chosen on real pictures by the author: two false nails on a stand, and no hand that could grow a third one.
 const TIPS = '6::nails::, 6::exactly two false nails::, 6::one neat row::, -5::skin, fingers, hands::';
+const ALONE = '1.5::solo::'; // of an avatar
 /** The weights are the language of NovelAI: another artist would read the signs as words. Only our own ones are taken off, those of the card stay. */
-export const withoutWeights = prompt => plainStraight(prompt).replace(TIPS, 'nails, exactly two false nails, one neat row, no skin, no fingers, no hands').replace(NOBODY, 'no humans').replace(NO_FACE, 'no humans');
+export const withoutWeights = prompt => plainStraight(prompt).replace(TIPS, 'nails, exactly two false nails, one neat row, no skin, no fingers, no hands').replace(NOBODY, 'no humans').replace(NO_FACE, 'no humans').replace(ALONE, 'solo');
 
 const LENGTH = /\b(?:(?:very|extra|extremely|super|ultra)[ -])?(?:long|short|(?:medium|mid)[ -]length|medium(?= (?:almond|stiletto|coffin|ballerina|oval|round|square|squoval|pointed|claw)))\b/gi;
 const SHAPE = /\b(almond|stiletto|coffin|ballerina|oval|round(?:ed)?|square|squoval|pointed|claw|talon)(?:[ -]shaped?)?\b/gi;
@@ -872,12 +882,13 @@ export const onlyFace = pieces => pieces.length > 0 && pieces.every(piece => pie
 const BODY = /\b(?:breasts?|bust|chest|cleavage|collar ?bones?|shoulders?|neck|waist|hips?|belly|stomach|abs|navel|thighs?|legs?|knees?|feet|arms?|hands?|fingers?|(?:finger|toe)?nails|back|butt(?:ocks)?|ass|figure|build|body|bod(?:y|ied)|curvy|slim|slender|skinny|petite|muscular|muscles|toned|athletic|tall|height|stature|tail|wings|\d+ ?(?:cm|kg|ft|lbs?))\b/i;
 const ON_FACE = /\b(?:face|facial|eyes?|eyed|lips?|mouth|nose|cheeks?|cheekbones?|brows?|eyebrows?|eyelashes|lashes|freckles|freckled|jaw|jawline|chin|forehead|ears?|skin|skinned|hair|bangs|fringe|beard|stubble|moustache|horns?|fangs)\b/i;
 /** What of the card belongs to a face alone. The view "only the face" of the library when it is set up, otherwise the card without the figure: every word about shoulders or height moves the camera away. */
-function faceWords(entry, known) {
+/** `whole`: the hair keeps its length, a head with the shoulders shows it. */
+function faceWords(entry, known, whole = false) {
     const said = hasConfiguredAppearanceViews(entry) && entry.base ? visibleAppearanceRanges(entry.appearanceRanges || [], 'face', entry.appearanceSelections || {}, true).map(range => range.text.replace(/[|\r\n]+/g, ' ').trim().replace(/[\s,;]+$/, '')).filter(Boolean).join(', ') : '';
     const plainly = part => part.replace(/_/g, ' '), kept = (said || known).split(/(?<=[,;.])\s+|,/).map(part => part.replace(/^[\s,;]+|[\s,;.]+$/g, '')).filter(Boolean)
         // A bracket or a weight is open for the words after it too: such a part stays whole.
         .filter(part => /[{}[\]()]|::/.test(part) || !BODY.test(plainly(part)) || ON_FACE.test(plainly(part)))
-        .map(part => !/\bhair\b/i.test(plainly(part)) || /[{}[\]()]|::/.test(part) ? part : plainly(part).replace(/\s+(?:and\s+)?(?:that\s+)?(?:falling|falls|flowing|reaching|reaches|cascading|down|to|past|over)\s+(?:down\s+)?(?:to\s+|over\s+|past\s+)?(?:(?:her|his|their|the)\s+)?(?:shoulders?|waist|hips?|back|chest|knees?|thighs?|floor)\b/i, '').replace(/\b(?:(?:very|extremely|absurdly)[ _])?(?:long|(?:shoulder|chest|waist|hip|knee|floor|ankle)-length)[ _]+/i, ''))
+        .map(part => whole || !/\bhair\b/i.test(plainly(part)) || /[{}[\]()]|::/.test(part) ? part : plainly(part).replace(/\s+(?:and\s+)?(?:that\s+)?(?:falling|falls|flowing|reaching|reaches|cascading|down|to|past|over)\s+(?:down\s+)?(?:to\s+|over\s+|past\s+)?(?:(?:her|his|their|the)\s+)?(?:shoulders?|waist|hips?|back|chest|knees?|thighs?|floor)\b/i, '').replace(/\b(?:(?:very|extremely|absurdly)[ _])?(?:long|(?:shoulder|chest|waist|hip|knee|floor|ankle)-length)[ _]+/i, ''))
         .filter(part => part && !/^hair$/i.test(part));
     // A fringe of a random colour would make it somebody else.
     if (!kept.some(part => hairColour(part))) kept.push(hairColour(known));
@@ -886,6 +897,31 @@ function faceWords(entry, known) {
 function facePrompt({ subject, entry, known, pieces, backdrop }) {
     return 'solo, ' + (subject && subject !== 'other' ? '1' + subject + ', ' : '') + 'face focus, extreme close-up of the face, only the face in the frame, the face fills the whole picture from the forehead to the chin, straight-on, looking at viewer'
         + (backdropLine(backdrop) ? ', ' + backdropLine(backdrop) : '') + ' | ' + [subject || 'other', faceWords(entry, known), pieces.map(pieceWords).join(', ')].filter(Boolean).join(', ');
+}
+
+/** The words of the card for its avatar. `angle`: 'face' or 'head', whose tags of the library are taken. '' when the card says nothing about the head. */
+export function avatarLooks(entry, angle = 'face') {
+    const known = String(entry?.base || '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').replace(/[\s,]+$/, '').trim();
+    // An angle left empty, or with the tags of «Всегда» alone («slim»), shows no head: the neighbour angle helps, then the whole card.
+    const own = [angle, angle === 'face' ? 'head' : 'face'].map(name => angleLook(entry, name)).find(text => text && (ON_FACE.test(text.replace(/_/g, ' ')) || needsEnglish(text)));
+    // A card not laid out by angles yet: the words of the figure stay out, they would move the camera away.
+    if (!own) return faceWords({ base: known }, known, angle === 'head');
+    // The hair is seen on every portrait: without its colour the artist would invent one.
+    const colour = hairColour(own) ? '' : hairColour(known);
+    return own + (colour ? ', ' + colour : '');
+}
+/** girl / boy / other of the card; a card without a type is read by its own words, when they speak of one person only. */
+function avatarSubject(entry) {
+    const said = String(entry?.subject || '').trim().toLowerCase(), words = String(entry?.base || '').replace(/_/g, ' ');
+    if (/^(?:girl|boy|cat|dog|other)$/.test(said)) return said;
+    const girl = /\b\d*(?:girl|woman|female|lady)\b|девушк|женщин|девочк/i.test(words), boy = /\b\d*(?:boy|man|male|guy)\b|мужчин|парень|юнош|мальчик/i.test(words);
+    return girl === boy ? '' : girl ? 'girl' : 'boy';
+}
+/** An avatar for a card of the library, in the words of Nest (29.12.2026): the shot is the same for both angles.
+ *  `looks`: already translated words of the card. `wish`: English words of the player for this one picture. */
+export function avatarPrompt({ entry, angle = 'face', wish = '', looks = avatarLooks(entry, angle) }) {
+    const subject = avatarSubject(entry), asked = backdropLine(wish);
+    return (subject ? '1' + subject + ', ' : '') + 'extreme close-up, portrait, ' + ALONE + ', face' + (asked ? ', ' + asked : '') + ' | ' + looks;
 }
 
 /** The | divides the scene from the person, so it cannot stay inside a backdrop. */

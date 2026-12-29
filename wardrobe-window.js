@@ -1221,8 +1221,10 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
                         { glyph: 'words', className: 'is-quiet', key: 'artist-words', title: 'Подробное описание на английском, по нему рисуется картинка' });
                     words.setAttribute('aria-expanded', String(artistWords));
                 }
-                if (shown.length && !hasClothes(shown) && hasClothes(outfit.pieces)) el('p', 'spw-hint', 'Вещи сняты, осталось только то, что со столика. ' + (tagless() ? 'Одежду художник возьмёт из текста поста.' : 'Одежда берётся из чата.'), copy);
-                else if (!shown.length) described && el('p', 'spw-hint is-warn', 'Всё снято, поэтому гардероб молчит: ' + (tagless() ? 'одежду художник возьмёт из текста поста.' : 'одежда берётся из чата.'), copy);
+                // Every piece of clothing is off: the scene draws the person undressed, a young one in plain clothes; with «Метки» a tag of the chat still wins.
+                const naked = stripped(outfit.pieces, shown), nakedSay = () => (who.young ? 'на картинке будут простые белая майка и шорты' : 'на картинке герой будет без одежды') + (closet().options.priority === 'chat' ? ', если в чате нет метки одежды' : '');
+                if (shown.length && !hasClothes(shown) && hasClothes(outfit.pieces)) el('p', 'spw-hint', naked ? 'Вещи сняты: ' + nakedSay() + '. Остаётся то, что со столика.' : 'Вещи сняты, осталось только то, что со столика. ' + (tagless() ? 'Одежду художник возьмёт из текста поста.' : 'Одежда берётся из чата.'), copy);
+                else if (!shown.length) described && el('p', 'spw-hint is-warn', naked ? 'Всё снято: ' + nakedSay() + '.' : 'Всё снято, поэтому гардероб молчит: ' + (tagless() ? 'одежду художник возьмёт из текста поста.' : 'одежда берётся из чата.'), copy);
                 else if (outfit.partial) el('p', 'spw-hint', 'Это отдельные вещи. ' + (tagless() ? 'Остальное художник дорисует сам.' : 'Остальная одежда берётся из чата.'), copy);
                 if (outfit.rough && outfit.photo && !jobs.has(outfit.id) && !waiting.has(outfit.id)) {
                     el('p', 'spw-hint', 'Вещи взяты из готового описания. Если разобрать фото, они будут точнее и подробнее.', copy);

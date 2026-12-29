@@ -55,9 +55,10 @@ import { chatDates, settleAnchors, stripWear } from './wardrobe-story.js';
 import { paintChanges } from './wardrobe-post.js';
 import { isPaint, paintWords, paintOutfit } from './wardrobe-paint.js';
 import { worded } from './paint-note.js';
-import { MAX_OUTFITS, closetId, looksPartial, normalizeOutfit, CLOSET_FOLDER, WORN_KEY, FACE_KEY, ensureCloset, closetPeople as everybody, moveWornToVersions, dressedPeople, englishPieces, outfitPicture, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath, withoutWeights } from './wardrobe-closet.js';
+import { MAX_OUTFITS, closetId, looksPartial, normalizeOutfit, CLOSET_FOLDER, WORN_KEY, FACE_KEY, ensureCloset, closetPeople as everybody, moveWornToVersions, dressedPeople, englishPieces, avatarLooks, avatarPrompt, needsEnglish, outfitPicture, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath, withoutWeights } from './wardrobe-closet.js';
 import { characterNameKeys } from './character-identity.js';
 import { createToasts } from './spi-toast.js';
+import { translateWords } from './wardrobe-vision.js';
 import { createWardrobe, shrinkPhoto, pictureSet } from './wardrobe-window.js';
 import { createCropper } from './photo-crop.js';
 import { NOW as STYLE_NOW, OWN as OWN_STYLE, isPinned, stateWithPin } from './mini-styles.js';
@@ -78,7 +79,7 @@ onCutAnswer(text=>globalThis.toastr?.warning(text,'SP Imagen',{timeOut:20000,ext
 const EXTENSION_KEY = 'spImagen';
 const SP_IMAGEN_FOLDER = new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
 // Change with every extension build. Including packaged hashes also detects changed shipped instructions.
-const SP_IMAGEN_BUNDLE_VERSION = '2.9.123';
+const SP_IMAGEN_BUNDLE_VERSION = '2.9.124';
 const PROFILE_LABELS = {
     sp_ness_snapshot_director: 'Snapshot',
     sp_ness_comic_director: 'Comic',
@@ -3508,6 +3509,35 @@ const extensionApi = {
         portraits:()=>settings().closet.options.sendPortraits,
         // NovelAI is drawn from tags, the models that read sentences do better with phrases.
         format:libraryPhotoFormat,
+    },
+    // The avatar of a library card drawn by the artist of the chat (Nest, 29.12.2026). `entry` comes from the open card, with the edits not saved yet.
+    libraryPortrait:{
+        about:()=>{const now=pictureSources();return {artist:{novelai:'NovelAI',naistera:'NAISTERA'}[now.provider]||settings().universalApi.model||'свой сервис',style:now.now?.name||''};},
+        draw:async({entry,angle,wish='',signal,onStep})=>{
+            // Every phrase by itself: a translated one comes back without commas.
+            const inEnglish=async(text,what)=>{
+                const parts=String(text).split(/[,;\n]+/).map(part=>part.trim()).filter(Boolean),russian=[...new Set(parts.filter(needsEnglish))];
+                if(!russian.length)return text;
+                onStep?.('words');
+                const english=await translateWords({texts:russian,signal,prompt:resolveCodePrompt(settings().codePrompts,'wardrobe_translate'),textApi:settings().textApi,context:context()}).catch(error=>{
+                    if(signal?.aborted)throw error;
+                    const why=String(error?.message||error);
+                    throw Error('Не получилось перевести '+what+'. Проверь текстовую модель в «Режиссёр» или напиши по-английски.'+(/^(?:Вещи записаны|Не получилось перевести вещи)/.test(why)?'':' Причина: '+why));
+                });
+                if(signal?.aborted)throw Error('Остановлено');
+                return parts.map(part=>needsEnglish(part)?english[russian.indexOf(part)]:part).join(', ');
+            };
+            let looks=avatarLooks(entry,angle);
+            // Only the English words tell the face from the figure: a translated card is sorted once more.
+            if(needsEnglish(looks))looks=avatarLooks({base:await inEnglish(looks,'внешность')},angle);
+            if(!looks)throw Error('В карточке ни слова о лице и волосах, художнику не по чему рисовать. Добавь их и попробуй ещё раз.');
+            const prompt=avatarPrompt({entry,looks,wish:await inEnglish(wish,'пожелание')}),name=String(entry.name||'').trim();
+            const config={prompt:settings().imageProvider==='universal'?withoutWeights(prompt):prompt,aspect_ratio:'1:1',kind:'snapshot',spImagenMini:{style:STYLE_NOW,square:true},
+                spImagenLooks:[{name,names:[name,...(entry.aliases||[])],outfit:'',off:[],near:true}]};
+            const result=await generateImage(config,{signal,pictured:[name],onStep});
+            onStep?.('save');
+            return await shrinkPhoto(await (await fetch(result.src)).blob());
+        },
     },
     // Tags of a library card laid out by angles: the director's connection or a profile of SillyTavern, the jailbreak by its own tick.
     tagLayout:{

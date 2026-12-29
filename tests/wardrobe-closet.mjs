@@ -70,12 +70,13 @@ test('A favourite dresses only people who are in the scene', () => {
     assert.deepEqual(dressedPeople({ closet, worn: { c1: { id: 'office' } }, people }).length, 1);
 });
 
-test('Taken off and undescribed outfits stay silent instead of undressing the person', () => {
+test('An undescribed outfit stays silent, a taken off one undresses the person', () => {
     const closet = closetWith([office, outfit('raw', 'c1', [])]);
     const people = closetPeople({ library });
     const worn = off => dressedPeople({ closet, worn: { c1: { id: 'office', off } }, people });
     assert.deepEqual(worn(['a'])[0].pieces.map(item => item.id), ['b', 'c']);
-    assert.deepEqual(worn(['a', 'b', 'c']), []);
+    // Everything taken off undresses the person now (decision of 30.12.2026); an outfit never described still stays silent.
+    assert.deepEqual(worn(['a', 'b', 'c']).map(row => [row.pieces.length, row.naked]), [[0, true]]);
     assert.deepEqual(dressedPeople({ closet, worn: { c1: { id: 'raw' } }, people }), []);
 });
 
