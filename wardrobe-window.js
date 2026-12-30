@@ -186,7 +186,7 @@ export async function photoSheet(blobs, limit = 1536) {
 /** What the model must know about such a sheet. */
 export const sheetHint = outfit => outfit?.sheet > 1 ? 'The image is a sheet of ' + outfit.sheet + ' separate photos. Together they are ONE outfit of one person: list the garments and accessories from every photo.' : '';
 
-export function createWardrobe({ shell, theme, getState, getCloset = () => getState().closet, saveState, getContext, readLibrary, presentPeople, faceOf = () => '', portraitOf = person => person.icon, openLibrary, drawImage, storeImage, dropImage, approveOrigin, listProfiles, pictureSources, referenceTarget, openConnection, onWornChange, openMover, toast, viewImage = () => {}, cards = () => null, pinVersion = async () => {}, cropPhotos = async files => [...files] }) {
+export function createWardrobe({ shell, theme, getState, getCloset = () => getState().closet, saveState, getContext, readLibrary, presentPeople, faceOf = () => '', portraitOf = person => person.icon, openLibrary, drawImage, storeImage, dropImage, approveOrigin, listProfiles, pictureSources, referenceTarget, openConnection, onWornChange, openMover, toast, viewImage = () => {}, cards = () => null, scenery = { list: () => [], take: async () => null }, pinVersion = async () => {}, cropPhotos = async files => [...files] }) {
     // Requests outlive the window: a photo keeps being described after the window is closed.
     const jobs = new Map();
     let view = null;
@@ -1040,7 +1040,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         },
     };
     const show = createShow({
-        stored, partChoice: (...given) => partChoice(...given), wearing,
+        scenery, stored, partChoice: (...given) => partChoice(...given), wearing,
         miniStyles, el, control, icon, askTwice, plural, picture, picturesOf, zoomable, enlarge, tag, busyNote, workLine, watchStops, shell, theme, closet, find, say, save, saveState, refresh, job, jobs, step, drawingSteps, pickFiles, addPhotos, wearRandom, wordsOf, searchField,
         cropped, cropping: () => Boolean(cropPhotos.isOpen?.()), readLibrary, drawImage, storeImage, dropImage, shrinkPhoto, keepDrawn, inEnglish: outfitInEnglish, addWords, mix: () => mix, sideSwitch, backTools, tryOn, drawable, tile, openMenu, askDelete, binButton, openLibrary: () => void openLibrary().then(() => view?.reload()).then(() => view?.child?.render()),
         prompt: key => resolveCodePrompt(getState().codePrompts, key), textApi: () => getState().textApi, context: getContext,

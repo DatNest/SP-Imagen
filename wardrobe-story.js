@@ -8,6 +8,7 @@ import { wardrobeCoverage } from './wardrobe-state.js';
 import { absent, isBare, isBodyPart, isFaint, isNothing, isSkin, nothingOf } from './nothing-on.js';
 import { cosmeticOf, isOwnSlot, isPaint, isPaintSlot, offStand, paintKind, placeOf } from './wardrobe-paint.js';
 import { spaced } from './spacer.js';
+import { stripPlaces } from './place-story.js';
 
 export const OUTER = /(?:jacket|coat|parka|blazer|cloak|пальто|куртк|пиджак|плащ|шуб|пухов)/iu;
 export const SHOES = /(?:shoe|boot|sneaker|sandal|slipper|loafer|heels|туфл|ботин|кроссов|сапог|сандал|тапо)/iu;
@@ -90,8 +91,9 @@ function findMarks(text) {
     return found;
 }
 
+/** The hidden lines about the clothes and about the place: nobody reads either of them. */
 export function stripWear(text) {
-    const raw = String(text ?? '');
+    const raw = stripPlaces(text);
     if (!mayHold(raw)) return raw;
     // Only the lines themselves and the gap before them: blank lines of the author stay as they are.
     let out = '', from = 0;
@@ -228,7 +230,8 @@ export function wearIn(message) {
     if (!mayHold(text)) return NOTHING;
     const known = read.get(message);
     if (known?.text === text) return known;
-    const spoken = spaced(text).replace(/<(think|thinking|reasoning|analysis|reflection)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+    // A line about the place in the same comment is not a garment.
+    const spoken = spaced(stripPlaces(text)).replace(/<(think|thinking|reasoning|analysis|reflection)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
     const rows = findMarks(spoken).flatMap(mark => mark.rows);
     // Every event remembers its own line: that is how a line the user has already answered is told from a new one.
     const result = { text, sign: rows.map(hashOf).join('.'), events: rows.flatMap(row => [parseRow(row)].flat().filter(Boolean).map(event => ({ ...event, row: hashOf(row) }))) };

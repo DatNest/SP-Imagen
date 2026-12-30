@@ -110,6 +110,8 @@ export function normalizeOutfit(raw) {
         // Which collection gives the backdrop: its id, 'none', or 'own' for the words of the outfit itself. Without it the choice is made by the place of the outfit.
         ...(typeof raw.backdrop === 'string' && raw.backdrop ? { backdrop: raw.backdrop.slice(0, 100) } : {}),
         ...(typeof raw.behind === 'string' && raw.behind.trim() ? { behind: raw.behind.trim(), behindEnglish: typeof raw.behindEnglish === 'string' ? raw.behindEnglish : '' } : {}),
+        // Or a place kept in «Места»: 'place'. The words are a copy, so the outfit does not change when the place is edited or deleted.
+        ...(normalizeRoom(raw.place) ? { place: normalizeRoom(raw.place) } : {}),
         // Looks of the dressing table that belong to this outfit, by slot.
         ...(pinsOf(raw.paint) ? { paint: pinsOf(raw.paint) } : {}),
     };
@@ -209,6 +211,8 @@ export function normalizeCollection(raw, known = null) {
         past: list(raw.past).filter(text => typeof text === 'string').map(line).filter(Boolean),
         // One simple backdrop for all pictures of these outfits, as typed and in English for the artist.
         backdrop: line(raw.backdrop), backdropEnglish: line(raw.backdropEnglish),
+        // The place these words were taken from, while nobody has rewritten them by hand.
+        ...(line(raw.backdrop) && normalizeRoom(raw.place) ? { place: normalizeRoom(raw.place) } : {}),
         // Whether the scene of the cover is invented by the words of this backdrop too.
         coverBackdrop: raw.coverBackdrop === true,
         createdAt: Number(raw.createdAt) || 0,
@@ -236,6 +240,19 @@ export function collectionHues(collections) {
 export const collectionsFor = (closet, person) => closet.collections.filter(item => isCommonFor(person, item) || (person && ownsOutfit(person, item)));
 /** What this person can wear of a collection, in the order of the rail. */
 export const collectionOutfits = (closet, person, collection) => { const ids = new Set(collection.outfits); return (person ? outfitsFor(closet, person) : closet.outfits).filter(outfit => ids.has(outfit.id)); };
+/** A place from «Места» behind clothes: a copy of its words. `wish`: what the player wants otherwise, `changed` is the answer to the wish `applied`, `before`: the backdrop that stood there. */
+export function normalizeRoom(raw) {
+    const text = key => typeof raw?.[key] === 'string' ? raw[key].trim() : '';
+    if (!text('text')) return null;
+    const room = { id: text('id'), name: text('name'), text: text('text'), english: text('english') };
+    for (const key of ['wish', 'applied', 'changed', 'before']) if (text(key)) room[key] = text(key);
+    return room;
+}
+/** Is the wish in the words already? */
+export const roomReady = room => !room?.wish || room.applied === room.wish && Boolean(room.changed);
+/** What stands behind the clothes: the changed words, or the place as it is. */
+export const roomWords = room => room.wish && roomReady(room) ? { text: room.changed, english: '' } : { text: room.text, english: room.english || '' };
+
 /** Collections whose backdrop this outfit can take: first its own ones, then all the others. */
 export const backdropsFor = (closet, person, outfit) => {
     const all = collectionsFor(closet, person).filter(item => item.backdrop), holds = item => item.outfits.includes(outfit.id);
@@ -245,6 +262,7 @@ export const backdropsFor = (closet, person, outfit) => {
 export function backdropFor(closet, person, outfit, open = '') {
     if (outfit.backdrop === 'none') return null;
     if (outfit.backdrop === 'own') return outfit.behind?.trim() ? { id: outfit.id, own: true, backdrop: outfit.behind, backdropEnglish: outfit.behindEnglish || '' } : null;
+    if (outfit.backdrop === 'place' && outfit.place?.text) { const { text, english } = roomWords(outfit.place); return { id: outfit.id, own: true, place: true, backdrop: text, backdropEnglish: english }; }
     const all = backdropsFor(closet, person, outfit), mine = all.filter(item => item.outfits.includes(outfit.id));
     return all.find(item => item.id === outfit.backdrop) || mine.find(item => item.id === open) || mine[0] || null;
 }

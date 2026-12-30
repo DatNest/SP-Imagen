@@ -14,8 +14,9 @@ export function resolveSwitchPosition(p,b){
 }
 /** place: a name of its own place for the button; start: where it stands until it is dragged for the first time.
  *  lazy: the owner calls refresh() itself, once the page is laid out: asking for sizes earlier costs a layout of the whole chat.
- *  avoid: a rectangle the button must not stand on; it steps over it and returns when the rectangle is gone. */
-export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=()=>{},place:own='',start=()=>null,avoid=()=>null,lazy=false}={}){
+ *  avoid: a rectangle the button must not stand on; it steps over it and returns when the rectangle is gone.
+ *  head: the title line of a window, with `free`: { left, right } between the title and its buttons. The button goes there, or under the line when it is too narrow. */
+export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=()=>{},place:own='',start=()=>null,avoid=()=>null,head=()=>null,lazy=false}={}){
  const key=STORAGE_KEY+(own?'-'+own:'');
  let saved=null,drag=null,suppressClick=false;
  // The same button may have been dragged in another window meanwhile.
@@ -51,9 +52,13 @@ export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=
   if(drag)return;
   recall();
   const p=!saved&&start(trigger.getBoundingClientRect())||resolveSwitchPosition(saved,bounds()),at=place(p.x,p.y),block=avoid();
-  if(!block?.height)return;
-  const size=trigger.getBoundingClientRect();
-  if(at.x<block.right&&at.x+size.width>block.left&&at.y<block.bottom&&at.y+size.height>block.top)place(at.x,block.top-8-size.height);
+  const size=trigger.getBoundingClientRect(),over=box=>box?.height&&at.x<box.right&&at.x+size.width>box.left&&at.y<box.bottom&&at.y+size.height>box.top;
+  if(over(block)){place(at.x,block.top-8-size.height);return;}
+  const line=head();
+  if(!over(line))return;
+  const {left,right}=line.free||{left:0,right:0};
+  if(right-left>=size.width+16)place(clamp(at.x,left+8,right-8-size.width),clamp(at.y,line.top,Math.max(line.top,line.bottom-size.height)));
+  else place(at.x,line.bottom+8);
  };
  const down=e=>{
   if(e.isPrimary===false||e.button!==0||drag)return;

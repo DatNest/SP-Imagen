@@ -308,6 +308,20 @@ export async function backdropInEnglish({ text, textApi, context, signal, genera
     return askBackdrop('Translate this description of a picture background into English for an illustrator. Keep every detail, also the light on the characters, the time of day and the mood. Add nothing. ' + IDEA_FORM + '\n\n' + oneLine(text), { textApi, context, signal, generate });
 }
 
+/** The same place in another light: what the wish speaks about is replaced, not added, so that two weathers do not argue on one picture. */
+export async function roomChanged({ text, wish, textApi, context, signal, generate = generateTextCompletion }) {
+    if (!visionReady(visionSettings(null, textApi))) throw new Error('Чтобы изменить фон из «Мест», подключи текстовую модель в настройках SP Imagen или убери пожелание.');
+    return askBackdrop([
+        'Rewrite this description of a place, the background of a picture, for an illustrator. The client wants some things in it to be different.',
+        'THE WISH DECIDES. Everything in the description that disagrees with it goes away completely: the old light, weather, time of day, season, colours, mood. Write only how it is now, never how it was, and no "instead of" or "no longer".',
+        'When the wish is about light, weather, time or mood, let it reach the whole place: the windows, the surfaces, the air and the corners.',
+        'When the wish is about one thing, a colour or an object, change that thing only: the light and the mood stay exactly as described, add no shadows and no new mood.',
+        'All that the wish does not touch stays: what kind of place it is, its largest things and where they stand. It must be recognised as the same place.',
+        'About as long as the description. No people, no clothes, no lettering. ' + IDEA_FORM,
+        '', 'DESCRIPTION: ' + oneLine(text), 'WISH OF THE CLIENT: ' + oneLine(wish),
+    ].join('\n'), { textApi, context, signal, generate });
+}
+
 /** The name is written by the wardrobe itself, so the picture must stay without letters. */
 // Where the person is on a picture -------------------------------------------------
 

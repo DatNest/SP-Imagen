@@ -12,14 +12,17 @@ const named = place => { const name = plain(place?.name); return name === NAMELE
 
 // A photo becomes words ------------------------------------------------------------
 
+/** An artist loses its way in a long description: this one holds only what makes the place itself. */
+const IN_SHORT = 'the same place in one or two English sentences of fifteen to thirty words: what kind of place it is, its largest and most telling things and where they stand, the main colours and the light. No small things, no names, no lettering.';
 /** Always added after the instruction the player may edit: the card reads the answer by this form. */
 const ANSWER_FORMAT = [
     'ANSWER FORMAT',
     'Return one JSON object and nothing else:',
-    '{"name":"Гостиная с камином","words":["гостиная","камин"],"en":"the description of the place in English","ru":"то же описание по-русски"}',
+    '{"name":"Гостиная с камином","words":["гостиная","камин"],"en":"the description of the place in English","short":"the same place in short, in English","ru":"то же описание по-русски"}',
     'name: a short name of this place in Russian, two to four words.',
     'words: two to five Russian nouns or short phrases in the dictionary form by which a story would call this very place or a thing only this place has. Never a word that fits any place: комната, дом, улица, стена, окно, свет.',
     'en: the whole description in English, as plain sentences, without quotation marks and vertical bars.',
+    'short: ' + IN_SHORT,
     'ru: the same description in Russian, detail for detail.',
 ].join('\n');
 
@@ -38,7 +41,7 @@ function englishOnly(said) {
     if (!/[a-z]{3}/i.test(said) || count(/\p{Script=Cyrillic}/gu) * 2 > count(/[a-z]/gi)) return '';
     return said.replace(/["'«“„(]*\p{Script=Cyrillic}[\p{Script=Cyrillic}\d\s-]*["'»”“)]*/gu, ' ').replace(/ {2,}/g, ' ').replace(/ +([.,;:])/g, '$1').trim();
 }
-/** Returns { name, words, about, russian } or throws a message that is safe to show. `about` is English, as the artist needs it; `russian` is the same for the player to read. */
+/** Returns { name, words, about, short, russian } or throws a message that is safe to show. `about` and `short` are English, as the artist needs them; `russian` is `about` for the player to read. */
 export function parsePlace(raw) {
     for (const candidate of jsonCandidates(raw)) {
         let data;
@@ -51,7 +54,7 @@ export function parsePlace(raw) {
             const key = word.toLocaleLowerCase('ru');
             if (/\p{L}{2}/u.test(word) && !seen.has(key)) { seen.add(key); words.push(word); }
         }
-        return { name: plain(data.name).replace(/[.\s]+$/, ''), words, about, russian: en && needsEnglish(ru) ? ru : '' };
+        return { name: plain(data.name).replace(/[.\s]+$/, ''), words, about, short: englishOnly(text(data.short)), russian: en && needsEnglish(ru) ? ru : '' };
     }
     const answer = plain(raw);
     throw new Error('Модель ответила не описанием места' + (answer ? ': «' + answer + '»' : '') + '. Проверь, что она умеет смотреть картинки.');
@@ -73,8 +76,27 @@ export function freeWords(words, others) {
 
 // Words become a picture -----------------------------------------------------------
 
+/** More words than an artist can follow at once. */
+export const isLong = text => plain(text).split(' ').length > 60;
+/** The short description, when there is one: it goes to the artist and to the role-play model. The director reads the whole. */
+export const shortOf = place => String(place?.short || '').trim();
+/** The whole description has been changed since the short one was made of it. */
+export const shortIsOld = place => Boolean(shortOf(place)) && typeof place.shortFrom === 'string' && place.shortFrom !== String(place.about || '').trim();
+export function setShort(place, text) {
+    if (String(text || '').trim()) { place.short = text; place.shortFrom = String(place.about || '').trim(); }
+    else { delete place.short; delete place.shortFrom; }
+    delete place.shortEnglish;
+}
+
 /** What the picture is drawn from: { text, english }. `english` is empty while the words are still to be translated. */
 export function placeWords(place) {
+    const short = shortOf(place), kept = place?.shortEnglish;
+    if (!short) return wholeWords(place);
+    return { text: short, english: !needsEnglish(short) ? plain(short) : kept?.of === short ? plain(kept.text) : '' };
+}
+/** Keeps the translation beside the words it was made of. */
+export function keepEnglish(place, text, english) { place[text === shortOf(place) ? 'shortEnglish' : 'english'] = { of: text, text: english }; }
+function wholeWords(place) {
     const about = String(place?.about || '').trim(), name = named(place), kept = place?.english, ready = text => kept?.of === text && plain(kept.text) || '';
     if (about && ready(about)) return { text: about, english: plain(kept.text) };
     // A Russian name beside an English description is not worth a request.
@@ -87,8 +109,10 @@ export const inRussian = place => place?.russian?.of === String(place?.about || 
 /** For the director: English where it is known already, else as it is written. */
 export function aboutPlace(place) {
     const about = String(place?.about || '').trim();
-    return about && needsEnglish(about) && placeWords(place).english || about;
+    return about && needsEnglish(about) && wholeWords(place).english || about;
 }
+/** For the role-play model: it writes the story, not the inventory. */
+export const placeInShort = place => { const short = shortOf(place); return short ? needsEnglish(short) && placeWords(place).english || short : aboutPlace(place); };
 /** The first cards kept the Russian text of the model in the field and hid the English one. They change places. True when the card has changed. */
 export function englishFirst(place) {
     const about = String(place?.about || '').trim(), text = place?.english?.of === about ? plain(place.english.text) : '';
@@ -97,19 +121,27 @@ export function englishFirst(place) {
     return true;
 }
 
-export async function placeInEnglish({ text, textApi, context, signal, generate = generateTextCompletion }) {
+const NO_NAME = ' If the name of the place is a proper name, keep only what kind of place it is, so that nobody writes the name into the picture. Answer with the English description and nothing else, in plain sentences.\n\n';
+export const placeInEnglish = ({ text, ...ask }) => askInEnglish({ ...ask,
+    unready: 'Место описано по-русски, а художник понимает английский. Подключи текстовую модель в настройках SP Imagen или опиши место по-английски.',
+    content: 'Translate this description of a place into English for an illustrator. Keep every detail, add nothing.' + NO_NAME + text });
+/** The whole description stays where it is: this one is written beside it. */
+export const shortenPlace = ({ text, ...ask }) => askInEnglish({ ...ask,
+    unready: 'Чтобы сократить описание, подключи текстовую модель в настройках SP Imagen или напиши коротко сама.',
+    content: 'Describe for an illustrator ' + IN_SHORT + ' Add nothing that is not in the text.' + NO_NAME + text });
+async function askInEnglish({ content, unready, textApi, context, signal, generate = generateTextCompletion }) {
     const settings = visionSettings(null, textApi);
-    if (!visionReady(settings)) throw new Error('Место описано по-русски, а художник понимает английский. Подключи текстовую модель в настройках SP Imagen или опиши место по-английски.');
+    if (!visionReady(settings)) throw new Error(unready);
     const since = Date.now(); let answer;
     try {
-        answer = await generate(settings, [{ role: 'user', content: 'Translate this description of a place into English for an illustrator. Keep every detail, add nothing. If the name of the place is a proper name, keep only what kind of place it is, so that nobody writes the name into the picture. Answer with the English description and nothing else, in plain sentences.\n\n' + text }], signal, context);
+        answer = await generate(settings, [{ role: 'user', content }], signal, context);
     } catch (error) {
         if (signal?.aborted) throw error;
-        throw new Error('Текстовая модель не перевела описание места: ' + String(error?.cause?.message || error?.message || error), { cause: error });
+        throw new Error('Текстовая модель не справилась с описанием места: ' + String(error?.cause?.message || error?.message || error), { cause: error });
     }
     const english = String(answer || '').replace(/<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?\s*>/gi, ' ').replace(/```[a-z]*/gi, ' ').replace(/\s+/g, ' ').trim().replace(/^["'«“]+|["'»”]+$/g, '').trim();
-    if (answerWasCut(since)) throw new Error('Перевод описания оборвался на лимите токенов. Увеличь лимит: SP Imagen → Режиссёр → «Токенов на ответ».');
-    if (!/[a-z]{3}/i.test(english) || needsEnglish(english)) throw new Error('Текстовая модель ответила не переводом. Попробуй ещё раз или опиши место по-английски.');
+    if (answerWasCut(since)) throw new Error('Ответ модели оборвался на лимите токенов. Увеличь лимит: SP Imagen → Режиссёр → «Токенов на ответ».');
+    if (!/[a-z]{3}/i.test(english) || needsEnglish(english)) throw new Error('Текстовая модель ответила не описанием по-английски. Попробуй ещё раз или опиши место по-английски.');
     return english;
 }
 

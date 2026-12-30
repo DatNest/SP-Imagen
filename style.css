@@ -5272,15 +5272,18 @@ label.spi-import-move[hidden] { display:none; }
 /* Places: a small theatre. The stage shows what stands behind the heroes, the sets lie beside it. */
 .spi-dialog.spi-places { width:min(1000px,100%); }
 .spp-room { display:grid; flex:1; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:24px; min-height:0; }
-.spp-stage { display:grid; align-content:start; gap:14px; min-width:0; }
+.spp-stage { display:grid; grid-auto-rows:max-content; align-content:start; gap:14px; min-width:0; min-height:0; margin:-5px; padding:5px; overflow:hidden auto; overscroll-behavior:contain; }
 .spp-side { display:grid; grid-template-rows:auto minmax(0,1fr); gap:12px; min-width:0; min-height:0; }
 .spp-frame { --velvet:color-mix(in srgb,#7c1f2c 82%,var(--spw-accent)); position:relative; aspect-ratio:16/10; overflow:hidden; border-radius:16px; background:#120c0d; box-shadow:inset 0 0 0 1px rgb(255 255 255 / .12),0 12px 30px rgb(0 0 0 / .35); }
 .spp-scene { position:absolute; inset:0; }
 .spp-scene img { display:block; width:100%; height:100%; object-fit:cover; }
+.spi-wardrobe .spp-open { position:absolute; inset:0; display:grid; width:100%; height:100%; min-height:0; margin:0; padding:0; border:0; border-radius:inherit; background:none; color:inherit; font:inherit; cursor:pointer; }
+.spi-wardrobe .spp-open:focus-visible { outline:3px solid var(--spw-accent); outline-offset:-5px; }
 .spp-bare { display:grid; place-content:center; justify-items:center; gap:4px; height:100%; padding:20px 21%; box-sizing:border-box; text-align:center; color:#f1e6df; background:radial-gradient(ellipse at 50% 108%,#5b4540 0,#231919 62%); }
 .spp-bare b { font:650 16px/1.3 system-ui,sans-serif; }
 .spi-dialog.spi-wardrobe .spp-bare small { font-size:13px; line-height:1.4; color:#d5c3bb!important; }
 .spp-curtain { position:absolute; inset-block:0; z-index:1; width:51%; background:linear-gradient(rgb(0 0 0 / .26),transparent 30%,rgb(0 0 0 / .3)),repeating-linear-gradient(90deg,color-mix(in srgb,var(--velvet) 62%,#000) 0,var(--velvet) 9px,color-mix(in srgb,var(--velvet) 82%,#fff) 14px,var(--velvet) 19px,color-mix(in srgb,var(--velvet) 62%,#000) 27px); transition:transform .34s cubic-bezier(.45,0,.2,1); }
+.spp-curtain,.spp-valance { pointer-events:none; }
 .spp-curtain::after { content:""; position:absolute; inset:auto 0 0; height:6px; background:linear-gradient(#ecd08d,#a47c38); }
 .spp-curtain.is-left { inset-inline-start:0; transform:translateX(-82%); border-end-end-radius:26px 70%; }
 .spp-curtain.is-right { inset-inline-end:0; transform:translateX(82%); border-end-start-radius:26px 70%; }
@@ -5331,6 +5334,33 @@ label.spi-import-move[hidden] { display:none; }
 .spp-shot .spw-actions { flex-wrap:wrap; }
 .spp-editor > .spw-status:empty { display:none; }
 .spp-here.is-busy { color:var(--spw-accent); }
+/* The picture of a place behind the chat: a layer inside the background of SillyTavern, with the same fitting. */
+.spi-wardrobe .spw-wall textarea[data-key=col-twist] { min-height:44px; resize:none; }
+.spw-wall textarea[aria-busy=true] { opacity:.5; }
+.spw-wall > [hidden],.spw-wall small[hidden],.spw-behind-own small[hidden] { display:none!important; }
+.spw-scenery { display:grid; gap:8px; width:100%; min-width:0; }
+.spw-scenery[hidden] { display:none; }
+.spw-scenery > span { font-size:13px; font-weight:600; }
+.spw-scenery > div { display:flex; gap:10px; margin:-4px -4px -8px; padding:4px 4px 12px; overflow:auto hidden; overscroll-behavior-x:contain; scrollbar-width:thin; }
+.spi-wardrobe .spw-scenery button { flex:none; display:grid; grid-template-rows:auto 1fr; gap:6px; align-content:start; width:112px; margin:0; padding:0 0 4px; border:0; border-radius:12px; background:none; color:inherit; font:inherit; font-size:12px; line-height:1.3; text-align:start; cursor:pointer; transition:scale .15s var(--spw-ease); }
+.spw-scenery button > span:first-child { display:grid; place-items:center; aspect-ratio:3/2; overflow:hidden; border-radius:12px; background:var(--spw-soft); color:var(--spw-muted); transition:box-shadow .15s var(--spw-ease); }
+.spw-scenery button > span:first-child svg { width:24px; height:24px; }
+.spw-scenery button > span:last-child { padding-inline:2px; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.spw-scenery img { display:block; width:100%; height:100%; object-fit:cover; }
+.spw-scenery button[aria-pressed=true] > span:first-child { box-shadow:0 0 0 2px var(--spw-bg),0 0 0 4px var(--spw-accent); }
+.spw-scenery button[aria-pressed=true] > span:last-child { font-weight:600; }
+.spw-scenery button[aria-busy=true] > span:first-child { opacity:.5; }
+.spi-wardrobe .spw-scenery button:active { scale:.96; }
+.spi-wardrobe .spw-scenery button:focus-visible { outline:2px solid var(--spw-accent); outline-offset:2px; }
+@media (hover:hover) { .spw-scenery button:not([aria-pressed=true]):hover > span:first-child { box-shadow:0 0 0 2px var(--spw-line); } }
+.spp-board > .spw-btn { justify-self:start; margin-block-start:10px; }
+.spp-choices { display:grid; gap:12px; padding:6px 6px 14px; }
+.spp-choices .spw-check small { line-height:1.4; }
+.spp-choices .spw-check.is-off { opacity:.55; cursor:default; }
+.spp-choices > .spw-btn { justify-self:start; }
+.spp-cutter { margin-block-start:-6px; }
+.spp-cutter[hidden],.spp-old[hidden] { display:none; }
+.spi-dialog.spi-wardrobe .spp-old { margin:-4px 0 0; font-size:13px; line-height:1.4; color:var(--spw-text); }
 .spp-send { display:grid; gap:6px; padding:12px 14px; border-radius:14px; background:var(--spw-soft); }
 .spp-send > strong { font:600 13px/1.35 system-ui,sans-serif; }
 .spp-send p { display:grid; grid-template-columns:18px minmax(0,1fr); gap:9px; font-size:13px; line-height:1.4; }
@@ -5339,7 +5369,7 @@ label.spi-import-move[hidden] { display:none; }
 .spi-dialog.spi-wardrobe :is(.spp-fields input[type=text],.spp-fields textarea) { font-size:16px; }
 @container spw (max-width:700px) {
   .spp-room { display:block; overflow:hidden auto; overscroll-behavior:contain; margin:-5px; padding:5px; }
-  .spp-stage { margin-block-end:22px; }
+  .spp-stage { margin:0 0 22px; padding:0; overflow:visible; }
   .spp-side { display:grid; grid-template-rows:auto auto; }
   .spp-side > .spp-grid { grid-template-columns:repeat(2,minmax(0,1fr)); overflow:visible; }
   .spp-edit { grid-template-columns:minmax(0,1fr); }

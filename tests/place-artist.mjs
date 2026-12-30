@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { NAMELESS, NO_PEOPLE, aboutPlace, canDescribe, dropPicture, englishFirst, freeWords, inRussian, parsePlace, placeInEnglish, placeMessages, placePictures, placePrompt, placeWords, usePicture } from '../place-artist.js';
+import { NAMELESS, NO_PEOPLE, aboutPlace, canDescribe, dropPicture, englishFirst, freeWords, inRussian, isLong, keepEnglish, parsePlace, placeInEnglish, placeInShort, placeMessages, placePictures, placePrompt, placeWords, setShort, shortIsOld, shortOf, shortenPlace, usePicture } from '../place-artist.js';
 import { CODE_PROMPT_DEFAULTS, CODE_PROMPT_LABELS } from '../code-prompts.js';
 import { MINI_KINDS } from '../mini-styles.js';
 
@@ -20,8 +20,8 @@ test('The model is told what the player has said about the place, and the prompt
 test('The answer is read with a preface, without a part of it, and whole however long it is', () => {
     const long = 'Стена. '.repeat(9000).trim(), full = parsePlace('<think>{"ru":"нет"}</think>Вот: ' + JSON.stringify({ name: 'Гостиная.', words: ['гостиная', 'Гостиная', ' камин, очаг ', '', 7, null], ru: long, en: 'A wall.' }));
     assert.deepEqual([full.name, full.words, full.russian === long, full.about], ['Гостиная', ['гостиная', 'камин', 'очаг'], true, 'A wall.']);
-    assert.deepEqual(parsePlace('{"en":"A small room",}'), { name: '', words: [], about: 'A small room', russian: '' });
-    assert.deepEqual(parsePlace('{"ru":"Комната","en":"Комнатка"}'), { name: '', words: [], about: 'Комната', russian: '' }, 'English that is not one never gets into the card');
+    assert.deepEqual(parsePlace('{"en":"A small room",}'), { name: '', words: [], about: 'A small room', short: '', russian: '' });
+    assert.deepEqual(parsePlace('{"ru":"Комната","en":"Комнатка"}'), { name: '', words: [], about: 'Комната', short: '', russian: '' }, 'English that is not one never gets into the card');
     // A sign in the picture does not turn the whole card into Russian.
     const sign = parsePlace(JSON.stringify({ en: 'A narrow street with a sign "Кафе у моря 24", wet stones.', ru: 'Узкая улица с вывеской' }));
     assert.deepEqual([sign.about, sign.russian], ['A narrow street with a sign, wet stones.', 'Узкая улица с вывеской']);
@@ -46,10 +46,27 @@ test('The picture is drawn from what stands in the card now', () => {
 test('The words are translated once, and a strange answer is not sent to the artist', async () => {
     const ask = answer => placeInEnglish({ text: 'Причал', textApi, generate: async () => answer });
     assert.equal(await ask('<think>hm</think>"A wooden pier."'), 'A wooden pier.');
-    for (const bad of ['', 'Причал', '...']) await assert.rejects(ask(bad), /не переводом/);
+    for (const bad of ['', 'Причал', '...']) await assert.rejects(ask(bad), /не описанием по-английски/);
     await assert.rejects(placeInEnglish({ text: 'x', textApi: {}, generate: async () => 'A pier' }), /Подключи текстовую модель/);
-    await assert.rejects(placeInEnglish({ text: 'x', textApi, generate: async () => { throw new Error('HTTP 500'); } }), /не перевела.*HTTP 500/);
+    await assert.rejects(placeInEnglish({ text: 'x', textApi, generate: async () => { throw new Error('HTTP 500'); } }), /не справилась.*HTTP 500/);
     assert.equal(canDescribe(null, {}), false); assert.equal(canDescribe(null, textApi), true);
+});
+
+test('The short description goes to the artist and to the story, the whole one to the director', async () => {
+    const place = { name: 'Таверна', about: 'A low tavern. ' + 'Copper pans hang on the wall. '.repeat(20) };
+    assert.equal(isLong(place.about), true); assert.equal(isLong('A low tavern with a hearth.'), false); assert.equal(isLong(''), false);
+    assert.equal(placeInShort(place), aboutPlace(place), 'without a short one there is only the whole');
+    setShort(place, 'A low tavern with a hearth.');
+    assert.equal(placeWords(place).english, 'A low tavern with a hearth.'); assert.equal(placeInShort(place), 'A low tavern with a hearth.'); assert.match(aboutPlace(place), /Copper/);
+    assert.equal(shortIsOld(place), false); place.about += ' A cat.'; assert.equal(shortIsOld(place), true);
+    // Written by hand in Russian: translated once, and the translation of the whole description stays where it is.
+    setShort(place, 'Низкая таверна'); assert.deepEqual(placeWords(place), { text: 'Низкая таверна', english: '' });
+    keepEnglish(place, 'Низкая таверна', 'A low tavern'); assert.equal(placeWords(place).english, 'A low tavern'); assert.equal(place.english, undefined);
+    setShort(place, 'Тёмная таверна'); assert.equal(placeWords(place).english, '', 'an edited one is translated anew');
+    setShort(place, ' '); assert.deepEqual([shortOf(place), 'short' in place, 'shortFrom' in place], ['', false, false]);
+    let sent = ''; const text = await shortenPlace({ text: place.about, textApi, generate: async (_, messages) => { sent = messages[0].content; return 'A low tavern.'; } });
+    assert.equal(text, 'A low tavern.'); assert.ok(sent.endsWith(place.about)); assert.match(sent, /fifteen to thirty words/);
+    assert.deepEqual(parsePlace('{"en":"A long room.","short":"A room.","ru":"Комната"}').short, 'A room.'); assert.equal(parsePlace('{"en":"A long room.","short":"Комната"}').short, '');
 });
 
 test('Nobody is on the picture of a place', () => {

@@ -87,3 +87,11 @@ test('A switch steps over the line of a job and returns to its place afterwards'
  line={left:0,right:360,top:100,bottom:150,height:50};control.refresh();assert.equal(f.root.style.top,'500px');
  control.dispose();
 });
+test('The button leaves the buttons of the title line alone',()=>{
+ const line=free=>({left:0,right:320,top:0,bottom:56,height:56,free});
+ const put=free=>{const f=fixture(),control=f.drag({start:()=>({x:200,y:10}),head:()=>line(free)}),at=[parseFloat(f.root.style.left),parseFloat(f.root.style.top)];control.dispose();return at;};
+ assert.deepEqual(put({left:60,right:220}),[92,10],'into the gap after the title');
+ assert.deepEqual(put({left:150,right:220}),[192,64],'under the line when the gap is too narrow');
+ const f=fixture(),control=f.drag({start:()=>({x:200,y:300}),head:()=>line({left:60,right:220})});
+ assert.equal(parseFloat(f.root.style.top),300);control.dispose();
+});
