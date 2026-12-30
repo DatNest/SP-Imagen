@@ -1,5 +1,6 @@
 import { activeLibraryForChat, readLibraryPins, resolveLibraryForChat, saveLibraryPin } from './library-versions.js';
 import { createPlaces } from './places.js';
+import { canDescribe, describePlace } from './place-artist.js';
 import { PHONE_DIRECTOR_NAME, phoneDirectorPrompt } from './phone-director.js';
 import { untilStopped } from './operation-timeout.js';
 import { BRIDGE_KEY, createPhoneConnect, exposePhoneSettings, configurePhone } from './phone-adapter.js';
@@ -37,6 +38,7 @@ import { createPromptJson, parsePromptJson, SP_IMAGEN_PROMPT_JSON_KEYS } from '.
 import { saveBase64AsFile } from '../../../utils.js';
 import { askForScene, createSpImagenRuntime } from './runtime.js';
 import { createReplyScene, trimShown } from './reply-scene.js';
+import { sendChat } from './chat-save.js';
 import { ROW_CSS, waitingRow } from './waiting-view.js';
 import { createSpImagenLibraryRuntime } from './library-runtime.js';
 import { installSpImagenMediaSlots } from './media-slots.js';
@@ -62,7 +64,7 @@ import { translateWords } from './wardrobe-vision.js';
 import { createWardrobe, shrinkPhoto, pictureSet } from './wardrobe-window.js';
 import { savePicture } from './picture-save.js';
 import { createCropper } from './photo-crop.js';
-import { NOW as STYLE_NOW, OWN as OWN_STYLE, isPinned, stateWithPin } from './mini-styles.js';
+import { NOW as STYLE_NOW, OWN as OWN_STYLE, isPinned, miniPin, stateWithPin } from './mini-styles.js';
 import { createMover } from './move-window.js';
 import { PEOPLE_FOLDER, ownedPhotoPath } from './library-photo.js';
 import { STYLES_FOLDER, freedStylePictures, mountStylePictures, ownedStylePicture, setStylePicture, styleFace, stylePicture, bigStylePictures, styleZoomButton } from './style-pictures.js';
@@ -80,7 +82,7 @@ onCutAnswer(text=>globalThis.toastr?.warning(text,'SP Imagen',{timeOut:20000,ext
 const EXTENSION_KEY = 'spImagen';
 const SP_IMAGEN_FOLDER = new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
 // Change with every extension build. Including packaged hashes also detects changed shipped instructions.
-const SP_IMAGEN_BUNDLE_VERSION = '2.9.125';
+const SP_IMAGEN_BUNDLE_VERSION = '2.9.126';
 const PROFILE_LABELS = {
     sp_ness_snapshot_director: 'Snapshot',
     sp_ness_comic_director: 'Comic',
@@ -2355,7 +2357,18 @@ const places=createPlaces({
     getState:settings,saveState:saveSettings,getContext:context,viewImage:bigPicture,
     storeImage:async source=>await saveBase64AsFile(source.split(',')[1],CLOSET_FOLDER,'wear_'+Date.now().toString(36)+Math.random().toString(36).slice(2,8),'jpeg'),
     dropImage:dropClosetImage,cropPhotos,
-    prompt:()=>resolveCodePrompt(settings().codePrompts,'scene_place'),
+    prompt:()=>resolveCodePrompt(settings().codePrompts,'scene_place'),picturePrompt:()=>resolveCodePrompt(settings().codePrompts,'place_picture'),
+    toast:message=>toasts.show(message),styleLine:parent=>wardrobe.styleLine(parent,'places'),
+    // The same switch and the same model as for the photos of the wardrobe.
+    looksAtOnce:()=>{const state=settings();return state.closet.options.autoDescribe&&canDescribe(state.closet.vision,state.textApi);},
+    look:async(photo,words,signal)=>{
+        const response=await fetch(photo,{credentials:'same-origin',signal});
+        if(!response.ok)throw Error('Файл картинки не открылся. Выбери её заново.');
+        const state=settings();
+        return await describePlace({imageDataUrl:await shrinkPhoto(await response.blob()),...words,signal,prompt:resolveCodePrompt(state.codePrompts,'place_photo'),vision:state.closet.vision,textApi:state.textApi,context:context()});
+    },
+    // `square` keeps the shape asked for here: a profile that is always vertical has no say.
+    drawPlace:async(prompt,negative,signal)=>{const state=settings();return (await generateImage({prompt:state.imageProvider==='universal'?withoutWeights(prompt):prompt,aspect_ratio:'3:2',kind:'snapshot',spImagenLooks:[],spImagenMini:{...miniPin(state.closet,'places'),square:true},...(negative?{spImagenNegative:negative}:{})},{signal,pictured:[]})).src;},
     artist:()=>{const state=settings();return {takes:state.imageProvider==='universal'&&Boolean(universalReferences(state.universalApi).kind),name:state.imageProvider==='universal'?state.universalApi.model||'свой сервис':state.imageProvider==='novelai'?'NovelAI':'NAISTERA'};},
 });
 // "Переезд в SP": what other picture extensions of this SillyTavern have saved.
@@ -2580,7 +2593,10 @@ function tidySceneLater(){
     clearTimeout(sceneTidy);
     sceneTidy=setTimeout(()=>{
         if(document.body.dataset.generating||document.body.dataset.swiping){tidySceneLater();return;}
-        if(replyScene.tidy())void context().saveChat?.();
+        if(!replyScene.tidy())return;
+        // SillyTavern silently gives up a save that waits for another one: the hidden scene would stay in the file.
+        const st=context(),{chat,chatId}=st;
+        void sendChat(()=>st.saveChat?.(),()=>context().chat===chat&&context().chatId===chatId).catch(error=>console.warn('[SP Imagen] scene with the reply:',error));
     },600);
 }
 function addPictureFilesSwitch(body){
@@ -3318,6 +3334,7 @@ function refreshQuickStyleSwitch(){
         if(expandedDialogs.size)syncModalBackground();
     }
     for(const item of styleSwitches)item.refresh();
+    wardrobe.restyled();
 }
 /** Under another window the button of the lower one is hidden. */
 function layerStyleSwitches(){
@@ -3719,7 +3736,7 @@ for(const name of ['GENERATION_ENDED','GENERATION_STOPPED'])if(event_types[name]
 if(event_types.CHARACTER_MESSAGE_RENDERED)eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED,()=>tidySceneLater());
 if(event_types.MESSAGE_SWIPED)eventSource.on(event_types.MESSAGE_SWIPED,()=>tidySceneLater());
 if(event_types.CHARACTER_MESSAGE_RENDERED)eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED,(index,type)=>{if(initialized)autoDraw.replied(index,type);});
-if(event_types.CHAT_CHANGED)eventSource.on(event_types.CHAT_CHANGED,()=>{autoDraw.forget();replyScene.forget();});
+if(event_types.CHAT_CHANGED)eventSource.on(event_types.CHAT_CHANGED,()=>{autoDraw.forget();replyScene.forget();tidySceneLater();});
 if(event_types.PERSONA_CHANGED)eventSource.on(event_types.PERSONA_CHANGED,()=>followClothes());
 if(event_types.MESSAGE_DELETED)eventSource.on(event_types.MESSAGE_DELETED,()=>followClothes({deleted:true}));
 for(const name of ['GENERATION_ENDED','GENERATION_STOPPED'])if(event_types[name])eventSource.on(event_types[name],repaintAfterReply);

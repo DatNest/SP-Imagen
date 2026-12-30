@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createReplyScene, dressScene, sceneTask, stripScene, takeScene, trimShown, willWantPicture } from '../reply-scene.js';
 import { normalizeQuickMode } from '../quick-mode.js';
 
@@ -79,7 +80,9 @@ test('The model is asked only when a picture will be wanted', () => {
     assert.equal(willWantPicture(chat, 'normal', auto()), true);
     assert.equal(willWantPicture(chat, 'normal', auto({ scene: 'apart' })), false);
     assert.equal(willWantPicture(chat, 'normal', auto({ mode: 'off' })), false);
-    assert.equal(willWantPicture([], 'normal', auto()), false);
+    // A card without a greeting: the reply will be the first post, and it gets a picture as any other.
+    assert.equal(willWantPicture([], 'normal', auto()), true);
+    assert.equal(willWantPicture(null, 'normal', auto()), false);
     assert.equal(willWantPicture(chat, 'normal', auto({ when: 'word', words: '' })), false);
     assert.equal(willWantPicture(chat, 'normal', auto({ when: 'word', words: 'море, лес' })), true);
     assert.deepEqual(chat.length, 2);
@@ -180,4 +183,13 @@ test('Nothing to ask with: the reply goes on, the reason is kept for the card', 
     chat.push({ mes: REPLY, extra: {} });
     scene.received(2);
     assert.equal(scene.take(chat[2]).error.message, 'пусто');
+});
+
+test('The scene of a reply that is still being written saves nothing', () => {
+    const runtime = readFileSync(new URL('../runtime.js', import.meta.url), 'utf8'), index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+    // A save in the middle would put half a reply, with the hidden scene in it, into the file of the chat.
+    assert.match(runtime, /const saveSteps=dry\?\{soon\(\)\{\}\}:chatSteps;/);
+    assert.doesNotMatch(runtime, /dry\)saveSteps/);
+    // Whoever saved it all the same: it goes when the chat is opened.
+    assert.match(index, /CHAT_CHANGED,\(\)=>\{autoDraw\.forget\(\);replyScene\.forget\(\);tidySceneLater\(\);\}/);
 });

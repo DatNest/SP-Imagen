@@ -212,6 +212,14 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
     const here = () => anchorNow(getContext()?.chat);
     const chatOpen = () => { const st = getContext(); return Boolean(st?.chatMetadata && st.chatId); };
     const refresh = () => { recount(); view?.render(); view?.editor?.render(); mover?.render(); view?.child?.render(); };
+    // The style of the chat is named in these windows too, and the ✦ button changes it while they are open. Every saved setting comes here:
+    // one look after the saving is over, and nothing but the words about the style is touched.
+    let looks = false;
+    const restyled = () => {
+        if (looks) return;
+        looks = true;
+        queueMicrotask(() => { looks = false; try { miniStyles.fresh(); } catch (error) { console.warn('[SP Imagen] style line:', error); } });
+    };
     const say = (text, error = false) => {
         mover?.say(text, error);
         if (view) view.say(text, error);
@@ -2372,7 +2380,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         view?.render();
     }
     return {
-        open, keep: keepOutfit, update, translate,
+        open, keep: keepOutfit, update, translate, restyled, styleLine: (parent, kind) => miniStyles.line(parent, kind, { always: true }),
         // Photos are being read or drawn right now: the wardrobe must not be replaced under them.
         busy: () => jobs.size > 0,
         // `take`: pictures from elsewhere, [{ item: { name, from, text, image or load, hair }, person }]. Its course is shown by `part`.

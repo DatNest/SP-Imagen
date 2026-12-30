@@ -83,11 +83,13 @@ function chatWithReply(chat, type) {
     const last = chat.at(-1);
     if (type === 'swipe' || ['continue', 'append', 'appendFinal'].includes(type)) return chat;
     const stand = type === 'regenerate' && last && !last.is_user ? chat.slice(0, -1) : [...chat];
+    // The words of the player are not in the chat yet; in an empty one they will be the first post.
+    if (!stand.length) stand.push({ is_user: true, mes: '-', extra: {} });
     return [...stand, { mes: '-', extra: {} }];
 }
 /** Whether this reply will get a picture by the settings of the player. With words of the player only the reply itself will tell. */
 export function willWantPicture(chat, type, auto) {
-    if (!auto || auto.mode === 'off' || auto.scene !== 'reply' || !Array.isArray(chat) || !chat.length) return false;
+    if (!auto || auto.mode === 'off' || auto.scene !== 'reply' || !Array.isArray(chat)) return false;
     const next = chatWithReply(chat, type), seen = auto.when === 'word' ? auto.words.split(/[,;\n]/u).find(word => word.trim()) || '' : '-';
     return Boolean(seen) && wantsPicture(next, next.length - 1, type, auto, seen);
 }

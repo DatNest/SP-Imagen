@@ -22,9 +22,28 @@ export function createMiniStyles(kit) {
 
     /** A line beside the drawing button. It is always there for a manicure; elsewhere only when the style is pinned or a face may come. */
     function line(parent, kind, { always = false, key = 'mini-line-' + kind } = {}) {
-        const now = stateOf(kind);
-        if (!always && now.now && !now.pin.model && !now.bad.length) return null;
-        const node = el('button', 'spw-mini-line' + (now.bad.length ? ' is-warn' : ''), '', parent), copy = el('span');
+        let node = null, said = '';
+        live(el('span', '', '', parent), slot => {
+            const now = stateOf(kind), shown = always || !now.now || Boolean(now.pin.model) || now.bad.length > 0, words = JSON.stringify([shown, now.now, now.title, now.note, now.source.now?.name, now.bad.length]);
+            if (words === said) return;
+            said = words;
+            const held = node && document.activeElement === node, next = shown ? lineNode(kind, now, key) : null;
+            node?.remove(); node = next;
+            if (node) { slot.before(node); if (held) node.focus({ preventScroll: true }); }
+        }).style.display = 'none';
+    }
+    /** `paint(node)` says something about the style; it is called now and each time the style of the chat may have changed. */
+    function live(node, paint) {
+        node.classList.add('spw-style-live'); node.restyle = () => paint(node); paint(node);
+        return node;
+    }
+    /** The ✦ button works while the windows of the wardrobe are open: only the words about the style change, everything typed and scrolled stays. */
+    function fresh() {
+        for (const node of document.querySelectorAll('.spi-wardrobe .spw-style-live')) node.restyle?.();
+        if (shown) for (const redraw of redraws) redraw();
+    }
+    function lineNode(kind, now, key) {
+        const node = el('button', 'spw-mini-line' + (now.bad.length ? ' is-warn' : '')), copy = el('span');
         node.type = 'button'; node.dataset.key = key; node.setAttribute('aria-haspopup', 'dialog');
         el('strong', '', now.now ? 'Стиль: ' + (now.source.now?.name || 'не выбран') : now.title === 'Свой стиль' ? now.title : 'Стиль: ' + now.title, copy);
         el('small', '', now.bad.length ? 'В нём есть слова про лицо, оно может попасть на картинку' : now.now ? 'тот же, что в чате' : now.note + ' за этими картинками', copy);
@@ -33,13 +52,13 @@ export function createMiniStyles(kit) {
         return node;
     }
 
-    let shown = null;
+    let shown = null, redraws = [];
     function open(first = '') {
         if (shown) return;
         const from = document.activeElement?.dataset?.key || '', { dialog, closed } = kit.shell('Стили миниатюр', 'spi-wardrobe spi-wardrobe-options spi-mini-styles', { back: true });
         kit.theme(dialog); shown = dialog;
         const body = el('div', 'spw-options spw-mini-styles', '', dialog), status = el('p', 'spw-status', '', dialog); status.setAttribute('role', 'status');
-        const redraws = [];
+        redraws = [];
         const host = kit.view(), say = (text, error) => { status.textContent = text; status.classList.toggle('is-error', Boolean(error)); }, child = host && !host.child ? { render: () => { for (const redraw of redraws) redraw(); }, say } : null;
         if (child) host.child = child;
         const keep = (kind, part) => { setMiniPin(closet(), kind, part); kit.saveState(); };
@@ -116,5 +135,5 @@ export function createMiniStyles(kit) {
             kit.refresh(); if (from) [...document.querySelectorAll('[data-key="' + CSS.escape(from) + '"]')].at(-1)?.focus({ preventScroll: true });
         });
     }
-    return { open, line, stateOf };
+    return { open, line, live, fresh, stateOf };
 }

@@ -32,6 +32,8 @@ export const CODE_PROMPT_LABELS = Object.freeze({
   "shelf_photo": "Косметический столик: своя категория по фото",
   "shelf_words": "Косметический столик: своя категория по словам",
   "scene_place": "Места: описание места для режиссёра",
+  "place_photo": "Места: описание места по фото",
+  "place_picture": "Места: картинка места",
   "tag_layout": "Библиотека: раскладка тегов по ракурсам",
   "npc_looks": "Библиотека: внешность NPC тегами"
 });
@@ -265,6 +267,23 @@ const SCENE_PLACE = [
   'If the moment clearly happens somewhere else, ignore this section.',
   'The name of the place is not lettering: do not write it into the picture.',
 ].join('\n');
+// The same place from a photo. The answer format is added by place-artist.js.
+const PLACE_PHOTO = [
+  'Describe the place in this image, so that an artist could draw the same place again, also from another side, without seeing the image.',
+  'Go from general to specific:',
+  '- what kind of place it is, its size and shape, how open or cramped it is',
+  '- the layout: what stands on the left, on the right, in the middle and far away',
+  '- walls, floor, ceiling, or ground, buildings, plants and water: materials, colours, wear',
+  '- windows and doors: how many, where, what is seen through them',
+  '- furniture and large things: shape, material, colour, place',
+  '- the lamps, fires and other sources of light, and the colour of their light',
+  '- the small things by which this very place is recognised',
+  'Leave out people, animals and what they wear or do, lettering, the art style and the quality of the image. If somebody covers a part of the place, do not guess what is behind.',
+  'The hour, the weather and a passing disorder belong to the story: name them only if the place is always like that.',
+  'Name only what is visible.',
+].join('\n');
+// {{place}} is the description in English.
+const PLACE_PICTURE = 'scenery, no humans, {{place}}, wide shot, eye level, empty place, detailed background, clean image without any lettering';
 // A library card laid out by camera angles. The places, the answer format and the rule of added tags come from tag-layout.js.
 const TAG_LAYOUT = [
   'You sort the tags of the permanent appearance of one person for an image generator.',
@@ -290,7 +309,7 @@ const NPC_LOOKS = [
   'Posts tell what the story says of the person. What neither the posts, the canon nor the wishes say, leave out; do not invent a person who is not described.',
   'Precise phrases are better than many vague ones.'
 ].join('\n');
-const DEFAULT_PROMPTS = Object.freeze({ scene_place: SCENE_PLACE, tag_layout: TAG_LAYOUT, npc_looks: NPC_LOOKS,...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_back: WARDROBE_BACK, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP, makeup_photo: MAKEUP_PHOTO, makeup_words: MAKEUP_WORDS, hair_photo: HAIR_PHOTO, hair_words: HAIR_WORDS, nails_photo: NAILS_PHOTO, nails_words: NAILS_WORDS, shelf_photo: SHELF_PHOTO, shelf_words: SHELF_WORDS });
+const DEFAULT_PROMPTS = Object.freeze({ scene_place: SCENE_PLACE, place_photo: PLACE_PHOTO, place_picture: PLACE_PICTURE, tag_layout: TAG_LAYOUT, npc_looks: NPC_LOOKS,...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_back: WARDROBE_BACK, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP, makeup_photo: MAKEUP_PHOTO, makeup_words: MAKEUP_WORDS, hair_photo: HAIR_PHOTO, hair_words: HAIR_WORDS, nails_photo: NAILS_PHOTO, nails_words: NAILS_WORDS, shelf_photo: SHELF_PHOTO, shelf_words: SHELF_WORDS });
 export { DEFAULT_PROMPTS as CODE_PROMPT_DEFAULTS };
 
 export function resolveCodePrompt(overrides, key) {

@@ -1,6 +1,7 @@
 // Optional: when a post or a swipe is deleted, its picture files go too.
 // The Tavern reports a deletion after the post is gone, so the pictures are remembered beforehand.
 import { chatPictures, isReferencedInCurrentChat } from './gallery-file-cleanup.js';
+import { sendChat } from './chat-save.js';
 
 const plainName = name => String(name || '').replace(/( - (Branch|Checkpoint) #\d+)+$/, '');
 
@@ -112,7 +113,7 @@ export function createPostPictureCleanup({ getContext, enabled, generating, used
         const lost = [...memory.sources].filter(source => !isReferencedInCurrentChat(chat, source));
         if (!lost.length) return;
         // First the chat without the post, then the files: never the other way round.
-        await current.saveChat();
+        if (!await sendChat(() => current.saveChat(), () => { const now = getContext(); return now.chatId === memory.chatId && now.chat === chat; })) return;
         const elsewhere = await usedElsewhere(lost);
         const now = getContext();
         if (known !== memory || now.chatId !== memory.chatId || now.chat !== chat) return;

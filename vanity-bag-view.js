@@ -316,14 +316,14 @@ export function createBag(kit, table) {
 
     /** The skin of all miniatures and the button that draws them. */
     function drawSkins(parent, things) {
-        const set = closet().mini = normalizeMini(closet().mini), chat = chatMinis(table.vars()), own = chat.skin.trim(), { missing, stale } = minisLeft(closet(), table.vars(), things), source = kit.pictureSources?.(miniPin(closet(), 'bag')) || {}, running = jobs.has(DRAWING);
+        const set = closet().mini = normalizeMini(closet().mini), chat = chatMinis(table.vars()), own = chat.skin.trim(), { missing, stale } = minisLeft(closet(), table.vars(), things), running = jobs.has(DRAWING);
         const box = el('details', 'spw-fold spv-skins', '', parent), head = el('summary', '', '', box), about = el('span', '', '', head); box.open = skins; head.dataset.key = 'skins';
         head.addEventListener('click', () => { skins = !box.open; }); box.addEventListener('toggle', () => { if (jobs.has(DRAWING)) table.stops(); });
         el('strong', '', running ? progress() : 'Миниатюры: ' + (things.length - missing.length) + ' из ' + things.length, about); if (running) about.firstChild.dataset.minis = '';
         el('small', '', own ? 'кожа этого чата: ' + own : 'кожа: ' + toneName(set), about);
         const inside = el('div', 'spv-edit', '', box);
         // The buttons come first, what they draw with is under them.
-        const cost = source.provider !== 'novelai' || source.proxy ? 'Каждая картинка идёт отдельным запросом к твоему сервису и может быть платной.' : !source.free ? 'Защита Anlas выключена: каждая картинка может их потратить.' : source.limited ? 'Сейчас ' + source.modelName + ': эти картинки входят в бесплатный лимит V5 подписки Opus. У V4.5 такого лимита нет.' : 'Сейчас ' + source.modelName + ': на подписке Opus Anlas не тратятся.';
+        const cost = () => { const source = kit.pictureSources?.(miniPin(closet(), 'bag')) || {}; return source.provider !== 'novelai' || source.proxy ? 'Каждая картинка идёт отдельным запросом к твоему сервису и может быть платной.' : !source.free ? 'Защита Anlas выключена: каждая картинка может их потратить.' : source.limited ? 'Сейчас ' + source.modelName + ': эти картинки входят в бесплатный лимит V5 подписки Opus. У V4.5 такого лимита нет.' : 'Сейчас ' + source.modelName + ': на подписке Opus Anlas не тратятся.'; };
         const acts = el('div', 'spw-actions', '', inside);
         if (running) control(acts, 'Остановить', () => jobs.get(DRAWING)?.controller.abort(), { key: 'minis-stop' }).dataset.stops = DRAWING;
         else {
@@ -331,7 +331,7 @@ export function createBag(kit, table) {
             if (stale.length) askTwice(control(acts, 'Перерисовать прежние: ' + stale.length, () => {}, { glyph: 'brush', key: 'minis-anew', title: 'Те, что остались от другого тона кожи или прежнего описания' }), 'Перерисовать ' + plural(stale.length, 'картинку', 'картинки', 'картинок') + '?', () => draw(stale));
             if (!missing.length && !stale.length) el('p', 'spw-hint', 'Все миниатюры нарисованы.', acts);
         }
-        el('p', 'spw-hint', 'Рисуются строго по одной, с паузой ' + closet().options.photoPause + ' сек. ' + cost, inside);
+        kit.miniStyles.live(el('p', 'spw-hint', '', inside), node => { node.textContent = 'Рисуются строго по одной, с паузой ' + closet().options.photoPause + ' сек. ' + cost(); });
         const change = part => { Object.assign(closet().mini, part); kit.saveQuietly(); table.render(); };
         const swatches = el('div', 'spv-tones', '', inside); swatches.setAttribute('role', 'group'); swatches.setAttribute('aria-label', 'Тон кожи на миниатюрах');
         const at = UNDERTONES.findIndex(([id]) => id === set.under);

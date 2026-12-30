@@ -14,7 +14,6 @@ import { findNpcNames, isTown } from './npc-finder.js';
 import { stripWear } from './wardrobe-story.js';
 import { shortenHudScene } from './hud-summary.js';
 import { loadNessTheme, applyNessTheme, normalizeNessTheme, activeNessThemeForEditor, themeSettingsLocation, NESS_THEME_MODE_KEY, NESS_CUSTOM_THEME_KEY } from './theme-runtime.js';
-import { withOperationDeadline } from './operation-timeout.js';
 import { DEFAULT_CARD_WARDROBE, DEFAULT_PERSONA_WARDROBE, normalizeCardWardrobeSource, getCardPersonaWardrobe } from './wardrobe-card.js';
 import { boundedWardrobe, parseLabeledWardrobeRows, mayMatchWardrobeBoundary, WARDROBE_NAME_PLACEHOLDER } from './wardrobe-literal.js';
 import { CODE_PROMPT_DEFAULTS, NPC_LANGUAGE_VISUAL_ONLY } from './code-prompts.js';
@@ -30,7 +29,8 @@ import { createSpImagenProgress } from './progress-ui.js';
 import { savePostDraft, readPostDraft, discardPostDraft, clearDraftsForOtherPost, postFingerprint } from './post-drafts.js';
 import { readPostPrompts, rememberPostPrompts } from './post-prompt-state.js';
 import { rollScenes } from './chat-diet.js';
-import { createChatSaver } from './chat-save.js';
+import { createChatSaver, saveSteps as chatSteps } from './chat-save.js';
+import { sceneOffFile } from './scene-off-file.js';
 import { dressScene, stripScene } from './reply-scene.js';
 import { formQuestions, hudClothes, mawsPeople, parseNpcCard } from './npc-record.js';
 import { createNpcOffers, openNpcRecordWindow } from './npc-record-view.js';
@@ -49,6 +49,8 @@ import { withAutoRegionAssignments } from './appearance-mode-state.js';
 export function createSpImagenRuntime({ getExtension, getMediaSlots, libraryStore, readContext = null } = {}){
 const dry=typeof readContext==='function';
 const SillyTavern={getContext:()=>dry?readContext():globalThis.SillyTavern.getContext()};
+// It is thinking while the chat model writes: a save now would put half a reply, with the hidden scene in it, into the file.
+const saveSteps=dry?{soon(){}}:chatSteps;
 const codePrompt = key => getExtension?.()?.getCodePrompt?.(key) || CODE_PROMPT_DEFAULTS[key] || '';
 async function openLibrary(){return await spImagenExtension().openLibrary();}
 // Module: wardrobe
@@ -1097,6 +1099,7 @@ function parserDraftFromVariables(v) {
 }
 function configuredPageTextEnabled(kind,requested){return pageTextEnabled(kind,requested)&&getExtension?.()?.getActiveProfile?.(kind)?.includeText!==false;}
 function restoreParserToVariables(v,draft){
+ sceneOffFile(v);
  const parsed=draft?.parser||{};
  v.sp_imagen_parsed_scene=String(parsed.parsedScene||'');
  v.sp_imagen_rp_outfits=String(parsed.rpOutfits||'');
@@ -1646,14 +1649,6 @@ function validateKind(kind){
  if(!['snapshot','comic','story_page'].includes(base))throw Error('Профиль «'+kind+'» не найден или удалён.');
  return base;
 }
-const NESS_METADATA_TIMEOUT_MS=30000;
-async function waitForNessOperation(run,timeoutMs,timeoutMessage,controller=null){
- return withOperationDeadline(run,timeoutMs,timeoutMessage,{controller,code:'NESS_TIMEOUT'});
-}
-function saveNessGenerationMetadata(st,stage){
- if(typeof st.saveMetadata!=='function')return;
- return waitForNessOperation(()=>st.saveMetadata(),NESS_METADATA_TIMEOUT_MS,'SillyTavern не подтвердил сохранение данных чата за 30 секунд ('+stage+'). Обнови страницу и повтори подготовку.');
-}
 function spImagenExtension(){
  const extension=getExtension?.();
  if(extension?.installed)return extension;
@@ -1835,7 +1830,7 @@ includeText=configuredPageTextEnabled(kind,includeText);
   if(preparationLocks.has(chat)||generationLocks.has(chat))throw Error('Подготовка или генерация уже выполняется.');
   if(!dry&&typeof document!=='undefined'&&document.querySelector('#sp-imagen-review-overlay'))throw Error('Сначала закрой открытое окно.');
   preparationLocks.add(chat);try{
-  const v = st.chatMetadata.variables ||= {};
+  const v = sceneOffFile(st.chatMetadata.variables ||= {});
   v.sp_imagen_preview_status = 'cancelled';
   v.sp_imagen_run_ticket = '';
   v.sp_imagen_prepared_ticket = '';
@@ -1887,7 +1882,7 @@ includeText=configuredPageTextEnabled(kind,includeText);
    },{replace:true});
   }
   // The draft of the post has just sent the whole chat with all of this in it. A long chat is not sent twice.
-  if((targetIndex===null||dry)&&typeof st.saveMetadata==='function')await st.saveMetadata();
+  if(targetIndex===null)saveSteps.soon();
   return 'RP-постов подготовлено: '+recent.length;
   }finally{preparationLocks.delete(chat);}
 
@@ -2001,7 +1996,7 @@ async function reviewSceneDialog(providedProgress=null,{atOnce=false,auto=null}=
   v.sp_imagen_manual_mode = false;
   v.sp_imagen_preview_status = 'cancelled';
   // A manual scene is meant for one picture, so the mark must not come back from the file. The rest is saved with the choice of the player.
-  if (manualMode && typeof st.saveMetadata === 'function') await st.saveMetadata();
+  if (manualMode) saveSteps.soon();
   const startChat = st.chat, startId = st.chatId;
   const scene = String(v.sp_imagen_parsed_scene || '');
   const resumeReview=v.sp_imagen_resume_review&&typeof v.sp_imagen_resume_review==='object'?v.sp_imagen_resume_review:null;
@@ -2467,7 +2462,7 @@ v.sp_imagen_wardrobe_count = String(wardrobeCount);
           parser:parserDraftFromVariables(vars),review:reviewSnapshot()
         });
         delete vars.sp_imagen_resume_review;
-        if (typeof now.saveMetadata==='function') await now.saveMetadata();
+        saveSteps.soon();
         committing=false;close('approved');
       }catch(e){
         now.chatMetadata.variables.sp_imagen_preview_status='cancelled';
@@ -2639,11 +2634,15 @@ function directorHeightInformation(directory,cast,enabled){
 }
 const DIRECTOR_HEIGHT_RULE='\n\nHEIGHT INFORMATION — established stature facts for selected library characters, supplied separately even if their appearance uses NESS_VIS. Use known numeric heights first, descriptive height tags second. In opening, state each relevant comparison between actually depicted co-located characters once using their exact names, e.g. Rita significantly shorter than Alex. Do not repeat comparisons in scene, panels or actions, and do not describe anatomical reach landmarks. Never infer a precise or relative height from insufficient or conflicting facts; two generic tall tags alone do not establish which person is taller. This information does not authorize additional participants or replace appearance markers.';
 const nessPreparedVisibility=new WeakMap();
+// The scene lives in the memory only (scene-off-file.js), the consent of the player is in the file. After a reload
+// a separate step must not send the director an empty scene. An empty one written by the player is a text, not nothing.
+const requireScene=v=>{if(typeof v.sp_imagen_tracker_scene!=='string')throw Error('Страницу перезагрузили, и собранной сцены уже нет. Открой подготовку у поста ещё раз.');};
 async function prepareLibrary(){
 await libraryStore?.refresh();
 
 const st=SillyTavern.getContext(),v=st.chatMetadata.variables;
 if(v.sp_imagen_preview_status!=='approved'||!v.sp_imagen_run_ticket)throw Error('Сначала подтвердите данные');
+requireScene(v);
 const data=loadMasterLibrary();
 const chosen=new Set(v.sp_imagen_present_ids||[]);
 const lines=[],visibility=new Map();
@@ -2696,7 +2695,7 @@ if(npcText)lines.push('CONFIRMED NPC APPEARANCE AND CLOTHING — authoritative v
 v.sp_imagen_structured_library=lines.join('\n');
 v.sp_imagen_prepared_ticket=v.sp_imagen_run_ticket;
 nessPreparedVisibility.set(st.chat,{ticket:v.sp_imagen_prepared_ticket,records:visibility,rules:data.appearanceRules,versionSignature:libraryVersionSignature(data,v.sp_imagen_present_ids,readLibraryPins(st))});
-await saveNessGenerationMetadata(st,'подготовка внешности');return 'Внешность подготовлена';
+saveSteps.soon();return 'Внешность подготовлена';
 
 }
 
@@ -2709,7 +2708,7 @@ async function manualPrepare(){
   if(generationLocks.has(st.chat)||preparationLocks.has(st.chat))throw Error('Подготовка или генерация уже выполняется.');
   if(typeof document!=='undefined'&&document.querySelector('#sp-imagen-review-overlay'))throw Error('Сначала закрой открытое окно.');
   nessGenerationTargets.delete(st.chat);
-  const v = st.chatMetadata.variables ||= {};
+  const v = sceneOffFile(st.chatMetadata.variables ||= {});
   v.sp_imagen_manual_mode = true;
   delete v.sp_imagen_npc_review_choice;
   delete v.sp_imagen_npc_excluded;
@@ -2730,7 +2729,7 @@ async function manualPrepare(){
   v.sp_imagen_composition_wishes = '';
   v.sp_imagen_moment_wishes = '';
   v.sp_imagen_frame = '';
-  if (typeof st.saveMetadata === 'function') await st.saveMetadata();
+  saveSteps.soon();
   return 'Ручная сцена: пустое окно подготовлено';
 
 }
@@ -2805,7 +2804,7 @@ async function runNpcRequest(st,scene,isActive,signal){
   v.sp_imagen_npc_status=rows.length?'NPC: '+rows.length+'. Внешность и одежду можно отредактировать.':'NPC не найдены. Можно добавить вручную.';
 
  }catch(e){if(current())v.sp_imagen_npc_status=signal?.aborted?'Подбор остановлен. Можно вписать NPC вручную.':'Авторазбор NPC недоступен: '+String(e?.message||e).replace(/\.$/,'')+'. Впиши NPC вручную.';}
- if(current()&&typeof st.saveMetadata==='function')await st.saveMetadata();
+ if(current())saveSteps.soon();
  return v.sp_imagen_npc_status;
 
 }
@@ -2855,6 +2854,7 @@ const v=st.chatMetadata.variables||={};
 
 const ticket=String(v.sp_imagen_run_ticket||'');
 if(v.sp_imagen_preview_status!=='approved'||!ticket||v.sp_imagen_prepared_ticket!==ticket)throw Error('Подтвердите данные и подготовьте библиотеку');
+requireScene(v);
 const lockedChat=st.chat;
 if(!spImagenExtension().directGenerationEnabled?.())throw Error('Художник не подключён. Открой SP Imagen → Художник.');
 if(generationLocks.has(lockedChat))throw Error('Генерация уже выполняется');
@@ -2895,7 +2895,7 @@ const requireOrigin=()=>{
  if(auto&&noteVariant(auto.message).id!==auto.swipe)throw Object.assign(Error('Этот вариант ответа перелистнули, поэтому картинка к нему не заказана.'),{quiet:true}); // the player did it, there is nothing to report
 };
 v.sp_imagen_preview_status='cancelled';
-await saveNessGenerationMetadata(st,'запуск режиссёра');
+saveSteps.soon();
 requireOrigin();
 const baseKind=validateKind(kind);
 const textAllowed=configuredPageTextEnabled(kind,v.sp_imagen_page_text_enabled);
@@ -3044,7 +3044,7 @@ try{
  delete v.sp_imagen_last_director_error;
 }catch(error){
  v.sp_imagen_last_director_error=String(error?.message||error);
- await saveNessGenerationMetadata(st,'ошибка формата режиссёра');
+ saveSteps.soon();
  const reasoningOnly=!experimental&&/(?:final one.line prompt|deliver HTML|JSON escaping|reasoning|write final prompt)/i.test(raw)
     && !/<(?:naicom|image_lite)\b/i.test(raw);
  const reason=v.sp_imagen_last_director_error.replace(/^Режиссёр:\s*/u,'').replace(/\s*Картинка не заказывалась\./u,'').trim();
@@ -3057,7 +3057,7 @@ try{
 }
 progress.set('Проверка промпта', 'Проверяю формат, подставляю внешность и применяю настройки.');
 if(parsedTransport.unprinted?.length)globalThis.toastr?.info?.('Не вошли по твоим лимитам реплик: '+parsedTransport.unprinted.map(words=>'«'+words+'»').join(', ')+'. Лимит меняется в меню SP Imagen: «Сцена · что читать» → «Текст на картинке».','SP Imagen');
-await saveNessGenerationMetadata(st,'получен ответ режиссёра');
+saveSteps.soon();
 requireOrigin();
 const config=parsedTransport.config;
 if(ratioOverride!=='auto')config.aspect_ratio=ratioOverride;
@@ -3153,7 +3153,7 @@ const live = SillyTavern.getContext();
     throw new Error('Imagen: чат изменился во время подготовки');
   live.chatMetadata.variables.sp_imagen_last_final_image_prompt = imagePrompt;
   live.chatMetadata.variables.sp_imagen_last_rendered_ids = cast.join(', ');
-  await saveNessGenerationMetadata(live, 'сохранение итогового промпта');
+  saveSteps.soon();
   requireOrigin();
   // The last REAL roleplay message may be either authored by the user or the character.
   // Never attach imagery to hidden GlassPhone entries, meta or a prior IIG-only post.
@@ -3205,7 +3205,7 @@ const live = SillyTavern.getContext();
  if(originEvent&&onOriginChanged)st.eventSource?.removeListener?.(originEvent,onOriginChanged);
  if(!finished && SillyTavern.getContext().chat===lockedChat && v.sp_imagen_run_ticket===ticket && v.sp_imagen_preview_status==='cancelled'){
    v.sp_imagen_preview_status='approved';
-   void saveNessGenerationMetadata(st,'восстановление после ошибки').catch(error=>console.warn('SP Imagen: failed to restore preview',error));
+   saveSteps.soon();
  }
  releaseLock();
 }
@@ -3266,7 +3266,7 @@ async function resumePost(request=null) {
     if(progress.signal.aborted)throw Error('Отменено пользователем. Черновик сохранён.');
     st.chatMetadata.variables ||= {};
     st.chatMetadata.variables.sp_imagen_last_final_image_prompt=config.prompt;
-    await saveNessGenerationMetadata(st,'восстановленный финальный промпт');
+    saveSteps.soon();
     ensureOrigin();
     validateImagePromptLayout(config.prompt,kind);
     validateSavedCast?.(config.prompt,config.spImagenAreas?.added);
@@ -3437,7 +3437,9 @@ return {isBusy,isWorking:chat=>generationLocks.has(chat)||preparationLocks.has(c
  * changes: neither its notes nor a picture that is being prepared there right now. `skipLast`: this reply replaces the last one.
  */
 export async function askForScene({ getExtension, getMediaSlots, libraryStore }, { kind, npcs = true, skipLast = false }) {
- const real=globalThis.SillyTavern.getContext(),posts=skipLast?real.chat.slice(0,-1):real.chat;
+ const real=globalThis.SillyTavern.getContext(),posts=skipLast?real.chat.slice(0,-1):[...real.chat];
+ // Nothing is written yet: a card without a greeting, or the first words from the start screen. The reply will be the first post.
+ if(!posts.length)posts.push({name:real.name2,mes:String(real.name2||'').trim()||'-',is_user:false,is_system:false,send_date:'',extra:{}});
  const copy={...real,chat:posts.map(message=>({...message})),chatMetadata:{...real.chatMetadata,variables:JSON.parse(JSON.stringify(real.chatMetadata?.variables||{}))},saveMetadata:async()=>{},saveChat:async()=>{}};
  return await createSpImagenRuntime({getExtension,getMediaSlots,libraryStore,readContext:()=>copy}).askScene(kind,{npcs});
 }
