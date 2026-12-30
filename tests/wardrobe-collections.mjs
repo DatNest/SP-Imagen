@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ON_MANNEQUIN, backdropFor, backdropsFor, collectionOutfits, collectionsFor, ensureCloset, normalizeOutfit, outfitPicture, repairOutfits, tryOnPrompt } from '../wardrobe-closet.js';
-import { FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, cleanIdea, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, ideaMessages, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, personAt, plainIdea, randomOutfit, ribbons, slitSlide, turnCover } from '../wardrobe-collections.js';
+import { ON_MANNEQUIN, normalizeCollection, roomReady, backdropFor, backdropsFor, collectionOutfits, collectionsFor, ensureCloset, normalizeOutfit, outfitPicture, repairOutfits, tryOnPrompt } from '../wardrobe-closet.js';
+import { roomChanged, FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, cleanIdea, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, ideaMessages, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, personAt, plainIdea, randomOutfit, ribbons, slitSlide, turnCover } from '../wardrobe-collections.js';
 import { parseVisionOutfit, visionMessages } from '../wardrobe-vision.js';
 import { CODE_PROMPT_DEFAULTS, CODE_PROMPT_LABELS } from '../code-prompts.js';
 
@@ -295,7 +295,7 @@ test('The backdrop of a collection goes into the scene of its cover only when th
     assert.deepEqual([saved(true), saved(undefined), saved('yes')], [true, false, false]);
 
     const view = readFileSync(new URL('../wardrobe-show.js', import.meta.url), 'utf8');
-    assert.match(view, /behindCover\(item\) !== backdrop\) continue;/, 'words changed while the model was thinking: once more');
+    assert.match(view, /behindCover\(item\) !== backdrop \|\| item\.coverBackdrop && staleRoom\(item\)\) continue;/, 'words changed while the model was thinking: once more');
     assert.equal(view.match(/\.backdropEnglish = ''/g).length, 1, 'every change of the backdrop goes through setBackdrop and ends the old scene');
 });
 
@@ -310,4 +310,30 @@ test('Clothes are described with Danbooru tags only when the player asks for it,
     assert.deepEqual([ensureCloset({}).options.tagWords, ensureCloset({ closet: { options: { tagWords: true } } }).options.tagWords], [false, true]);
     const view = readFileSync(new URL('../wardrobe-window.js', import.meta.url), 'utf8');
     assert.match(view, /closet\(\)\.options = \{[^}]*tagWords: tagWords\.checked/, 'the settings keep the choice');
+});
+
+test('A place stands behind one outfit, the words of the player wait beside it', () => {
+    const kept = normalizeOutfit({ id: 'k', backdrop: 'place', behind: 'мой фон', place: { id: 'p1', name: 'Таверна', text: ' A low tavern ', english: '', more: 1 } });
+    assert.deepEqual(kept.place, { id: 'p1', name: 'Таверна', text: 'A low tavern', english: '' });
+    const closet = { outfits: [kept], collections: [] };
+    assert.deepEqual(backdropFor(closet, { key: 'c1' }, kept), { id: 'k', own: true, place: true, backdrop: 'A low tavern', backdropEnglish: '' });
+    assert.equal(backdropFor(closet, { key: 'c1' }, { ...kept, backdrop: 'own' }).backdrop, 'мой фон');
+    assert.equal(backdropFor(closet, { key: 'c1' }, { ...kept, place: undefined }), null);
+    for (const place of [undefined, null, 'x', {}, { text: ' ' }, { text: 5 }]) assert.equal('place' in normalizeOutfit({ id: 'k', place }), false);
+});
+
+test('What the player wants otherwise goes into the words of the place, and only while it is answered', () => {
+    const room = { id: 'p1', name: 'Таверна', text: 'Sunny tavern', english: '', wish: 'дождь', applied: 'дождь', changed: 'Rainy tavern' };
+    const behind = place => backdropFor({ outfits: [], collections: [] }, { key: 'c1' }, normalizeOutfit({ id: 'k', backdrop: 'place', place })).backdrop;
+    assert.equal(behind(room), 'Rainy tavern'); assert.equal(behind({ ...room, wish: '' }), 'Sunny tavern'); assert.equal(behind({ ...room, wish: 'снег' }), 'Sunny tavern');
+    assert.deepEqual([roomReady(room), roomReady({ ...room, wish: '' }), roomReady({ ...room, wish: 'снег' }), roomReady({ ...room, changed: '' }), roomReady(undefined)], [true, true, false, false, true]);
+    assert.deepEqual(normalizeCollection({ id: 'c', backdrop: 'Rainy tavern', place: { ...room, before: 'мой фон', extra: 1 } }).place, { ...room, before: 'мой фон' });
+    assert.equal('place' in normalizeCollection({ id: 'c', backdrop: '', place: room }), false);
+});
+test('The request throws the old light away and keeps the place', async () => {
+    let sent = ''; const textApi = { mode: 'direct', endpoint: 'http://127.0.0.1:1/v1', apiKey: 'k', model: 'm', approvedOrigin: 'http://127.0.0.1:1' };
+    const text = await roomChanged({ text: 'Sunny tavern,\nhearth on the left', wish: 'дождь,\nмрачно', textApi, generate: async (_, messages) => { sent = messages[0].content; return 'Backdrop: gloomy tavern | rain'; } });
+    assert.equal(text, 'gloomy tavern rain'); assert.match(sent, /goes away completely/); assert.ok(sent.endsWith('DESCRIPTION: Sunny tavern, hearth on the left\nWISH OF THE CLIENT: дождь, мрачно'));
+    await assert.rejects(roomChanged({ text: 'x', wish: 'y', textApi, generate: async () => 'Не могу' }), /ответила не то/);
+    await assert.rejects(roomChanged({ text: 'x', wish: 'y', textApi: {} }), /подключи текстовую модель/);
 });

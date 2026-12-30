@@ -2,13 +2,13 @@
 // its cover, and the mannequin. The rules are in wardrobe-collections.js; the window itself,
 // the jobs and the hangers come from wardrobe-window.js through `kit`.
 import { untilStopped } from './operation-timeout.js';
-import { MAX_COLLECTIONS, NEW_COLLECTION, ON_MANNEQUIN, backdropFor, backdropsFor, closetId, collectionHues, collectionOutfits, collectionsFor, fromBehind, needsEnglish, normalizeCollection, outfitPicture, outfitsFor, ownsOutfit } from './wardrobe-closet.js';
+import { MAX_COLLECTIONS, NEW_COLLECTION, ON_MANNEQUIN, backdropFor, backdropsFor, closetId, collectionHues, collectionOutfits, collectionsFor, fromBehind, needsEnglish, normalizeCollection, roomReady, roomWords, outfitPicture, outfitsFor, ownsOutfit } from './wardrobe-closet.js';
 import { backPieces, hasClothes, hasFar, isPaint, paintHead, youngWear } from './wardrobe-paint.js';
 import { autoFrame, autoReason, createViewPill } from './draw-view.js';
 import { bareParts, stripped } from './wardrobe-bare.js';
 import { reworded, sameThing } from './thing-words.js';
 import { miniForArtist } from './mini-styles.js';
-import { repeatCover, COLOURS, FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, keepPast, lessThings, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, pastScenes, personAt, promptStamp, randomOutfit, ribbons, slitSlide, turnCover } from './wardrobe-collections.js';
+import { repeatCover, roomChanged, COLOURS, FACES, GLANCE, MANNEQUIN, backdropIdea, backdropInEnglish, coverIdea, coverPrompt, facePictures, facePlace, grownOnly, keepPast, lessThings, mannequinFor, mannequinPrompt, normalizeMannequin, outfitColours, pastScenes, personAt, promptStamp, randomOutfit, ribbons, slitSlide, turnCover } from './wardrobe-collections.js';
 
 // wall, hair, dress, skin
 const SAMPLE = [['#7fa3bd', '#efe9e2', '#dcecf5', '#f0cdb8'], ['#4a3a63', '#6d2740', '#a32a45', '#e2b190'], ['#8ea67d', '#53382a', '#3f6a45', '#c98f68'], ['#d9a9b6', '#2c2023', '#e06f92', '#f1cfb9'], ['#b98a5a', '#1f1a1c', '#e8c35c', '#8a5a40']];
@@ -102,13 +102,48 @@ export function createShow(kit) {
 
     const translating = new Map();
 
+    /** The place behind one outfit (`own`) or behind a collection. */
+    const roomIn = (id, own) => own ? find(id)?.place : get(id)?.place;
+    const changing = new Map(), forget = key => changing.get(key)?.stop.abort();
+    /** The words behind the collection are not the ones its place and the wish to it ask for. */
+    const staleRoom = item => Boolean(item?.place) && (!roomReady(item.place) || roomWords(item.place).text !== item.backdrop);
+    function settleRoom(id) {
+        const item = get(id); if (!staleRoom(item) || !roomReady(item.place)) return false;
+        const { text, english } = roomWords(item.place), had = setBackdrop(item, text); item.backdropEnglish = english; kit.saveState();
+        return had;
+    }
+    /** The field is really left. Another app in front is not that. The finger that has left it may still be on a button, so nothing moves for a moment. */
+    const whenLeft = (node, run) => node.addEventListener('blur', () => setTimeout(() => { const now = document.activeElement; if (now !== node && !(now?.dataset?.key && now.dataset.key === node.dataset.key)) void run(); }, 250));
+    /** The wish goes into the words of the place: one text request for every new wish, however many pictures wait for it. True: a scene of the cover is over. */
+    async function changeRoom(id, own, signal) {
+        const key = (own ? 'o ' : 'c ') + id;
+        for (;;) {
+            const { wish, text } = roomIn(id, own) || {}, same = () => { const room = roomIn(id, own); return room?.wish === wish && room.text === text; };
+            if (roomReady(roomIn(id, own))) return !own && settleRoom(id);
+            let now = changing.get(key);
+            if (now?.wish !== wish || now.text !== text) {
+                now?.stop.abort();
+                const stop = new AbortController();
+                now = { wish, text, stop, answer: untilStopped(roomChanged({ text, wish, textApi: kit.textApi(), context: kit.context(), signal: stop.signal }), stop.signal) };
+                const mine = now; changing.set(key, mine); const over = () => { if (changing.get(key) === mine) changing.delete(key); }; mine.answer.then(over, over);
+            }
+            let changed;
+            try { changed = await untilStopped(now.answer, signal); }
+            catch (error) { if (signal?.aborted || same()) throw error; continue; }
+            if (!same()) continue;
+            const room = roomIn(id, own);
+            if (!roomReady(room)) { room.applied = wish; room.changed = changed; kit.saveState(); }
+        }
+    }
     /** What the artist gets. Russian words are translated once and kept. `open`: the collection that was open when the drawing began. */
     async function backdropWords(outfit, who, signal, open) {
-        const item = backdropFor(closet(), who, outfit, open);
+        let item = backdropFor(closet(), who, outfit, open);
         if (!item) return '';
+        // The wish to the place was written a moment ago: a picture without it would be paid for nothing.
+        if (item.place || !item.own) { await changeRoom(item.id, Boolean(item.own), signal); item = backdropFor(closet(), who, find(outfit.id) || outfit, open); if (!item) return ''; }
         const { id, backdrop } = item;
         // The words belong to a collection or to the outfit itself.
-        const live = () => { if (!item.own) return get(id); const now = find(id); return now && { backdrop: now.behind, backdropEnglish: now.behindEnglish }; };
+        const live = () => { if (!item.own) return get(id); const now = find(id); return now && (item.place ? now.place && { backdrop: roomWords(now.place).text, backdropEnglish: roomWords(now.place).english } : { backdrop: now.behind, backdropEnglish: now.behindEnglish }); };
         if (!needsEnglish(backdrop)) return backdrop;
         if (item.backdropEnglish) return item.backdropEnglish;
         const key = id + '|' + backdrop, stopped = () => { if (signal?.aborted) throw new Error('Остановлено'); };
@@ -121,7 +156,7 @@ export function createShow(kit) {
         let text;
         try { text = await request; } finally { translating.delete(key); }
         stopped();
-        if (live()?.backdrop === backdrop) { if (item.own) find(id).behindEnglish = text; else get(id).backdropEnglish = text; kit.saveState(); }
+        if (live()?.backdrop === backdrop) { if (item.place) find(id).place.english = text; else if (item.own) find(id).behindEnglish = text; else { const { place } = get(id); get(id).backdropEnglish = text; if (place && !place.wish && place.text === backdrop) place.english = text; } kit.saveState(); }
         return text;
     }
     /** A small choice of the backdrop: of any collection, a plain one, or own words for this outfit. */
@@ -133,12 +168,32 @@ export function createShow(kit) {
         for (const item of all) el('option', '', '«' + item.name + '»', pick).value = item.id;
         el('option', '', 'Обычный', pick).value = 'none';
         el('option', '', 'Свой, словами…', pick).value = 'own';
-        pick.value = own ? 'own' : now?.id || 'none'; pick.title = now ? now.backdrop : 'Простой ровный фон';
+        const taken = outfit.backdrop === 'place' && outfit.place, rooms = kit.scenery.list(), kept = [...(taken && !rooms.some(room => room.id === taken.id) ? [taken] : []), ...rooms];
+        if (kept.length) { const group = el('optgroup', '', '', pick); group.label = 'Из «Мест»'; for (const room of kept) el('option', '', room.name, group).value = 'place:' + room.id; }
+        pick.value = own ? 'own' : taken ? 'place:' + taken.id : now?.id || 'none'; pick.title = now ? now.backdrop : 'Простой ровный фон';
         pick.addEventListener('change', () => {
-            const live = find(outfit.id); if (!live) return;
-            live.backdrop = pick.value; kit.save();
+            const live = find(outfit.id), chosen = pick.value; if (!live) return;
+            picked.set(outfit.id, chosen);
+            if (chosen.startsWith('place:')) { void fromPlace(outfit.id, chosen.slice(6)); return; }
+            live.backdrop = chosen; kit.save();
             if (live.backdrop === 'own') [...document.querySelectorAll('[data-key="behind-own-' + key + '"]')].at(-1)?.focus({ preventScroll: true });
         });
+        if (taken) {
+            const box = el('div', 'spw-behind-own', '', parent), wish = growing(el('textarea', '', '', box));
+            wish.dataset.key = 'behind-wish-' + key; wish.value = taken.wish || ''; wish.disabled = pick.disabled; wish.placeholder = 'Что изменить: дождь, мрачно'; wish.setAttribute('aria-label', 'Что изменить в этом месте');
+            const said = room => room?.wish && roomReady(room) ? room.changed : '', result = el('small', '', said(taken), box); result.hidden = !result.textContent; result.dataset.key = 'behind-said-' + key; result.dataset.of = outfit.id;
+            // The window may have been drawn anew meanwhile.
+            const tellSaid = text => { const node = [...document.querySelectorAll('[data-key="behind-said-' + CSS.escape(key) + '"]')].at(-1); if (node?.dataset.of === outfit.id) { node.textContent = text; node.hidden = !text; } };
+            // Written down with every letter: the button beside it is often pressed without leaving the field.
+            wish.addEventListener('input', () => { const room = roomIn(outfit.id, true); if (!room) return; room.wish = flat(wish.value); kit.saveState(); });
+            whenLeft(wish, async () => {
+                if (!roomReady(roomIn(outfit.id, true))) {
+                    tellSaid('Переписываю фон…');
+                    try { await changeRoom(outfit.id, true); } catch (error) { say(String(error?.message || error), true); }
+                }
+                tellSaid(said(roomIn(outfit.id, true)));
+            });
+        }
         if (!own) return;
         const box = el('div', 'spw-behind-own', '', parent), words = growing(el('textarea', '', '', box));
         words.dataset.key = 'behind-own-' + key; words.value = outfit.behind || ''; words.disabled = pick.disabled;
@@ -146,6 +201,19 @@ export function createShow(kit) {
         // Written down with every letter: the button beside it is often pressed without leaving the field.
         words.addEventListener('input', () => { const live = find(outfit.id); if (!live) return; live.behind = words.value; live.behindEnglish = ''; kit.saveState(); });
         el('small', '', 'Только для этого образа. По-русски можно, переведётся один раз. Пусто: обычный фон.', box);
+    }
+    const flat = text => String(text || '').replace(/\s+/g, ' ').trim();
+    /** A place behind one outfit. A choice made while the words were on their way is stronger. */
+    const picked = new Map();
+    async function fromPlace(id, room) {
+        if (kit.scenery.list().find(item => item.id === room)?.long) say('Выбираю главное из длинного описания места…');
+        const got = await kit.scenery.take(room), live = find(id);
+        if (!live || picked.get(id) !== 'place:' + room) { if (!String(picked.get(id)).startsWith('place:')) say(''); return; }
+        if (!got) { say('У этого места нет описания. Открой его в «Местах» и напиши, что там есть.', true); kit.render(); return; }
+        // The same place once more: what was changed in it is still wanted.
+        const again = live.place?.id === room && live.place.text === got.text ? live.place : {}; if (live.place?.id !== room) forget('o ' + id);
+        live.backdrop = 'place'; live.place = { ...again, id: room, name: got.name, text: got.text, english: got.english || again.english || '' }; kit.save();
+        say('За образом теперь «' + got.name + '».' + (got.trouble ? ' Описание взято целиком: ' + got.trouble : ''));
     }
     /** What is leafed through while something is made for a collection: the pictures of its own outfits. */
     const coversOf = (id, who) => [...new Set(outfitsOf(get(id), who).map(outfit => outfitPicture(outfit, who)).filter(Boolean))].slice(0, 4);
@@ -207,6 +275,7 @@ export function createShow(kit) {
         try {
             for (let first = true; ; first = false) {
                 if (signal.aborted) throw new Error('Остановлено');
+                if (get(id)?.coverBackdrop) await changeRoom(id, false, signal);
                 const { name, wish } = get(id) || {}, backdrop = behindCover(get(id)), prompt = kit.prompt('wardrobe_cover');
                 if (!get(id)) return '';
                 if (!first) kit.step(id, 'Придумываю по новым словам', kit.jobs.get(id)?.count);
@@ -223,7 +292,7 @@ export function createShow(kit) {
                 if (typed) { kit.step(id, 'Жду, пока допишешь', kit.jobs.get(id)?.count); await untilStopped(typed, signal); kit.view()?.child?.keep?.(id); }
                 const item = get(id);
                 if (!item) return '';
-                if (item.wish !== wish || item.name !== name || behindCover(item) !== backdrop) continue;
+                if (item.wish !== wish || item.name !== name || behindCover(item) !== backdrop || item.coverBackdrop && staleRoom(item)) continue;
                 retire(item); Object.assign(item, { idea, ideaFrom: promptStamp(prompt) }); kit.saveState();
                 return idea;
             }
@@ -246,6 +315,7 @@ export function createShow(kit) {
         const outfit = await kit.inEnglish(chosen.id, signal);
         if (!outfit || !get(id)) return;
         // The words may have changed while the clothes were being translated.
+        if (!scene && get(id).coverBackdrop) { await changeRoom(id, false, signal); if (!get(id)) return; }
         const idea = scene || (get(id).ideaDrawn ? '' : sceneFor(get(id))) || await inventScene(id, pool, outfit, signal, !onMannequin && Boolean(who?.young));
         if (!idea) return;
         if (!scene) fronts.set(id, outfit.id); // another scene may be waiting for its own picture
@@ -647,13 +717,75 @@ export function createShow(kit) {
         // One quiet background makes the pictures of the outfits look like one series.
         const fold = el('details', 'spw-fold spw-wall-fold', '', right), foldHead = el('summary', '', '', fold), about = el('span', '', '', foldHead); foldHead.dataset.key = 'col-wall';
         el('strong', '', 'Общий фон для нарядов', about); const nowWall = el('small', '', '', about);
-        const tellWall = () => { nowWall.textContent = get(id)?.backdrop || 'Обычный. Можно задать один фон на всю коллекцию'; }; tellWall(); fold.addEventListener('toggle', tellWall);
-        const wall = el('section', 'spw-draw spw-wall', '', fold);
+        const tellWall = () => { const { backdrop: text, place } = get(id) || {}; nowWall.textContent = place ? '«' + place.name + '»' + (place.wish ? ': ' + place.wish : '') : text || 'Обычный. Можно задать один фон на всю коллекцию'; }; tellWall(); fold.addEventListener('toggle', tellWall);
+        const wall = el('section', 'spw-draw spw-wall', '', fold), rooms = el('div', 'spw-scenery', '', wall);
         const behind = field(wall, 'Какой фон', el('textarea'), 'col-behind', 'Опиши место, свет, время суток, настроение: так и нарисуется. По-русски можно, переведётся один раз. Встанет за нарядами, когда рисуешь их на герое или на манекене. Пусто — обычный фон.');
         behind.rows = 3; behind.placeholder = 'Например: размытый осенний парк, тёплый свет сзади, вечер'; behind.value = get(id).backdrop;
-        let asked = '', made = '', typed = false;
+        const behindNote = behind.parentElement.querySelector('small'), twist = field(wall, 'Что изменить', growing(el('textarea')), 'col-twist'); twist.placeholder = 'Например: дождь, мрачно, холодный свет';
+        fold.addEventListener('toggle', () => twist.grow());
+        let asked = '', made = '', typed = false, turn = 0;
+        const changedRooms = new Map();
+        const words = () => flat(behind.value), roomNow = () => get(id)?.place;
+        /** Ready words, not typed ones: of a place, or the former ones. */
+        const putBehind = (text, english = '', place = null) => {
+            const item = get(id); if (!item) return;
+            typed = false; asked = made = ''; behind.value = text; settled = true;
+            forget('c ' + id); if (item.place?.wish && roomReady(item.place)) changedRooms.set(item.place.id, item.place);
+            const had = setBackdrop(item, text); item.backdropEnglish = english; if (place) item.place = place; else delete item.place;
+            twist.value = place?.wish || ''; kit.saveState(); if (item.coverBackdrop) noScene(had);
+            offer(); twist.grow(); tellWall();
+        };
+        async function moveTo(room, button) {
+            keepBehind(); const mine = ++turn, here = roomNow();
+            if (here?.id === room.id) { putBehind(here.before || ''); say(words() ? 'Прежний фон вернулся.' : 'Фон снова обычный.'); return; }
+            const was = words(); if (room.long) say('Выбираю главное из длинного описания места…');
+            button.setAttribute('aria-busy', 'true');
+            const got = await kit.scenery.take(room.id); button.removeAttribute('aria-busy');
+            // Another place was pressed, or other words were written meanwhile: they win.
+            if (mine !== turn) return;
+            if (!get(id) || get(id).backdrop !== was || words() !== was) { say(''); return; }
+            if (!got) { say('У этого места нет описания. Открой его в «Местах» и напиши, что там есть.', true); return; }
+            const before = here ? here.before : was;
+            // Pressed away by accident: what was changed in it comes back too, without another request.
+            const had = changedRooms.get(room.id), again = had?.text === got.text ? { wish: had.wish, applied: had.applied, changed: had.changed } : {};
+            putBehind(again.changed || got.text, again.changed ? '' : got.english, { id: room.id, name: got.name, text: got.text, english: got.english, ...(before ? { before } : {}), ...again });
+            say('За нарядами теперь «' + got.name + '».' + (got.trouble ? ' Описание взято целиком: ' + got.trouble : ''));
+        }
+        twist.addEventListener('input', () => { const room = roomNow(); if (room) { room.wish = flat(twist.value); settled = true; kit.saveState(); } });
+        /** The field is left: the words of the place change, or come back when the wish is gone. */
+        let failed = '';
+        const keepTwist = async () => {
+            const item = get(id), room = item?.place; if (!room) return;
+            const shown = words(); tellWall();
+            if (roomReady(room)) { if (staleRoom(item)) { const had = settleRoom(id); behind.value = item.backdrop; if (had) noScene(had); } return; }
+            failed = '';
+            behind.setAttribute('aria-busy', 'true'); say('Переписываю фон…');
+            try {
+                const had = await changeRoom(id, false);
+                if (roomNow() !== room || !roomReady(room)) return;
+                if (!typed && words() === shown) behind.value = get(id).backdrop;
+                say(room.wish ? 'Фон переписан.' : ''); if (had && !thinking.has(id)) noScene(had);
+            } catch (error) { if (roomNow() === room) { failed = room.wish || ''; say(String(error?.message || error), true); } }
+            finally { behind.removeAttribute('aria-busy'); tellWall(); }
+        };
+        whenLeft(twist, keepTwist);
+        function drawRooms() {
+            const saved = kit.scenery.list(), here = roomNow(), list = here && !saved.some(room => room.id === here.id) ? [{ ...here, photo: '' }, ...saved] : saved, sign = JSON.stringify(list.map(room => [room.id, room.name, room.photo]));
+            rooms.hidden = !list.length;
+            if (rooms.dataset.sign !== sign) {
+                rooms.dataset.sign = sign; rooms.replaceChildren();
+                el('span', '', 'Взять из «Мест»', rooms); const strip = el('div', '', '', rooms); strip.setAttribute('role', 'group'); strip.setAttribute('aria-label', 'Место за нарядами');
+                for (const { id: key, name: called, photo } of list) {
+                    const button = el('button', '', '', strip), face = el('span', '', '', button); button.type = 'button'; button.dataset.key = 'col-room-' + key;
+                    if (photo) { const image = el('img', '', '', face); image.alt = ''; image.loading = 'lazy'; image.src = photo; } else face.append(icon('picture'));
+                    el('span', '', called, button); button.title = called;
+                    button.addEventListener('click', () => { const room = kit.scenery.list().find(item => item.id === key) || roomNow(); if (room?.id === key) void moveTo(room, button); });
+                }
+            }
+            for (const button of rooms.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.key === 'col-room-' + here?.id));
+        }
         behind.addEventListener('input', () => { typed = true; offer(); });
-        const keepBehind = () => { if (!typed) return; typed = false; const item = get(id), next = behind.value.replace(/\s+/g, ' ').trim(); if (item && next !== item.backdrop) { const had = setBackdrop(item, next); settled = true; kit.saveState(); if (item.coverBackdrop) noScene(had); } };
+        const keepBehind = () => { if (!typed) return; typed = false; const item = get(id), next = behind.value.replace(/\s+/g, ' ').trim(); if (item && next !== item.backdrop) { const had = setBackdrop(item, next); if (item.place) { forget('c ' + id); say(''); } delete item.place; settled = true; kit.saveState(); if (item.coverBackdrop) noScene(had); offer(); } };
         behind.addEventListener('change', keepBehind);
         behind.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); behind.blur(); } });
         const wallActs = el('div', 'spw-actions', '', wall);
@@ -687,7 +819,10 @@ export function createShow(kit) {
         const offer = () => {
             const now = behind.value.replace(/\s+/g, ' ').trim(), again = Boolean(made) && now === made;
             invent.querySelector('span').textContent = again ? 'Другой вариант' : now ? 'Дополнить мои слова' : 'Придумать';
-            mine.hidden = !(again && asked); mine.disabled = jobs.has(id);
+            mine.hidden = !(again && asked); mine.disabled = jobs.has(id); drawRooms();
+            // A place has one thing to say about it: what to change. The rest is for the own words.
+            const room = roomNow(); twist.parentElement.hidden = !room; wallActs.hidden = behindNote.hidden = Boolean(room);
+            if (room && document.activeElement !== twist && twist.value !== (room.wish || '')) { twist.value = room.wish || ''; twist.grow(); }
         };
 
         child.file = async file => {
@@ -805,11 +940,11 @@ export function createShow(kit) {
         /** Words that are being typed right now and are not saved yet: a promise that ends together with them. */
         child.typing = which => {
             const item = which === id && get(id), now = document.activeElement;
-            if (!item || !(now === wish && plain(wish) !== item.wish || now === name && plain(name) && plain(name) !== item.name || item.coverBackdrop && now === behind && plain(behind) !== item.backdrop)) return null;
+            if (!item || !(now === wish && plain(wish) !== item.wish || now === name && plain(name) && plain(name) !== item.name || item.coverBackdrop && (now === behind && plain(behind) !== item.backdrop || now === twist && staleRoom(item)))) return null;
             return new Promise(done => { released = done; for (const end of ['blur', 'change']) now.addEventListener(end, () => done(), { once: true }); });
         };
         child.keep = which => { if (which === id) { commit(); keepWish(); keepBehind(); } };
-        child.leave = () => { commit(); keepWish(); released?.(); keepBehind(); clearTimeout(later); };
+        child.leave = () => { commit(); keepWish(); released?.(); keepBehind(); clearTimeout(later); if (staleRoom(get(id)) && get(id).place.wish !== failed) void keepTwist(); };
         void closed.then(() => {
             const item = get(id);
             // An abandoned empty draft should not hang on the rail.

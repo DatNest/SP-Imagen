@@ -76,7 +76,7 @@ onCutAnswer(text=>globalThis.toastr?.warning(text,'SP Imagen',{timeOut:20000,ext
 const EXTENSION_KEY = 'spImagen';
 const SP_IMAGEN_FOLDER = new URL('.',import.meta.url).pathname.split('/').filter(Boolean).pop();
 // Change with every extension build. Including packaged hashes also detects changed shipped instructions.
-const SP_IMAGEN_BUNDLE_VERSION = '2.9.127';
+const SP_IMAGEN_BUNDLE_VERSION = '2.9.128';
 const PROFILE_LABELS = {
     sp_ness_snapshot_director: 'Snapshot',
     sp_ness_comic_director: 'Comic',
@@ -440,7 +440,11 @@ function shell(title, className = '', options = {}) {
         const box = dialog.getBoundingClientRect();
         // On a phone the messages of the window take the whole lower line.
         return { x: box.right - size.width - 14, y: box.bottom - size.height - (box.width <= 620 ? 64 : 14) };
-    }, avoid: () => dialog.querySelector(':scope > .spw-work')?.getBoundingClientRect() }) : null;
+    }, avoid: () => dialog.querySelector(':scope > .spw-work')?.getBoundingClientRect(), head: () => {
+        // «Свернуть», «Закрыть» and «Назад» must stay within reach: only the gap after the title is free.
+        const { left, right, top, bottom, height } = head.getBoundingClientRect(), words = document.createRange(); words.selectNodeContents(heading);
+        return { left, right, top, bottom, height, free: { left: words.getBoundingClientRect().right, right: minimizeButton.getBoundingClientRect().left } };
+    } }) : null;
     if (styles) {
         applyNessTheme(styles.root, loadNessTheme() || activeNessThemeForEditor());
         // Called when the window is laid out, and after a turn of the phone or its keyboard.
@@ -2101,7 +2105,7 @@ async function openLibrary() {
 
 
 // Photo wardrobe. The worn outfit lives in the chat, the outfits live in the extension settings.
-const CLOSET_PROMPT_KEY='sp_imagen_wardrobe';
+const CLOSET_PROMPT_KEY='sp_imagen_wardrobe',PLACE_PROMPT_KEY='sp_imagen_place_note';
 let closetLibraryCache={raw:'',data:{}};
 function closetLibrary(){
     const raw=libraryStore.raw;
@@ -2176,7 +2180,13 @@ function refreshClosetNote(type){
         const note=options.tellModel&&st.chatId?closetNote(dressedNow({bare:log,chat,scene}),{log:log&&closetLog,face:options.trackFace,shelves:settings().closet.shelves}):'';
         // Position 1 is "in chat". Two messages deep, so that the latest post stays the freshest text.
         st.setExtensionPrompt?.(CLOSET_PROMPT_KEY,note,1,2,false,0);
+        refreshPlaceNote(chat);
     }catch(error){console.warn('[SP Imagen] wardrobe note:',error);}
+}
+/** Where the characters are, for the reply that is about to be written. */
+function refreshPlaceNote(chat){
+    try{context().setExtensionPrompt?.(PLACE_PROMPT_KEY,places.note({chat,log:closetLog}),1,2,false,0);}
+    catch(error){console.warn('[SP Imagen] place note:',error);}
 }
 /** Under the post where someone changed clothes, until the user has decided what to wear. */
 function paintClothesChanges(){
@@ -2342,6 +2352,7 @@ const wardrobe=createWardrobe({
     onWornChange:refreshCloset,
     openMover:options=>mover.open(options),
     toast:message=>toasts.show(message),viewImage:bigPicture,
+    scenery:{list:()=>places.scenery.list(),take:id=>places.scenery.take(id)},
     cards:closetCards,
     pinVersion:async(card,version)=>{const raw=closetLibrary();await saveLibraryPin(context(),context,card,version,raw.personas?.[card]||raw.characters?.[card]);refreshCloset();},
 });
