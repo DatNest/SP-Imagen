@@ -1,0 +1,1746 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SP Imagen — все функции</title>
+<meta name="description" content="Все функции и возможности SP Imagen, расширения для картинок в SillyTavern: гардероб, библиотека персонажей, режиссёр, стили, коллекции и многое другое.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3l3 10 10 3-10 3-3 10-3-10-10-3 10-3z' fill='%23b07a8a'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: oklch(0.972 0.008 60);
+  --bg-sunk: oklch(0.948 0.011 55);
+  --surface: oklch(0.993 0.004 60);
+  --surface-hover: oklch(0.982 0.008 50);
+  --line: oklch(0.885 0.013 45);
+  --line-strong: oklch(0.8 0.018 40);
+  --text: oklch(0.26 0.018 25);
+  --text-2: oklch(0.47 0.02 30);
+  --text-3: oklch(0.53 0.018 35);
+  --accent: oklch(0.52 0.095 2);
+  --accent-text: oklch(0.47 0.1 2);
+  --accent-soft: oklch(0.935 0.028 5);
+  --accent-line: oklch(0.83 0.055 5);
+  --gold: oklch(0.6 0.07 70);
+  --gold-soft: oklch(0.94 0.03 80);
+  --sage: oklch(0.5 0.06 150);
+  --sage-soft: oklch(0.94 0.025 150);
+  --plum: oklch(0.5 0.08 310);
+  --plum-soft: oklch(0.94 0.025 310);
+  --mark: oklch(0.9 0.09 85);
+  --shadow: 0 1px 2px oklch(0.3 0.03 30 / 0.06), 0 4px 16px oklch(0.3 0.03 30 / 0.05);
+  --radius: 14px;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+:root[data-theme="dark"] {
+  --bg: oklch(0.185 0.012 25);
+  --bg-sunk: oklch(0.16 0.011 25);
+  --surface: oklch(0.225 0.014 25);
+  --surface-hover: oklch(0.255 0.016 25);
+  --line: oklch(0.31 0.016 25);
+  --line-strong: oklch(0.4 0.02 25);
+  --text: oklch(0.93 0.01 50);
+  --text-2: oklch(0.76 0.016 40);
+  --text-3: oklch(0.66 0.016 40);
+  --accent: oklch(0.74 0.085 5);
+  --accent-text: oklch(0.8 0.075 5);
+  --accent-soft: oklch(0.29 0.04 5);
+  --accent-line: oklch(0.45 0.06 5);
+  --gold: oklch(0.8 0.07 80);
+  --gold-soft: oklch(0.29 0.035 75);
+  --sage: oklch(0.78 0.06 150);
+  --sage-soft: oklch(0.27 0.03 150);
+  --plum: oklch(0.78 0.07 310);
+  --plum-soft: oklch(0.28 0.035 310);
+  --mark: oklch(0.45 0.08 80);
+  --shadow: 0 1px 2px oklch(0 0 0 / 0.3), 0 6px 20px oklch(0 0 0 / 0.25);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 76px; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 400 16px/1.55 var(--sans);
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+}
+.no-anim *, .no-anim *::before, .no-anim *::after { transition: none !important; }
+a { color: var(--accent-text); text-underline-offset: 3px; text-decoration-thickness: from-font; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.skip { position: absolute; inset-inline-start: 12px; top: -60px; z-index: 50; background: var(--surface); padding: 10px 14px; border-radius: 10px; box-shadow: var(--shadow); }
+.skip:focus { top: 12px; }
+svg.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ——— Cover ——— */
+.cover { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); background: var(--bg-sunk); }
+.cover-inner { max-width: 1180px; margin: 0 auto; padding: 28px 20px 30px; display: grid; gap: 22px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.issue { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 13px; color: var(--text-2); letter-spacing: .02em; }
+.issue b { font-weight: 600; color: var(--accent-text); }
+.issue .dot { width: 4px; height: 4px; border-radius: 50%; background: var(--line-strong); }
+.masthead { margin: 12px 0 0; font: 400 clamp(44px, 9vw, 92px)/0.95 var(--serif); letter-spacing: -0.02em; text-wrap: balance; }
+.masthead .star { color: var(--accent); font-size: .55em; vertical-align: .55em; margin-inline-end: .12em; display: inline-block; }
+.lede { margin: 14px 0 0; max-width: 56ch; font-size: 17px; color: var(--text-2); text-wrap: pretty; }
+.cover-side { display: grid; gap: 10px; justify-items: end; }
+.stats { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.stat { min-width: 92px; padding: 10px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); text-align: end; }
+.stat b { display: block; font: 400 30px/1 var(--serif); font-variant-numeric: tabular-nums; }
+.stat span { font-size: 12px; color: var(--text-2); }
+.cover-links { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.pill-link { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); text-decoration: none; font-size: 14px; transition: background-color .15s, border-color .15s; }
+@media (hover: hover) { .pill-link:hover { background: var(--surface-hover); border-color: var(--accent-line); } }
+.cover-art { position: absolute; inset-inline-end: -40px; top: -30px; width: 340px; height: 340px; color: var(--accent); opacity: .09; pointer-events: none; }
+
+/* ——— Toolbar ——— */
+.bar { position: sticky; top: 0; z-index: 20; background: color-mix(in oklab, var(--bg) 88%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+.bar-inner { max-width: 1180px; margin: 0 auto; padding: 10px 20px; display: flex; gap: 10px; align-items: center; }
+.search { position: relative; flex: 1; min-width: 0; }
+.search svg { position: absolute; inset-inline-start: 13px; top: 50%; translate: 0 -50%; color: var(--text-3); pointer-events: none; }
+.search input { width: 100%; height: 44px; padding: 0 44px 0 40px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font-size: 16px; transition: border-color .15s, box-shadow .15s; }
+.search input::placeholder { color: var(--text-3); }
+.search input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.search .clear { position: absolute; inset-inline-end: 4px; top: 50%; translate: 0 -50%; width: 36px; height: 36px; border: 0; border-radius: 9px; background: none; color: var(--text-2); cursor: pointer; display: grid; place-items: center; }
+.search .clear[hidden] { display: none; }
+.icon-btn { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--surface); cursor: pointer; transition: background-color .15s, scale .15s; }
+@media (hover: hover) { .icon-btn:hover { background: var(--surface-hover); } }
+.icon-btn:active { scale: .96; }
+.found { flex: none; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.filters { max-width: 1180px; margin: 0 auto; padding: 0 20px 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--text-2); font-size: 13.5px; cursor: pointer; transition: background-color .15s, border-color .15s, color .15s, scale .15s; }
+.chip:active { scale: .96; }
+@media (hover: hover) { .chip:hover { border-color: var(--line-strong); color: var(--text); } }
+.chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-text); }
+.chip .k { width: 18px; height: 18px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; }
+
+/* ——— Layout ——— */
+.page { max-width: 1180px; margin: 0 auto; padding: 24px 20px 80px; display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 36px; align-items: start; }
+.toc { position: sticky; top: 132px; max-height: calc(100vh - 150px); overflow: auto; padding-bottom: 12px; scrollbar-width: thin; }
+.toc-title { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-3); margin: 0 0 8px 10px; }
+.toc a { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px; border-radius: 10px; color: var(--text-2); text-decoration: none; font-size: 14.5px; transition: background-color .15s, color .15s; }
+.toc a .n { margin-inline-start: auto; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+@media (hover: hover) { .toc a:hover { background: var(--surface); color: var(--text); } }
+.toc a[aria-current="true"] { background: var(--surface); color: var(--text); box-shadow: inset 3px 0 0 var(--accent); }
+.toc a.empty { opacity: .4; }
+.toc-strip { display: none; }
+
+/* ——— Sections ——— */
+.sec { margin: 0 0 46px; }
+.sec[hidden] { display: none; }
+.sec-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; align-items: center; margin-bottom: 14px; }
+.sec-num { grid-row: span 2; width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); }
+.sec-num svg { width: 24px; height: 24px; }
+.sec h2 { margin: 0; font: 400 30px/1.1 var(--serif); letter-spacing: -0.01em; text-wrap: balance; }
+.sec-intro { margin: 0; color: var(--text-2); font-size: 15px; text-wrap: pretty; max-width: 70ch; }
+.grp { margin: 22px 0 8px; display: flex; align-items: baseline; gap: 10px; }
+.grp h3 { margin: 0; font: 600 13px/1.3 var(--sans); text-transform: uppercase; letter-spacing: .07em; color: var(--text-2); }
+.grp::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.grp[hidden] { display: none; }
+
+.list { display: grid; gap: 8px; }
+.f { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); transition: border-color .15s, box-shadow .2s; }
+.f[hidden] { display: none; }
+@media (hover: hover) { .f:hover { border-color: var(--line-strong); } }
+.f:target, .f.flash { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+.f-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 14px 16px 0; }
+.f-name { margin: 0; font: 600 16px/1.35 var(--sans); text-wrap: pretty; overflow-wrap: break-word; }
+.f-tags { display: flex; gap: 4px; align-items: flex-start; }
+.tag { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; font-size: 13px; line-height: 1; cursor: help; position: relative; }
+.tag svg { width: 15px; height: 15px; }
+.t-free { background: var(--sage-soft); color: var(--sage); }
+.t-model { background: var(--gold-soft); color: var(--gold); }
+.t-image { background: var(--accent-soft); color: var(--accent-text); }
+.t-fast { background: var(--plum-soft); color: var(--plum); }
+.t-new { background: var(--accent); color: var(--surface); width: auto; padding: 0 8px; font-size: 11.5px; font-weight: 700; letter-spacing: .03em; cursor: default; }
+.t-soon { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); border-radius: 999px; width: auto; padding: 0 8px; font-size: 11.5px; font-weight: 700; letter-spacing: .03em; cursor: help; white-space: nowrap; }
+.f.soon { background-image: repeating-linear-gradient(135deg, color-mix(in oklab, var(--accent) 7%, transparent) 0 10px, transparent 10px 20px); }
+.f-where { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 4px; align-items: center; font-size: 13px; color: var(--text-3); }
+.f-where span + span::before { content: "›"; margin-inline-end: 4px; color: var(--line-strong); }
+.f-desc { margin: 8px 16px 0; color: var(--text-2); font-size: 15px; text-wrap: pretty; overflow-wrap: break-word; }
+.f-desc:last-child, .f-foot:last-child { padding-bottom: 14px; }
+.f-foot { display: flex; align-items: center; gap: 4px; padding: 6px 8px 8px 8px; }
+.more-btn, .link-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 9px; background: none; color: var(--accent-text); font-size: 14px; cursor: pointer; transition: background-color .15s; }
+.link-btn { color: var(--text-3); margin-inline-start: auto; }
+@media (hover: hover) { .more-btn:hover, .link-btn:hover { background: var(--bg-sunk); } }
+.more-btn svg { transition: rotate .2s cubic-bezier(0.2, 0, 0, 1); }
+.more-btn[aria-expanded="true"] svg { rotate: 180deg; }
+.f-more { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .25s cubic-bezier(0.2, 0, 0, 1); }
+.f-more > div { overflow: hidden; }
+.f-more.open { grid-template-rows: 1fr; }
+.f-more ul { margin: 0; padding: 4px 16px 4px 34px; color: var(--text-2); font-size: 14.5px; }
+.f-more li { margin: 0 0 6px; text-wrap: pretty; }
+.f-more li::marker { color: var(--accent-line); }
+mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1px; }
+
+.nothing { display: none; text-align: center; padding: 60px 20px; color: var(--text-2); }
+.nothing.show { display: block; }
+.nothing b { display: block; font: 400 28px/1.2 var(--serif); color: var(--text); margin-bottom: 6px; }
+
+.legend { margin: 0 0 30px; padding: 16px; border-radius: var(--radius); background: var(--bg-sunk); border: 1px dashed var(--line-strong); display: grid; gap: 10px 18px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); font-size: 14px; color: var(--text-2); }
+.legend div { display: flex; gap: 10px; align-items: flex-start; }
+.legend .tag { cursor: default; }
+
+.foot { border-top: 1px solid var(--line); color: var(--text-3); font-size: 13.5px; }
+.foot-inner { max-width: 1180px; margin: 0 auto; padding: 24px 20px 40px; display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between; }
+
+.toast { position: fixed; inset-inline: 0; bottom: calc(18px + env(safe-area-inset-bottom)); margin: 0 auto; width: max-content; max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 12px; background: var(--text); color: var(--bg); font-size: 14px; box-shadow: var(--shadow); opacity: 0; translate: 0 8px; pointer-events: none; transition: opacity .2s, translate .2s; z-index: 60; }
+.toast.show { opacity: 1; translate: 0 0; }
+.to-top { position: fixed; inset-inline-end: 18px; bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 30; opacity: 0; pointer-events: none; transition: opacity .2s, scale .15s; box-shadow: var(--shadow); }
+.to-top.show { opacity: 1; pointer-events: auto; }
+
+/* ——— Phones: real windows of SP Imagen ——— */
+.phone { display: block; border-radius: 26px; padding: 6px; background: oklch(0.21 0.01 30); box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.08), 0 18px 40px oklch(0.2 0.03 30 / 0.26), 0 2px 6px oklch(0.2 0.03 30 / 0.18); }
+:root[data-theme="dark"] .phone { background: oklch(0.34 0.014 30); }
+.phone img { display: block; width: 100%; height: auto; aspect-ratio: 390 / 844; border-radius: 20px; background: #161616; outline: 1px solid oklch(1 0 0 / 0.08); outline-offset: -1px; transition: opacity .25s; }
+.phone img.swap { opacity: 0; }
+
+/* ——— Cover with a fan of windows ——— */
+.cover { background: radial-gradient(110% 90% at 88% 0%, var(--accent-soft), transparent 62%), radial-gradient(70% 80% at 0% 100%, var(--gold-soft), transparent 70%), var(--bg-sunk); }
+.cover-inner { grid-template-columns: minmax(0, 1fr) minmax(0, 470px); align-items: center; padding-block: 36px 34px; }
+.cover-main .stats, .cover-main .cover-links { justify-content: flex-start; margin-top: 18px; }
+.cover-main .stat { text-align: start; }
+.fan { position: relative; height: 540px; }
+.fan .phone { position: absolute; left: 50%; top: 18px; width: 186px; transition: translate .5s cubic-bezier(0.2, 0, 0, 1), rotate .5s cubic-bezier(0.2, 0, 0, 1); }
+.fan .p1 { width: 200px; top: 0; translate: -50% 0; z-index: 2; }
+.fan .p0 { translate: -128% 34px; rotate: -8deg; }
+.fan .p2 { translate: 28% 34px; rotate: 8deg; }
+@media (hover: hover) {
+  .fan:hover .p0 { translate: -142% 26px; rotate: -11deg; }
+  .fan:hover .p2 { translate: 42% 26px; rotate: 11deg; }
+  .fan:hover .p1 { translate: -50% -6px; }
+}
+.fan .chibi { position: absolute; z-index: 3; left: 50%; bottom: 0; translate: -50% 0; width: 340px; aspect-ratio: 720 / 438; filter: drop-shadow(0 10px 18px oklch(0.25 0.03 30 / 0.22)); }
+
+/* ——— Places for chibis ——— */
+.chibi { margin: 0; flex: none; width: var(--cs, 96px); aspect-ratio: 1; display: grid; place-items: center; }
+.chibi img { width: 100%; height: 100%; object-fit: contain; }
+.chibi.empty { border: 1.5px dashed var(--line-strong); border-radius: 50%; color: var(--text-3); font-size: 11.5px; line-height: 1.2; text-align: center; background: color-mix(in oklab, var(--surface) 70%, transparent); cursor: help; }
+.chibi.empty svg { display: block; width: 20px; height: 20px; margin: 0 auto 3px; color: var(--accent); }
+
+/* ——— Blocks above the list ——— */
+.block { margin: 0 0 34px; }
+.block-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.block-head h2 { margin: 0; font: 400 30px/1.1 var(--serif); letter-spacing: -0.01em; text-wrap: balance; }
+.block-head p { margin: 6px 0 0; color: var(--text-2); font-size: 15px; text-wrap: pretty; max-width: 62ch; }
+.block-head .chibi { --cs: 84px; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(186px, 1fr)); counter-reset: step; }
+.step a { position: relative; display: block; height: 100%; padding: 16px 16px 18px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); color: inherit; text-decoration: none; transition: border-color .15s, translate .25s cubic-bezier(0.2, 0, 0, 1), box-shadow .25s; }
+.step a::before { counter-increment: step; content: counter(step); display: grid; place-items: center; width: 36px; height: 36px; margin-bottom: 12px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font: 400 19px/1 var(--serif); }
+.step b { display: block; margin-bottom: 4px; font-size: 16px; }
+.step span { display: block; color: var(--text-2); font-size: 14.5px; text-wrap: pretty; }
+.step .go { position: absolute; inset-inline-end: 14px; top: 22px; color: var(--text-3); transition: translate .2s, color .15s; }
+@media (hover: hover) {
+  .step a:hover { border-color: var(--accent-line); translate: 0 -2px; box-shadow: var(--shadow); }
+  .step a:hover .go { translate: 3px 0; color: var(--accent-text); }
+}
+.step a:active { scale: .98; }
+
+.how { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; align-items: start; padding: 20px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); }
+.stages { display: flex; align-items: flex-start; }
+.stage { flex: 1; display: grid; justify-items: center; gap: 8px; min-height: 44px; padding: 10px 4px; border: 0; border-radius: 14px; background: none; color: var(--text-2); font-size: 15px; font-weight: 600; cursor: pointer; transition: color .15s, background-color .15s; }
+@media (hover: hover) { .stage:hover { background: var(--bg-sunk); } }
+.stage .ring { width: 60px; height: 60px; display: grid; place-items: center; border-radius: 50%; border: 1.5px dashed var(--line-strong); transition: background-color .2s, border-color .2s, color .2s, scale .25s cubic-bezier(0.2, 0, 0, 1); }
+.stage .ring svg { width: 26px; height: 26px; }
+.stage[aria-selected="true"] { color: var(--text); }
+.stage[aria-selected="true"] .ring { background: var(--accent-soft); border: 1.5px solid var(--accent-line); color: var(--accent-text); scale: 1.06; }
+.wire { flex: 0 0 34px; height: 2px; margin-top: 40px; background: repeating-linear-gradient(90deg, var(--line-strong) 0 6px, transparent 6px 11px); background-size: 22px 2px; }
+.how-text { margin: 12px 4px 0; min-height: 4.7em; color: var(--text-2); text-wrap: pretty; max-width: 64ch; }
+.helpers { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 14px 4px 0; font-size: 13.5px; color: var(--text-3); }
+.helpers a { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: 999px; background: var(--bg-sunk); border: 1px solid var(--line); color: var(--text); text-decoration: none; transition: border-color .15s; }
+.helpers a span { color: var(--text-3); }
+@media (hover: hover) { .helpers a:hover { border-color: var(--accent-line); } }
+.how .chibi { --cs: 104px; }
+
+/* ——— A section: what it is for, then the windows ——— */
+.sec-about { display: flex; gap: 16px; align-items: flex-start; margin: 0 0 14px; padding: 16px 18px; border-radius: var(--radius); background: var(--bg-sunk); border: 1px solid var(--line); }
+.sec-about > div { flex: 1; min-width: 0; }
+.sec-about p { margin: 0; text-wrap: pretty; max-width: 72ch; }
+.tip { display: flex; gap: 9px; margin-top: 10px !important; color: var(--text-2); font-size: 14.5px; }
+.tip svg { margin-top: 2px; color: var(--gold); }
+.tip b { color: var(--text); font-weight: 600; }
+.sec-about .chibi { --cs: 84px; }
+.show { display: grid; grid-template-columns: 224px minmax(0, 1fr); gap: 24px; align-items: start; margin: 0 0 16px; padding: 18px; border-radius: 20px; border: 1px solid var(--line); background: linear-gradient(155deg, var(--accent-soft), transparent 52%), var(--surface); }
+.shot { position: relative; }
+.screen { position: relative; }
+.dot-btn { position: absolute; z-index: 2; width: 26px; height: 26px; translate: -50% -50%; display: grid; place-items: center; padding: 0; border: 2px solid #fff; border-radius: 50%; background: var(--accent); color: #fff; font: 700 12px/1 var(--sans); cursor: pointer; box-shadow: 0 2px 6px oklch(0 0 0 / 0.35); transition: scale .15s, background-color .15s; }
+.dot-btn::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
+:root[data-theme="dark"] .dot-btn, :root[data-theme="dark"] .spots button.on .n { color: oklch(0.2 0.02 20); }
+.dot-btn.on { scale: 1.3; background: var(--gold); }
+.show-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.show-tab[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-text); }
+.cap { margin: 0 0 12px; color: var(--text-2); font-size: 15px; text-wrap: pretty; }
+.spots { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.spots button { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 40px; padding: 7px 8px; border: 0; border-radius: 10px; background: none; color: var(--text-2); font-size: 14.5px; text-align: start; cursor: pointer; transition: background-color .15s, color .15s; }
+.spots .n { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-size: 12px; font-weight: 700; transition: background-color .15s, color .15s; }
+.spots button.on { background: var(--accent-soft); color: var(--text); }
+.spots button.on .n { background: var(--gold); color: #fff; }
+@media (hover: hover) { .spots button:hover { color: var(--text); } }
+
+/* ——— Words and questions ——— */
+.gloss { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); margin: 0; }
+.gloss div { padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+.gloss dt { font-weight: 600; margin-bottom: 2px; }
+.gloss dd { margin: 0; color: var(--text-2); font-size: 14.5px; text-wrap: pretty; }
+.faq { display: grid; gap: 8px; }
+.faq details { border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); transition: border-color .15s; }
+.faq details[open] { border-color: var(--accent-line); }
+.faq summary { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 10px 16px; font-weight: 600; cursor: pointer; list-style: none; border-radius: var(--radius); }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary svg { margin-inline-start: auto; color: var(--text-3); transition: rotate .2s cubic-bezier(0.2, 0, 0, 1); }
+.faq details[open] summary svg { rotate: 180deg; }
+.faq details p { margin: 0; padding: 0 16px 16px; color: var(--text-2); text-wrap: pretty; max-width: 70ch; }
+.filtering .calm { display: none !important; }
+.nothing .chibi { margin: 0 auto 14px; }
+.foot .chibi { --cs: 56px; }
+.foot-inner { align-items: center; }
+/* On a wide screen the stickers grow and step over the edges of the blocks, like stickers on a page. Clicks go through them. */
+@media (min-width: 1200px) {
+  .block-head { position: relative; min-height: 112px; }
+  .block-head .chibi { position: absolute; z-index: 1; inset-inline-end: 6%; bottom: -40px; --cs: 150px; pointer-events: none; }
+  .how { position: relative; grid-template-columns: minmax(0, 1fr); padding-inline-end: 150px; }
+  .how .chibi { position: absolute; z-index: 1; inset-inline-end: -14px; top: -62px; --cs: 172px; pointer-events: none; }
+  .sec-about { position: relative; min-height: 104px; padding-inline-end: 136px; }
+  .sec-about .chibi { position: absolute; z-index: 1; inset-inline-end: -14px; top: -54px; --cs: 150px; pointer-events: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chibi img { animation: bob 5s ease-in-out infinite; }
+  @keyframes bob { 50% { translate: 0 -5px; } }
+  .chibi.empty svg { animation: turn 14s linear infinite; }
+  .wire { animation: flow 1.2s linear infinite; }
+  @keyframes flow { to { background-position: 22px 0; } }
+  .dot-btn.on::before { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--gold); animation: ping 1.4s cubic-bezier(0.2, 0, 0, 1) infinite; }
+  @keyframes ping { from { opacity: .9; scale: .7; } to { opacity: 0; scale: 1.5; } }
+}
+@media (max-width: 900px) {
+  .cover-inner { grid-template-columns: minmax(0, 1fr); }
+  .fan { height: 470px; max-width: 470px; width: 100%; margin: 0 auto; }
+  .fan .chibi { width: 300px; }
+  .fan .phone { width: 160px; } .fan .p1 { width: 172px; }
+}
+@media (max-width: 640px) {
+  .show { grid-template-columns: minmax(0, 1fr); padding: 14px; }
+  .shot { width: min(230px, 72%); margin: 0 auto; }
+  .dot-btn { width: 21px; height: 21px; font-size: 11px; border-width: 1.5px; }
+  .how { grid-template-columns: minmax(0, 1fr); padding: 16px 12px; }
+  .how .chibi { display: none; }
+  .wire { flex-basis: 14px; }
+  .stage { font-size: 14px; }
+  .stage .ring { width: 52px; height: 52px; }
+  .sec-about { padding: 14px; }
+  .sec-about .chibi { --cs: 64px; }
+  .block-head .chibi { --cs: 64px; }
+  .fan { height: 390px; }
+  .fan .phone { width: 128px; top: 16px; } .fan .p1 { width: 142px; top: 0; }
+  .fan .chibi { width: 250px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .f.appear { animation: rise .35s cubic-bezier(0.2, 0, 0, 1) both; }
+  @keyframes rise { from { opacity: 0; translate: 0 6px; } }
+  .cover-art { animation: turn 60s linear infinite; }
+  @keyframes turn { to { rotate: 360deg; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .f-more, .more-btn svg { transition: none; }
+}
+
+@media (max-width: 900px) {
+  .page { grid-template-columns: minmax(0, 1fr); gap: 0; padding-top: 14px; }
+  .toc { display: none; }
+  .filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%); }
+  .filters::-webkit-scrollbar { display: none; }
+  .chip { flex: none; white-space: nowrap; }
+  .toc-strip { display: flex; gap: 6px; overflow-x: auto; padding: 0 20px 10px; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 28px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 28px), transparent 100%); }
+  .toc-strip::-webkit-scrollbar { display: none; }
+  .toc-strip a { flex: none; display: inline-flex; align-items: center; min-height: 34px; padding: 0 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--text-2); text-decoration: none; font-size: 13.5px; white-space: nowrap; }
+  .toc-strip a[aria-current="true"] { border-color: var(--accent-line); color: var(--accent-text); background: var(--accent-soft); }
+  .cover-inner { grid-template-columns: minmax(0, 1fr); }
+  .cover-side { justify-items: start; }
+  .stats, .cover-links { justify-content: flex-start; }
+  .stat { text-align: start; }
+  html { scroll-padding-top: 150px; }
+}
+@media (max-width: 520px) {
+  .cover-inner, .bar-inner, .filters, .page, .foot-inner { padding-inline: 14px; }
+  .toc-strip { padding-inline: 14px; }
+  .sec h2 { font-size: 26px; }
+  .sec-num { width: 44px; height: 44px; border-radius: 12px; }
+  .f-top { padding: 12px 14px 0; }
+  .f-desc { margin-inline: 14px; }
+  .found { display: none; }
+  .cover-art { width: 220px; height: 220px; }
+}
+@media print {
+  .bar, .toc, .to-top, .f-foot, .cover-art { display: none !important; }
+  .page { display: block; }
+  .f-more { grid-template-rows: 1fr !important; }
+  .f { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">К списку функций</a>
+
+<header class="cover">
+  <svg class="cover-art" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 4 L58 42 L96 50 L58 58 L50 96 L42 58 L4 50 L42 42 Z" fill="currentColor"/></svg>
+  <div class="cover-inner">
+    <div class="cover-main">
+      <div class="issue"><b id="issue-version">Версия</b><span class="dot"></span><span id="issue-date"></span><span class="dot"></span><span>расширение для SillyTavern</span></div>
+      <h1 class="masthead"><span class="star" aria-hidden="true">✧</span>SP Imagen</h1>
+      <p class="lede">Картинки к вашей ролевой прямо в чате. Здесь собраны все функции и возможности: от гардероба по фото до режиссёра, который сам читает сцену и решает, что рисовать.</p>
+      <div class="stats">
+        <div class="stat"><b id="stat-all">0</b><span>функций</span></div>
+        <div class="stat"><b id="stat-sec">0</b><span>разделов</span></div>
+      </div>
+      <div class="cover-links">
+        <a class="pill-link" href="https://github.com/DatNest/SP-Imagen" rel="noopener"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4 1.5-4-2-6-2.5M15 21v-3.5a3 3 0 0 0-.9-2.3c3-.3 6.1-1.5 6.1-6.6a5.2 5.2 0 0 0-1.4-3.6 4.8 4.8 0 0 0-.1-3.6s-1.1-.3-3.7 1.4a12.7 12.7 0 0 0-6.6 0C5.8 1.1 4.7 1.4 4.7 1.4a4.8 4.8 0 0 0-.1 3.6A5.2 5.2 0 0 0 3.2 8.6c0 5.1 3.1 6.3 6.1 6.6a3 3 0 0 0-.9 2.3V21"/></svg>GitHub</a>
+        <a class="pill-link" href="#start"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m0 0-5-5m5 5-5 5"/></svg>С чего начать</a>
+      </div>
+    </div>
+    <div class="fan" id="fan" aria-hidden="true"></div>
+  </div>
+</header>
+
+<div class="bar" role="search">
+  <div class="bar-inner">
+    <label class="search">
+      <span class="sr">Поиск по функциям</span>
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Найти функцию: обрезка, маникюр, прокси…">
+      <button class="clear" id="clear" type="button" aria-label="Очистить поиск" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </label>
+    <span class="found" id="found" role="status" aria-live="polite"></span>
+    <button class="icon-btn" id="expand" type="button" aria-pressed="false" aria-label="Раскрыть все подробности" title="Раскрыть все подробности"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5-5 5 5M7 15l5 5 5-5"/></svg></button>
+    <button class="icon-btn" id="theme" type="button" aria-label="Сменить тему" title="Сменить тему"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg></button>
+  </div>
+  <div class="filters" id="filters" role="group" aria-label="Фильтры"></div>
+  <nav class="toc-strip" id="toc-strip" aria-label="Разделы"></nav>
+</div>
+
+<div class="page">
+  <nav class="toc" aria-label="Разделы"><p class="toc-title">Разделы</p><div id="toc"></div></nav>
+  <main id="main">
+    <section class="block calm" id="start" aria-labelledby="start-h"></section>
+    <section class="block calm" id="how" aria-labelledby="how-h"></section>
+    <div class="legend calm" id="legend"></div>
+    <div id="sections"></div>
+    <div class="nothing" id="nothing"><span id="nothing-chibi"></span><b>Ничего не нашлось</b>Попробуйте другое слово или снимите фильтры.</div>
+    <section class="block calm" id="glossary" aria-labelledby="glossary-h"></section>
+    <section class="block calm" id="faq" aria-labelledby="faq-h"></section>
+  </main>
+</div>
+
+<footer class="foot"><div class="foot-inner"><span id="foot-chibi"></span><span>SP Imagen — автор DatNest. Страница собрана по README, коду и заметкам всех выпусков.</span><span id="foot-version"></span></div></footer>
+<button class="icon-btn to-top" id="top" type="button" aria-label="Наверх"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>window.SP_DATA = {
+version: '2.9.126',
+date: '30 декабря 2026',
+icons: {
+  install: '<path d="M12 3v11m0 0-4-4m4 4 4-4M5 16v2.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V16"/>',
+  models: '<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M10 2.5v3M14 2.5v3M10 18.5v3M14 18.5v3M2.5 10h3M2.5 14h3M18.5 10h3M18.5 14h3"/><path d="m12 9.5.8 1.7 1.7.8-1.7.8-.8 1.7-.8-1.7-1.7-.8 1.7-.8z"/>',
+  chat: '<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5z"/><circle cx="9" cy="9" r="1.3"/><path d="m6.5 14 3.5-3 2.5 2 2-1.5 3 2.5"/>',
+  director: '<path d="M4 9h16v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="m4 9 1.2-4.5 14.5 3.9L20 9M8.5 5.5l2 3.3M13.5 6.8l2 3.2"/>',
+  library: '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3"/><path d="M9 7.5h6M9 11h4"/>',
+  looks: '<circle cx="12" cy="7.5" r="3.5"/><path d="M5 20.5c.6-3.9 3.3-6 7-6s6.4 2.1 7 6"/><path d="M17.5 4.5l1.5-1.5M19.5 7.5h2"/>',
+  photo: '<path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2l1.5-2.5h6L16.5 7h2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.5"/>',
+  npc: '<circle cx="9" cy="8" r="3"/><path d="M3.5 19.5c.5-3.3 2.6-5 5.5-5s5 1.7 5.5 5"/><circle cx="16.5" cy="9" r="2.5"/><path d="M16 14.5c2.6 0 4.2 1.5 4.6 4.5"/>',
+  wardrobe: '<path d="M12 6.5a2 2 0 1 1 2-2c0 1.2-2 1.6-2 3.2"/><path d="M12 7.7 3.5 14a1.3 1.3 0 0 0 .8 2.3h15.4a1.3 1.3 0 0 0 .8-2.3z"/><path d="M7 16.3V20h10v-3.7"/>',
+  collections: '<path d="m12 3 9 4.5-9 4.5-9-4.5z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/>',
+  table: '<ellipse cx="12" cy="9" rx="6" ry="6.5"/><path d="M12 15.5V21M8.5 21h7"/><path d="M9.5 7.5c.6-1.2 1.5-1.8 2.5-1.8"/>',
+  styles: '<path d="M12 3a9 9 0 1 0 0 18c1.3 0 1.8-.9 1.8-1.7 0-1.3-1-1.6-1-2.6 0-.9.7-1.4 1.6-1.4H17a4 4 0 0 0 4-4C21 6.7 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="14.5" cy="7" r="1.2"/>',
+  places: '<path d="M12 21s-6.5-5.8-6.5-11a6.5 6.5 0 0 1 13 0c0 5.2-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+  move: '<path d="M3 7.5h11l-3-3M14 7.5l-3 3"/><path d="M21 16.5H10l3-3M10 16.5l3 3"/>',
+  data: '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H16l3 3v13.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19.5z"/><path d="M8.5 3v5h6V3M8 21v-6.5h8V21"/>',
+  settings: '<path d="M4 6.5h9M17 6.5h3M4 12h3M11 12h9M4 17.5h11M19 17.5h1"/><circle cx="15" cy="6.5" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17.5" r="2"/>',
+  fast: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  window: '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9h18M6.5 6.8h.01M9 6.8h.01"/>'
+},
+sections: [
+
+/* ——————————————————————————— Установка и первый запуск ——————————————————————————— */
+{ id: 'install', title: 'Установка и первый запуск', short: 'Установка', icon: 'install',
+  intro: 'Как поставить SP Imagen, с чего начать и где искать подсказки.',
+  groups: [
+  { title: 'Установка', items: [
+    { id: 'setup', t: 'Установка из GitHub', where: 'SillyTavern › Extensions › Install extension',
+      d: 'Вставь адрес репозитория DatNest/SP-Imagen, и Таверна сама скачает расширение. Дальше оно обновляется само, когда выходит новая версия.',
+      more: ['Обновление приходит, когда в расширении поднимается номер версии: Таверна сама подтягивает новый код.', 'Все данные (библиотека, гардероб, стили) хранятся отдельно от кода и при обновлении не пропадают.'], tags: ['free'] },
+    { t: 'Три формата картинок', where: 'Главное окно › Профиль',
+      d: 'Snapshot — один кадр сцены, Comic — страница комикса с панелями и репликами, Story Page — иллюстрация к тексту, как в книге.',
+      more: ['У каждого формата свой промпт для режиссёра, его можно открыть и поправить.', 'В комиксе реплики героев рисуются в пузырях, действия делятся по панелям.'], tags: ['free'] }
+  ]},
+  { title: 'Первые шаги', items: [
+    { t: 'Быстрый гайд с подсветкой', where: 'Главное окно › 💡 Быстрый гайд',
+      d: 'Обучение прямо по интерфейсу: подсвечивает нужную кнопку и объясняет, что она делает. Кнопки «Назад», «Далее», «Прервать обучение».',
+      more: ['Маршрут «Быстрый старт» ведёт кратчайшим путём до первой картинки.', '«Узнать о разделе» — отдельные части: модели, библиотека, профили, кнопки под постом, картинки, телефон, гардероб, стили.', '«Всё по порядку» — полный тур. После каждого раздела можно выбрать, что показать дальше.', 'Учебная генерация бесплатная: настоящую картинку гайд не заказывает.', 'Во время обучения автосохранение выключено, учебная карточка не портит библиотеку.'], tags: ['free'] },
+    { t: 'Подсказки «?» у полей', where: 'По всему интерфейсу',
+      d: 'Маленький знак вопроса рядом с полем объясняет простыми словами, что это и зачем: ракурс, псевдонимы, режимы тегов, API-ключ и другое.', tags: ['free'] },
+    { t: 'Палитра интерфейса', where: 'Шапка любого окна › значок палитры',
+      d: 'Восемь цветов для всех окон SP Imagen. Можно взять цвета темы чата или выбрать свои, потом нажать «Применить».', tags: ['free'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— Модели ——————————————————————————— */
+{ id: 'models', title: 'Модели: режиссёр и художник', short: 'Модели', icon: 'models',
+  intro: 'SP Imagen работает в паре: текстовая модель (режиссёр) читает ролевую и пишет задание, художник рисует по нему картинку.',
+  groups: [
+  { title: 'Режиссёр — текстовая модель', items: [
+    { t: 'Подключение режиссёра', where: 'Главное окно › Модели › Режиссёр',
+      d: 'Режиссёром может быть профиль подключения самой Таверны или любой сервис, совместимый с OpenAI: свой адрес, ключ и модель.',
+      more: ['Профиль Таверны удобен, если модель уже настроена для чата.', 'Свой сервис позволяет взять для картинок другую, более дешёвую или быструю модель.'], tags: ['model'] },
+    { t: 'Проверить подключение', where: 'Модели › Режиссёр',
+      d: 'Один короткий запрос, чтобы убедиться, что модель отвечает, ключ верный и адрес правильный.', tags: ['model'] },
+    { t: 'Токенов на ответ', where: 'Модели › Режиссёр',
+      d: 'Сколько токенов модель может потратить на ответ. Это единственный предел, и меняешь его ты сама. Если ответ оборвался, SP прямо скажет об этом и покажет, где поднять.', tags: ['free'] },
+    { t: 'Ждать ответ, минут', where: 'Модели › Режиссёр',
+      d: 'Сколько ждать ответа модели, прежде чем сдаться. Пригодится для медленных моделей, которые долго думают.', tags: ['free'] },
+    { t: 'Свои настройки выборки', where: 'Модели › Режиссёр › Дополнительно',
+      d: 'Temperature, Top P и штрафы за повторы можно задать отдельно для режиссёра, не трогая настройки чата.', tags: ['free'] },
+    { t: 'Jailbreak для режиссёра', where: 'Модели › Режиссёр',
+      d: 'Свой текст, который уходит модели вместе с запросом, если она отказывается описывать сцену. Галочкой включается и для гардероба, и для раскладки тегов, и для записи NPC.',
+      more: ['Текст сохраняется один раз и используется везде, где включена галочка.', 'Когда ответ похож на отказ, SP пишет «Возможно, цензура» и подсказывает включить jailbreak.'], tags: ['free'] },
+    { t: 'Понятные ошибки модели', where: 'Само, при любом запросе',
+      d: 'Вместо кода ошибки SP пишет по-человечески: модель отказалась, ответ оборвался на лимите, ключ не подошёл, сервис не отвечает. И подсказывает, что поправить.', tags: ['free'] }
+  ]},
+  { title: 'Художник — сервис картинок', items: [
+    { t: 'NovelAI напрямую', where: 'Модели › Художник',
+      d: 'Основной художник. Ключ NovelAI, выбор модели (V4, V4.5, V5 и V5 Medium), размер кадра, шаги, сэмплер и другие параметры.',
+      more: ['V5 Medium даёт более живые позы и мимику в комиксах.', 'У V5 Medium негатив не отправляется: модель его не принимает.'], tags: ['image'] },
+    { t: 'NovelAI через прокси', where: 'Модели › Художник › Прокси',
+      d: 'Если NovelAI открывается только через посредника. Выбор «Как отправлять»: «Как в NovelAI» или «Обычный адрес».',
+      more: ['«Проверить прокси» — бесплатная проверка, что посредник отвечает.', '«Перенести в NovelAI» — забрать адрес и ключ из прямого подключения.', 'Работает и на айфоне: там запросы идут другим способом, который Safari не обрывает.', 'Если прокси не умеет V5 Medium, SP сам переключит на V5 Full и скажет об этом.'], tags: ['image'] },
+    { t: 'Не тратить Anlas', where: 'Модели › Художник',
+      d: 'Галочка «Ни в коем случае не тратить Anlas»: SP откажется рисовать то, что стоит больше, чем входит в подписку, вместо того чтобы молча списать валюту.', tags: ['free'] },
+    { t: 'Проверить NovelAI', where: 'Модели › Художник › Ключи',
+      d: 'Проверяет токен и показывает уровень подписки. Подключение одно на все стили, стили меняют только параметры.', tags: ['free'] },
+    { t: 'NAISTERA', where: 'Модели › Художник',
+      d: 'Токен из бота NAISTERA. Тратит квоту сервиса, проверка покажет доступные модели.', tags: ['image'] },
+    { t: 'Свой сервис', where: 'Модели › Художник › Свой сервис',
+      d: 'Любой API картинок: готовые заготовки ChatGPT Image, Nano Banana, OpenRouter или ручная настройка адреса, заголовков и тела запроса.',
+      more: ['«Проверить связь» — сервер доступен или нет.', 'Модели, которые видят фото, умеют рисовать по образцу.', 'Пока не нажата «Сохранить настройки», рисует прежний сервис.'], tags: ['image'] },
+    { t: 'Фото как образец', where: 'Модели › Художник › Показывать фото генератору',
+      d: 'Для художников, которые принимают картинки: фото героя, его одежды и портреты уходят вместе с заданием, чтобы лицо и наряд были узнаваемы. До 10 картинок за раз.',
+      more: ['В своём промпте место для картинок обозначается {{references}}.', 'Если у героя нет фото, но есть портрет из гардероба, уходит портрет.'], tags: ['image'] },
+    { t: 'Модель для фото', where: 'Гардероб › Настройки',
+      d: 'Отдельная модель, которая видит картинки: она описывает одежду, макияж и внешность по фото. Свой адрес, ключ и пауза между запросами.', tags: ['model'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— Библиотека ——————————————————————————— */
+{ id: 'library', title: 'Библиотека персонажей', short: 'Библиотека', icon: 'library',
+  intro: 'Постоянная внешность героев: режиссёру не нужно угадывать её каждый раз, а художник получает ровно то, что видно в кадре.',
+  groups: [
+  { title: 'Список', items: [
+    { t: 'Библиотека', where: 'Главное окно › Библиотека',
+      d: 'Все персонажи и персоны в одном месте. Поиск по имени или его части, на телефоне — лупой.',
+      more: ['Вид «☰ Список» или «▦ Карточки» с иконками. На телефоне всегда список.', 'Под списком счётчики: «Персонажей: N» и «Найдено: N из M».', 'Возврат из карточки сохраняет поиск, фильтры и прокрутку.'], tags: ['free'] },
+    { t: 'Новый персонаж', where: 'Библиотека › + Персонаж',
+      d: 'Создаёт карточку и сразу открывает редактор. Пустая карточка, у которой ничего не заполнили, при отмене не остаётся.', tags: ['free'] },
+    { t: 'Поисковые метки', where: 'Библиотека › + Тег',
+      d: 'Свои метки вроде «Главные» или «Магия», чтобы фильтровать список. Художнику они не уходят.',
+      more: ['У метки можно сменить название и цвет или удалить её через ⋯.', 'Фильтры «Все», «Без тегов» и по каждой метке, строка листается колёсиком или свайпом.', '«+» у записи назначает метки одной карточке.'], tags: ['free'] },
+    { t: 'Действия с несколькими', where: 'Библиотека › галочки у записей',
+      d: 'Отметь нескольких персонажей и добавь их в участники чата, назначь или сними метку, удали всех разом.', tags: ['free'] },
+    { t: 'Иконка из Таверны', where: 'Само',
+      d: 'Пока у персонажа нет своей аватарки, в шапке показывается лицо с его карточки в SillyTavern.', tags: ['free'] }
+  ]},
+  { title: 'Карточка', items: [
+    { t: 'Персона или персонаж', where: 'Карточка › шапка › Тип записи',
+      d: 'Помечает запись как твою персону или как персонажа. От этого зависит, кто открывается первым в гардеробе.', tags: ['free'] },
+    { t: 'Имя и постоянная внешность', where: 'Карточка › Внешность',
+      d: 'Два обязательных поля. Без них карточка не сохранится, а при выходе SP предложит дописать, поправить или не сохранять.', tags: ['free'] },
+    { t: 'Другие имена и псевдонимы', where: 'Карточка › Другие имена',
+      d: 'Прозвища, фамилии, формы имени: по ним SP узнаёт героя в чате. Вводятся по одному через Enter.',
+      more: ['«Подсказать формы» предлагает падежи имени, нужные добавляются нажатием.', 'SP узнаёт человека только по вписанным именам, поэтому прозвища стоит вписать.'], tags: ['free'] },
+    { t: 'Данные для промпта', where: 'Карточка › Данные для промпта',
+      d: '«Имя для промпта» — английский тег героя. «Тип персонажа» — girl, boy, other, а для животных cat и dog. Число вроде 1girl или 2boys SP считает сам.',
+      more: ['Рядом ссылка на документацию NovelAI про категории персонажей.'], tags: ['free'] },
+    { t: 'Версии внешности', where: 'Карточка › Версии › ✦ Добавить версию',
+      d: 'Другой образ того же героя: «Детство», «После таймскипа», «Вампир». У версии своя внешность, раскладка тегов, аватарка, фото и свой шкаф в гардеробе.',
+      more: ['Новую версию можно начать с чистой внешности или с копии другой версии.', 'Имя, другие имена и метки у версий общие.', 'Версии переименовываются и удаляются через «Управление версией», удалённую можно вернуть из копий.', '«Редактируемая версия» выбирает, какую сейчас правишь.'], tags: ['free'] },
+    { t: 'Версия только для этого чата', where: 'Карточка › Версии › 📌 Закрепить',
+      d: 'В одном чате герой может быть в другой версии, в остальных останется основная. Подписи показывают, какая основная, а какая действует здесь.',
+      more: ['Если закреплённую версию удалили, в чате честно используется основная, и SP об этом пишет.'], tags: ['free'] },
+    { t: 'Удалить персонажа', where: 'Карточка › корзина',
+      d: 'Удаляет запись после подтверждения. Вернуть можно из резервных копий библиотеки.', tags: ['free'] }
+  ]},
+  { title: 'Сохранение и перенос карточек', items: [
+    { t: 'Автосохранение', where: 'Само',
+      d: 'Правки записываются примерно через секунду, при выходе из карточки и из библиотеки. Галочка «Все изменения сохранены» значит, что всё на месте.',
+      more: ['Ручное «✓ Сохранить» нужно только после замены карточки или библиотеки из файла.', 'При закрытии с несохранёнными правками SP спросит, закрыть ли без сохранения.'], tags: ['free'] },
+    { t: 'Защита от двух окон', where: 'Само',
+      d: 'Если библиотеку изменили в другой вкладке, SP не перезапишет чужие правки, а попросит открыть редактор заново. Пропал основной файл — SP сохранит копию и не затрёт его.', tags: ['free'] },
+    { t: 'Резервные копии библиотеки', where: 'Библиотека › ◷',
+      d: 'История сохранений с датой, числом персонажей и иконок. «В черновик» открывает выбранную копию, чтобы посмотреть и вернуть.', tags: ['free'] },
+    { t: 'Экспорт и импорт', where: 'Библиотека › ↥ и ↧',
+      d: 'Одна карточка или вся библиотека в JSON: внешность, имена, теги и их цвета. Фото персонажа остаётся на компьютере и в файл не попадает.',
+      more: ['Импорт всей библиотеки заменяет её целиком, прежняя остаётся в копиях. SP предупредит.', '«Импорт карточки» добавляет или заменяет одну запись файлом или вставленным текстом.', 'Получатель подбирается сам по содержимому JSON, его можно выбрать вручную.', '«Дополнить выбранную» добавляет только недостающее и ничего не стирает.', '«Создать альтернативную версию» кладёт внешность из файла новой версией.', '«Заменить выбранную» перезаписывает карточку и честно говорит, сколько версий пропадёт.', 'Понятные ошибки: «Это не файл библиотеки SP Imagen», «Выбери JSON одной карточки».'], tags: ['free'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— Конструктор внешности ——————————————————————————— */
+{ id: 'looks', title: 'Конструктор внешности и ракурсы', short: 'Ракурсы', icon: 'looks',
+  intro: 'Внешность раскладывается по ракурсам: в портрет уходит лицо, в кадр со спины — то, что видно сзади. Художник не получает лишнего.',
+  groups: [
+  { title: 'Три режима', items: [
+    { t: 'Теги или текст', where: 'Карточка › Внешность › Формат описания',
+      d: 'Теги дают выбрать детали для каждого ракурса. Текст позволяет править описание целиком строкой через запятую. Переключение ничего не стирает.',
+      more: ['В текстовом виде правишь строку и жмёшь «Применить к тегам», SP посчитает добавленные и убранные.'], tags: ['free'] },
+    { t: 'Ракурсы', where: 'Внешность › режим «Ракурсы»',
+      d: 'Постоянные черты для восьми ракурсов: только лицо, голова целиком, верх тела спереди и сзади, полный рост спереди и сзади, только руки, только ноги.', tags: ['free'] },
+    { t: 'Под одеждой', where: 'Внешность › режим «Под одеждой»',
+      d: 'Шрамы, татуировки и отметины на коже. Попадают на картинку только тогда, когда это место открыто: верх, низ, руки, ноги, спереди или сзади.',
+      more: ['«✦ Для всех открытых областей» — общие признаки кожи для любого открытого участка.'], tags: ['free'] },
+    { t: 'NSFW', where: 'Внешность › режим «NSFW»',
+      d: 'Особенности анатомии для трёх участков. Одежду они не меняют и уходят художнику, только когда участок раздет.', tags: ['free'] },
+    { t: 'Показывать всегда', where: 'Внешность › ✦ Показывать всегда',
+      d: 'Признаки, которые нужны в любом ракурсе режима: цвет кожи, рост, рожки. Повторно в отдельный ракурс их назначить нельзя.', tags: ['free'] },
+    { t: 'Наследовать ракурсы', where: 'Внешность › галочка у ленты',
+      d: 'Теги узких ракурсов сами входят в широкие: лицо — в голову, голова — в верх тела. Отдельный тег можно исключить из ракурса.',
+      more: ['Без галочки старые карточки остаются как были.', 'Унаследованные теги подписаны «✦ НАСЛЕДУЕТСЯ».'], tags: ['free'] }
+  ]},
+  { title: 'Работа с тегами', items: [
+    { t: 'Библиотека тегов', where: 'Внешность › каталог слева',
+      d: 'Все теги карточки. Нажатие назначает тег текущему ракурсу, повторное снимает. Поиск и фильтр «Только неназначенные».',
+      more: ['Значки у тегов: ✓ назначен здесь, ✦ идёт из «Всегда», ↳ унаследован, ↗ назначен в другом ракурсе или режиме.', 'Справа список «В этом ракурсе»: ровно то, что уйдёт художнику.', 'У пустого ракурса подсказка, что художник получит только теги из «Всегда».'], tags: ['free'] },
+    { t: 'Разделы тегов', where: 'Каталог › ＋ Новый раздел',
+      d: 'Группы вроде «Лицо», «Волосы», «Тело». Заголовок сворачивает раздел, в промпт он не попадает. Можно переименовать или убрать только разделитель.', tags: ['free'] },
+    { t: 'Инструменты тегов', where: 'Внешность › Инструменты тегов',
+      d: '✎ переименовать, 🗑 удалить, ✥ двигать стрелками, ⇄ перенести в другой раздел или режим. ↶ и ↷ отменяют и повторяют любую правку.',
+      more: ['Если новое имя совпало с другим тегом, теги сливаются, а их ракурсы объединяются.', 'При переносе в свой режим назначения сохраняются, в другой — снимаются.'], tags: ['free'] },
+    { t: 'Предупреждение о повторах', where: 'Само, при назначении',
+      d: 'Если похожий тег уже стоит в пересекающемся ракурсе, SP спросит, добавлять ли. Предупреждения можно выключить и вернуть в «Правилах ракурсов».', tags: ['free'] },
+    { t: 'Схема тела и подсказки', where: 'Внешность › 💡',
+      d: 'Силуэт спереди или сзади с подсвеченной зоной текущего ракурса и подписью, что в нём описывать. Можно закрепить рядом с тегами.', tags: ['free'] },
+    { t: 'Предпросмотр строки', where: 'Внешность',
+      d: 'Итоговая строка внешности для выбранного ракурса, как её увидит художник.', tags: ['free'] }
+  ]},
+  { title: 'Раскладка и правила', items: [
+    { t: 'Разложить по ракурсам', where: 'Внешность › ✦ Разложить по ракурсам',
+      d: 'Модель говорит, где на теле виден каждый тег, и теги сами ложатся по ракурсам. Можно разложить только новые или все заново.',
+      more: ['«Дописать недостающее» — модель добавит то, что следует из карточки, например как волосы лежат на спине. Новые теги встанут в конец.', 'Модель — как у режиссёра или любой профиль Таверны.', 'Можно отправить jailbreak и сохранить свой текст.', 'Итог: сколько разложено и дописано, ссылка на ракурс, список пропущенных и «Повторить для…».', 'Если карточку поменяли, пока модель думала, или ответ оборвался, теги не трогаются. Всё отменяется ↶.'], tags: ['model'] },
+    { t: 'Правила ракурсов', where: 'Библиотека › ◈ Правила ракурсов',
+      d: 'Для каждого ракурса своё правило, когда режиссёру его выбирать, плюс общий выбор. Свои правила уходят модели слово в слово.',
+      more: ['В окне правила на русском, модели они уходят на английском.', '«Вернуть стандартное» сбрасывает к встроенным.'], tags: ['free'] },
+    { t: 'Проверить потерянные теги', where: 'Правила ракурсов › Проверить потерянные теги',
+      d: 'Ищет теги, пропавшие из карточек, в старых полях, архивах и резервных копиях. Найденное можно вернуть в нужный режим или удалить везде.',
+      more: ['Фильтры: отсутствующие, в другом режиме, без назначения, уже назначенные.', 'У каждого тега видно, откуда он найден.', '«Восстановить прежние назначения» возвращает ракурсы из копий, не трогая текст тегов.'], tags: ['free'] },
+    { t: 'Ракурс сам при генерации', where: 'Само',
+      d: 'Для каждого героя режиссёр выбирает один ракурс, и художнику уходят только видимые в нём детали. Отметины кожи — только если место открыто.', tags: ['model'] },
+    { t: 'Одежда по кадру', where: 'Само',
+      d: 'Из описания одежды убирается то, чего в кадре не видно: в портрете нет обуви, в кадре по пояс — брюк.', tags: ['free'] },
+    { t: 'Перенос старых полей', where: 'Само',
+      d: 'Старые поля тела из прежних версий стали тегами каталога без назначения. Оригинал хранится в архиве и не теряется.', tags: ['free'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— Фото и аватарка ——————————————————————————— */
+{ id: 'photo', title: 'Фото персонажа и аватарка', short: 'Фото', icon: 'photo',
+  intro: 'Фото героя помогает описать внешность и держать лицо узнаваемым, а аватарку можно нарисовать прямо в библиотеке.',
+  groups: [
+  { title: 'Аватарка', items: [
+    { t: 'Нарисовать аватарку', where: 'Карточка › нажать на портрет › Нарисовать',
+      d: 'Художник рисует портрет по внешности из карточки в текущем стиле. Выбор, по какому ракурсу: «Лицо» или «Голова».',
+      more: ['Свободное пожелание вроде «лёгкая улыбка, ночной город», SP сам переведёт.', '«Нарисовать ещё» — несколько вариантов с листанием, выбираешь лучший.', 'Окошко можно закрыть: портрет дорисуется, и SP напишет «Портрет готов».', '«Остановить» прерывает рисование.'], tags: ['image'] },
+    { t: 'Портрет на весь экран и скачать', where: 'Редактор аватарки',
+      d: 'Нарисованный портрет открывается целиком на весь экран, а «Скачать» сохраняет его файлом.', tags: ['free'] },
+    { t: 'Своя картинка', where: 'Редактор аватарки',
+      d: 'Файл до 12 МБ (PNG, JPG, WebP, GIF, AVIF), вставка из буфера кнопкой или Ctrl+V, прямая ссылка. Квадрат двигается пальцем, масштаб ползунком.', tags: ['free'] },
+    { t: 'Большой портрет как фото', where: 'Редактор аватарки › галочка',
+      d: 'Полный нарисованный портрет заодно становится фото карточки, а в иконку уходит квадрат.', tags: ['free'] },
+    { t: 'Аватарка у каждой версии', where: 'Само',
+      d: 'Иконка принадлежит своей версии внешности. Прежнюю можно вернуть из копии кнопкой ↶.', tags: ['free'] }
+  ]},
+  { title: 'Фото персонажа', items: [
+    { t: 'Фото или арт героя', where: 'Карточка › Внешность › Фото персонажа',
+      d: 'У каждой версии своё фото. Его можно открыть, заменить или убрать, описание при этом остаётся.',
+      more: ['Если файл пропал с диска, SP предупредит и попросит выбрать заново.'], tags: ['free'] },
+    { t: 'Описать по фото', where: 'Фото персонажа › Описать по фото',
+      d: 'Модель, которая видит картинки, описывает внешность по фото. Тегами для NovelAI или текстом для Nano Banana и ChatGPT.',
+      more: ['Найденное разложено по темам: общее, кожа, лицо, волосы, причёска, фигура, особенности, приметы, под одеждой.', 'Лишнее снимается нажатием, то, что уже есть в карточке, помечено.', 'Теги сами разложатся по ракурсам.', 'Если модель ошиблась, можно подсказать «глаза зелёные» и посмотреть ещё раз.', '«Добавить в карточку» или «Новой версией», а «Отменить» вернёт как было.'], tags: ['model'] },
+    { t: 'Показывать художнику как образец', where: 'Фото персонажа › галочка',
+      d: 'Фото уходит сервису картинок вместе с описанием, чтобы лицо было узнаваемым. Для Nano Banana и ChatGPT.',
+      more: ['Подсказка рядом говорит, берёт ли выбранный художник фото и что уйдёт вместо него.'], tags: ['image'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— NPC и имена ——————————————————————————— */
+{ id: 'npc', title: 'NPC и узнавание имён', short: 'NPC', icon: 'npc',
+  intro: 'SP сам замечает новых людей в постах и узнаёт героев по имени в любом падеже.',
+  groups: [
+  { title: 'Новые люди в сцене', items: [
+    { t: 'Автопоиск NPC', where: 'Само, без запроса к модели',
+      d: 'Находит в постах людей, которых нет в библиотеке: кто действует, говорит или к кому обращаются. Города, междометия и сообщения телефона пропускаются.', tags: ['free'] },
+    { t: 'Предложение записать в библиотеку', where: 'Окно «Подготовка»',
+      d: 'Плашка «Новый человек в сцене» с цветным кружком. «В библиотеку» открывает запись NPC, × — больше не предлагать в этом чате.',
+      more: ['Пометки показывают, откуда уже известна внешность: карточка NPC, MAWS.'], tags: ['free'] },
+    { t: 'Это тот же человек?', where: 'Окно «Подготовка»',
+      d: 'Слово, похожее на падеж знакомого имени («Веру» рядом с «Вера»), SP предлагает записать как другое имя. «Нет, другой человек» — и он станет отдельным NPC.', tags: ['free'] },
+    { t: 'Запись NPC', where: 'Подготовка › В библиотеку',
+      d: 'Имя, другие имена, тип (девушка, парень, другое) и имя для промпта. Метка «NPC» ставится сама.',
+      more: ['Для героя из аниме, игры или книги можно указать фандом: модель вспомнит каноничную внешность.', '«Мои правки» сильнее канона и постов, например «ей уже 25».', '«✦ Собрать по постам» — модель пишет внешность по чату.', 'Если внешность уже есть в MAWS или карточке NPC, поле заполнится само.', '«Убрать тип, имя и повторы» чистит описание, «↶ Как было» вернёт.', 'Можно отправить jailbreak, если модель отказывает.'], tags: ['model'] },
+    { t: 'После записи', where: 'Само',
+      d: 'Галочка в участниках ставится сама, дубль из карточки NPC убирается, чтобы человек не попал в кадр дважды. SP предложит записать текущую одежду нарядом и разложить теги.', tags: ['free'] }
+  ]},
+  { title: 'Узнавание имён', items: [
+    { t: 'Имена в падежах', where: 'Само',
+      d: '«Марк» узнаётся и как «Марка», «Марку», «Марком». Форма засчитывается, только если написана с заглавной посреди предложения.', tags: ['free'] },
+    { t: 'Только целое имя', where: 'Само',
+      d: 'Имя не ищется внутри других слов: «Марк» не найдётся в «Маркизе», и один герой не получит черты другого.', tags: ['free'] },
+    { t: 'Русское и английское написание', where: 'Само',
+      d: '«Ева» и «Eva» считаются одним человеком. Обращения вроде «мистер», «капитан», «госпожа» не мешают.', tags: ['free'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— Гардероб ——————————————————————————— */
+{ id: 'wardrobe', title: 'Гардероб по фото', short: 'Гардероб', icon: 'wardrobe',
+  intro: 'Одежда героев по фотографиям: модель разбирает фото на вещи, ты надеваешь образ в чате, а художник рисует ровно его.',
+  groups: [
+  { title: 'Окно гардероба', items: [
+    { t: 'Гардероб', where: 'Главное окно › Гардероб',
+      d: 'Одежда, мейк и причёски всех героев. Сверху ряд героев: под именем видно, что на нём сейчас.',
+      more: ['Первой всегда открывается твоя персона, а в том же чате — тот, кого выбирала в прошлый раз.', 'Вкладки «Образы», «Столик» и «Коллекции» со счётчиками.'], tags: ['free'] },
+    { t: 'Листать вкладки свайпом', where: 'Гардероб на телефоне',
+      d: 'Свайп влево и вправо переходит по разделам: образы, каждая полка столика, коллекции. Внутри коллекции свайп назад ведёт ко всем коллекциям.',
+      more: ['Свайп от самого края экрана не листает, чтобы не мешать жесту «назад».', 'Свайп по полю ввода тоже не листает.'], tags: ['free'] },
+    { t: 'Поиск и фильтры', where: 'Образы › над лентой',
+      d: 'Поиск по образу или вещи, фильтры «Все», «Общие», «Без коллекции» и по категориям. Если чипов много, лишние прячутся под «Ещё N».', tags: ['free'] },
+    { t: 'Категории одежды', where: 'Образы › фильтры',
+      d: 'Готовые: Каждый день, Нарядное, Работа и форма, Дом и сон, Спорт, Пляж, На улицу, Костюм, Другое.', tags: ['free'] },
+    { t: 'Свои категории', where: 'Образы › + Категория',
+      d: 'Своя категория вроде «готика» или «фэнтези»: название и объяснение для модели. Новые фото модель раскладывает и по ней.',
+      more: ['Внутри категории: отметить образы, переименовать, удалить. При удалении образы уходят в «Другое».'], tags: ['free'] },
+    { t: 'Случайный образ', where: 'Образы › кубик',
+      d: 'Надевает случайный образ из тех, что сейчас видны в ленте с учётом фильтров.', tags: ['free'] },
+    { t: 'Любимый образ', where: 'Карточка образа › звезда',
+      d: 'Любимый образ надевается сам в каждом новом чате, пока не выберешь другой.', tags: ['free'] },
+    { t: 'Меню образа', where: 'Карточка образа › ⋯',
+      d: 'Посмотреть крупно, нарисовать, изменить, сделать любимым, убрать из коллекции, открыть коллекцию. Красная корзина удаляет образ после подтверждения.',
+      more: ['Подписи под карточкой: «в очереди», «не описан», «N вещей · общий».', 'Большой гардероб подгружается порциями при прокрутке.', 'До 600 образов.'], tags: ['free'] }
+  ]},
+  { title: 'Новый образ', items: [
+    { t: 'С фото', where: 'Образы › Добавить образ › С фото',
+      d: 'Можно выбрать сразу несколько фото: каждое станет образом, вещи опишутся сами. Фото можно перетащить в окно или вставить Ctrl+V.',
+      more: ['Фото встают в очередь: «Разбираю фото на вещи: N из M», есть «Остановить».', 'После двух ошибок подряд разбор встаёт сам.', 'Пауза между фото, чтобы сервис не ограничил доступ. SP показывает, сколько займёт всё.', 'Можно закрыть окно: по готовности придёт «Всё готово!».'], tags: ['model'] },
+    { t: 'Словами', where: 'Добавить образ › Словами',
+      d: 'Образ без фото: просто пишешь, что надето.', tags: ['free'] },
+    { t: 'Из моих вещей', where: 'Добавить образ › Из моих вещей',
+      d: 'Собирает новый образ из вещей других образов: юбка из одного, обувь из другого. Вещи копируются, старые образы не меняются.', tags: ['free'] },
+    { t: 'Из другой версии героя', where: 'Добавить образ › Взять из другой версии',
+      d: 'Копирует вещи из шкафа другой версии. Пустой шкаф версии сам предлагает забрать вещи из соседней.', tags: ['free'] }
+  ]},
+  { title: 'Надетый образ — зеркало', items: [
+    { t: 'Надеть и снять', where: 'Образы › нажать на карточку',
+      d: 'Нажатие надевает образ в этом чате, повторное снимает. «Снять» у зеркала тоже снимает, а образ остаётся в гардеробе.',
+      more: ['Образ надевается в каждом чате отдельно.', 'Снятый образ — одежда снова берётся из чата или из текста поста.'], tags: ['free'] },
+    { t: 'Большая картинка', where: 'Зеркало',
+      d: 'Нажатие открывает её на весь экран. Переключатель «На карточке» выбирает, что показано: фото, примерка, манекен, вид сзади.', tags: ['free'] },
+    { t: 'Снять одну вещь', where: 'Зеркало › нажать на вещь',
+      d: 'Вещь снимается или надевается обратно. Можно снять всё, и тогда герой на картинке раздет.', tags: ['free'] },
+    { t: 'Состояние вещи', where: 'Зеркало › иголка у вещи',
+      d: 'Порвано, мокрое, расстёгнуто, испачкано или своими словами: «порван рукав». «Как новая» сбрасывает.', tags: ['free'] },
+    { t: 'Что получит художник', where: 'Зеркало',
+      d: 'Показывает подробное английское описание, по которому будет нарисована картинка.', tags: ['free'] },
+    { t: 'Фото одежды генератору', where: 'Зеркало › переключатель',
+      d: 'Фото надетого образа уходит художнику вместе с описанием. Если художник фото не принимает, зеркало так и скажет.', tags: ['image'] },
+    { t: 'Одежда из чата', where: 'Зеркало',
+      d: 'Показывает вещи, которые добавил сюжет, их можно убрать. Если одежда по сюжету сменилась — сохранить её новым образом или вернуть прежний.', tags: ['free'] }
+  ]},
+  { title: 'Окно «Образ»', items: [
+    { t: 'Листать образы', where: 'Зеркало › Изменить',
+      d: 'Стрелки по краям, клавиши ← и → или свайп переходят к соседнему образу в том порядке, что виден в ленте. Правки текущего сохраняются сами.',
+      more: ['Свайп по полю ввода не листает, чтобы можно было выделять текст.', 'Удалённый образ пропускается.', 'Когда поверх открыто другое окно, листание не срабатывает.'], tags: ['free'] },
+    { t: 'Название, категория, чей образ', where: 'Окно «Образ»',
+      d: 'Образ может быть общим для всех или принадлежать одному герою.', tags: ['free'] },
+    { t: 'Весь образ или отдельные вещи', where: 'Окно «Образ» › Что это',
+      d: 'Весь образ заменяет одежду из чата. Отдельные вещи только дополняют её, остальное берётся из чата или его дорисует художник.', tags: ['free'] },
+    { t: 'Вещи образа', where: 'Окно «Образ» › список',
+      d: 'Крупно название по-русски, в рамке английское описание для художника. Часть образа: верхняя одежда, платье, верх, низ, бельё, обувь, голова, аксессуары.',
+      more: ['«Издалека» — короткое описание для дальних планов у макияжа и ногтей.', 'Новую вещь можно дописать словами внизу.', '«Перевести на английский» переводит сразу, а не при первой картинке.', 'Новое название — и описание берётся из него, прежнее показывается.'], tags: ['free'] },
+    { t: 'Посмотреть на фото заново', where: 'Окно «Образ»',
+      d: 'Модель описывает вещи ещё раз. В подсказке можно попросить, например, «возьми только платье». Прежний список можно вернуть.', tags: ['model'] },
+    { t: 'Добавить с другого фото', where: 'Окно «Образ»',
+      d: 'Модель добавит вещи, которых в образе ещё нет.', tags: ['model'] },
+    { t: 'Взять из другого образа', where: 'Окно «Образ»',
+      d: 'Копирует вещи из других образов. Можно заменить старые, SP покажет, что уйдёт, а что останется.', tags: ['free'] },
+    { t: 'Коллекции и столик', where: 'Окно «Образ» › чипы',
+      d: 'В какие коллекции положить образ и какой мейк, причёска или маникюр включаются вместе с ним.',
+      more: ['«Отложить макияж и маникюр на столик» переносит косметику с фото образа, чтобы носить её с любой одеждой.'], tags: ['free'] },
+    { t: 'Рисунки вещей', where: 'Окно «Образ»',
+      d: 'Пока у вещи нет фото, на карточке нарисована её иконка: почти две сотни рисунков одежды. Настоящая картинка всегда показывается раньше рисунка.', tags: ['free'] }
+  ]},
+  { title: 'Спереди и сзади', items: [
+    { t: 'Фото сзади', where: 'Окно «Образ» › Спереди / Сзади',
+      d: 'Фото тех же вещей со спины. Модель опишет спину по фото.', tags: ['model'] },
+    { t: 'Додумать по виду спереди', where: 'Окно «Образ» › Сзади',
+      d: 'Без фото текстовая модель сама придумает, как вещи выглядят со спины. Прежнее описание можно вернуть.', tags: ['model'] },
+    { t: 'Сзади не видно', where: 'У вещи',
+      d: 'Для галстука, кулона, броши: на виде со спины их не будет. Описание спины про прежнюю вещь снимается само, если вещь поменялась.', tags: ['free'] }
+  ]},
+  { title: 'Нарисовать образ', items: [
+    { t: 'На герое или манекене', where: 'Зеркало › Нарисовать',
+      d: 'Примерка на герое (нужна внешность в библиотеке) или на манекене. Спереди или сзади. Цена указана прямо на кнопке.', tags: ['image'] },
+    { t: 'Фон', where: 'Нарисовать › Фон',
+      d: 'Фон любой коллекции, обычный или свой словами, можно по-русски.', tags: ['free'] },
+    { t: 'Ракурс', where: 'Нарисовать › Ракурс',
+      d: 'Авто, портрет, по пояс, по бедро, в рост. Авто выбирает сам: без обуви ноги не нужны.', tags: ['free'] },
+    { t: 'Что рисовать', where: 'Нарисовать › список вещей',
+      d: 'Галочками убрать вещи только для этой картинки. Карандаш у вещи правит её прямо здесь.', tags: ['free'] },
+    { t: 'Повесить на вешалку', where: 'Нарисовать',
+      d: 'Примерка становится обложкой образа. Прежнее фото можно вернуть.', tags: ['free'] },
+    { t: 'Манекен', where: 'Нарисовать › Какой манекен',
+      d: 'Фигура (женский, мужской, унисекс), возраст, 10 цветов и материал: матовый, глянцевый, с блёстками, фарфор, дерево, стекло, бархат, металл.',
+      more: ['С бельём, купальником и открытыми вещами манекен только взрослый.'], tags: ['free'] },
+    { t: 'Ход работы', where: 'Карточки и окна',
+      d: 'Шаги «шаг 1 из 4» и кнопка «Остановить». Пока модель работает, идёт своя анимированная сценка: вешалки, лупа над фото, помада.', tags: ['free'] }
+  ]},
+  { title: 'Шкафы и версии', items: [
+    { t: 'Свой шкаф у каждой версии', where: 'Ряд героев › плашка версии',
+      d: 'Выбор версии для этого чата меняет и внешность, и вещи.', tags: ['free'] },
+    { t: 'Взять вещи в другую версию', where: 'Окно «Взять вещи»',
+      d: 'Копирует образы, коллекции, мейк, причёски, маникюр, свои категории или отдельные вещи между версиями. Можно поменять направление.', tags: ['free'] }
+  ]},
+  { title: 'Настройки гардероба', items: [
+    { t: 'Что важнее для картинок', where: 'Гардероб › шестерёнка',
+      d: '«Гардероб» — образ важнее меток из чата. «Метки» — метка одежды в чате главнее. «Без меток» — метки не читаются, сюжет образ не меняет.', tags: ['free'] },
+    { t: 'Кто смотрит на фото', where: 'Гардероб › шестерёнка',
+      d: 'Та же модель, что у режиссёра, другой профиль Таверны или свой сервис. Отдельный лимит токенов на ответ.', tags: ['free'] },
+    { t: 'Промпты гардероба и столика', where: 'Гардероб › шестерёнка',
+      d: 'Свой текст инструкций для фото одежды, мейка, причёски, маникюра и своих полок. «Вернуть исходный» вернёт встроенный.', tags: ['free'] },
+    { t: 'Читать макияж и ногти', where: 'Гардероб › шестерёнка',
+      d: 'С фото одежды заодно записываются помада, стрелки и маникюр.', tags: ['free'] },
+    { t: 'Теги Данбору', where: 'Гардероб › шестерёнка',
+      d: 'Одежда описывается точными тегами для NovelAI там, где они есть.', tags: ['free'] },
+    { t: 'Портрет героя художнику', where: 'Гардероб › шестерёнка',
+      d: 'Картинка карточки или персоны уходит художнику, чтобы лицо было узнаваемым.', tags: ['image'] },
+    { t: 'Сразу описывать новые фото', where: 'Гардероб › шестерёнка',
+      d: 'Каждое новое фото разбирается сразу, один запрос на фото.', tags: ['model'] },
+    { t: 'Рассказывать ролевой модели, что надето', where: 'Гардероб › шестерёнка',
+      d: 'Короткая заметка уходит в запрос чата, чтобы модель писала в тексте ту же одежду.', tags: ['free'] },
+    { t: 'Пожелания ко всем фото', where: 'Добавить образ › Пожелания ко всем фото',
+      d: 'Постоянные правила для модели: что писать всегда и чего никогда. Отдельно для героя и для всех.',
+      more: ['«Поправить готовые образы» применяет пожелания к уже висящим образам. Сначала показывает, что изменится, и всё можно вернуть.'], tags: ['model'] },
+    { t: 'Стили миниатюр', where: 'Гардероб › шестерёнка › Открыть стили миниатюр',
+      d: 'Свой закреплённый стиль для маникюра, вещей косметички, манекена и портретов столика. Кнопка ✦ в чате его уже не меняет.',
+      more: ['Если в стиле есть слова про лицо, SP предложит сделать копию без них.', 'Свой негатив, модель и основа из стиля чата.'], tags: ['free'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— Коллекции ——————————————————————————— */
+{ id: 'collections', title: 'Коллекции', short: 'Коллекции', icon: 'collections',
+  intro: 'Подборки нарядов вроде «Зима», «Академия», «Бал» с обложкой и общим фоном для примерок.',
+  groups: [
+  { items: [
+    { t: 'Новая коллекция', where: 'Гардероб › Коллекции',
+      d: 'Название, чья коллекция (общая или героя), и сразу к выбору образов. До 100 коллекций.', tags: ['free'] },
+    { t: 'Три вида карточек', where: 'Настройки гардероба › Коллекции без обложки',
+      d: '«Полосы», «Веер» или «Ленты». Для веера можно выбрать, какой образ впереди.', tags: ['free'] },
+    { t: 'Пилюли коллекций', where: 'Лента образов',
+      d: 'На карточке образа видно, в каких он коллекциях. У каждой коллекции свой цвет везде. Нажатие ведёт в коллекцию.', tags: ['free'] },
+    { t: 'Добавить образы', where: 'Внутри коллекции › Добавить образ',
+      d: 'Из гардероба, с фото, словами или из своих вещей. Фото, перетащенное в коллекцию, попадает и в общий гардероб.', tags: ['free'] },
+    { t: 'Фильтр по цвету', where: 'Внутри коллекции',
+      d: 'Точки цвета одежды: чёрное, светлое, серое, красное, розовое, жёлтое, бежевое, зелёное, синее, фиолетовое.', tags: ['free'] },
+    { t: 'Надеть случайный', where: 'Внутри коллекции',
+      d: 'Случайный образ из видимых в коллекции.', tags: ['free'] },
+    { t: 'Общий фон для нарядов', where: 'Окно коллекции',
+      d: 'Один фон для примерок всей коллекции, можно по-русски.',
+      more: ['«Придумать», «Дополнить мои слова», «Другой вариант» — модель поможет с фоном.', '«Вернуть мои слова» вернёт твой текст.', '«Учитывать фон в обложке» — сцена обложки берёт место и свет из фона.'], tags: ['model'] },
+    { t: 'Сразу рисовать новые фото на герое', where: 'Внутри коллекции › переключатель',
+      d: 'Каждое новое фото сразу рисуется примеркой на фоне коллекции.', tags: ['image'] },
+    { t: 'Обложка коллекции', where: 'Окно коллекции › Что на обложке',
+      d: 'Пожелание к обложке, кто на ней (герой или манекен) и в каком образе. Сначала модель придумывает сцену, её можно поправить, потом рисуется картинка.',
+      more: ['«Придумать сцену» — один текстовый запрос, картинка не тратится.', '«Только картинка» — нарисовать заново по той же сцене.', 'Перед рисованием SP спросит «Нарисовать 1 картинку?».', 'Своя обложка: файл, перетаскивание или Ctrl+V. Прежнюю можно вернуть.', '«Фантазия (температура)» от 0 до 2 в настройках гардероба.'], tags: ['image', 'model'] },
+    { t: 'Удалить коллекцию', where: 'Окно коллекции',
+      d: 'Пропадают коллекция и обложка, образы остаются в гардеробе.', tags: ['free'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— Столик ——————————————————————————— */
+{ id: 'table', title: 'Косметический столик', short: 'Столик', icon: 'table',
+  intro: 'Мейки, причёски, маникюр и свои полки, которые носятся с любой одеждой.',
+  groups: [
+  { title: 'Полки и карточки', items: [
+    { t: 'Полки столика', where: 'Гардероб › Столик',
+      d: '«Мейки», «Причёски», «Маникюр» и свои полки. Над полками блок «Сейчас»: что со столика сейчас на герое.',
+      more: ['В «Сейчас» можно смыть или убрать каждую часть и вернуть как было после изменений по сюжету.'], tags: ['free'] },
+    { t: 'Свои полки', where: 'Столик › + Добавить свою категорию',
+      d: 'Татуировки, очки, крылья — что угодно: название и объяснение для модели.', tags: ['free'] },
+    { t: 'Добавить с фото', where: 'Полка › Добавить › С фото',
+      d: 'Фото, арт или схема макияжа: модель разложит мейк на вещи — помада, тени, стрелки, румяна. Можно сразу несколько фото в очередь.',
+      more: ['Пожелание к этому фото или ко всем новым фото героя.', 'Готовые чипы пожеланий: «без родинок», «только губы», «без чёлки», «только цвет» и другие.', '«Остановить очередь» — остальные фото остаются как есть.'], tags: ['model'] },
+    { t: 'Другие способы добавить', where: 'Полка › Добавить',
+      d: '«Словами» — модель придумает мейк, причёску или маникюр. «Собрать самой» — пустая карточка. «С образа» — то, что уже прочитано с фото одежды. «От другого героя» — общая карточка.',
+      more: ['«Из мейка» на полке маникюра делает отдельную карточку ногтей, сам мейк не меняется.'], tags: ['model'] },
+    { t: 'Надеть и снять', where: 'Карточка столика',
+      d: 'Мейк, причёска или маникюр в этом чате, с любой одеждой.', tags: ['free'] },
+    { t: 'Закрепить за образами', where: 'Карточка столика',
+      d: 'Наденешь такой образ — и мейк, причёска или маникюр включатся сами, заменив то, что было на фото.', tags: ['free'] },
+    { t: 'Нарисовать портрет', where: 'Карточка столика › Нарисовать',
+      d: 'Портрет героя с этим мейком или причёской. Для маникюра рисуются только руки крупно.', tags: ['image'] },
+    { t: 'Из чего мейк', where: 'Карточка › ящик',
+      d: 'Список вещей мейка. «Положить своё» добавляет вещь, «Убрать только это» убирает одну с откатом.',
+      more: ['Примечание только для этого мейка, например «в форме стрелки». Художник получит его одной фразой с вещью.', 'Подробное описание для портрета и короткое для дальних планов.'], tags: ['free'] },
+    { t: 'Пересобрать карточку', where: 'Карточка столика',
+      d: 'Посмотреть на фото заново, придумать заново, добавить с другого фото, взять из другого мейка. Прежнее можно вернуть.', tags: ['model'] },
+    { t: 'Владельцы и общие карточки', where: 'Карточка › ⋯ › Название и владельцы',
+      d: 'Карточка может принадлежать нескольким героям сразу, правка видна у каждого.', tags: ['free'] },
+    { t: 'Удалить карточку', where: 'Карточка столика',
+      d: 'Удаляет карточку и её картинку. Если в косметичке остались её вещи, SP предложит убрать и их.', tags: ['free'] }
+  ]},
+  { title: 'Косметичка', items: [
+    { t: 'Все вещи', where: 'Столик › Косметичка',
+      d: 'Отдельные вещи из всех мейков, общие для всех героев. Фильтры: губы, тени, подводка, ресницы, брови, румяна и тон, стразы и блёстки, рисунки. Поиск.', tags: ['free'] },
+    { t: 'Собрать свой мейк', where: 'Полка › Собрать свой',
+      d: 'Герой садится к зеркалу, а ты выбираешь вещи из косметички.', tags: ['free'] },
+    { t: 'Добавить в косметичку', where: 'Косметичка › Добавить',
+      d: 'С фото помады, туши, свотча или лица — отмечаешь, что положить. Словами — одна вещь без модели.', tags: ['model'] },
+    { t: 'Миниатюры', where: 'Косметичка › Миниатюры',
+      d: 'Рисует только нужное место крупно, без лица. Можно все разом: строго по одной, с паузой, с предупреждением о цене.', tags: ['image'] },
+    { t: 'Тон кожи на миниатюрах', where: 'Косметичка',
+      d: 'Шесть тонов и подтон: тёплый, нейтральный, холодный. Один на всех.',
+      more: ['«Своя кожа только в этом чате» — например, голубая кожа с веснушками. Такие миниатюры видны только в этом чате.'], tags: ['free'] }
+  ]},
+  { title: 'Причёски и маникюр', items: [
+    { t: 'Причёска вместо укладки', where: 'Полка «Причёски»',
+      d: 'Причёска со столика заменяет укладку из карточки героя, цвет волос остаётся свой. Карточка «В карточке → Станет» показывает, что изменится.', tags: ['free'] },
+    { t: 'Причёска со спины', where: 'Карточка причёски › Нарисовать со спины',
+      d: 'Коса, пучок и длина лучше видны сзади.', tags: ['image'] },
+    { t: 'Ракурс портрета причёски', where: 'Карточка причёски › Ракурс',
+      d: 'Авто, портрет, по пояс, по бедро или в рост. Авто выбирает по длине волос.', tags: ['free'] },
+    { t: 'Маникюр типсами', where: 'Полка «Маникюр»',
+      d: 'Картинка маникюра — два типса на подставке без рук. Форма ногтей и дизайн описываются словами, до пяти деталей.', tags: ['image'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— Сюжет ——————————————————————————— */
+{ id: 'story', title: 'Образ идёт за сюжетом', short: 'Сюжет', icon: 'director',
+  intro: 'Одежда, макияж и причёска меняются вместе с историей: порвалось, промокло, переоделась, разделась.',
+  groups: [
+  { items: [
+    { t: 'Скрытая строчка в ответе', where: 'Само, при включённой слежке',
+      d: 'Ролевая модель оставляет в ответе незаметную строчку: порвано, мокро, снято, надето, переоделся. Свайп, правка или удаление поста отменяют эти изменения сами.',
+      more: ['Режим выбирается в настройках гардероба: «Следить по сюжету», «Брать из моего инфоблока» или «Не следить».'], tags: ['free'] },
+    { t: 'Переоделась по сюжету', where: 'Подпись под постом',
+      d: '«Имя: другая одежда» — и три кнопки: выбрать образ, создать новый или оставить прежний.', tags: ['free'] },
+    { t: 'Мейк и причёска по сюжету', where: 'Само',
+      d: 'Помада смазалась, лак смыт, волосы намокли или распустились. На столике есть «Вернуть как было».', tags: ['free'] },
+    { t: 'Всё снято — значит голая', where: 'Само',
+      d: 'Если сняты все вещи, у взрослого героя на картинке нет одежды, а из карточки добавляются теги «Под одеждой» и NSFW. Снят только верх или низ — остаётся бельё или голое тело под верхней одеждой.',
+      more: ['Режиссёр идёт за постами: если по тексту герой разделся, он не дорисует чужую одежду.'], tags: ['free'] },
+    { t: 'Голое тело — не вещь', where: 'Само',
+      d: 'Полотенце, простыня и голая кожа не считаются одеждой: полотенце ложится по месту, а кожа не попадает в список вещей.', tags: ['free'] },
+    { t: 'Свободная одежда прячет фигуру', where: 'Само',
+      d: 'Под оверсайзом и широкими штанами слова о талии, бёдрах и груди не уходят художнику. Распахнутое не прячет. Карточка героя не меняется.', tags: ['free'] },
+    { t: 'Без «no makeup»', where: 'Само',
+      d: 'Отсутствующее не называется: «без макияжа» не уходит художнику, чтобы он не нарисовал наоборот. Твои собственные слова остаются.', tags: ['free'] },
+    { t: 'Защита юных героев', where: 'Само',
+      d: 'Юный герой без одежды не рисуется: вместо снятого появляются простая майка и шорты, бельё отдельно не рисуется. Обложки с юными только бытовые, «как в семейном каталоге».', tags: ['free'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— Фото: обрезка и просмотр ——————————————————————————— */
+{ id: 'viewer', title: 'Обрезка и просмотр картинок', short: 'Просмотр', icon: 'eye',
+  intro: 'Окно обрезки при любой загрузке фото и просмотр с приближением для любой картинки.',
+  groups: [
+  { title: 'Обрезка', items: [
+    { t: 'Обрезать фото', where: 'При любой загрузке картинки',
+      d: 'Проведи по фото, чтобы обвести нужное. Каждая рамка станет отдельной картинкой, а всё вокруг рамок затемняется.',
+      more: ['Рамку можно двигать и тянуть за края.', 'С клавиатуры: стрелки двигают, Shift со стрелками меняет размер, Delete убирает.', 'Выключается в настройках гардероба: «Предлагать обрезку при загрузке».'], tags: ['free'] },
+    { t: 'Разделить сеткой', where: 'Окно обрезки',
+      d: 'Если на фото сразу несколько вещей: сетки от 2×1 до 4×3.', tags: ['free'] },
+    { t: 'Несколько фото сразу', where: 'Окно обрезки',
+      d: 'Листаешь фото по очереди. «Взять целиком» — это фото без обрезки, «Все целиком» — остальные тоже.', tags: ['free'] },
+    { t: 'Какие фото подходят', where: 'Везде',
+      d: 'JPG, PNG и WebP до 60 МБ.', tags: ['free'] }
+  ]},
+  { title: 'Просмотр', items: [
+    { t: 'На весь экран', where: 'Нажать на любую картинку',
+      d: 'Картинка открывается целиком, с подписью и номером «N из M». Стрелки и ← → листают фото, вид сзади, примерки и манекен этого образа.', tags: ['free'] },
+    { t: 'Приближение', where: 'Просмотр',
+      d: 'Два пальца, двойной тап, колесо мыши или клавиши + − 0. Приближенную картинку можно двигать стрелками. Нажатие на число показывает целиком.', tags: ['free'] },
+    { t: 'Скачать', where: 'Просмотр',
+      d: 'Сохраняет картинку файлом. Esc закрывает просмотр.', tags: ['free'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— Места ——————————————————————————— */
+{ id: 'places', title: 'Места', short: 'Места', icon: 'places',
+  intro: 'Декорации, к которым возвращается сюжет: картинка и описание, чтобы комната выглядела одинаково от кадра к кадру.',
+  groups: [
+  { items: [
+    { t: 'Места', where: 'Главное окно › Места',
+      d: 'Каждое место хранит картинку, описание и слова, по которым его узнавать.', tags: ['free'] },
+    { t: 'Место этого чата', where: 'Места › Сцена чата',
+      d: '«Режиссёр решает сам», «Без места» или конкретное место — для каждого чата отдельно. Видно, по каким словам место узнано.', tags: ['free'] },
+    { t: 'Новое место', where: 'Места › Новое место',
+      d: 'С картинкой, из картинок этого чата или словами. Слова узнавания — через запятую, окончания не важны.', tags: ['free'] },
+    { t: 'Картинка как образец', where: 'Редактор места',
+      d: 'Картинка места уходит художнику образцом, если он это умеет. «Что получит художник» показывает описание.', tags: ['image'] },
+    { t: 'Удалить место', where: 'Редактор места',
+      d: 'Место пропадает во всех чатах.', tags: ['free'] }
+  ]},
+  { title: 'Картинка места', items: [
+    { new: true, t: 'Описать по фото', where: 'Редактор места › Описать по фото',
+      d: 'Добавьте фото комнаты или улицы, и модель сама запишет название, слова для узнавания и описание. Это один запрос.',
+      more: ['Модель та же, что смотрит фото в гардеробе.', 'При новом фото описание пишется само, если в настройках гардероба включено «Сразу описывать новые фото». Если выключено, остаётся кнопка «Описать по фото».', 'Написанное вами не пропадает: прежнее описание возвращает кнопка под полем.', 'Инструкция для модели меняется в «Все промпты»: «Места: описание места по фото».'],
+      k: ['фото места', 'вижн', 'vision', 'описание места'], tags: ['model'] },
+    { new: true, t: 'Нарисовать место', where: 'Редактор места › Нарисовать',
+      d: 'Художник рисует место по описанию: широкой картинкой и без людей, чтобы получилась декорация, а не сцена.',
+      more: ['Русское описание сначала один раз переводит на английский текстовая модель. Пока описание не меняется, повторный перевод не нужен.', 'Пока художник рисует, в окне идёт своя сценка ожидания. Если свернуть окно, о готовой картинке оно всё равно скажет.', 'Инструкция меняется в «Все промпты»: «Места: картинка места».'],
+      k: ['нарисовать место', 'фон', 'декорация'], tags: ['model', 'image'] },
+    { new: true, t: 'Все картинки места', where: 'Редактор места › полоска под картинкой',
+      d: 'Картинки места лежат полоской под главной. Нажмите на любую, и она станет главной. Новая картинка ничего не вытесняет.',
+      more: ['Файл картинки удаляется, только когда она не нужна ни одному месту.'], tags: ['free'] },
+    { new: true, t: 'Стиль для мест', where: 'Места › строка «Стиль» под кнопками',
+      d: 'За местами можно закрепить свой стиль, как за маникюром и манекеном. Кнопка ✦ в чате его не меняет.',
+      more: ['Строка предупредит, если в стиле есть слова про лицо или людей: на картинке места они лишние.', 'Пока ничего не закреплено, место рисуется стилем чата.'], tags: ['free'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— Переезд ——————————————————————————— */
+{ id: 'move', title: 'Переезд из других расширений', short: 'Переезд', icon: 'move',
+  intro: 'Наряды, персонажи, места, стили и картинки из других расширений переезжают в SP Imagen. В старых расширениях ничего не меняется.',
+  groups: [
+  { title: 'Переезд в SP', items: [
+    { t: 'Перенести из других расширений', where: 'Главное окно › инструменты',
+      d: 'SillyWardrobe (Nya-Imagen), sillyimages, notsosillynotsoimages, SLAY Images, BB Comic Forge, лорбуки и списки референсов. Вкладки: наряды, персонажи, места, стили, картинки.',
+      more: ['Гардероб сам предлагает перенос, если в другом расширении появилось новое. Можно «Не предлагать».', 'Перенос идёт с ходом работы и кнопкой «Остановить», при закрытии готовое сохраняется.', 'Гардероб напомнит снять наряд в старом расширении, иначе модели получат две одежды.'], tags: ['free'] },
+    { t: 'Наряды', where: 'Переезд в SP › Наряды',
+      d: 'Выбрать наряды и кому их повесить: личные или общие. Несколько отдельных вещей можно собрать в один образ.',
+      more: ['После переноса модель может разобрать фото, чтобы список вещей стал точнее, — по запросу на наряд.', 'Причёски ложатся на столик, их можно закрепить за нарядами.'], tags: ['model'] },
+    { t: 'Персонажи', where: 'Переезд в SP › Персонажи',
+      d: 'Новые люди и те, кто уже есть в библиотеке. Для готовых: не трогать, дополнить карточку, только фото или новой версией.',
+      more: ['«Дополнить карточку» добавляет только недостающее, повторы уходят сами.', 'У кого есть только фото — модель опишет по запросу на героя, тегами или текстом.', 'В лорбуках люди и места вперемешку: людей отмечают на «Персонажах», места на «Местах».', 'Итог: сколько новых карточек, версий, дополненных, фото и имён.'], tags: ['model'] },
+    { t: 'Места и стили', where: 'Переезд в SP › Места, Стили',
+      d: 'Места с картинкой и описанием. Префиксы, суффиксы и пресеты становятся отдельными стилями, выбранный сейчас стиль не меняется.',
+      more: ['«Забрать картинки» подтягивает картинки уже перенесённых стилей.', 'Общий негатив можно раздать выбранным стилям: заменить или дописать в конец, с «Вернуть как было».'], tags: ['free'] },
+    { t: 'Картинки', where: 'Переезд в SP › Картинки',
+      d: 'Наборы из notsosillynotsoimages: что на картинках (персонажи, места, наряды, причёски) и кому они принадлежат.', tags: ['free'] }
+  ]},
+  { title: 'Переезд с ExtBlocks', items: [
+    { t: 'Импорт профилей', where: 'Профили › Импорт JSON',
+      d: 'Файл профилей SP Imagen или блок ExtBlocks — файлом, текстом или кнопкой «Из ExtBlocks этой Таверны». Промпт переносится слово в слово.',
+      more: ['«Проверить» показывает, что перенесётся, а что нет, например «несколько картинок за один ответ».', 'Новые профили только добавляются в меню ✧.'], tags: ['free'] },
+    { t: 'Герои из промпта в библиотеку', where: 'Импорт ExtBlocks › Перенести героев',
+      d: 'SP находит героев, описанных в промпте, и делает из них карточки. Одежда ложится в гардероб, интимные детали — в NSFW.',
+      more: ['Текст профиля можно очистить от героев, оставить с копией рядом или не трогать.', 'Если герой уже есть: оставить, дополнить или добавить версией.', 'У юных героев интимные детали не переносятся.', '«Вернуть героев в промпт» откатывает вынос.'], tags: ['model'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— Картинки в чате ——————————————————————————— */
+{ id: 'chat', title: 'Картинки в чате', short: 'В чате', icon: 'chat',
+  intro: 'Кнопки под постом, окно «Подготовка», правка промпта по частям и всё, что происходит, пока картинка рисуется.',
+  groups: [
+  { title: 'Кнопки под постом', items: [
+    { t: 'Создать изображение', where: 'Под постом › ✧',
+      d: 'Меню форматов: Snapshot, Comic, Story Page и свои профили. Для комикса и страницы — «С текстом» или «Без текста» на одну картинку.',
+      more: ['«Что делает текст в комиксе» (?) объясняет пузыри и надписи.', 'Кнопки видны под последними постами, сколько именно — в настройках, пусто значит под всеми.'], tags: ['model', 'image'] },
+    { t: 'Продолжить черновик', where: 'Под постом › ↪',
+      d: 'Продолжает прерванную картинку с сохранённого шага. Если промпт уже готов, режиссёр второй раз не вызывается. × удаляет черновик.', tags: ['image'] },
+    { t: 'Сохранённые промпты', where: 'Под постом › ▤',
+      d: 'Три шага на выбор: собранные посты, ответ режиссёра и итоговый промпт.', tags: ['free'] },
+    { t: 'Галерея под постом', where: 'Под постом',
+      d: 'Заголовок «Профиль · 1 / N» сворачивает галерею. ← → листают версии даже во время рисования.',
+      more: ['📝 — промпт и стиль этой картинки.', '↻ — повторить с текущим стилем без нового запроса к режиссёру. Во время рисования кнопка становится ■ «Остановить».', '↓ — скачать. На айфоне открывается «Поделиться» → «Сохранить изображение».', '🗑 — удалить версию вместе с файлом после подтверждения.', 'Картинку со стороннего адреса SP не грузит сам, только по нажатию.'], tags: ['free'] },
+    { t: 'Картинка ждёт свой чат', where: 'Само',
+      d: 'Ушла в другой чат, пока рисуется? Картинка дорисуется и встанет к своему посту и свайпу, когда вернёшься. Уведомление скажет, в каком она свайпе.', tags: ['free'] }
+  ]},
+  { title: 'Окно «Подготовка»', items: [
+    { t: 'Проверка перед режиссёром', where: 'После ✧ › Подготовка',
+      d: 'Сцена, одежда, композиция и участники будущей картинки. «Дальше →» отправляет режиссёру.', tags: ['free'] },
+    { t: 'Описание сцены', where: 'Подготовка › Сцена',
+      d: 'Собранный текст постов, который получит режиссёр. Его можно править.', tags: ['free'] },
+    { t: 'Пожелание к моменту', where: 'Подготовка › Сцена',
+      d: 'Какой эпизод из постов рисовать. Твоё пожелание главнее выбора режиссёра.', tags: ['free'] },
+    { t: 'Сводка TavernOS HUD', where: 'Подготовка › Сцена',
+      d: 'Вместо длинного блока HUD режиссёр получает короткую сводку: когда, кто где, во что одет. Её видно и можно поправить.', tags: ['free'] },
+    { t: 'Одежда и тело', where: 'Подготовка',
+      d: 'По каждому герою: верх и низ открыты, закрыты или неясно. Ручной выбор главнее режиссёра, подпись показывает, откуда решение.',
+      more: ['Если всё снято, SP так и пишет: на картинке герой будет без одежды.', 'Поле текущей одежды для этой картинки можно поправить.'], tags: ['free'] },
+    { t: 'SFW или NSFW', where: 'Подготовка › Режим картинки',
+      d: 'Рейтинг одной картинки, сохраняется в её черновике.', tags: ['free'] },
+    { t: 'Композиция', where: 'Подготовка › Композиция',
+      d: 'Категория кадра из каталога и свободные пожелания: ракурс, свет, настроение. «◈ Подобрать по сцене» — модель выберет сама.', tags: ['model'] },
+    { t: 'Кадр', where: 'Подготовка › Композиция',
+      d: 'Режиссёр решит сам или вручную: портрет, по пояс, по бедро, в рост. Невидимая обувь уходит из промпта.', tags: ['free'] },
+    { t: 'Участники', where: 'Подготовка › Участники',
+      d: 'Галочки, кто в сцене. Герои библиотеки узнаются сами. Можно добавить из библиотеки, убрать из списка чата или вернуть автоопределение.',
+      more: ['Здесь же выбирается версия внешности героя для этого чата.'], tags: ['free'] },
+    { t: 'NPC в подготовке', where: 'Подготовка › NPC',
+      d: 'Люди не из библиотеки, найденные в постах. Можно добавить вручную, удалить лишнего или записать в библиотеку.',
+      more: ['«Предложить NPC по постам» — модель ищет глубже, в том числе безымянных, и описывает их.'], tags: ['free'] },
+    { t: 'Место сцены', where: 'Подготовка',
+      d: 'Место узнаётся по постам, его можно выбрать вручную или убрать.', tags: ['free'] }
+  ]},
+  { title: 'Промпт по частям', items: [
+    { t: 'Итоговый промпт', where: 'Перед отправкой художнику',
+      d: 'Последняя проверка: готовое задание можно поправить, отправить или удалить. Включается настройкой «Показывать промпт перед рисованием».',
+      more: ['Предупреждение «Проверь открытые области» приходит, даже если предпросмотр выключен.'], tags: ['free'] },
+    { t: 'По частям или весь текст', where: 'Редактор 📝',
+      d: 'Цветные куски — сцена, каждый персонаж, реплики, надписи — с подписью, откуда кусок взялся. Или одно поле со всем текстом.',
+      more: ['Нажатие на кусок открывает его текст для правки.', '«; Panel 2:» у персонажа видно отдельной частью, делится только показ.', '↶ «Вернуть» отменяет последнюю правку.'], tags: ['free'] },
+    { t: 'Другой ракурс', where: 'Кусок внешности',
+      d: 'Сменить ракурс героя из библиотеки только для этой картинки.', tags: ['free'] },
+    { t: 'Убрать из кадра', where: 'Кусок персонажа',
+      d: 'Убирает героя вместе с репликами и общими действиями и исправляет число людей. Оставшиеся упоминания подчёркнуты.', tags: ['free'] },
+    { t: 'Заменить нарядом из гардероба', where: 'Кусок одежды',
+      d: 'Поиск наряда или вещи. Меняется только эта картинка, русские вещи переводятся одним запросом.', tags: ['model'] },
+    { t: 'Другая композиция', where: 'Кусок сцены',
+      d: 'Один запрос переписывает только сцену: по композиции из каталога или своими словами.', tags: ['model'] },
+    { t: 'Стиль этой картинки', where: 'Редактор 📝',
+      d: 'Свой стиль или один из сохранённых только для одной картинки. «+ Добавить в мои стили» сохраняет набранное.', tags: ['free'] },
+    { t: 'Перегенерировать', where: 'Редактор 📝',
+      d: 'Новая версия через то же подключение, без режиссёра. «Свернуть» закрывает окно, картинка дорисуется.', tags: ['image'] }
+  ]},
+  { title: 'Ход работы и остановка', items: [
+    { t: 'Карточка хода работы', where: 'На месте картинки под постом',
+      d: 'Этап, «шаг N из M» и сколько прошло времени: готовлю промпт, передаю, рисую, обрабатываю, сохраняю. На телефоне подробности можно скрыть.', tags: ['free'] },
+    { t: 'Остановить', where: 'Карточка, подготовка, редактор',
+      d: 'Останавливает любой шаг: сбор сцены, композицию, режиссёра, картинку. Если запрос художнику уже ушёл, SP честно предупредит, что сервис может его списать.', tags: ['free'] },
+    { t: 'Что дальше после остановки', where: 'Карточка после остановки или ошибки',
+      d: '«Открыть промпт» — к готовому заданию без нового вызова режиссёра. «Открыть подготовку» — обратно к сцене. «Начать заново» — собрать сцену с нуля.', tags: ['free'] },
+    { t: 'Смена чата во время рисования', where: 'Само',
+      d: 'Если запрос уже ушёл, картинка дорисуется и подождёт свой пост. Если ещё нет — подготовка остановится и останется под ↪.', tags: ['free'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— Режиссёр и профили ——————————————————————————— */
+{ id: 'director', title: 'Режиссёр, профили и промпты', short: 'Профили', icon: 'settings',
+  intro: 'Как режиссёр превращает посты в задание для художника и где поправить каждое его правило.',
+  groups: [
+  { title: 'Как работает режиссёр', items: [
+    { t: 'Ответ по ячейкам', where: 'Встроенные профили',
+      d: 'Режиссёр одним ответом заполняет начало, сцену, панели, пузыри, персонажей и надписи, а промпт собирает уже код. Так меньше ломается.', tags: ['model'] },
+    { t: 'Проверка до оплаты', where: 'Само',
+      d: 'Если ответ повреждён, в нём лишние люди или надписи в режиме «Без текста», картинка не заказывается — деньги не тратятся зря.', tags: ['free'] },
+    { t: 'Надписи читаемые', where: 'Comic и Story Page',
+      d: 'Пузыри стоят внутри своих панелей, а все реплики уходят в конце одним «Text:». Без этого NovelAI рисует каракули вместо букв.',
+      more: ['Реплики, попавшие в описание сцены, сами переносятся в «Text:».'], tags: ['free'] },
+    { t: 'Действия парами', where: 'Промпт NovelAI',
+      d: 'Взаимодействие героев (кто кого обнимает, кто на кого смотрит) ставится парными тегами в секциях персонажей.', tags: ['free'] },
+    { t: 'Режиссёр называет кадр', where: 'Настройки › Режиссёр',
+      d: 'Режиссёр сам выбирает дальность кадра, и лишняя обувь уходит. Можно включить и для каждой панели комикса.', tags: ['model'] },
+    { t: 'Автоисправления ответа', where: 'Само',
+      d: 'Чинятся разделители, число людей, «$$» вместо пробелов. Русские описания NPC переводятся только там, где нужно.', tags: ['free'] }
+  ]},
+  { title: 'Профили', items: [
+    { t: 'Встроенные профили', where: 'Главное окно › Профили',
+      d: 'Snapshot — один кадр, Comic — 2–5 панелей с эмоциями и репликами, Story Page — страница с событиями, Phone — фото и мемы для телефона.',
+      more: ['«В меню ✧» показывает или прячет профиль в меню звёздочки.', 'У комикса и страницы две инструкции: с текстом и без.', 'Соотношение сторон — как в стиле или закреплённое: 1:1, 2:3, 3:2, 9:16, 16:9.', '«Обновлять» или «Сохранять свой» — менять ли инструкцию при обновлении.', '«↻ Обновить до дефолта» сначала делает резервную копию.', 'Если механика изменилась, профиль предупредит и предложит пересмотреть промпт.'], tags: ['free'] },
+    { t: 'Свой профиль', where: 'Профили › ＋ Создать свой профиль',
+      d: 'Свой формат: название, базовый тип, текст на картинке, соотношение сторон и полная инструкция. Можно взять шаблон или начать с чистого листа.',
+      more: ['Сколько постов читать, от 1 до 20.', 'Дополнительные инструкции к разбору сцены.', 'Галочки, что передавать: события, внешность, одежду, композицию, только отмеченных, стиль, негатив.', 'Экспорт в JSON и удаление, картинки профиля при этом остаются.'], tags: ['free'] },
+    { t: 'Scrapbook', where: 'Профили › ＋ Scrapbook',
+      d: 'Готовый профиль крупного эмоционального кадра, с кнопкой «Обновить шаблон».',
+      more: ['Если героя не удалось узнать, SP подскажет вписать его имя в «Другие имена».'], tags: ['free'] },
+    { t: 'Правила для всех профилей', where: 'Профили › ＋ Добавить промпт',
+      d: 'Общее правило режиссёру, например «чаще крупный план». Включается и выключается галочкой.', tags: ['free'] },
+    { t: 'Резервные копии промптов', where: 'Главное окно › Управление',
+      d: 'Копия всех инструкций, сравнение «моя копия / текущие» и «до обновления / текущие», импорт и экспорт JSON, сброс встроенных.', tags: ['free'] }
+  ]},
+  { title: 'Все промпты', items: [
+    { t: 'Все системные промпты', where: 'Управление › Все промпты',
+      d: 'Остальные инструкции: NPC, композиция, перевод, ракурсы, лимиты текста, гардероб, столик, места, фото. «Вернуть исходный» у каждой.', tags: ['free'] },
+    { t: 'Последний промпт', where: 'Управление › Последний промпт',
+      d: 'Итоговый промпт, последний ответ режиссёра или сохранённый текст, с кнопкой «Скопировать».', tags: ['free'] }
+  ]},
+  { title: 'Сцена — что читать', items: [
+    { t: 'Сколько постов читать', where: 'Настройки › Сцена',
+      d: 'Отдельно для кадра, комикса и страницы, от 1 до 20.', tags: ['free'] },
+    { t: 'Формат картинки', where: 'Настройки › Сцена',
+      d: 'Авто или своё соотношение сторон для каждого формата.', tags: ['free'] },
+    { t: 'Реплики на картинке', where: 'Настройки › Сцена',
+      d: 'Сколько реплик (до 8) и сколько слов в реплике (до 40) в комиксе и на странице. Ставишь сама.', tags: ['free'] },
+    { t: 'Источники одежды', where: 'Настройки › Сцена',
+      d: 'Метки одежды в чате, карточка персонажа, описание персоны. Свои метки по формату с {{имя}} и проверка на своём примере.', tags: ['free'] },
+    { t: 'Что скрывать от режиссёра', where: 'Настройки › Сцена › Очистка постов',
+      d: 'Служебные метки, скрытые комментарии, оформление, мысли и техническая сводка в конце поста.',
+      more: ['До 8 своих правил удаления по началу и концу метки.', 'Исключения: оставить содержимое метки с подписью.', 'До 8 замен текстом или regex с проверкой на примере.'], tags: ['free'] },
+    { t: 'Только этот чат или все', where: 'Настройки › Сцена',
+      d: 'Настройки чтения можно сохранить для одного чата или для всех, выгрузить и загрузить JSON.',
+      more: ['«Настроить с ИИ — 4 шага» копирует инструкцию для любого ИИ, его ответ загружается импортом.'], tags: ['free'] }
+  ]},
+  { title: 'Тонкая настройка режиссёра', items: [
+    { t: 'Проверить параметры', where: 'Настройки › Режиссёр',
+      d: 'Настоящий пробный запрос с выбранными параметрами, чтобы убедиться, что модель их принимает.', tags: ['model'] },
+    { t: 'Потоковый ответ и JSON Mode', where: 'Настройки › Режиссёр › Тонкая настройка',
+      d: 'Получать ответ по частям. JSON Mode — для моделей, которые его поддерживают.', tags: ['free'] },
+    { t: 'Рассуждения модели', where: 'Настройки › Режиссёр › Reasoning',
+      d: 'Как в профиле, отключить, уровень или свой бюджет токенов на рассуждения.', tags: ['free'] },
+    { t: 'Защита ключей', where: 'Само',
+      d: 'Сторонний адрес сервера нужно подтвердить, а в ошибках ключи скрыты точками.', tags: ['free'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— Стили ——————————————————————————— */
+{ id: 'styles', title: 'Стили', short: 'Стили', icon: 'styles',
+  intro: 'Наборы стиля, негатива и параметров генерации. Один включён для всех новых картинок, а сменить его можно одной кнопкой.',
+  groups: [
+  { items: [
+    { t: 'Пресеты стилей', where: 'Главное окно › Стили',
+      d: 'Включить стиль для новых картинок, выключить или рисовать без стиля. Новый, дубликат, вид списком или крупными картинками.', tags: ['free'] },
+    { t: 'Что внутри стиля', where: 'Редактор стиля',
+      d: 'Стиль-префикс с тегами художников и весами, теги качества, негатив и готовые наборы Undesired Content.',
+      more: ['Модель: V5 Full, Curated, V4.5, Anime или Furry, качество, размер.', 'Соотношение сторон: прежнее, на выбор модели, по кругу или своё.', 'Шаги, CFG, сэмплер, расписание шума, seed, Variety+.', 'Сохраняется само, ключи в стиль не попадают.'], tags: ['free'] },
+    { t: 'Картинка стиля', where: 'Редактор стиля',
+      d: 'Пример, как выглядит стиль: из файла или из картинок чата. Показывается в списке и в кнопке ✦, художнику не уходит.', tags: ['free'] },
+    { t: 'Стиль под рукой', where: 'Плавающая кнопка ✦ в чате и в гардеробе',
+      d: 'Переключает пресет одним нажатием. Кнопку можно перетащить или спрятать.',
+      more: ['Карандаш у пресета — быстрая правка: название, теги, негатив, модель, формат. Есть «Вернуть» и «Все настройки».'], tags: ['free'] },
+    { t: 'Почистить копии', where: 'Стили › над списком',
+      d: 'Дерево оригиналов и их веток. Точные копии удаляются разом, любую можно сделать оригиналом и всё вернуть.', tags: ['free'] },
+    { t: 'Стили миниатюр', where: 'Гардероб › Стили миниатюр',
+      d: 'Свой закреплённый стиль для маникюра, косметички, манекена и портретов столика.', tags: ['free'] },
+    { new: true, t: 'Новый стиль виден сразу', where: 'Кнопка ✦ › открытый гардероб',
+      d: 'Сменили стиль кнопкой ✦, и строка «Стиль: …» в открытом гардеробе и на столике сразу показывает новый. Раньше там оставался прежний до следующего нажатия.',
+      more: ['Меняются только слова о стиле, прокрутка и заполненные поля гардероба остаются на месте.', 'Цена в косметичке тоже пересчитывается сразу.', 'На узком экране лупа на зеркале столика больше не лежит под пилюлей «Референс / Рисунок».'],
+      k: ['стиль не меняется', 'лупа'], tags: ['free'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— Данные ——————————————————————————— */
+{ id: 'data', title: 'Картинки, очистка и копии', short: 'Данные', icon: 'data',
+  intro: 'Где хранятся картинки, как держать чат лёгким и как сохранить всё SP Imagen одним файлом.',
+  groups: [
+  { title: 'Картинки чата', items: [
+    { t: 'Последние картинки', where: 'Главное окно › верх',
+      d: 'Лента свежих картинок чата, нажатие открывает крупно.', tags: ['free'] },
+    { t: 'Все картинки чата', where: 'Главное окно › Все картинки чата',
+      d: 'Все картинки: просмотр, переход к посту, скачать, удалить. Можно выбрать несколько и удалить разом из постов, свайпов и папки Таверны.', tags: ['free'] },
+    { t: 'Стирать файлы вместе с постом', where: 'Настройки',
+      d: 'При удалении поста или свайпа стираются и файлы картинок. SP один раз сам спросит, включить ли.', tags: ['free'] }
+  ]},
+  { title: 'Очистка чата', items: [
+    { t: 'Очистить чат от лишнего', where: 'Настройки › Очистка',
+      d: 'Показывает вес чата, сколько в нём лишних данных SP Imagen и сколько останется. История, свайпы, картинки и промпты не трогаются.',
+      more: ['Что можно убрать: собранные посты у старых картинок, повторы и остатки подготовки, незаконченные картинки.', 'Сначала можно сделать копию чата с проверкой, в групповом чате она скачивается файлом.', '«Хранить собранные посты у последних картинок» — у скольких последних хранить прочитанный текст.'], tags: ['free'] },
+    { t: 'Само-похудение', where: 'Само',
+      d: 'SP сам не копит лишнее: старые собранные посты убираются, оставаясь только у последних картинок.', tags: ['free'] },
+    { new: true, t: 'Бережнее к файлу чата', where: 'Само, при каждой картинке',
+      d: 'За одну картинку чат записывается 4 раза вместо 14, а собранная сцена больше не лежит в файле чата. Файл меньше, и записей, которые может оборвать телефон, меньше.',
+      more: ['Шаги одной картинки, которые идут друг за другом, сохраняются одной записью.', 'Черновик картинки сразу хранится в браузере: уйдёте со страницы, он не пропадёт.', 'Сцена остаётся в памяти, и макросы её по-прежнему видят. Старые чаты становятся легче при первом же сохранении.'],
+      k: ['битый чат', 'сохранение', 'телефон', 'termux'], tags: ['free'] }
+  ]},
+  { title: 'Копия SP Imagen', items: [
+    { t: 'Скачать копию', where: 'Настройки › Скачать копию',
+      d: 'Всё SP Imagen одним архивом: библиотека, гардероб с фото, места, стили, профили, промпты. Ключей и чатов в файле нет.',
+      more: ['На айфоне и айпаде копия сохраняется через «Сохранить в Файлы».'], tags: ['free'] },
+    { t: 'Восстановить из копии', where: 'Окно копии',
+      d: 'Показывает, что в копии и что сейчас, и восстанавливает только отмеченное. «Вернуть как было» откатывает восстановление.', tags: ['free'] },
+    { t: 'Экспорт, импорт и история настроек', where: 'Настройки › ↧ ↥ ◷',
+      d: 'Настройки выгружаются и загружаются файлом, а история хранит пять последних сохранений.', tags: ['free'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— Главное окно и телефон ——————————————————————————— */
+{ id: 'settings', title: 'Главное окно, окна и телефон', short: 'Окна', icon: 'window',
+  intro: 'Откуда всё открывается, как ведут себя окна и как подключить картинки к телефону в чате.',
+  groups: [
+  { title: 'Главное окно', items: [
+    { t: 'Вход в SP Imagen', where: 'Волшебная палочка › ✧ SP Imagen',
+      d: 'Открывает студию. Там же «✧ Гардероб» сразу в гардероб. Метка «NEW!» значит, что появились новые встроенные профили.', tags: ['free'] },
+    { t: 'Как получается картинка', where: 'Главное окно',
+      d: 'Три кружка «Сцена → Режиссёр → Художник» показывают, что выбрано. «!» — шаг не настроен, нажатие открывает его настройки.', tags: ['free'] },
+    { t: 'Творческая студия', where: 'Главное окно',
+      d: 'Плитки: Профили, Стили (видно включённый), Библиотека, Гардероб, Места. Ниже «Управление»: настройки, все промпты, последний промпт.', tags: ['free'] },
+    { t: 'Что ещё нужно', where: 'При первой попытке нарисовать',
+      d: 'Список «Режиссёр, Художник, Библиотека» с отметками. Когда всё готово, появляется «Создать картинку».', tags: ['free'] }
+  ]},
+  { title: 'Окна', items: [
+    { t: 'Свернуть, развернуть, закрыть', where: 'Шапка любого окна',
+      d: 'Свёрнутое окно стоит полоской над полем ввода, чат за ним работает. Развёрнутое ложится поверх меню, а не под ним.', tags: ['free'] },
+    { t: 'Удобно на телефоне', where: 'Везде',
+      d: 'Все окна сделаны под узкий экран и лёжа: главные кнопки повыше, при открытой клавиатуре панели уступают место.', tags: ['free'] },
+    { t: 'Уведомления', where: 'Правый угол',
+      d: 'Готовность, ошибки и остановка. Закрываются крестиком.', tags: ['free'] }
+  ]},
+  { title: 'Телефон в чате', items: [
+    { t: 'Подключить телефон', where: 'Настройки › Телефон',
+      d: 'Одним нажатием SP Imagen становится художником в телефоне персонажа («Кошка-телефон»): фото, мемы, аватарки и стикеры по его описанию и по библиотеке.',
+      more: ['Профиль «Phone — Social Media» и стиль «SP Imagen (по стилю)».', 'Ход работы виден прямо в телефоне, готовая картинка уходит туда, а не в галерею поста.'], tags: ['image'] }
+  ]}
+  ]},
+
+/* ——————————————————————————— Быстрый режим ——————————————————————————— */
+{ id: 'fast', title: 'Быстрый режим · ветка one-request', short: 'Быстрый режим', icon: 'fast',
+  intro: 'Есть только в отдельной ветке one-request. Меньше запросов и картинка сразу после ответа. Всё выключено по умолчанию, потому что каждая картинка платная.',
+  groups: [
+  { items: [
+    { t: 'Один запрос на картинку', where: 'Настройки › Быстрый режим',
+      d: 'Режиссёр одним ответом выбирает и композицию, и рейтинг, и что закрыто одеждой — без отдельного запроса. Можно включить и для кнопки ✧.', tags: ['fast', 'model'] },
+    { t: 'Режиссёр сам решает, кто в кадре', where: 'Быстрый режим, Подготовка',
+      d: 'Режиссёр сам находит героев и NPC в постах. Снятая галочка убирает героя из кадра.',
+      more: ['«Разрешить NPC» пускает в кадр людей не из библиотеки.'], tags: ['fast'] },
+    { t: 'Сразу после ответа', where: 'Быстрый режим',
+      d: 'Выключено, готовить промпт или рисовать сразу: картинка появляется сама после ответа модели.',
+      more: ['Когда начинать: каждые N ответов или по словам в ответе, подходит и часть слова.', 'Каким профилем рисовать.', '«И на новых свайпах» — каждый вариант ответа получает свою картинку.', 'Картинки идут по очереди, ручная первой. Ошибка или «Остановить» очищают очередь.'], tags: ['fast', 'image'] },
+    { t: 'Сцена вместе с ответом', where: 'Быстрый режим › Кто пишет сцену',
+      d: 'Модель чата сама дописывает сцену в скрытом конце ответа, второго запроса нет. Если сцена не пришла, «Дописать сцену отдельно» сделает это одним запросом.', tags: ['fast'] },
+    { t: 'Собрано для картинки', where: 'Промпт по частям',
+      d: 'Люди, вещи, кадр, место и свет, формат и рейтинг. Крестик убирает лишнее без запроса, можно убрать даже отдельные слова.', tags: ['fast', 'free'] },
+    { t: 'Что поправить', where: 'Промпт по частям',
+      d: 'Пожелание своими словами — режиссёр поправит свой промпт одним запросом. Внешность из библиотеки не меняется.', tags: ['fast', 'model'] },
+    { t: 'Показать картинку', where: 'Уведомление о готовности',
+      d: 'Прокручивает чат к новой картинке.', tags: ['fast', 'free'] },
+    { t: 'Цена нажатия', where: 'Быстрый режим',
+      d: 'Подсказка прямо в окне: сколько запросов к модели и сколько картинок стоит одно нажатие ✧.', tags: ['fast', 'free'] }
+  ]}
+  ]}
+
+
+]};
+
+// Longer explanations, pictures and the blocks around the list. Merged into SP_DATA by the page.
+window.SP_EXTRA = {
+// Empty places for chibis are shown while this is true. Put a picture into chibi/<name>.png and build: it takes the place.
+chibiDraft: false,
+
+start: [
+  { t: 'Установите', d: 'SillyTavern › Extensions › Install extension, адрес DatNest/SP-Imagen. Дальше расширение обновляется само.', go: 'install' },
+  { t: 'Подключите художника', d: 'Сервис, который рисует. Обычно это NovelAI: вставьте ключ, и в «Художнике» загорится готовность.', go: 'models' },
+  { t: 'Подключите режиссёра', d: 'Текстовая модель, которая пишет задание. Проще всего взять профиль подключения Таверны.', go: 'models' },
+  { t: 'Опишите героев', d: 'В «Библиотеке» запишите внешность главных героев. Остальных SP заметит в постах сам.', go: 'library' },
+  { t: 'Нажмите ✧ под постом', d: 'Выберите формат: кадр, комикс или страницу истории. Картинка появится прямо под постом.', go: 'chat' }
+],
+
+how: [
+  { t: 'Сцена', icon: 'chat', d: 'SP читает последние посты: кто в кадре, что происходит, где герои и что они говорят. Сколько постов читать и откуда брать одежду и реплики, решаете вы в настройках сцены.' },
+  { t: 'Режиссёр', icon: 'clap', d: 'Текстовая модель собирает задание для художника. Внешность берёт из библиотеки, одежду из гардероба, декорации из мест, а сама решает ракурс, позу и панели комикса.' },
+  { t: 'Художник', icon: 'styles', d: 'Сервис картинок рисует по заданию в выбранном стиле. Готовая картинка появляется под постом, а все картинки чата собраны в одном окне.' }
+],
+helpers: [
+  { t: 'Библиотека', d: 'внешность', go: 'library' },
+  { t: 'Гардероб', d: 'одежда', go: 'wardrobe' },
+  { t: 'Столик', d: 'мейк и причёска', go: 'table' },
+  { t: 'Места', d: 'декорации', go: 'places' },
+  { t: 'Стили', d: 'манера рисунка', go: 'styles' }
+],
+
+sections: {
+  install: {
+    about: 'SP Imagen рисует картинки к вашей ролевой в SillyTavern. Оно читает последние посты, понимает, кто в кадре, во что одеты герои и где они находятся, и отправляет художнику точное задание. Ставится как любое расширение Таверны, а новые версии приходят сами.',
+    tip: 'Не знаете, с чего начать? В главном окне есть «Быстрый гайд»: он по очереди подсветит нужные кнопки и объяснит каждую.',
+    shots: [{ img: 'main', label: 'Главное окно', cap: 'Главное окно открывается из меню расширений в чате (кнопка с волшебной палочкой). Сверху три шага работы, ниже творческая студия.',
+      spots: ['Сцена: что читать из чата', 'Режиссёр: текстовая модель, которая пишет задание', 'Художник: кто рисует картинки', 'Профили: форматы в меню ✧', 'Стили: манера рисунка для всех картинок', 'Библиотека: внешность героев', 'Гардероб: одежда героев', 'Места: комнаты и улицы, которые не меняются'] }]
+  },
+  models: {
+    about: 'Картинку делают двое. Режиссёр — текстовая модель: та же, что отвечает вам в чате, или отдельная. Он читает сцену и пишет задание: кто в кадре, что делает, во что одет, откуда смотрит камера. Художник — сервис картинок, он рисует по этому заданию.',
+    tip: 'Режиссёр может работать через профиль подключения Таверны. Отдельный ключ тогда не нужен, а основной чат не переключается.',
+    shots: [
+      { img: 'director', label: 'Режиссёр', cap: 'Окно режиссёра: профиль Таверны или свой API, сколько токенов на ответ и сколько ждать. У каждого поля есть подсказка «?».' },
+      { img: 'styles', label: 'Художник', cap: 'Окно художника: кто рисует картинки (NovelAI, NAISTERA или свой сервис) и пресеты стилей.' }
+    ]
+  },
+  library: {
+    about: 'Библиотека помнит, как выглядят ваши герои: внешность, теги, псевдонимы, фото. Без неё режиссёру пришлось бы угадывать внешность по постам, и герой каждый раз выходил бы немного другим. С ней лицо, волосы и фигура одинаковые от картинки к картинке.',
+    tip: 'Начните с главных героев. Новых людей из постов SP заметит сам и предложит записать (об этом раздел «NPC»).',
+    shots: [{ img: 'library', label: 'Библиотека', cap: 'Список героев: поиск, теги, импорт карточки персонажа, выгрузка и история изменений.' }]
+  },
+  looks: {
+    about: 'Внешность хранится не одной строкой, а по частям: лицо, волосы, фигура, приметы. Для каждого кадра SP берёт только то, что в нём видно: в портрет уходит лицо, в кадр со спины уходят волосы и спина. Художник не рисует лишнего и меньше путается.',
+    tip: 'Не уверены, что писать в поле? У каждого поля есть знак «?» с объяснением простыми словами.'
+  },
+  photo: {
+    about: 'Фото героя помогает модели описать внешность точно, а не по памяти, и держать лицо узнаваемым. Аватарку можно нарисовать прямо в библиотеке, открыть на весь экран и скачать.',
+    tip: 'При загрузке фото открывается окно обрезки: можно оставить только лицо или фигуру целиком.'
+  },
+  npc: {
+    about: 'В ролевой всё время появляются новые люди: бармен, стражник, соседка по парте. SP сам замечает их в постах, узнаёт героев по имени в любом падеже («у Марка», «с Верой») и предлагает записать в библиотеку, чтобы в следующий раз они выглядели так же.',
+    tip: 'Слова, которые похожи на имена, но ими не являются (например, названия городов), SP старается не принимать за людей.'
+  },
+  wardrobe: {
+    about: 'Гардероб — одежда героев по фотографиям. Вы кладёте фото наряда, модель разбирает его на вещи (платье, пояс, туфли), а вы надеваете образ одним нажатием. Пока вы его не смените, художник рисует героя ровно в этой одежде. Образ можно нарисовать на герое или на манекене, поменять по одной вещи или собрать новый из своих вещей.',
+    tip: 'В окне «Образ» образы листаются: стрелками вверху, клавишами ← → или свайпом по окну.',
+    shots: [
+      { img: 'wardrobe', label: 'Гардероб', cap: 'Окно гардероба. Нажмите на цифру, чтобы увидеть, где это на экране.',
+        spots: ['Чей гардероб: юзерша и герои этого чата', 'Вкладки: Образы, Столик, Коллекции', 'Зеркало: надетый образ на герое', 'Нарисовать образ на герое или манекене', 'Изменить: окно «Образ» со всеми вещами', 'Снять образ', 'Категории: каждый день, нарядное, дом', 'Добавить образ: с фото, словами или из своих вещей'] },
+      { img: 'outfit', label: 'Окно «Образ»', cap: 'Окно «Образ»: вид спереди и сзади, подсказка модели и пожелания ко всем фото. Счётчик «1 / 10» со стрелками листает образы.' },
+      { img: 'draw', label: 'Нарисовать', cap: 'Нарисовать образ: на ком, с какой стороны, на каком фоне, в каком ракурсе и какие вещи взять в картинку.' }
+    ]
+  },
+  collections: {
+    about: 'Коллекции собирают наряды по темам: «Зимний бал», «Город», «Отпуск». У коллекции своя обложка и общий фон, на котором рисуются примерки. Из коллекции можно надеть случайный образ, когда не хочется выбирать.',
+    tip: 'Переключатель «Сразу рисовать новые фото на герое» рисует каждый новый образ коллекции сразу на вашем герое.',
+    shots: [
+      { img: 'collections', label: 'Коллекции', cap: 'Коллекции с обложками: название, сколько образов и цвет коллекции.' },
+      { img: 'collection', label: 'Внутри', cap: 'Внутри коллекции: «Надеть случайный», общий фон и образы на вешалках.' }
+    ]
+  },
+  table: {
+    about: 'Столик — всё, что носится с любой одеждой: мейки, причёски, маникюр и ваши собственные категории. Готовый мейк надевается так же, как образ. Можно и собрать свой из отдельных средств: помады, теней, туши.',
+    tip: 'Свою категорию добавляет кнопка «+» рядом с «Мейки», «Причёски» и «Маникюр».',
+    shots: [{ img: 'table', label: 'Столик', cap: 'Столик в гардеробе. Нажмите на цифру, чтобы увидеть, где это на экране.',
+      spots: ['Надеть выбранное на героя', 'Нарисовать мейк', 'Категории столика и «+» для своих', 'Готовые мейки', 'Собрать свой из отдельных средств', 'Добавить: с фото или словами'] }]
+  },
+  story: {
+    about: 'Одежда живёт вместе с сюжетом. Если в посте платье порвалось, промокло, героиня переоделась или разделась, режиссёр это учтёт, и гардероб не будет спорить с историей.',
+    tip: 'Состояние вещи («порвано», «мокрое») можно поставить и вручную: кнопка есть у каждой вещи надетого образа.'
+  },
+  viewer: {
+    about: 'Любую картинку можно открыть с приближением и рассмотреть детали. Любое загружаемое фото можно обрезать прямо при загрузке.',
+    tip: 'Загружаете несколько фото сразу? Обрежьте каждое по очереди или оставьте все целиком одной кнопкой.'
+  },
+  places: {
+    about: 'Места — декорации, к которым возвращается история: квартира, кабинет, кафе на углу. У места есть картинка и описание, поэтому комната выглядит одинаково от кадра к кадру. Режиссёр сам узнаёт место по постам.',
+    tip: 'Если место не узнано, выберите «Режиссёр решает сам» или «Без места». Новое место удобно начать с фото комнаты: модель сама его опишет, а художник нарисует.',
+    shots: [
+      { img: 'place-edit', label: 'Место по фото', cap: 'Место из фото комнаты: название, слова и описание записала модель, вторую картинку нарисовал художник. Нажмите на цифру, чтобы увидеть, где это на экране.',
+        spots: ['Главная картинка места', 'Все картинки места: нажмите, чтобы сделать главной', 'Описать по фото заново', 'Нарисовать место ещё раз', 'Стиль, закреплённый за местами', 'Название, которое дала модель', 'Слова, по которым место узнаётся в постах'] },
+      { img: 'places', label: 'Места', cap: 'Окно мест: на сцене узнанное место, ниже ваши декорации и «Новое место».' }
+    ]
+  },
+  move: {
+    about: 'Если раньше вы рисовали другими расширениями, ничего не потеряется: наряды, персонажи, места и стили переезжают в SP Imagen. Сами старые расширения при этом не меняются.',
+    tip: 'Перенос лежит в «Настройках» главного окна, пункт «Перенести из других расширений».'
+  },
+  chat: {
+    about: 'Главное место SP Imagen — чат. Под каждым постом есть кнопка ✧: нажимаете её, выбираете формат, и картинка появляется прямо под постом. Пока она рисуется, видно, что происходит, и рисование можно остановить.',
+    tip: 'Snapshot — один кадр, Comic — страница комикса с репликами, Story Page — иллюстрация с текстом. Переключатель «Текст» решает, будут ли на картинке слова.',
+    shots: [{ img: 'chat', label: 'Кнопка ✧', cap: 'Кнопка ✧ под постом открывает меню форматов. Справа вверху плавающая кнопка стиля.' }]
+  },
+  director: {
+    about: 'Режиссёр превращает посты в задание для художника по своим правилам. Все правила открыты: их можно прочитать и поправить в «Все промпты». А в «Последний промпт» видно, что именно ушло художнику.',
+    tip: 'Картинка вышла не той? Сначала откройте «Последний промпт»: там видно, что понял режиссёр.',
+    shots: [
+      { img: 'profiles', label: 'Профили', cap: 'Профили Snapshot, Comic и Story Page: показывать ли в меню ✧, изменить, сделать копию.' },
+      { img: 'prompts', label: 'Все промпты', cap: 'Все промпты: системные инструкции режиссёра, каждую можно поправить.' }
+    ]
+  },
+  styles: {
+    about: 'Стиль — манера рисунка: акварель, аниме, комикс тушью. В стиле хранятся слова для художника, негатив и параметры модели. Один стиль включён для всех новых картинок, а сменить его можно плавающей кнопкой прямо в чате или в гардеробе.',
+    tip: 'Стилю можно поставить картинку-образец, чтобы не путать похожие.',
+    shots: [{ img: 'styles', label: 'Стили', cap: 'Пресеты стилей с картинками-образцами и редактор: негатив, модель и формат.' }]
+  },
+  data: {
+    about: 'Картинки хранятся файлами, а не внутри чата, поэтому чат остаётся лёгким. Всё SP Imagen можно скачать одним файлом и восстановить на другом устройстве.',
+    tip: 'Перед большими переменами нажмите «Скачать копию». Ключей доступа в этом файле нет.'
+  },
+  settings: {
+    about: 'Всё открывается из главного окна: студия с разделами, настройки и промпты. Окна сворачиваются и подстраиваются под экран телефона. Картинки можно показывать и в телефоне внутри ролевой, через расширение «Кошка-телефон».',
+    tip: 'Сколько последних постов показывают картинки, меняется в «Настройках». Сами картинки не пропадают: все они в окне «Все картинки чата».',
+    shots: [{ img: 'settings', label: 'Настройки', cap: 'Настройки студии: сцена, режиссёр, художник, перенос, копия и телефон.' }]
+  },
+  fast: {
+    about: 'Быстрый режим живёт в отдельной ветке one-request. Модель чата пишет сцену прямо вместе с ответом, и картинка рисуется сразу, без отдельного запроса режиссёру. Всё выключено по умолчанию, потому что каждая картинка платная.'
+  }
+},
+
+glossary: [
+  { t: 'Режиссёр', d: 'Текстовая модель, которая читает посты и пишет задание для художника.' },
+  { t: 'Художник', d: 'Сервис, который рисует картинку по заданию: NovelAI, NAISTERA или свой.' },
+  { t: 'Промпт', d: 'Текст задания для модели. В SP его можно посмотреть и поправить по частям.' },
+  { t: 'Негатив', d: 'Список того, чего на картинке быть не должно: лишние пальцы, надписи и так далее.' },
+  { t: 'Теги', d: 'Короткие слова через запятую, которые понимает аниме-модель NovelAI: «long hair», «smile».' },
+  { t: 'Anlas', d: 'Валюта NovelAI. Можно запретить SP тратить её сверх подписки.' },
+  { t: 'Стиль', d: 'Набор: манера рисунка, негатив и параметры модели. Один включён для всех новых картинок.' },
+  { t: 'Профиль', d: 'Формат картинки со своими правилами: Snapshot, Comic, Story Page или ваш.' },
+  { t: 'Образ', d: 'Наряд героя из гардероба: набор вещей, которые художник нарисует вместе.' },
+  { t: 'Ракурс', d: 'Откуда смотрит камера: портрет, по пояс, в рост, со спины.' },
+  { t: 'NPC', d: 'Второстепенные люди сцены. SP замечает их в постах и может запомнить.' },
+  { t: 'Ветка one-request', d: 'Отдельная версия SP с быстрым режимом: один запрос, картинка сразу после ответа.' }
+],
+
+faq: [
+  { q: 'Нужен ли сервер, чтобы этим пользоваться?', a: 'Нет. SP Imagen работает внутри вашей SillyTavern. Нужны только сервис картинок (обычно NovelAI) и текстовая модель для режиссёра.' },
+  { q: 'Это платно?', a: 'Само расширение бесплатное. Платите вы сервису картинок и, если он платный, модели режиссёра. Функции с меткой «Без запросов» ничего не тратят.' },
+  { q: 'Почему герой на картинке не похож на себя?', a: 'Запишите его внешность в библиотеку и, если есть, добавьте фото. Потом откройте «Последний промпт»: там видно, что режиссёр отправил художнику.' },
+  { q: 'Работает на телефоне?', a: 'Да. Все окна подстраиваются под узкий экран. А ещё картинки можно показывать в телефоне внутри ролевой: расширение «Кошка-телефон» (Настройки › Подключить телефон).' },
+  { q: 'Где лежат мои картинки?', a: 'В файлах Таверны, а не внутри чата. Все картинки этого чата собраны в окне «Все картинки чата».' },
+  { q: 'Как ничего не потерять?', a: 'Настройки › Скачать копию: всё SP Imagen одним файлом. Там же копию можно восстановить.' }
+]
+};
+
+window.SP_FILES = {"shots":{"chat":{"src":"img/chat.webp","spots":[]},"collection":{"src":"img/collection.webp","spots":[]},"collections":{"src":"img/collections.webp","spots":[]},"director":{"src":"img/director.webp","spots":[]},"draw":{"src":"img/draw.webp","spots":[]},"library":{"src":"img/library.webp","spots":[]},"main":{"src":"img/main.webp","spots":[{"n":1,"x":19.6,"y":30.3},{"n":2,"x":50,"y":30.3},{"n":3,"x":80.4,"y":30.3},{"n":4,"x":50,"y":47.9},{"n":5,"x":50,"y":57.4},{"n":6,"x":50,"y":65.9},{"n":7,"x":50,"y":74.5},{"n":8,"x":50,"y":83}]},"outfit":{"src":"img/outfit.webp","spots":[]},"place-edit":{"src":"img/place-edit.webp","spots":[{"n":1,"x":50,"y":21.1},{"n":2,"x":50,"y":39.6},{"n":3,"x":22.4,"y":46.7},{"n":4,"x":63.4,"y":46.7},{"n":5,"x":50,"y":59.9},{"n":6,"x":50,"y":70.9},{"n":7,"x":50,"y":80.3}]},"places":{"src":"img/places.webp","spots":[]},"profiles":{"src":"img/profiles.webp","spots":[]},"prompts":{"src":"img/prompts.webp","spots":[]},"settings":{"src":"img/settings.webp","spots":[]},"styles":{"src":"img/styles.webp","spots":[]},"table":{"src":"img/table.webp","spots":[{"n":1,"x":70.8,"y":35.1},{"n":2,"x":70.8,"y":41.3},{"n":3,"x":13.7,"y":52.4},{"n":4,"x":27.1,"y":60.5},{"n":5,"x":72.9,"y":60.5},{"n":6,"x":16.9,"y":73}]},"wardrobe":{"src":"img/wardrobe.webp","spots":[{"n":1,"x":49.9,"y":10.5},{"n":2,"x":17,"y":17.9},{"n":3,"x":19.7,"y":33.4},{"n":4,"x":66.3,"y":29.5},{"n":5,"x":52,"y":35.7},{"n":6,"x":80.6,"y":35.7},{"n":7,"x":11.7,"y":64.2},{"n":8,"x":25.8,"y":90.5}]}},"chibi":{"chat":"img/chibi/chat.webp","collections":"img/chibi/collections.webp","cover":"img/chibi/cover.webp","data":"img/chibi/data.webp","director":"img/chibi/director.webp","faq":"img/chibi/faq.webp","fast":"img/chibi/fast.webp","footer":"img/chibi/footer.webp","glossary":"img/chibi/glossary.webp","how":"img/chibi/how.webp","install":"img/chibi/install.webp","library":"img/chibi/library.webp","looks":"img/chibi/looks.webp","models":"img/chibi/models.webp","move":"img/chibi/move.webp","nothing":"img/chibi/nothing.webp","npc":"img/chibi/npc.webp","photo":"img/chibi/photo.webp","places":"img/chibi/places.webp","settings":"img/chibi/settings.webp","start":"img/chibi/start.webp","story":"img/chibi/story.webp","styles":"img/chibi/styles.webp","table":"img/chibi/table.webp","viewer":"img/chibi/viewer.webp","wardrobe":"img/chibi/wardrobe.webp"}};</script>
+<script>
+(() => {
+  const D = window.SP_DATA;
+  const $ = id => document.getElementById(id);
+  const ICONS = {
+    chev: '<path d="m6 9 6 6 6-6"/>',
+    clap: '<path d="M4 10h16v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"/><path d="m4 10-.6-3.2a1 1 0 0 1 .8-1.2l13.6-2.5a1 1 0 0 1 1.2.8L19.6 7 4 10zM8.5 5.3l2.2 3M13.5 4.4l2.2 3"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    free: '<path d="M5 12.5 10 17 19 7"/>',
+    model: '<path d="M4 5h16v10H9l-5 4z"/>',
+    image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/>',
+    fast: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'
+  };
+  const svg = (name, cls = 'i') => '<svg class="' + cls + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || D.icons[name] || '') + '</svg>';
+  const TAGS = {
+    free: { label: 'Без запросов', long: 'Работает без запросов к моделям: ничего не тратит.' },
+    model: { label: 'Запрос к модели', long: 'Делает запрос к текстовой модели (режиссёру или модели гардероба).' },
+    image: { label: 'Рисует картинку', long: 'Рисует картинку: тратит Anlas, квоту или кредиты художника.' },
+    fast: { label: 'Быстрый режим', long: 'Есть только в ветке one-request (быстрый режим, один запрос).' }
+  };
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const fold = s => String(s).toLowerCase().replace(/ё/g, 'е');
+  // «обрезка» finds «обрезки», «прокси» stays whole: a Russian ending comes off long words.
+  const stem = w => { const s = w.replace(/(ами|ями|ого|его|ому|ему|ыми|ими|ах|ях|ой|ей|ий|ый|ая|яя|ое|ее|ые|ие|ов|ев|ам|ям|ом|ем|ую|юю|а|я|ы|и|у|ю|е|о|ь)$/, ''); return s.length >= 4 ? s : w; };
+
+  // Theme: the reader's own choice, else the system one.
+  const root = document.documentElement;
+  const setTheme = (t, quiet) => {
+    if (quiet) root.classList.add('no-anim');
+    root.dataset.theme = t;
+    $('theme').innerHTML = svg(t === 'dark' ? 'sun' : 'moon');
+    $('theme').setAttribute('aria-label', t === 'dark' ? 'Светлая тема' : 'Тёмная тема');
+    $('theme').title = $('theme').getAttribute('aria-label');
+    if (quiet) { void root.offsetWidth; requestAnimationFrame(() => root.classList.remove('no-anim')); }
+  };
+  let saved = null; try { saved = localStorage.getItem('sp-features-theme'); } catch (e) {}
+  setTheme(saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'), true);
+  $('theme').addEventListener('click', () => {
+    const t = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    setTheme(t, true); try { localStorage.setItem('sp-features-theme', t); } catch (e) {}
+  });
+
+  // Head of the page.
+  let total = 0; for (const s of D.sections) for (const g of s.groups) total += g.items.length;
+  $('issue-version').textContent = 'Версия ' + D.version;
+  $('issue-date').textContent = D.date;
+  $('foot-version').textContent = 'Версия ' + D.version + ' · ' + D.date;
+  $('stat-all').textContent = total;
+  $('stat-sec').textContent = D.sections.length;
+  $('legend').innerHTML = Object.entries(TAGS).map(([k, t]) => '<div><span class="tag t-' + k + '">' + svg(k) + '</span><span><b>' + t.label + '.</b> ' + t.long + '</span></div>').join('');
+
+  // Pictures and places for chibis.
+  const X = window.SP_EXTRA || { sections: {} }, FILES = window.SP_FILES || { shots: {}, chibi: {} };
+  const SEC = new Map(D.sections.map(s => [s.id, s]));
+  const chibi = name => FILES.chibi[name]
+    ? '<figure class="chibi" aria-hidden="true"><img src="' + FILES.chibi[name] + '" alt="" loading="lazy" decoding="async"></figure>'
+    : X.chibiDraft ? '<figure class="chibi empty" aria-hidden="true" title="Место для чибика: chibi/' + name + '.png"><div><svg viewBox="0 0 24 24"><path d="M12 2.5l2.2 7.3 7.3 2.2-7.3 2.2-2.2 7.3-2.2-7.3L2.5 12l7.3-2.2z" fill="currentColor"/></svg>чибик</div></figure>' : '';
+  const shotSrc = name => (FILES.shots[name] || {}).src || '';
+  const arrow = '<svg class="i go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m0 0-5-5m5 5-5 5"/></svg>';
+
+  // The cover: the main window in the middle, the wardrobe and the table peeking out at the edges.
+  $('fan').innerHTML = ['wardrobe', 'main', 'table'].map((n, i) => shotSrc(n) ? '<div class="phone p' + i + '"><img src="' + shotSrc(n) + '" alt="" width="390" height="844" decoding="async"></div>' : '').join('') + chibi('cover');
+
+  // Where to begin.
+  if (X.start) $('start').innerHTML = '<div class="block-head"><div><h2 id="start-h">С чего начать</h2><p>Пять шагов от установки до первой картинки. Нажмите на шаг, чтобы открыть его раздел.</p></div>' + chibi('start') + '</div><ol class="steps">' + X.start.map(s => '<li class="step"><a href="#' + s.go + '"><b>' + esc(s.t) + '</b><span>' + esc(s.d) + '</span>' + arrow + '</a></li>').join('') + '</ol>';
+
+  // How a picture is made: three stages, one is told at a time.
+  if (X.how) {
+    $('how').innerHTML = '<div class="block-head"><div><h2 id="how-h">Как появляется картинка</h2><p>Три шага, которые SP Imagen делает после нажатия ✧. Нажмите на шаг, чтобы прочитать о нём.</p></div></div>'
+      + '<div class="how"><div><div class="stages" role="tablist" aria-label="Шаги">' + X.how.map((h, i) => (i ? '<span class="wire" aria-hidden="true"></span>' : '') + '<button class="stage" type="button" role="tab" id="stage-' + i + '" aria-controls="how-text" aria-selected="' + (i === 0) + '" tabindex="' + (i ? -1 : 0) + '" data-i="' + i + '"><span class="ring">' + svg(h.icon) + '</span>' + esc(h.t) + '</button>').join('') + '</div>'
+      + '<p class="how-text" id="how-text" role="tabpanel" aria-labelledby="stage-0">' + esc(X.how[0].d) + '</p>'
+      + (X.helpers ? '<div class="helpers"><span>Режиссёру помогают:</span>' + X.helpers.map(h => '<a href="#' + h.go + '">' + esc(h.t) + ' <span>' + esc(h.d) + '</span></a>').join('') + '</div>' : '') + '</div>' + chibi('how') + '</div>';
+    const stages = [...$('how').querySelectorAll('.stage')];
+    const pick = (i, focus) => {
+      stages.forEach((b, j) => { b.setAttribute('aria-selected', String(j === i)); b.tabIndex = j === i ? 0 : -1; });
+      $('how-text').textContent = X.how[i].d;
+      $('how-text').setAttribute('aria-labelledby', 'stage-' + i);
+      if (focus) stages[i].focus();
+    };
+    $('how').addEventListener('click', e => { const b = e.target.closest('.stage'); if (b) pick(+b.dataset.i); });
+    $('how').addEventListener('keydown', e => {
+      const b = e.target.closest('.stage'); if (!b) return;
+      const i = +b.dataset.i, n = stages.length;
+      const to = { ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key];
+      if (to !== undefined) { e.preventDefault(); pick(to, true); }
+    });
+  }
+
+  // Words and questions.
+  if (X.glossary) $('glossary').innerHTML = '<div class="block-head"><div><h2 id="glossary-h">Словарик</h2><p>Слова, которые встречаются на этой странице и в самом расширении.</p></div>' + chibi('glossary') + '</div><dl class="gloss">' + X.glossary.map(g => '<div><dt>' + esc(g.t) + '</dt><dd>' + esc(g.d) + '</dd></div>').join('') + '</dl>';
+  if (X.faq) $('faq').innerHTML = '<div class="block-head"><div><h2 id="faq-h">Частые вопросы</h2></div>' + chibi('faq') + '</div><div class="faq">' + X.faq.map(f => '<details><summary>' + esc(f.q) + svg('chev') + '</summary><p>' + esc(f.a) + '</p></details>').join('') + '</div>';
+  $('nothing-chibi').outerHTML = chibi('nothing');
+  $('foot-chibi').outerHTML = chibi('footer');
+
+  // A section: what it is for, then its windows with numbered places.
+  const aboutHtml = s => {
+    const x = X.sections[s.id]; if (!x) return '';
+    let out = '<div class="sec-about calm"><div><p>' + esc(x.about) + '</p>' + (x.tip ? '<p class="tip"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg><span><b>Совет.</b> ' + esc(x.tip) + '</span></p>' : '') + '</div>' + chibi(s.id) + '</div>';
+    const shots = (x.shots || []).filter(sh => FILES.shots[sh.img]);
+    if (shots.length) out += '<div class="show calm" data-show="' + s.id + '"><div class="shot"><div class="phone"><div class="screen"><img alt="" width="390" height="844" loading="lazy" decoding="async"></div></div></div><div class="show-side">'
+      + (shots.length > 1 ? '<div class="show-tabs" role="group" aria-label="Окна">' + shots.map((sh, i) => '<button class="chip show-tab" type="button" aria-pressed="' + (i === 0) + '" data-i="' + i + '">' + esc(sh.label) + '</button>').join('') + '</div>' : '')
+      + '<p class="cap"></p><ol class="spots"></ol></div></div>';
+    return out;
+  };
+  const showShot = (box, i) => {
+    const sh = X.sections[box.dataset.show].shots.filter(v => FILES.shots[v.img])[i], f = FILES.shots[sh.img];
+    const img = box.querySelector(".phone img"), shot = box.querySelector(".screen");
+    const put = () => { img.src = f.src; img.alt = sh.cap; img.classList.remove('swap'); };
+    if (img.getAttribute('src') && img.getAttribute('src') !== f.src && !matchMedia('(prefers-reduced-motion: reduce)').matches) { img.classList.add('swap'); setTimeout(put, 180); } else put();
+    shot.querySelectorAll('.dot-btn').forEach(d => d.remove());
+    const words = sh.spots || [];
+    shot.insertAdjacentHTML('beforeend', (f.spots || []).map((p, j) => words[j] ? '<button class="dot-btn" type="button" data-j="' + j + '" style="left:' + p.x + '%;top:' + p.y + '%" aria-label="' + (j + 1) + ': ' + esc(words[j]) + '">' + (j + 1) + '</button>' : '').join(''));
+    box.querySelector('.cap').textContent = sh.cap;
+    box.querySelector('.spots').innerHTML = words.map((w, j) => '<li><button type="button" data-j="' + j + '"><span class="n">' + (j + 1) + '</span><span>' + esc(w) + '</span></button></li>').join('');
+    box.querySelector('.spots').hidden = !words.length;
+    box.querySelectorAll('.show-tab').forEach((b, j) => b.setAttribute('aria-pressed', String(j === i)));
+  };
+  const light = (box, j) => box.querySelectorAll('[data-j]').forEach(b => b.classList.toggle('on', +b.dataset.j === j));
+
+  // Filters.
+  const active = new Set();
+  $('filters').innerHTML = Object.entries(TAGS).map(([k, t]) => '<button class="chip" type="button" aria-pressed="false" data-tag="' + k + '"><span class="k t-' + k + '">' + svg(k) + '</span>' + t.label + '</button>').join('') + '<button class="chip" type="button" aria-pressed="false" data-tag="new"><span class="k t-new" style="padding:0;width:18px">N</span>Новое в ' + D.version + '</button>'
+    + (D.sections.some(s => s.groups.some(g => g.items.some(f => f.soon))) ? '<button class="chip" type="button" aria-pressed="false" data-tag="soon"><span class="k t-soon" style="padding:0;width:18px">S</span>Скоро в обновлении</button>' : '');
+
+  // Sections.
+  const all = [];
+  const html = [], toc = [], strip = [];
+  D.sections.forEach((s, si) => {
+    let count = 0;
+    const groups = s.groups.map((g, gi) => {
+      const items = g.items.map((f, fi) => {
+        const id = s.id + '-' + (f.id || (gi + 1) + '-' + (fi + 1));
+        const tags = (f.tags || []).filter(t => TAGS[t]);
+        const tagHtml = (f.new ? '<span class="tag t-new" title="Новое в ' + D.version + '">NEW</span>' : '')
+          + (f.soon ? '<span class="tag t-soon" title="Уже готово, но ещё не выпущено: придёт со следующим обновлением">СКОРО</span>' : '') + tags.map(t => '<span class="tag t-' + t + '" title="' + TAGS[t].label + '" aria-label="' + TAGS[t].label + '">' + svg(t) + '</span>').join('');
+        const where = f.where ? '<div class="f-where">' + f.where.split('›').map(w => '<span>' + esc(w.trim()) + '</span>').join('') + '</div>' : '';
+        const more = f.more && f.more.length ? '<div class="f-more" id="' + id + '-more"><div><ul>' + f.more.map(m => '<li>' + esc(m) + '</li>').join('') + '</ul></div></div>' : '';
+        const foot = '<div class="f-foot">' + (more ? '<button class="more-btn" type="button" aria-expanded="false" aria-controls="' + id + '-more">Подробнее' + svg('chev') + '</button>' : '') + '<button class="link-btn" type="button" data-link="' + id + '" aria-label="Скопировать ссылку на «' + esc(f.t) + '»" title="Скопировать ссылку">' + svg('link') + '</button></div>';
+        all.push({ id, s: si, text: fold([f.t, f.where, f.d, ...(f.more || []), ...(f.k || [])].join(' ')), tags: new Set([...tags, ...(f.new ? ['new'] : []), ...(f.soon ? ['soon'] : [])]) });
+        count++;
+        return '<article class="f' + (f.soon ? ' soon' : '') + '" id="' + id + '"><div class="f-top"><h4 class="f-name" data-raw="' + esc(f.t) + '">' + esc(f.t) + '</h4><div class="f-tags">' + tagHtml + '</div>' + where + '</div><p class="f-desc" data-raw="' + esc(f.d) + '">' + esc(f.d) + '</p>' + more + foot + '</article>';
+      }).join('');
+      return (g.title ? '<div class="grp" data-g><h3>' + esc(g.title) + '</h3></div>' : '') + '<div class="list">' + items + '</div>';
+    }).join('');
+    html.push('<section class="sec" id="' + s.id + '" aria-labelledby="' + s.id + '-h"><div class="sec-head"><div class="sec-num">' + svg(s.icon) + '</div><h2 id="' + s.id + '-h">' + esc(s.title) + '</h2><p class="sec-intro">' + esc(s.intro) + '</p></div>' + aboutHtml(s) + groups + '</section>');
+    toc.push('<a href="#' + s.id + '" data-s="' + si + '">' + svg(s.icon) + '<span>' + esc(s.title) + '</span><span class="n" data-n="' + si + '">' + count + '</span></a>');
+    strip.push('<a href="#' + s.id + '" data-s="' + si + '">' + esc(s.short || s.title) + '</a>');
+  });
+  $('sections').innerHTML = html.join('');
+  $('toc').innerHTML = toc.join('');
+  $('toc-strip').innerHTML = strip.join('');
+  const nodes = new Map(all.map(a => [a.id, document.getElementById(a.id)]));
+  document.querySelectorAll('[data-show]').forEach(box => {
+    showShot(box, 0);
+    box.addEventListener('click', e => {
+      const tab = e.target.closest('.show-tab'); if (tab) { showShot(box, +tab.dataset.i); return; }
+      const b = e.target.closest('[data-j]'); if (!b) return;
+      const j = +b.dataset.j, was = b.classList.contains('on');
+      light(box, was ? -1 : j);
+    });
+    if (matchMedia('(hover: hover)').matches) {
+      box.addEventListener('pointerover', e => { const b = e.target.closest('[data-j]'); if (b) light(box, +b.dataset.j); });
+      box.addEventListener('pointerleave', () => light(box, -1));
+    }
+    box.addEventListener('focusin', e => { const b = e.target.closest('[data-j]'); if (b) light(box, +b.dataset.j); });
+  });
+
+  // Search and filters.
+  const mark = (node, words) => {
+    const raw = node.dataset.raw;
+    if (!words.length) { node.textContent = raw; return; }
+    const low = fold(raw); let out = '', i = 0;
+    while (i < raw.length) {
+      let hit = 0;
+      for (const w of words) if (w && low.startsWith(w, i) && w.length > hit) hit = w.length;
+      if (hit) { out += '<mark>' + esc(raw.slice(i, i + hit)) + '</mark>'; i += hit; }
+      else { out += esc(raw[i]); i++; }
+    }
+    node.innerHTML = out;
+  };
+  const apply = () => {
+    const q = fold($('q').value.trim()), words = q.split(/\s+/).filter(Boolean).map(stem);
+    $('clear').hidden = !q;
+    const per = D.sections.map(() => 0); let shown = 0;
+    for (const a of all) {
+      const ok = words.every(w => a.text.includes(w)) && [...active].every(t => a.tags.has(t));
+      const node = nodes.get(a.id);
+      node.hidden = !ok;
+      if (ok) {
+        per[a.s]++; shown++;
+        node.querySelectorAll('[data-raw]').forEach(n => mark(n, words));
+        // A word found only in the details opens them.
+        const more = node.querySelector('.f-more');
+        if (more && words.length) {
+          const top = fold(node.querySelector('.f-name').dataset.raw + ' ' + node.querySelector('.f-desc').dataset.raw);
+          if (!words.every(w => top.includes(w))) open(node, true);
+        }
+      }
+    }
+    document.querySelectorAll('.sec').forEach((sec, si) => {
+      sec.hidden = per[si] === 0;
+      sec.querySelectorAll('.grp').forEach(g => { g.hidden = ![...g.nextElementSibling.children].some(c => !c.hidden); });
+    });
+    document.querySelectorAll('[data-n]').forEach(n => { n.textContent = per[+n.dataset.n]; n.closest('a').classList.toggle('empty', per[+n.dataset.n] === 0); });
+    const filtering = q || active.size;
+    $('found').textContent = filtering ? shown + ' из ' + total : '';
+    $('nothing').classList.toggle('show', shown === 0);
+    document.body.classList.toggle('filtering', Boolean(filtering));
+  };
+  let timer = 0;
+  $('q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(apply, 90); });
+  $('clear').addEventListener('click', () => { $('q').value = ''; apply(); $('q').focus(); });
+  $('filters').addEventListener('click', e => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    const t = b.dataset.tag, on = !active.has(t);
+    on ? active.add(t) : active.delete(t);
+    b.setAttribute('aria-pressed', String(on));
+    apply();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && document.activeElement !== $('q') && !e.ctrlKey && !e.metaKey) { e.preventDefault(); $('q').focus(); }
+    if (e.key === 'Escape' && document.activeElement === $('q') && $('q').value) { $('q').value = ''; apply(); }
+  });
+
+  // Details.
+  function open(card, on) {
+    const more = card.querySelector('.f-more'), btn = card.querySelector('.more-btn');
+    if (!more) return;
+    more.classList.toggle('open', on);
+    btn.setAttribute('aria-expanded', String(on));
+    btn.firstChild.textContent = on ? 'Свернуть' : 'Подробнее';
+  }
+  $('sections').addEventListener('click', e => {
+    const b = e.target.closest('.more-btn');
+    if (b) { const card = b.closest('.f'); open(card, b.getAttribute('aria-expanded') !== 'true'); return; }
+    const l = e.target.closest('.link-btn');
+    if (l) {
+      const url = location.href.split('#')[0] + '#' + l.dataset.link;
+      history.replaceState(null, '', '#' + l.dataset.link);
+      const done = () => toast('Ссылка скопирована');
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(url).then(done, () => toast('Ссылка в адресной строке'));
+      else toast('Ссылка в адресной строке');
+    }
+  });
+  $('expand').addEventListener('click', () => {
+    const on = $('expand').getAttribute('aria-pressed') !== 'true';
+    $('expand').setAttribute('aria-pressed', String(on));
+    $('expand').setAttribute('aria-label', on ? 'Свернуть все подробности' : 'Раскрыть все подробности');
+    $('expand').title = $('expand').getAttribute('aria-label');
+    document.querySelectorAll('.f').forEach(c => open(c, on));
+  });
+
+  let toastTimer = 0;
+  function toast(text) { const t = $('toast'); t.textContent = text; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1800); }
+
+  // The section in sight is marked in the contents.
+  const links = [...document.querySelectorAll('.toc a, .toc-strip a')];
+  const spy = new IntersectionObserver(entries => {
+    for (const en of entries) if (en.isIntersecting) {
+      const si = [...document.querySelectorAll('.sec')].indexOf(en.target);
+      links.forEach(a => a.setAttribute('aria-current', String(+a.dataset.s === si)));
+      const pill = document.querySelector('.toc-strip a[data-s="' + si + '"]');
+      if (pill && getComputedStyle($('toc-strip')).display !== 'none') pill.scrollIntoView({ block: 'nearest', inline: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    }
+  }, { rootMargin: '-35% 0px -60% 0px' });
+  document.querySelectorAll('.sec').forEach(s => spy.observe(s));
+
+  // Cards rise gently the first time they come into sight.
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObserver' in window) {
+    const seen = new IntersectionObserver(entries => { for (const en of entries) if (en.isIntersecting) { en.target.classList.add('appear'); seen.unobserve(en.target); } }, { rootMargin: '0px 0px -40px 0px' });
+    nodes.forEach(n => { if (n.getBoundingClientRect().top > innerHeight) seen.observe(n); });
+  }
+
+  const top = $('top');
+  addEventListener('scroll', () => top.classList.toggle('show', scrollY > 900), { passive: true });
+  top.addEventListener('click', () => scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
+
+  // A link to one feature opens it.
+  const hash = decodeURIComponent(location.hash.slice(1));
+  if (hash && nodes.has(hash)) { const n = nodes.get(hash); open(n, true); n.classList.add('flash'); setTimeout(() => n.classList.remove('flash'), 2400); n.scrollIntoView(); }
+  apply();
+})();
+</script>
+</body>
+</html>
