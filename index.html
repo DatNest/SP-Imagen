@@ -196,7 +196,6 @@ mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1
 .phone img.swap { opacity: 0; }
 
 /* ——— Cover with a fan of windows ——— */
-.cover { background: radial-gradient(110% 90% at 88% 0%, var(--accent-soft), transparent 62%), radial-gradient(70% 80% at 0% 100%, var(--gold-soft), transparent 70%), var(--bg-sunk); }
 .cover-inner { grid-template-columns: minmax(0, 1fr) minmax(0, 470px); align-items: center; padding-block: 36px 34px; }
 .cover-main .stats, .cover-main .cover-links { justify-content: flex-start; margin-top: 18px; }
 .cover-main .stat { text-align: start; }
@@ -377,10 +376,44 @@ mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1
   .page { display: block; }
   .f-more { grid-template-rows: 1fr !important; }
   .f { break-inside: avoid; }
+  .sky, .sparks { display: none !important; }
+}
+
+/* ——— Living background: a soft sky and sparkles that light up around the cursor ——— */
+.sky { position: fixed; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; }
+.sky i { position: absolute; width: 72vmax; height: 72vmax; border-radius: 50%; opacity: .95; will-change: transform; translate: calc(var(--px, 0) * var(--d)) calc(var(--py, 0) * var(--d)); }
+.sky .b1 { --d: -34px; left: -20vmax; top: -24vmax; background: radial-gradient(closest-side, var(--accent-soft), transparent); }
+.sky .b2 { --d: 24px; right: -26vmax; top: 14vh; background: radial-gradient(closest-side, var(--gold-soft), transparent); }
+.sky .b3 { --d: -18px; left: 8vw; bottom: -40vmax; background: radial-gradient(closest-side, var(--plum-soft), transparent); }
+.sparks { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
+.cover { background: radial-gradient(110% 90% at 88% 0%, var(--accent-soft), transparent 62%), radial-gradient(70% 80% at 0% 100%, var(--gold-soft), transparent 70%), color-mix(in oklab, var(--bg-sunk) 55%, transparent); }
+@media (hover: hover) {
+  .f.lit, .step a.lit { background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 50%), color-mix(in oklab, var(--accent) 13%, transparent), transparent 72%) var(--surface); border-color: var(--accent-line); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sky .b1 { animation: drift1 48s ease-in-out infinite alternate; }
+  .sky .b2 { animation: drift2 56s ease-in-out infinite alternate; }
+  .sky .b3 { animation: drift3 62s ease-in-out infinite alternate; }
+  @keyframes drift1 { to { transform: translate(14vw, 10vh) scale(1.12); } }
+  @keyframes drift2 { to { transform: translate(-12vw, 16vh) scale(.9); } }
+  @keyframes drift3 { to { transform: translate(18vw, -12vh) scale(1.1); } }
+  /* A chibi hops: squash before, stretch on the way up, a short hang, a heavier landing, settle. */
+  .chibi.hop { transform-origin: 50% 100%; animation: hop .78s both; }
+  @keyframes hop {
+    0% { transform: none; animation-timing-function: cubic-bezier(.3, 0, .6, 1); }
+    15% { transform: scale(1.09, .89); animation-timing-function: cubic-bezier(.15, .7, .35, 1); }
+    40% { transform: translateY(-17%) scale(.94, 1.07); animation-timing-function: cubic-bezier(.3, 0, .7, .5); }
+    52% { transform: translateY(-20%) scale(1, 1); animation-timing-function: cubic-bezier(.55, 0, .9, .55); }
+    72% { transform: translateY(0) scale(1.11, .87); animation-timing-function: cubic-bezier(.2, .6, .4, 1); }
+    85% { transform: translateY(-2%) scale(.97, 1.03); }
+    100% { transform: none; }
+  }
 }
 </style>
 </head>
 <body>
+<div class="sky" id="sky" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i></div>
+<canvas class="sparks" id="sparks" aria-hidden="true"></canvas>
 <a class="skip" href="#main">К списку функций</a>
 
 <header class="cover">
@@ -1366,14 +1399,17 @@ sections: {
     about: 'Картинку делают двое. Режиссёр — текстовая модель: та же, что отвечает вам в чате, или отдельная. Он читает сцену и пишет задание: кто в кадре, что делает, во что одет, откуда смотрит камера. Художник — сервис картинок, он рисует по этому заданию.',
     tip: 'Режиссёр может работать через профиль подключения Таверны. Отдельный ключ тогда не нужен, а основной чат не переключается.',
     shots: [
-      { img: 'director', label: 'Режиссёр', cap: 'Окно режиссёра: профиль Таверны или свой API, сколько токенов на ответ и сколько ждать. У каждого поля есть подсказка «?».' },
-      { img: 'styles', label: 'Художник', cap: 'Окно художника: кто рисует картинки (NovelAI, NAISTERA или свой сервис) и пресеты стилей.' }
+      { img: 'director', label: 'Режиссёр', cap: 'Окно режиссёра. Режиссёр — текстовая модель, которая пишет задание художнику. Её можно взять из готового профиля подключения Таверны (основной чат при этом не переключается) или подключить свой API. Ниже — сколько она может написать за ответ и сколько её ждать, а в «Кадре» — может ли она сама решить, как близко видно людей. У каждого поля есть подсказка «?». Нажмите на цифру, чтобы увидеть, где это на экране.',
+        spots: ['Профиль Таверны: готовое подключение SillyTavern', 'Свой API: адрес, модель и ключ отдельно от чата', 'Какой профиль Таверны взять', 'Обновить список, если добавили профиль в Таверне', 'Токенов на ответ: ответ обрывается — увеличьте', 'Сколько ждать ответа. Пусто — ждать, пока не ответит', 'Кадр: режиссёр сам называет, портрет это, по пояс или в рост'] },
+      { img: 'styles', label: 'Художник', cap: 'Окно художника. Сверху выбирается, кто рисует, ниже две вкладки: ключи сервиса и стили. Включённый стиль рисует все новые картинки, а кнопка ⊘ рисует совсем без стиля. Всё, что вы меняете в стиле, сохраняется само. Нажмите на цифру, чтобы увидеть, где это на экране.',
+        spots: ['Кто рисует: NovelAI, NAISTERA или свой сервис. Меняется сразу', 'Ключи: ключ сервиса и способ подключения', 'Новый стиль', 'Показать стили крупными картинками-образцами', 'Почистить копии: найти одинаковые стили и убрать лишние', 'Копия стиля: пробуйте вариант, оригинал останется как был', 'Включённый стиль: им рисуются все новые картинки', 'Редактор: название, слова для художника, негатив и модель'] }
     ]
   },
   library: {
     about: 'Библиотека помнит, как выглядят ваши герои: внешность, теги, псевдонимы, фото. Без неё режиссёру пришлось бы угадывать внешность по постам, и герой каждый раз выходил бы немного другим. С ней лицо, волосы и фигура одинаковые от картинки к картинке.',
     tip: 'Начните с главных героев. Новых людей из постов SP заметит сам и предложит записать (об этом раздел «NPC»).',
-    shots: [{ img: 'library', label: 'Библиотека', cap: 'Список героев: поиск, теги, импорт карточки персонажа, выгрузка и история изменений.' }]
+    shots: [{ img: 'library', label: 'Библиотека', cap: 'Список героев. Нажмите на героя, чтобы открыть его карточку: внешность, фото, псевдонимы. «+ Персонаж» добавляет нового, а «Импорт карточки» берёт одного героя из файла JSON и не трогает остальных. Правки копятся в черновике, пока вы не нажмёте «Сохранить». Нажмите на цифру, чтобы увидеть, где это на экране.',
+      spots: ['Поиск героя по имени', 'Значки: вся библиотека файлом (выгрузить или загрузить), история сохранений и «Сохранить»', 'Теги: группы героев и фильтр «Все» / «Без тегов»', 'Правила ракурсов: какая часть внешности видна в каком кадре', 'Отметьте нескольких героев, чтобы поставить им тег разом', 'Версии внешности: счётчик открывает список, «+» добавляет новую'] }]
   },
   looks: {
     about: 'Внешность хранится не одной строкой, а по частям: лицо, волосы, фигура, приметы. Для каждого кадра SP берёт только то, что в нём видно: в портрет уходит лицо, в кадр со спины уходят волосы и спина. Художник не рисует лишнего и меньше путается.',
@@ -1393,17 +1429,22 @@ sections: {
     shots: [
       { img: 'wardrobe', label: 'Гардероб', cap: 'Окно гардероба. Нажмите на цифру, чтобы увидеть, где это на экране.',
         spots: ['Чей гардероб: юзерша и герои этого чата', 'Вкладки: Образы, Столик, Коллекции', 'Зеркало: надетый образ на герое', 'Нарисовать образ на герое или манекене', 'Изменить: окно «Образ» со всеми вещами', 'Снять образ', 'Категории: каждый день, нарядное, дом', 'Добавить образ: с фото, словами или из своих вещей'] },
-      { img: 'outfit', label: 'Окно «Образ»', cap: 'Окно «Образ»: вид спереди и сзади, подсказка модели и пожелания ко всем фото. Счётчик «1 / 10» со стрелками листает образы.' },
-      { img: 'draw', label: 'Нарисовать', cap: 'Нарисовать образ: на ком, с какой стороны, на каком фоне, в каком ракурсе и какие вещи взять в картинку.' }
+      { img: 'outfit', label: 'Окно «Образ»', cap: 'Окно «Образ». У образа два фото, спереди и сзади, их можно заменить или нарисовать. Модель разбирает фото на вещи, а подсказкой можно сказать ей, что взять. Пожелания ко всем фото — правила героя для одежды: что писать всегда, а чего никогда. Счётчик «1 / 10» листает образы. Нажмите на цифру, чтобы увидеть, где это на экране.',
+        spots: ['Листать образы: стрелки, клавиши ← → или свайп', 'Спереди и сзади: у образа два фото', 'Открыть картинку крупно', 'Заменить фото или «Нарисовать» его в окне «Нарисовать образ»', 'Подсказка модели: что взять с фото', 'Модель заново опишет вещи с фото', 'Пожелания ко всем фото этого героя', 'Категория образа и чей он'] },
+      { img: 'draw', label: 'Нарисовать', cap: 'Окно «Нарисовать образ». Выберите, на ком рисовать, с какой стороны и на каком фоне. Ракурс SP выбирает сам и объясняет почему, но его можно поменять. В «Что рисовать» снимите галочки с вещей, которые не нужны на этой картинке, а карандашом поправьте вещь прямо здесь. Нажмите на цифру, чтобы увидеть, где это на экране.',
+        spots: ['На ком: на герое или на манекене', 'С какой стороны: спереди или сзади', 'Фон картинки, например фон коллекции', 'Нарисовать: сколько картинок уйдёт художнику', 'Вернуть на вешалку исходное фото вместо рисунка', 'Ракурс: авто или свой, ниже сказано, почему выбран', 'Что рисовать: какие вещи взять в картинку', 'Карандаш: поправить вещь прямо здесь'] }
     ]
   },
   collections: {
     about: 'Коллекции собирают наряды по темам: «Зимний бал», «Город», «Отпуск». У коллекции своя обложка и общий фон, на котором рисуются примерки. Из коллекции можно надеть случайный образ, когда не хочется выбирать.',
     tip: 'Переключатель «Сразу рисовать новые фото на герое» рисует каждый новый образ коллекции сразу на вашем герое.',
     shots: [
-      { img: 'collections', label: 'Коллекции', cap: 'Коллекции с обложками: название, сколько образов и цвет коллекции.' },
-      { img: 'collection', label: 'Внутри', cap: 'Внутри коллекции: «Надеть случайный», общий фон и образы на вешалках.' },
-      { img: 'place-behind', label: 'Место за нарядами', cap: 'Фоном для нарядов выбрано место «Гостиная с камином», а в «Что изменить» написано «дождь, мрачно»: описание уже переписано.' }
+      { img: 'collections', label: 'Коллекции', cap: 'Коллекции в гардеробе. У каждой своя обложка, название и цвет, а верхняя развёрнута крупно. Обложку рисует художник по сцене, которую придумывает модель. Нажмите на цифру, чтобы увидеть, где это на экране.',
+        spots: ['Настройки гардероба: что главнее, гардероб или посты, и модель для разбора фото', '⋯: открыть, надеть случайный образ, посмотреть крупно, изменить', 'Обложка и название коллекции', 'Сколько образов. Стрелка открывает коллекцию', 'Следующая коллекция: её цвет, название и сколько образов'] },
+      { img: 'collection', label: 'Внутри', cap: 'Внутри коллекции. «Надеть случайный» выбирает образ за вас. Переключатель рисует каждое новое фото сразу на герое, на общем фоне коллекции. Образ, который сейчас на герое, отмечен «Надето». Нажмите на цифру, чтобы увидеть, где это на экране.',
+        spots: ['Название и сколько образов', 'Надеть случайный образ из коллекции', 'Изменить: название, цвет, обложка и общий фон', 'Сразу рисовать новые фото на герое', 'Добавить образ: новый или из гардероба', '«Надето»: этот образ сейчас на герое'] },
+      { img: 'place-behind', label: 'Место за нарядами', cap: 'Общий фон коллекции. Фон можно взять из «Мест»: здесь выбрана «Гостиная с камином», а в «Что изменить» написано «дождь, мрачно», и модель уже переписала описание. Переключатель решает, увидит ли этот фон модель, которая придумывает сцену обложки. Нажмите на цифру, чтобы увидеть, где это на экране.',
+        spots: ['Общий фон для всех нарядов коллекции', 'Взять фон из «Мест»', 'Какой фон: описание по-английски для художника', 'Что изменить: пара слов, и модель перепишет описание', 'Учитывать фон в обложке этой коллекции', 'Описание уже переписано'] }
     ]
   },
   table: {
@@ -1426,7 +1467,8 @@ sections: {
     shots: [
       { img: 'place-edit', label: 'Место по фото', cap: 'Место из фото комнаты: название, слова и описание записала модель, вторую картинку нарисовал художник. Нажмите на цифру, чтобы увидеть, где это на экране.',
         spots: ['Главная картинка места', 'Все картинки места: нажмите, чтобы сделать главной', 'Описать по фото заново', 'Нарисовать место ещё раз', 'Стиль, закреплённый за местами', 'Название, которое дала модель', 'Слова, по которым место узнаётся в постах'] },
-      { img: 'places', label: 'Места', cap: 'Окно мест: на сцене узнанное место, ниже ваши декорации и «Новое место». Второе нажатие на выбранное место открывает его карточку.' }
+      { img: 'places', label: 'Места', cap: 'Окно мест. Сверху сцена: место, где сейчас герои, и кто его выбрал — модель чата, слова в постах или вы сами. Ниже ваши декорации и «Новое место». Нажмите на карточку, и место закрепится за этим чатом. Второе нажатие на выбранное место открывает его карточку. Нажмите на цифру, чтобы увидеть, где это на экране.',
+        spots: ['Сцена: место, где сейчас герои', 'Название места и кто его выбрал: модель чата, слова в постах или вы', '«Режиссёр решает сам» (в новой версии «По сюжету»): место меняется вместе с историей. «Без места»: фон каждый раз новый', 'Новое место: с картинкой или словами', 'Карточка места: картинка и слова, по которым SP узнаёт его в постах', 'Карандаш: изменить место', 'Рамка: место, выбранное для этого чата', 'Подсказка внизу: что сейчас поменялось'] }
     ]
   },
   move: {
@@ -1436,20 +1478,24 @@ sections: {
   chat: {
     about: 'Главное место SP Imagen — чат. Под каждым постом есть кнопка ✧: нажимаете её, выбираете формат, и картинка появляется прямо под постом. Пока она рисуется, видно, что происходит, и рисование можно остановить.',
     tip: 'Snapshot — один кадр, Comic — страница комикса с репликами, Story Page — иллюстрация с текстом. Переключатель «Текст» решает, будут ли на картинке слова.',
-    shots: [{ img: 'chat', label: 'Кнопка ✧', cap: 'Кнопка ✧ под постом открывает меню форматов. Справа вверху плавающая кнопка стиля.' }]
+    shots: [{ img: 'chat', label: 'Кнопка ✧', cap: 'Чат с SP Imagen. Под каждым постом стоит ✧: нажмите, выберите формат, и картинка нарисуется прямо под постом. У Comic и Story Page есть переключатель «Текст»: с ним на картинке будут реплики и подписи, без него только рисунок. Плавающая кнопка ✦ показывает включённый стиль и меняет его в одно нажатие. Нажмите на цифру, чтобы увидеть, где это на экране.',
+        spots: ['✧ под постом: нарисовать картинку к нему', 'Плавающая кнопка ✦: включённый стиль, смена в одно нажатие', 'Snapshot: один кадр из сцены', '«Текст»: будут ли на комиксе реплики', 'Story Page: иллюстрация и текст истории', 'Меню волшебной палочки: отсюда открываются SP Imagen и Гардероб'] }]
   },
   director: {
     about: 'Режиссёр превращает посты в задание для художника по своим правилам. Все правила открыты: их можно прочитать и поправить в «Все промпты». А в «Последний промпт» видно, что именно ушло художнику.',
     tip: 'Картинка вышла не той? Сначала откройте «Последний промпт»: там видно, что понял режиссёр.',
     shots: [
-      { img: 'profiles', label: 'Профили', cap: 'Профили Snapshot, Comic и Story Page: показывать ли в меню ✧, изменить, сделать копию.' },
-      { img: 'prompts', label: 'Все промпты', cap: 'Все промпты: системные инструкции режиссёра, каждую можно поправить.' }
+      { img: 'profiles', label: 'Профили', cap: 'Профили — это форматы в меню ✧. Встроенные Snapshot, Comic и Story Page можно поправить или скопировать, чтобы сделать свой. У Comic и Story Page по две инструкции: с текстом и без. В «Размер и обновления» выбирается соотношение сторон и видно, обновляется ли инструкция вместе с SP Imagen или стоит ваш текст. Нажмите на цифру, чтобы увидеть, где это на экране.',
+        spots: ['Управление: импорт и резервные копии профилей', 'В меню ✧: показывать ли формат под постами', 'Изменить инструкцию профиля или сделать «Копию» — свой профиль на его основе', 'Размер и обновления: соотношение сторон и обновление инструкции', 'С текстом или без текста: у каждого своя инструкция'] },
+      { img: 'prompts', label: 'Все промпты', cap: 'Все системные промпты: около тридцати инструкций, по которым работают модели, кроме профилей. Тут перевод на английский, поиск NPC, разбор фото одежды, столик, места. Нажмите на строку, чтобы прочитать и поправить текст. Ваш текст остаётся после обновлений, а вернуть исходный можно в любой момент. Нажмите на цифру, чтобы увидеть, где это на экране.',
+        spots: ['Перевод: русские слова в промпте становятся английскими', 'Настроение сцены и рейтинг картинки: SFW или NSFW', 'Внешность из библиотеки: теги остаются тегами, описание — предложениями', 'Ракурсы: какую часть внешности героя показать в кадре'] }
     ]
   },
   styles: {
     about: 'Стиль — манера рисунка: акварель, аниме, комикс тушью. В стиле хранятся слова для художника, негатив и параметры модели. Один стиль включён для всех новых картинок, а сменить его можно плавающей кнопкой прямо в чате или в гардеробе.',
     tip: 'Стилю можно поставить картинку-образец, чтобы не путать похожие.',
-    shots: [{ img: 'styles', label: 'Стили', cap: 'Пресеты стилей с картинками-образцами и редактор: негатив, модель и формат.' }]
+    shots: [{ img: 'styles', label: 'Стили', cap: 'Пресеты стилей. Нажмите на стиль, чтобы открыть его в редакторе ниже: слова для художника, негатив, модель и формат. Кружок слева включает стиль для всех новых картинок, а одна кнопка раскладывает стили плиткой с картинками-образцами. Нажмите на цифру, чтобы увидеть, где это на экране.',
+      spots: ['Художник, у которого работают стили', 'Ключи сервиса во вкладке рядом', 'Новый стиль', 'Показать стили крупными картинками-образцами', 'Почистить копии: найти одинаковые стили и убрать лишние', 'Копия стиля: пробуйте вариант, оригинал останется как был', 'Включённый стиль: им рисуются все новые картинки', 'Редактор открытого стиля, сохраняется сам'] }]
   },
   data: {
     about: 'Картинки хранятся файлами, а не внутри чата, поэтому чат остаётся лёгким. Всё SP Imagen можно скачать одним файлом и восстановить на другом устройстве.',
@@ -1458,7 +1504,8 @@ sections: {
   settings: {
     about: 'Всё открывается из главного окна: студия с разделами, настройки и промпты. Окна сворачиваются и подстраиваются под экран телефона. Картинки можно показывать и в телефоне внутри ролевой, через расширение «Кошка-телефон».',
     tip: 'Сколько последних постов показывают картинки, меняется в «Настройках». Сами картинки не пропадают: все они в окне «Все картинки чата».',
-    shots: [{ img: 'settings', label: 'Настройки', cap: 'Настройки студии: сцена, режиссёр, художник, перенос, копия и телефон.' }]
+    shots: [{ img: 'settings', label: 'Настройки', cap: 'Настройки студии: всё, что подключается один раз. Отсюда же переносят данные из других расширений, скачивают копию всей SP Imagen и подключают телефон. Ниже — под сколькими последними постами видны картинки: сами картинки не пропадают и лежат в «Все картинки чата». Нажмите на цифру, чтобы увидеть, где это на экране.',
+        spots: ['Сцена: сколько постов читать, откуда брать одежду и реплики', 'Режиссёр: подключить текстовую модель', 'Художник: подключить сервис картинок', 'Перенести из других расширений: наряды, персонажи, стили', 'Скачать копию: вся SP Imagen одним файлом, здесь же восстановить', 'Подключить телефон: SP рисует и для расширения-телефона', 'Под сколькими последними постами видны картинки'] }]
   },
   fast: {
     about: 'Быстрый режим живёт в отдельной ветке one-request. Модель чата пишет сцену прямо вместе с ответом, и картинка рисуется сразу, без отдельного запроса режиссёру. Всё выключено по умолчанию, потому что каждая картинка платная.'
@@ -1490,7 +1537,7 @@ faq: [
 ]
 };
 
-window.SP_FILES = {"shots":{"chat":{"src":"img/chat.webp","spots":[]},"collection":{"src":"img/collection.webp","spots":[]},"collections":{"src":"img/collections.webp","spots":[]},"director":{"src":"img/director.webp","spots":[]},"draw":{"src":"img/draw.webp","spots":[]},"library":{"src":"img/library.webp","spots":[]},"main":{"src":"img/main.webp","spots":[{"n":1,"x":19.6,"y":30.3},{"n":2,"x":50,"y":30.3},{"n":3,"x":80.4,"y":30.3},{"n":4,"x":50,"y":47.9},{"n":5,"x":50,"y":57.4},{"n":6,"x":50,"y":65.9},{"n":7,"x":50,"y":74.5},{"n":8,"x":50,"y":83}]},"outfit":{"src":"img/outfit.webp","spots":[]},"place-behind":{"src":"img/place-behind.webp","spots":[]},"place-edit":{"src":"img/place-edit.webp","spots":[{"n":1,"x":50,"y":21.1},{"n":2,"x":50,"y":39.6},{"n":3,"x":22.4,"y":46.7},{"n":4,"x":63.4,"y":46.7},{"n":5,"x":50,"y":59.9},{"n":6,"x":50,"y":70.9},{"n":7,"x":50,"y":80.3}]},"places":{"src":"img/places.webp","spots":[]},"profiles":{"src":"img/profiles.webp","spots":[]},"prompts":{"src":"img/prompts.webp","spots":[]},"settings":{"src":"img/settings.webp","spots":[]},"styles":{"src":"img/styles.webp","spots":[]},"table":{"src":"img/table.webp","spots":[{"n":1,"x":70.8,"y":35.1},{"n":2,"x":70.8,"y":41.3},{"n":3,"x":13.7,"y":52.4},{"n":4,"x":27.1,"y":60.5},{"n":5,"x":72.9,"y":60.5},{"n":6,"x":16.9,"y":73}]},"wardrobe":{"src":"img/wardrobe.webp","spots":[{"n":1,"x":49.9,"y":10.5},{"n":2,"x":17,"y":17.9},{"n":3,"x":19.7,"y":33.4},{"n":4,"x":66.3,"y":29.5},{"n":5,"x":52,"y":35.7},{"n":6,"x":80.6,"y":35.7},{"n":7,"x":11.7,"y":64.2},{"n":8,"x":25.8,"y":90.5}]}},"chibi":{"chat":"img/chibi/chat.webp","collections":"img/chibi/collections.webp","cover":"img/chibi/cover.webp","data":"img/chibi/data.webp","director":"img/chibi/director.webp","faq":"img/chibi/faq.webp","fast":"img/chibi/fast.webp","footer":"img/chibi/footer.webp","glossary":"img/chibi/glossary.webp","how":"img/chibi/how.webp","install":"img/chibi/install.webp","library":"img/chibi/library.webp","looks":"img/chibi/looks.webp","models":"img/chibi/models.webp","move":"img/chibi/move.webp","nothing":"img/chibi/nothing.webp","npc":"img/chibi/npc.webp","photo":"img/chibi/photo.webp","places":"img/chibi/places.webp","settings":"img/chibi/settings.webp","start":"img/chibi/start.webp","story":"img/chibi/story.webp","styles":"img/chibi/styles.webp","table":"img/chibi/table.webp","viewer":"img/chibi/viewer.webp","wardrobe":"img/chibi/wardrobe.webp"}};</script>
+window.SP_FILES = {"shots":{"chat":{"src":"img/chat.webp","spots":[{"n":1,"x":56.4,"y":36.5},{"n":2,"x":84,"y":31.8},{"n":3,"x":85,"y":68.1},{"n":4,"x":78,"y":75.2},{"n":5,"x":62,"y":82.6},{"n":6,"x":22.8,"y":97.4}]},"collection":{"src":"img/collection.webp","spots":[{"n":1,"x":64,"y":28.5},{"n":2,"x":60,"y":35.4},{"n":3,"x":93,"y":32},{"n":4,"x":89.4,"y":44.7},{"n":5,"x":26,"y":67.7},{"n":6,"x":88,"y":82.2}]},"collections":{"src":"img/collections.webp","spots":[{"n":1,"x":91.8,"y":17.9},{"n":2,"x":88.2,"y":26.8},{"n":3,"x":76,"y":74.2},{"n":4,"x":44,"y":79.5},{"n":5,"x":40,"y":91.3}]},"director":{"src":"img/director.webp","spots":[{"n":1,"x":70,"y":15.8},{"n":2,"x":50,"y":24.3},{"n":3,"x":70,"y":36.8},{"n":4,"x":55,"y":47},{"n":5,"x":50,"y":57},{"n":6,"x":50,"y":78.5},{"n":7,"x":50,"y":93.9}]},"draw":{"src":"img/draw.webp","spots":[{"n":1,"x":66,"y":13.6},{"n":2,"x":82,"y":23.9},{"n":3,"x":66,"y":34.2},{"n":4,"x":90,"y":45.6},{"n":5,"x":85,"y":52.3},{"n":6,"x":58,"y":59.1},{"n":7,"x":45,"y":68.5},{"n":8,"x":91.2,"y":74.6}]},"library":{"src":"img/library.webp","spots":[{"n":1,"x":9,"y":10.8},{"n":2,"x":77,"y":16.5},{"n":3,"x":55,"y":22.2},{"n":4,"x":91.7,"y":22.2},{"n":5,"x":10,"y":32.8},{"n":6,"x":84.8,"y":33}]},"main":{"src":"img/main.webp","spots":[{"n":1,"x":19.6,"y":30.3},{"n":2,"x":50,"y":30.3},{"n":3,"x":80.4,"y":30.3},{"n":4,"x":50,"y":47.9},{"n":5,"x":50,"y":57.4},{"n":6,"x":50,"y":65.9},{"n":7,"x":50,"y":74.5},{"n":8,"x":50,"y":83}]},"outfit":{"src":"img/outfit.webp","spots":[{"n":1,"x":66.7,"y":3.9},{"n":2,"x":85,"y":11.3},{"n":3,"x":75,"y":43.6},{"n":4,"x":82,"y":50.5},{"n":5,"x":85,"y":59.8},{"n":6,"x":87,"y":66.5},{"n":7,"x":80,"y":72.9},{"n":8,"x":50,"y":92}]},"place-behind":{"src":"img/place-behind.webp","spots":[{"n":1,"x":63,"y":15.8},{"n":2,"x":37,"y":20.8},{"n":3,"x":30,"y":39.6},{"n":4,"x":32,"y":56.9},{"n":5,"x":91.4,"y":70.4},{"n":6,"x":32,"y":97.3}]},"place-edit":{"src":"img/place-edit.webp","spots":[{"n":1,"x":50,"y":21.1},{"n":2,"x":50,"y":39.6},{"n":3,"x":22.4,"y":46.7},{"n":4,"x":63.4,"y":46.7},{"n":5,"x":50,"y":59.9},{"n":6,"x":50,"y":70.9},{"n":7,"x":50,"y":80.3}]},"places":{"src":"img/places.webp","spots":[{"n":1,"x":50,"y":20.7},{"n":2,"x":67.8,"y":37.7},{"n":3,"x":71,"y":44.5},{"n":4,"x":43.8,"y":54.9},{"n":5,"x":74.4,"y":59.4},{"n":6,"x":93.7,"y":70},{"n":7,"x":6.6,"y":81.1},{"n":8,"x":79.9,"y":97.6}]},"profiles":{"src":"img/profiles.webp","spots":[{"n":1,"x":60,"y":16.8},{"n":2,"x":85,"y":34.5},{"n":3,"x":70,"y":41.3},{"n":4,"x":70,"y":49},{"n":5,"x":59.5,"y":67.7}]},"prompts":{"src":"img/prompts.webp","spots":[{"n":1,"x":80,"y":37.3},{"n":2,"x":80,"y":50.5},{"n":3,"x":80,"y":62.5},{"n":4,"x":80,"y":74.6}]},"settings":{"src":"img/settings.webp","spots":[{"n":1,"x":4,"y":16.8},{"n":2,"x":4,"y":26.1},{"n":3,"x":4,"y":34.4},{"n":4,"x":4,"y":43.7},{"n":5,"x":4,"y":54},{"n":6,"x":4,"y":63.2},{"n":7,"x":30,"y":81.5}]},"styles":{"src":"img/styles.webp","spots":[{"n":1,"x":85,"y":16.9},{"n":2,"x":42,"y":42.8},{"n":3,"x":67.4,"y":51.6},{"n":4,"x":87.6,"y":51.5},{"n":5,"x":58,"y":56.9},{"n":6,"x":76,"y":62.7},{"n":7,"x":13.8,"y":69.9},{"n":8,"x":33,"y":85.7}]},"table":{"src":"img/table.webp","spots":[{"n":1,"x":70.8,"y":35.1},{"n":2,"x":70.8,"y":41.3},{"n":3,"x":13.7,"y":52.4},{"n":4,"x":27.1,"y":60.5},{"n":5,"x":72.9,"y":60.5},{"n":6,"x":16.9,"y":73}]},"wardrobe":{"src":"img/wardrobe.webp","spots":[{"n":1,"x":49.9,"y":10.5},{"n":2,"x":17,"y":17.9},{"n":3,"x":19.7,"y":33.4},{"n":4,"x":66.3,"y":29.5},{"n":5,"x":52,"y":35.7},{"n":6,"x":80.6,"y":35.7},{"n":7,"x":11.7,"y":64.2},{"n":8,"x":25.8,"y":90.5}]}},"chibi":{"chat":"img/chibi/chat.webp","collections":"img/chibi/collections.webp","cover":"img/chibi/cover.webp","data":"img/chibi/data.webp","director":"img/chibi/director.webp","faq":"img/chibi/faq.webp","fast":"img/chibi/fast.webp","footer":"img/chibi/footer.webp","glossary":"img/chibi/glossary.webp","how":"img/chibi/how.webp","install":"img/chibi/install.webp","library":"img/chibi/library.webp","looks":"img/chibi/looks.webp","models":"img/chibi/models.webp","move":"img/chibi/move.webp","nothing":"img/chibi/nothing.webp","npc":"img/chibi/npc.webp","photo":"img/chibi/photo.webp","places":"img/chibi/places.webp","settings":"img/chibi/settings.webp","start":"img/chibi/start.webp","story":"img/chibi/story.webp","styles":"img/chibi/styles.webp","table":"img/chibi/table.webp","viewer":"img/chibi/viewer.webp","wardrobe":"img/chibi/wardrobe.webp"}};</script>
 <script>
 (() => {
   const D = window.SP_DATA;
@@ -1774,6 +1821,152 @@ window.SP_FILES = {"shots":{"chat":{"src":"img/chat.webp","spots":[]},"collectio
   const hash = decodeURIComponent(location.hash.slice(1));
   if (hash && nodes.has(hash)) { const n = nodes.get(hash); open(n, true); n.classList.add('flash'); setTimeout(() => n.classList.remove('flash'), 2400); n.scrollIntoView(); }
   apply();
+})();
+</script>
+<script>
+// The living background: sparkles like the SP Imagen star light up around the cursor and run in a wave from a tap.
+// A chibi hops when its block is pointed at or tapped. A card glows where the cursor is.
+(() => {
+  const root = document.documentElement;
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const fine = matchMedia('(hover: hover) and (pointer: fine)');
+  const cv = document.getElementById('sparks'), sky = document.getElementById('sky');
+  const cx = cv && cv.getContext && cv.getContext('2d');
+  if (!cx) return;
+  const STAR = new Path2D('M50 0 Q56 44 100 50 Q56 56 50 100 Q44 56 0 50 Q44 44 50 0Z');
+  let W = 0, H = 0, dpr = 1, gap = 44, span = 0, stars = [], spr = null, base = .2, lamp = .2, raf = 0, timer = 0, last = 0, scrolled = -1e4;
+  const me = { x: -1e4, y: -1e4, tx: -1e4, ty: -1e4, on: false, px: 0, py: 0, glow: 0 };
+  // A soft round light: the halo of a lit sparkle and the light around the cursor.
+  const halo = fill => {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d'), grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, fill); grad.addColorStop(1, 'transparent');
+    g.globalAlpha = .9; g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+    return c;
+  };
+  const waves = [];
+  const seeded = s => () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
+  const sprite = (fill, kind) => {
+    const c = document.createElement('canvas'); c.width = c.height = 40;
+    const g = c.getContext('2d'); g.fillStyle = fill;
+    if (kind) { g.translate(20, 20); g.scale(.38, .38); g.translate(-50, -50); g.fill(STAR); }
+    else { g.beginPath(); g.arc(20, 20, 7, 0, Math.PI * 2); g.fill(); }
+    return c;
+  };
+  const paint = () => {
+    const css = getComputedStyle(root), v = n => css.getPropertyValue(n).trim();
+    const dark = root.dataset.theme === 'dark';
+    base = dark ? .46 : .36;
+    spr = {};
+    for (const [k, c] of [['base', v('--text-3')], ['accent', v('--accent')], ['gold', v('--gold')]]) spr[k] = [sprite(c, 0), sprite(c, 1)];
+    spr.ring = v('--accent');
+    spr.halo = { accent: halo(v('--accent')), gold: halo(v('--gold')) };
+    lamp = dark ? .2 : .24;
+  };
+  const layout = () => {
+    W = innerWidth; H = innerHeight; dpr = Math.min(devicePixelRatio || 1, 1.5);
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    gap = W < 640 ? 52 : 44;
+    const cols = Math.ceil(W / gap) + 1, rows = Math.ceil(H / gap) + 2, r = seeded(20261230);
+    span = rows * gap; stars = [];
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const kind = r() < .26 ? 1 : 0;
+      stars.push({ bx: i * gap + (r() - .5) * gap * .8, by: j * gap + (r() - .5) * gap * .8, kind, size: kind ? 8 + r() * 7 : 3 + r() * 1.6, ph: r() * 6.3, sp: .6 + r() * 1.4, warm: r() < .3, e: 0 });
+    }
+  };
+  const frame = t => {
+    raf = 0;
+    const dt = Math.min(.05, Math.max(0, (t - last) / 1000)); last = t;
+    const k = 1 - Math.exp(-dt * 9);
+    me.x += (me.tx - me.x) * k; me.y += (me.ty - me.y) * k;
+    const npx = me.on ? (me.x / W - .5) * 2 : 0, npy = me.on ? (me.y / H - .5) * 2 : 0;
+    me.px += (npx - me.px) * (1 - Math.exp(-dt * 2.5)); me.py += (npy - me.py) * (1 - Math.exp(-dt * 2.5));
+    me.glow += ((me.on ? 1 : 0) - me.glow) * (1 - Math.exp(-dt * 4));
+    for (let i = waves.length - 1; i >= 0; i--) { const w = waves[i]; w.r += dt * 620; w.a = 1 - w.r / w.max; if (w.a <= 0) waves.splice(i, 1); }
+    const settled = Math.abs(me.tx - me.x) < .5 && Math.abs(me.ty - me.y) < .5 && Math.abs(npx - me.px) < .003 && Math.abs(npy - me.py) < .003 && Math.abs((me.on ? 1 : 0) - me.glow) < .01;
+    const changing = draw(t, dt);
+    const lively = changing || waves.length || !settled || t - scrolled < 200;
+    // Quiet twinkling needs only ~15 frames a second: the machine stays free.
+    if (lively) raf = requestAnimationFrame(frame);
+    else timer = setTimeout(() => { timer = 0; raf = requestAnimationFrame(frame); }, 66);
+  };
+  let skyX = '', skyY = '';
+  const draw = (t, dt) => {
+    if (sky) { const sx = me.px.toFixed(3), sy = me.py.toFixed(3); if (sx !== skyX) sky.style.setProperty('--px', skyX = sx); if (sy !== skyY) sky.style.setProperty('--py', skyY = sy); }
+    cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, W, H);
+    let busy = false;
+    const R = W < 640 ? 120 : 170, off = still.matches ? 0 : scrollY * .12, moving = !still.matches;
+    // The light around the cursor, and a thin ring from a tap.
+    if (me.glow > .01) { cx.globalAlpha = lamp * me.glow; cx.drawImage(spr.halo.accent, me.x - 260, me.y - 260, 520, 520); }
+    for (const w of waves) { cx.globalAlpha = .38 * w.a * w.a; cx.lineWidth = 1.5; cx.strokeStyle = spr.ring; cx.beginPath(); cx.arc(w.x, w.y, w.r, 0, Math.PI * 2); cx.stroke(); }
+    for (const s of stars) {
+      let x = s.bx, y = ((s.by - off) % span + span) % span - gap;
+      if (y < -20 || y > H + 20) continue;
+      let goal = 0, dx = x - me.x, dy = y - me.y, d = Math.hypot(dx, dy);
+      if (me.on && d < R) goal = (1 - d / R) ** 2;
+      for (const w of waves) { const band = Math.abs(Math.hypot(x - w.x, y - w.y) - w.r); if (band < 48) goal = Math.max(goal, (1 - band / 48) * w.a); }
+      // Lights up fast, fades slowly: the cursor leaves a short glowing trail.
+      const was = s.e; s.e += (goal - s.e) * (1 - Math.exp(-dt * (goal > s.e ? 16 : 2.6))); if (Math.abs(goal - s.e) > .01 && Math.abs(s.e - was) > .0005) busy = true;
+      if (s.e < .002) s.e = 0;
+      if (me.on && d < R && d > 0) { const push = s.e * 9; x += dx / d * push; y += dy / d * push; }
+      const tw = moving ? .55 + .45 * Math.sin(t * .001 * s.sp + s.ph) : .8;
+      const size = s.size * (1 + s.e * 2), tint = s.warm ? 'gold' : 'accent';
+      cx.globalAlpha = base * tw * (1 - s.e * .6);
+      cx.drawImage(spr.base[s.kind], x - size / 2, y - size / 2, size, size);
+      if (s.e > .05) { const hs = size * 2.8; cx.globalAlpha = s.e * .45; cx.drawImage(spr.halo[tint], x - hs / 2, y - hs / 2, hs, hs); }
+      if (s.e > .02) { cx.globalAlpha = Math.min(1, s.e * .95); cx.drawImage(spr[tint][s.kind], x - size / 2, y - size / 2, size, size); }
+    }
+    cx.globalAlpha = 1;
+    return busy;
+  };
+  const kick = () => { if (still.matches) return; if (timer) { clearTimeout(timer); timer = 0; } if (!raf) raf = requestAnimationFrame(frame); };
+  const once = () => { if (still.matches) { me.on = false; waves.length = 0; draw(0, 0); } };
+  paint(); layout(); draw(0, 0); kick();
+
+  let rs = 0;
+  addEventListener('resize', () => { clearTimeout(rs); rs = setTimeout(() => { layout(); draw(performance.now(), 0); }, 120); });
+  new MutationObserver(() => { paint(); draw(performance.now(), 0); }).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+  still.addEventListener('change', () => { if (still.matches) { cancelAnimationFrame(raf); clearTimeout(timer); raf = timer = 0; once(); } else kick(); });
+  // While the page scrolls the sparkles drift a little slower than it: draw every frame then.
+  addEventListener('scroll', () => { scrolled = performance.now(); kick(); }, { passive: true });
+
+  let lit = null;
+  addEventListener('pointermove', e => {
+    if (e.pointerType === 'touch') return;
+    me.tx = e.clientX; me.ty = e.clientY;
+    kick();
+    if (!me.on) { me.on = true; if (me.x < -1e3) { me.x = me.tx; me.y = me.ty; } }
+    if (!fine.matches) return;
+    const card = e.target.closest && e.target.closest('.f, .step a');
+    if (card !== lit) { if (lit) lit.classList.remove('lit'); lit = card; if (card) card.classList.add('lit'); }
+    if (card) { const b = card.getBoundingClientRect(); card.style.setProperty('--mx', (e.clientX - b.left) + 'px'); card.style.setProperty('--my', (e.clientY - b.top) + 'px'); }
+  }, { passive: true });
+  const away = () => { me.on = false; if (lit) { lit.classList.remove('lit'); lit = null; } };
+  root.addEventListener('mouseleave', away);
+  addEventListener('blur', away);
+  addEventListener('click', e => {
+    if (!e.detail || still.matches) return;
+    waves.push({ x: e.clientX, y: e.clientY, r: 0, a: 1, max: Math.min(520, Math.max(W, H) * .6) });
+    if (waves.length > 4) waves.shift();
+    kick();
+  });
+
+  // Chibis hop.
+  const hop = c => {
+    if (!c || still.matches || c.classList.contains('hop')) return;
+    c.classList.add('hop');
+    c.addEventListener('animationend', function done(ev) { if (ev.animationName !== 'hop') return; c.classList.remove('hop'); c.removeEventListener('animationend', done); });
+  };
+  const HOSTS = '.block-head, .how, .sec-about, .fan, .foot-inner, .nothing';
+  let host = null;
+  document.addEventListener('pointerover', e => {
+    if (!fine.matches) return;
+    const h = e.target.closest && e.target.closest(HOSTS);
+    if (h === host) return;
+    host = h;
+    if (h) hop(h.querySelector('.chibi:not(.empty)'));
+  });
+  document.addEventListener('click', e => { const c = e.target.closest && e.target.closest('.chibi'); if (c) hop(c); });
 })();
 </script>
 </body>
