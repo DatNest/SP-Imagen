@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { NAMELESS, NO_PEOPLE, canDescribe, dropPicture, freeWords, parsePlace, placeInEnglish, placeMessages, placePictures, placePrompt, placeWords, usePicture } from '../place-artist.js';
+import { NAMELESS, NO_PEOPLE, aboutPlace, canDescribe, dropPicture, englishFirst, freeWords, inRussian, parsePlace, placeInEnglish, placeMessages, placePictures, placePrompt, placeWords, usePicture } from '../place-artist.js';
 import { CODE_PROMPT_DEFAULTS, CODE_PROMPT_LABELS } from '../code-prompts.js';
 import { MINI_KINDS } from '../mini-styles.js';
 
@@ -19,9 +19,13 @@ test('The model is told what the player has said about the place, and the prompt
 
 test('The answer is read with a preface, without a part of it, and whole however long it is', () => {
     const long = 'Стена. '.repeat(9000).trim(), full = parsePlace('<think>{"ru":"нет"}</think>Вот: ' + JSON.stringify({ name: 'Гостиная.', words: ['гостиная', 'Гостиная', ' камин, очаг ', '', 7, null], ru: long, en: 'A wall.' }));
-    assert.deepEqual([full.name, full.words, full.about === long, full.english], ['Гостиная', ['гостиная', 'камин', 'очаг'], true, 'A wall.']);
-    assert.deepEqual(parsePlace('{"en":"A small room",}'), { name: '', words: [], about: 'A small room', english: 'A small room' });
-    assert.equal(parsePlace('{"ru":"Комната","en":"Комната"}').english, '', 'a translation that is not one is asked for later');
+    assert.deepEqual([full.name, full.words, full.russian === long, full.about], ['Гостиная', ['гостиная', 'камин', 'очаг'], true, 'A wall.']);
+    assert.deepEqual(parsePlace('{"en":"A small room",}'), { name: '', words: [], about: 'A small room', russian: '' });
+    assert.deepEqual(parsePlace('{"ru":"Комната","en":"Комнатка"}'), { name: '', words: [], about: 'Комната', russian: '' }, 'English that is not one never gets into the card');
+    // A sign in the picture does not turn the whole card into Russian.
+    const sign = parsePlace(JSON.stringify({ en: 'A narrow street with a sign "Кафе у моря 24", wet stones.', ru: 'Узкая улица с вывеской' }));
+    assert.deepEqual([sign.about, sign.russian], ['A narrow street with a sign, wet stones.', 'Узкая улица с вывеской']);
+    assert.equal(parsePlace('{"en":"Комната with a lamp","ru":"Комната с лампой"}').about, 'Комната с лампой', 'half of a translation is not one');
     for (const bad of ['', 'Не вижу картинку', '{"ru":""}', '[]', '{"ru":5}', null]) assert.throws(() => parsePlace(bad), /не описанием места/);
 });
 
@@ -31,7 +35,7 @@ test('A word of another place is not taken twice', () => {
 
 test('The picture is drawn from what stands in the card now', () => {
     const seen = { name: 'Гостиная', about: 'Комната с камином', english: { of: 'Комната с камином', text: 'A room with a fireplace' } };
-    assert.equal(placeWords(seen).english, 'A room with a fireplace', 'no second request for what the model has said itself');
+    assert.equal(placeWords(seen).english, 'A room with a fireplace', 'no second request for what has been translated');
     assert.deepEqual(placeWords({ ...seen, about: 'Комната с окном' }), { text: 'Гостиная\nКомната с окном', english: '' }, 'an edited description is translated anew');
     assert.equal(placeWords({ name: 'Гостиная', about: 'A low room' }).english, 'A low room'); assert.equal(placeWords({ name: 'Tavern', about: 'a hearth' }).english, 'Tavern a hearth');
     assert.deepEqual(placeWords({ name: 'Причал', about: '' }), { text: 'Причал', english: '' });
@@ -71,4 +75,26 @@ test('The window: the files of a place go only when no place shows them, and the
     assert.match(places, /!all\(\)\.some\(place => placePictures\(place\)\.includes\(src\)\)/); assert.match(places, /old\.forEach\(drop\)/);
     assert.match(index, /aspect_ratio:'3:2',kind:'snapshot',spImagenLooks:\[\],spImagenMini:\{\.\.\.miniPin\(state\.closet,'places'\),square:true\}/);
     assert.match(index, /looksAtOnce:\(\)=>\{const state=settings\(\);return state\.closet\.options\.autoDescribe&&canDescribe/);
+});
+
+test('The card holds English, the Russian lies beside it while the text is the same', () => {
+    const card = { name: 'Гостиная', about: 'A low room', russian: { of: 'A low room', text: 'Низкая комната' } };
+    assert.equal(inRussian(card), 'Низкая комната'); assert.equal(inRussian({ ...card, about: 'A high room' }), ''); assert.equal(inRussian({}), ''); assert.equal(inRussian({ about: '', russian: { of: '', text: '' } }), '');
+    assert.equal(placeWords(card).english, 'A low room', 'nothing to translate for the artist');
+    assert.equal(aboutPlace(card), 'A low room');
+    // Written by the player: Russian until there is a translation, and never a stale one.
+    const own = { name: 'Причал', about: 'Доски' }; assert.equal(aboutPlace(own), 'Доски');
+    own.english = { of: placeWords(own).text, text: 'A pier of planks' }; assert.equal(aboutPlace(own), 'A pier of planks');
+    assert.equal(aboutPlace({ ...own, about: 'Камни' }), 'Камни'); assert.equal(aboutPlace({ name: 'Причал', about: '' }), ''); assert.equal(aboutPlace(null), '');
+});
+
+test('A card of 2.9.126 changes its Russian for the English it has, once, and loses nothing', () => {
+    const card = { name: 'Гостиная', about: 'Комната с камином', english: { of: 'Комната с камином', text: 'A room with a fireplace' } };
+    assert.equal(englishFirst(card), true);
+    assert.deepEqual(card, { name: 'Гостиная', about: 'A room with a fireplace', russian: { of: 'A room with a fireplace', text: 'Комната с камином' } });
+    assert.equal(englishFirst(card), false);
+    // The words of the player stay as they are: their translation is kept under the name and the words together.
+    for (const own of [{ name: 'Причал', about: 'Доски', english: { of: 'Причал\nДоски', text: 'A pier' } }, { name: 'Причал', about: 'Доски' }, { name: '', about: '' }, { name: 'Причал', about: 'Доски и сети', english: { of: 'Доски', text: 'Planks' } }]) {
+        const before = JSON.stringify(own); assert.equal(englishFirst(own), false); assert.equal(JSON.stringify(own), before);
+    }
 });

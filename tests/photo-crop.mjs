@@ -83,7 +83,7 @@ test('The switch is on at first and is kept when the settings are saved', () => 
 test('Every place that takes a picture from the computer offers the cutting', () => {
     const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
     assert.match(read('wardrobe-window.js'), /void cropped\(\[\.\.\.input\.files\], multiple, done\)/);
-    assert.match(read('places.js'), /await cropPhotos\(\[input\.files\[0\]\]\)/);
+    assert.match(read('places.js'), /await cropPhotos\(\[\.\.\.input\.files\], \{ multiple: true \}\)/);
     assert.match(read('library-runtime.js'), /await photos\.crop\(\[file\]\)/);
     assert.equal(read('style-pictures.js').match(/put\(\(\) => trimmed\(file\)\)/g).length, 3); // chosen, dropped, pasted
     assert.equal(read('index.js').match(/crop(?:Photos)?:cropPhotos|dropClosetImage,cropPhotos/g).length, 4);
