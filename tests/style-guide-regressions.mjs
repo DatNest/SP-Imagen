@@ -89,10 +89,10 @@ test('No hidden chat save or old style overrides the image request',()=>{
  const body=gallery.slice(start,end);
  const request=body.indexOf('const generated = await extension.generateImage(');
  const publish=body.indexOf('await settle(message, kind, generated, mark, true)');
- const save=body.indexOf('current.saveMetadata?.()');
- assert.ok(request>=0&&publish>request&&save>publish,'Request must precede gallery save and metadata save.');
+ const history=body.indexOf('.sp_imagen_last_final_image_prompt =');
+ assert.ok(request>=0&&history>request&&publish>history,'The last prompt goes into the same save as the picture.');
  assert.match(body,/useActiveStyle:\s*overrideConfig === null/);
- assert.doesNotMatch(body,/await current\.saveMetadata/);
+ assert.doesNotMatch(body,/current\.saveMetadata/);
  assert.match(client,/resolveImageStyle\(\{/);
  assert.match(client,/useActiveStyle,/);
  assert.match(client,/style: style\.value,/);

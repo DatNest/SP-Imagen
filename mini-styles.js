@@ -10,6 +10,7 @@ export const MINI_KINDS = Object.freeze({
     bag: { name: 'Вещи в косметичке', about: 'Помада, тени и свои категории крупно', glyph: 'lipstick', faceless: false },
     dummy: { name: 'Одежда на манекене', about: 'Манекен без лица', glyph: 'hanger', faceless: true },
     looks: { name: 'Портреты со столика', about: 'Мейк, причёски и свои категории на герое', glyph: 'comb', faceless: false },
+    places: { name: 'Места', about: 'Комнаты и улицы без людей', glyph: 'picture', faceless: true },
 });
 /** Besides these a pin holds the id of a saved style. */
 export const NOW = 'now', NONE = 'none', OWN = 'own';

@@ -129,6 +129,6 @@ test('The participants of the review: one save after the taps, none when the win
 test('The review saves a long chat once before it is shown and never for a cross', () => {
     const runtime = read('runtime.js'), roster = runtime.slice(runtime.indexOf('const persistRoster='), runtime.indexOf('let refreshWardrobe='));
     assert.ok(roster.length > 100); assert.doesNotMatch(roster, /saveMetadata/); assert.match(roster, /rosterSaver\.soon\(\)/);
-    assert.match(runtime, /if \(manualMode && typeof st\.saveMetadata === 'function'\) await/);
+    assert.match(runtime, /if \(manualMode\) saveSteps\.soon\(\)/);
     assert.match(runtime, /castManager\.dispose\(\);document\.removeEventListener\('spi-window-folded',saveFolded\);void rosterSaver\.flush\(\)/); assert.match(runtime, /if\(rosterSaver\.forget\(\)\)rosterSaver\.soon\(\)/); assert.match(runtime, /await rosterSaver\.forget\(\)/);
 });

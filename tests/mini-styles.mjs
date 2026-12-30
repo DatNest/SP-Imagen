@@ -77,3 +77,14 @@ test('A way to draw is not a part of a body, and nothing is left to warn about a
     for (const odd of ['1girl0.5::::', 'eyes\neyes1.3::::ink', '{{beautiful face}}, ink', '1.3::1girl0.5::::{ink']) assert.deepEqual(personWords(withoutPerson(odd)), [], odd);
     const at = performance.now(); withoutPerson('1'.repeat(20000)); withoutPerson('soft light, detailed eyes, '.repeat(4000)); assert.ok(performance.now() - at < 3000);
 });
+
+test('The open wardrobe learns about a new style of the chat at once, and only the words about the style change', () => {
+    const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
+    const index = read('index.js'), at = index.indexOf('function refreshQuickStyleSwitch(){'), hook = index.slice(at, index.indexOf('\n}\n', at));
+    assert.match(hook, /wardrobe\.restyled\(\);/, 'every saved setting passes here');
+    const wardrobe = read('wardrobe-window.js'), from = wardrobe.indexOf('const restyled = '), told = wardrobe.slice(from, wardrobe.indexOf('\n    };\n', from));
+    assert.match(told, /queueMicrotask\(/, 'after the saving, never in the middle of it');
+    assert.match(told, /miniStyles\.fresh\(\)/);
+    assert.doesNotMatch(told, /refresh\(\)|\.render\(/, 'a redrawn window would lose the place and the typed words');
+    for (const name of ['vanity-window.js', 'vanity-bag-view.js', 'wardrobe-show.js']) assert.match(read(name), /kit\.miniStyles\.line\(/, name);
+});

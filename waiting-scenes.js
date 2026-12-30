@@ -52,6 +52,9 @@ const see = {
     own: { base: SPARKLE, tool: '<g class="is-finder"><path stroke-width="3" d="M-15-8v-7h7M8-15h7v7M15 8v7H8M-8 15h-7V8"/><circle class="is-full" r="1.500"/></g>' },
     // A line of light goes over a portrait.
     person: { base: '<path class="is-cloth" d="M18 4h38a3 3 0 0 1 3 3v56a3 3 0 0 1-3 3H18a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z"/><circle cx="37" cy="27" r="10"/><path d="M20 65q1-19 17-19t17 19"/>', tool: '<g class="is-beam"><path class="is-full" stroke="none" fill-opacity=".3" d="M12-5h50V0H12z"/><path class="is-full" stroke="none" fill-opacity=".16" d="M12-10h50v5H12z"/><path class="is-full" stroke="none" fill-opacity=".07" d="M12-15h50v5H12z"/><path stroke-width="3" d="M9 0h56"/></g>' },
+    // A lantern is carried about a room.
+    place: { base: '<path class="is-cloth" d="M6 8h62v54H6z"/><path d="M6 48h62M14 17h16v19H14zM22 17v19M14 26h16M46 40h17M49 40v17M60 40v17"/>',
+        tool: '<g class="is-lantern"><path d="M0 0v7"/><path d="M-5 12a5 5 0 0 1 10 0"/><path class="is-panel" d="M-7 12H7l2 18H-9z"/><path class="is-cloth" d="M-7 12H7l2 18H-9z"/><path class="is-full" stroke="none" d="M0 16q6 6 0 11-6-5 0-11z"/><path class="is-rays" d="m-14 14-5-3M-15 23h-6M14 14l5-3M15 23h6"/></g>' },
     // The back is seen in a second mirror.
     back: { base: '<path class="is-cloth" d="M12 14l3 6q4 2 8 0l3-6 4 5-4 13 6 22H6l6-22-4-13z"/><path class="is-panel" d="M57 8c9 0 14 11 14 25S66 58 57 58 43 47 43 33 48 8 57 8z"/><path class="is-cloth" d="M50 18q7 5 14 0l2 5-3 11 4 15H47l4-15-3-11z"/><path d="m53 24 8 4M61 24l-8 4M53 30l8 4M61 30l-8 4M57 58v7M50 66h14"/><path class="is-glint" stroke-width="3" d="m50 40 10-14"/>', tool: '' },
 };
@@ -63,6 +66,7 @@ const sketch = {
     hair: '<path d="M27 21q10-12 20 0M27 21q-8 8-3 17t-3 18M33 19q-6 11-1 19t-2 18M41 19q6 11 1 19t2 18M47 21q8 8 3 17t3 18"/>',
     nails: '<path d="M27 56V32c0-21 20-21 20 0v24M27 47q10-9 20 0"/><path class="is-full" d="m37 25 1.500 3.500L42 30l-3.500 1.500L37 35l-1.500-3.500L32 30l3.500-1.500z"/>',
     own: '<path d="M36 16q2 17 17 20-15 3-17 20-2-17-17-20 15-3 17-20z"/><path class="is-full" d="M51 14q1 5 5 6-4 1-5 6-1-5-5-6 4-1 5-6z"/>',
+    place: '<path d="M23 37 37 24l14 13M27 34v18h20V34M20 52h34"/><path class="is-full" d="M34 52v-9h6v9z"/><circle cx="50" cy="17" r="4"/><path d="M20 19q3-4 6 0 3-4 6 0"/>',
 };
 const PENCIL = '<g class="is-pencil"><g transform="translate(-2 -22)"><path class="is-panel" d="m2 22 1.500-6L17 2.500a2.100 2.100 0 0 1 3 0l1.500 1.500a2.100 2.100 0 0 1 0 3L8 20.500z"/><path class="is-cloth" d="m2 22 1.500-6L17 2.500a2.100 2.100 0 0 1 3 0l1.500 1.500a2.100 2.100 0 0 1 0 3L8 20.500z"/><path d="m14.500 5 4.500 4.500"/></g></g>';
 

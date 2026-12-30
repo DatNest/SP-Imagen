@@ -67,7 +67,7 @@ test('Questions and reports are readable Russian and say what happened to the fi
 test('The chat is saved before any file is erased', () => {
  const src = readFileSync(new URL('../media-slots.js', import.meta.url), 'utf8');
  const body = src.slice(src.indexOf('async function deletePictures'), src.indexOf('async function revealPicture'));
- assert.ok(body.indexOf('current.saveChat()') > 0 && body.indexOf('current.saveChat()') < body.indexOf('deleteSpImagenOwnedFile('));
+ assert.ok(body.indexOf('await sendGone(') > 0 && body.indexOf('await sendGone(') < body.indexOf('deleteSpImagenOwnedFile('));
  assert.match(body, /isReferencedInCurrentChat\(chat, source\)/);
  assert.match(src, /undoSwipes = forgetPicture\(message, selectedImage\.src, \{ swipesOnly: true \}\)/);
 });

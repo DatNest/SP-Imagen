@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as closet from '../wardrobe-closet.js';
+import { NAMELESS } from '../place-artist.js';
 
 const load = async (name, from) => {
     const text = readFileSync(new URL('../' + name, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
     return import('data:text/javascript;charset=utf-8,' + encodeURIComponent(from(text)));
 };
 // The modules draw windows too: only the pure part is taken.
-const places = await load('places.js', text => text.slice(text.indexOf('const list ='), text.indexOf('export function createPlaces(')));
+const places = await load('places.js', text => 'const NAMELESS = ' + JSON.stringify(NAMELESS) + ';' + text.slice(text.indexOf('const list ='), text.indexOf('export function createPlaces(')));
 const PLACES = [{ id: 'tavern', name: 'Таверна «Медный чайник»', words: ['таверна', 'медный чайник', 'очаг'] }, { id: 'quay', name: 'Старая набережная', words: ['набережная', 'причал'] }, { id: 'green', name: 'Оранжерея', words: [] }, { id: 'castle', name: 'Замок', words: ['замок'] }];
 const seen = (...posts) => places.recognise(PLACES, posts)?.place.id || '';
 
@@ -21,6 +22,13 @@ test('A word that only begins the same way is not the place', () => {
     for (const text of ['Причина проста', 'поправила причёску', 'какое очарование', 'медная монета и старый чайник', 'она замкнулась', '', 'берег реки']) assert.equal(seen(text), '', text);
 });
 test('A place without words is recognised by its name', () => assert.equal(seen('Чай пили в оранжерее'), 'green'));
+
+test('A place nobody has named yet is not recognised by its stand-in name', () => {
+    const card = { id: 'a', name: NAMELESS, words: [], about: 'A pier' };
+    assert.equal(places.recognise([card], ['Они нашли новое место у воды.']), null);
+    assert.equal(places.recognise([{ ...card, words: ['причал'] }], ['Они вышли на причал.'])?.place.id, 'a');
+    assert.doesNotMatch(places.placeText({ place: card, words: ['причал'] }), /Name:/);
+});
 test('The latest post wins, and in one post the place named last', () => {
     assert.equal(seen('в таверне', 'на набережной'), 'quay');
     assert.equal(seen('на набережной', 'Просто разговор'), 'quay');

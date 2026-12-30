@@ -1,9 +1,12 @@
 // Generated from modules/media_slots.js.
 import { withOperationDeadline } from './operation-timeout.js';
-import { readPostDraft, discardPostDraft, subscribePostDraftChanges } from './post-drafts.js';
+import { readPostDraft, discardPostDraft, subscribePostDraftChanges, takeDraftOff } from './post-drafts.js';
+import { saveSteps, sendChat, watchTavern } from './chat-save.js';
+import { sceneOffFile } from './scene-off-file.js';
 import { collectPostPrompts } from './post-prompt-state.js';
 import { openExplanation } from './onboarding.js';
 import { getRequestHeaders } from '../../../../script.js';
+import * as tavernScript from '../../../../script.js';
 import { spImagenOwnedImagePath, isReferencedInCurrentChat, deleteSpImagenOwnedFile, chatPictures, forgetPicture } from './gallery-file-cleanup.js';
 import { createPostPictureCleanup, picturesInOtherChats } from './post-picture-cleanup.js';
 import { isLocalGalleryImage } from './security-network.js';
@@ -1572,13 +1575,16 @@ export async function installSpImagenMediaSlots(options) {
       addVersion(slots[kind], storedItem);
       showWork(message, kind, null, null, again); // the picture itself is here now, the chat goes on being saved
       if (swipe !== undefined && !again) delete home.extra.sp_imagen_post_draft_v1; // the work that this draft was kept for is done; a repeated picture has none
+      // The picture and the end of its draft go in one save. A long chat is tens of megabytes.
+      if (home === message && draft?.final?.config?.prompt && draft.final.config.prompt === item.config?.prompt) takeDraftOff(message);
+      saveSteps.forget(); // the steps before go in this save as well
       paintPost(place());
       // A chat-save timeout is NOT proof of failure: the host's save promise
       // might still finish. Keep the image attached rather than rolling back
       // a potentially successful save or silently losing the generated file.
       try {
         await withOperationDeadline(
-          () => current.saveChat(),
+          () => sendChat(() => current.saveChat(), () => place() >= 0),
           45000,
           'SillyTavern не подтвердил сохранение чата за 45 секунд.',
           { code: 'SP_IMAGEN_CHAT_SAVE_TIMEOUT' }
@@ -1604,6 +1610,7 @@ export async function installSpImagenMediaSlots(options) {
         if (draft) home.extra.sp_imagen_post_draft_v1 = draft;
         if (!hadExtra && !Object.keys(home.extra).length) delete home.extra;
       }
+      if (place() >= 0) saveSteps.soon(); // what had waited for this save is still to be written
       paint();
       throw error;
     }
@@ -1658,19 +1665,22 @@ export async function installSpImagenMediaSlots(options) {
     slot.selected = Math.max(0, Math.min(before + delta, slot.versions.length - 1));
     if (slot.selected === before) return;
     paintPost(index);
-    try { await current.saveChat(); }
-    catch (error) { slot.selected = before; paintPost(index); throw error; }
+    saveSteps.soon(); // leafing through ten versions is not ten saves of the whole chat
   }
 
   async function toggleCollapse(index,kind) {
     const current = context();
     const slot = slotsOf(current.chat?.[index],false)?.[kind];
     if(!slot) return;
-    const before=slot.collapsed!==false;
-    slot.collapsed=!before;
+    slot.collapsed=slot.collapsed===false;
     paintPost(index);
-    try{ await current.saveChat(); }
-    catch(error){ slot.collapsed=before; paintPost(index); throw error; }
+    saveSteps.soon();
+  }
+
+  /** The files are erased only after the save of the chat without them has gone, not when SillyTavern gave it up. */
+  async function sendGone(current, chat, chatId) {
+    saveSteps.forget();
+    if (!await sendChat(() => current.saveChat(), () => context().chat === chat && context().chatId === chatId)) throw new Error('Открыт другой чат, поэтому картинка не удалена. Вернись и удали её ещё раз.');
   }
 
   async function deleteSelected(index, kind) {
@@ -1704,7 +1714,7 @@ export async function installSpImagenMediaSlots(options) {
       undoSwipes = forgetPicture(message, selectedImage.src, { swipesOnly: true });
       paintPost(index);
       try {
-        await current.saveChat();
+        await sendGone(current, chat, chatId);
       } catch (error) {
         slot.versions = before;
         slot.selected = oldSelected;
@@ -1760,7 +1770,7 @@ export async function installSpImagenMediaSlots(options) {
     if (!removed.length) return { removed: 0, erased: 0, kept: 0, outside: 0, failed: 0 };
     postCleanup.forget(removed);
     paint();
-    try { await current.saveChat(); }
+    try { await sendGone(current, chat, chatId); }
     catch (error) { for (const step of undo) step(); paint(); throw error; }
     const result = await eraseFiles(chat, removed);
     if (result.erased) getExtension?.()?.picturesDeleted?.();
@@ -1802,7 +1812,7 @@ export async function installSpImagenMediaSlots(options) {
     slot.collapsed = false;
     paint();
     mounted.get(index)?.cards.get(kind)?.node.scrollIntoView({ block: 'center' });
-    if (changed) await current.saveChat();
+    if (changed) saveSteps.soon();
   }
 
   async function saveSelected(index, kind) {
@@ -1856,18 +1866,13 @@ export async function installSpImagenMediaSlots(options) {
       drawing.delete(lock); // the picture is here: from now on it is only being saved
       step('save', null);
       // The post may stand elsewhere by now, or in a chat that is closed: a paid picture still belongs to it.
+      // The last prompt goes to the file in the same save as the picture, not in one more after it.
+      if (typeof generated.config?.prompt === 'string' && generated.config.prompt.trim() && context().chat === current.chat && context().chatId === current.chatId)
+        (current.chatMetadata.variables ||= {}).sp_imagen_last_final_image_prompt = generated.config.prompt;
       const stored = await settle(message, kind, generated, mark, true);
       attempts.delete(attempt);
       if (stored.waiting) { host.toastr?.success?.('Картинка готова. Она ждёт в том чате, где её заказали: открой его, и она встанет к своему посту.', 'SP Imagen', { timeOut: 9000 }); return; }
       if (stored.swipe !== undefined) host.toastr?.info?.('Картинка готова. Она в свайпе №' + (stored.swipe + 1) + ' этого поста: для него её и заказали.', 'SP Imagen', { timeOut: 9000 });
-      // The image is safely published before updating last-prompt history.
-      if (typeof generated.config?.prompt === 'string' && generated.config.prompt.trim()) {
-        current.chatMetadata.variables ||= {};
-        current.chatMetadata.variables.sp_imagen_last_final_image_prompt = generated.config.prompt;
-        // Saving last-prompt history is best effort and must not lock the gallery.
-        void Promise.resolve().then(() => current.saveMetadata?.())
-          .catch(error => console.warn('[SP Imagen] Не удалось сохранить последний промпт:', error));
-      }
     } catch (error) {
       if (overrideConfig) attempts.set(attempt, clone(overrideConfig));
       if (!controller.signal.aborted) throw error;
@@ -1978,6 +1983,10 @@ export async function installSpImagenMediaSlots(options) {
   host.visualViewport?.addEventListener('scroll', viewportChanged);
   const chatChanged = () => { revealed.clear(); endGuideDemo(); closeToolsMenu(); closePromptPopup(); closeImageViewer(); postCleanup.reset(); migrateTail(); installMenuCommands(); paint(); };
   const messageChanged = () => paint();
+  // Chats saved by older versions carry the working copies of the scene: they go with the next save.
+  const lighten = () => sceneOffFile(context()?.chatMetadata?.variables);
+  subscribe('CHAT_CHANGED', lighten); lighten();
+  watchTavern(() => tavernScript.isChatSaving === true);
   // Before anything is drawn: a post that has come back gets its work back.
   subscribe('CHAT_CHANGED', followPosts);
   subscribe('CHAT_CHANGED', chatChanged);
@@ -2024,7 +2033,7 @@ export async function installSpImagenMediaSlots(options) {
     installed: true,
     version: 65,
     controlsRevision: 28,
-    bundleVersion: '2.9.125',
+    bundleVersion: '2.9.126',
     guideStep,
     endGuideDemo,
     viewImage: showImageViewer,

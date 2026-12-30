@@ -1,5 +1,7 @@
 // Small persistent per-post work state shared by the director and inline gallery.
 // No API credentials, generated images, or global settings are stored here.
+import { saveSteps } from './chat-save.js';
+
 export const DRAFT_FIELD = 'sp_imagen_post_draft_v1';
 const STORAGE_PREFIX = 'sp_imagen_draft_v1:';
 const ACTIVE_KEY = 'sp_imagen_active_post_v1';
@@ -102,17 +104,19 @@ function withoutDouble(draft) {
     const { scene, ...review } = draft.review;
     return { ...draft, review };
 }
-const saving = new WeakMap();
+/** Together with the other steps of the picture: the draft itself is in the browser already. */
 function saveChatSoon(ctx) {
-    const chat = ctx?.chat;
-    if (!chat || typeof ctx.saveChat !== 'function') return;
-    const previous = saving.get(chat) || Promise.resolve();
-    const next = previous.catch(() => {}).then(() => {
-        // The current chat may have changed during an asynchronous operation.
-        if (globalThis.SillyTavern?.getContext?.().chat !== chat) return;
-        return ctx.saveChat();
-    }).catch(error => console.warn('[SP Imagen] Сохранение чата отложено; черновик остался в браузере', error));
-    saving.set(chat, next);
+    // The current chat may have changed during an asynchronous operation.
+    if (ctx?.chat && globalThis.SillyTavern?.getContext?.().chat === ctx.chat) saveSteps.soon();
+}
+/** Takes the draft off the post and off the Tavern's copy of the shown swipe, made at the moment it was left. True if there was one. */
+export function takeDraftOff(message) {
+    let had = false;
+    for (const extra of [message?.extra, message?.swipe_info?.[message.swipe_id]?.extra]) {
+        if (!extra || !Object.hasOwn(extra, DRAFT_FIELD)) continue;
+        delete extra[DRAFT_FIELD]; had = true;
+    }
+    return had;
 }
 export function savePostDraft(ctx, index, changes, { replace = false } = {}) {
     const message = ctx?.chat?.[index];
@@ -133,12 +137,11 @@ export function savePostDraft(ctx, index, changes, { replace = false } = {}) {
 export function discardPostDraft(ctx, index) {
     const message = ctx?.chat?.[index];
     if (!message) return;
-    if (message.extra) delete message.extra[DRAFT_FIELD];
-    // The Tavern keeps a copy of the shown swipe from the moment it was left: the draft is over there too.
-    const twin=message.swipe_info?.[message.swipe_id]?.extra;
-    if (twin) delete twin[DRAFT_FIELD];
+    const had = takeDraftOff(message);
     keepLocal(ctx.chatId,index,message,null);
-    saveChatSoon(ctx);
+    // A finished picture has been saved without its draft already: the chat is not sent for that once more.
+    // Thrown away by the player: at once, or it would come back if another chat is opened right now.
+    if (had) { saveChatSoon(ctx); void saveSteps.flush(); }
     notifyDraftChanged(ctx,index,message);
 }
 /** The draft has been taken off the post: its copies in the browser would bring it back. Returns how to put them back. */

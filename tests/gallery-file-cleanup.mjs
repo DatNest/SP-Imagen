@@ -64,7 +64,7 @@ test('Deletion API 404 is success, server errors preserve uncertainty',async()=>
 test('Gallery does not persist inline generated base64 when saving fails',()=>{
  const src=readFileSync(new URL('../media-slots.js',import.meta.url),'utf8');
  assert.match(src,/if\s*\(!safeUrl\(storedSrc\)\s*\|\|\s*\/\^data:\//);
- assert.match(src,/await current\.saveChat\(\)/);
+ assert.match(src,/await sendGone\(current, chat, chatId\)/);
  assert.match(src,/deleteSpImagenOwnedFile\(selectedImage\.src/);
  assert.match(src,/legacy\.filter\(item =>/);
  assert.match(src,/if\s*\(isReferencedInCurrentChat\(chat, selectedImage\.src\)\)/);
