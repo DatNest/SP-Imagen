@@ -16,11 +16,11 @@ const named = place => { const name = plain(place?.name); return name === NAMELE
 const ANSWER_FORMAT = [
     'ANSWER FORMAT',
     'Return one JSON object and nothing else:',
-    '{"name":"Гостиная с камином","words":["гостиная","камин"],"ru":"описание места по-русски","en":"the same description in English"}',
+    '{"name":"Гостиная с камином","words":["гостиная","камин"],"en":"the description of the place in English","ru":"то же описание по-русски"}',
     'name: a short name of this place in Russian, two to four words.',
     'words: two to five Russian nouns or short phrases in the dictionary form by which a story would call this very place or a thing only this place has. Never a word that fits any place: комната, дом, улица, стена, окно, свет.',
-    'ru: the whole description in Russian, as plain sentences.',
-    'en: the same description in English, detail for detail, without quotation marks and vertical bars.',
+    'en: the whole description in English, as plain sentences, without quotation marks and vertical bars.',
+    'ru: the same description in Russian, detail for detail.',
 ].join('\n');
 
 /** `name` and `about`: what the player has written already. */
@@ -32,20 +32,26 @@ export function placeMessages(imageDataUrl, { name = '', about = '', prompt = ''
     ] }];
 }
 
-/** Returns { name, words, about, english } or throws a message that is safe to show. */
+/** English with a Russian sign quoted in it is English all the same: only the quoted word goes. '' when the answer is not English. */
+function englishOnly(said) {
+    const count = kind => (said.match(kind) || []).length;
+    if (!/[a-z]{3}/i.test(said) || count(/\p{Script=Cyrillic}/gu) * 2 > count(/[a-z]/gi)) return '';
+    return said.replace(/["'«“„(]*\p{Script=Cyrillic}[\p{Script=Cyrillic}\d\s-]*["'»”“)]*/gu, ' ').replace(/ {2,}/g, ' ').replace(/ +([.,;:])/g, '$1').trim();
+}
+/** Returns { name, words, about, russian } or throws a message that is safe to show. `about` is English, as the artist needs it; `russian` is the same for the player to read. */
 export function parsePlace(raw) {
     for (const candidate of jsonCandidates(raw)) {
         let data;
         try { data = JSON.parse(candidate.replace(/,\s*([}\]])/g, '$1')); } catch { continue; }
         if (!data || typeof data !== 'object') continue;
-        const text = value => typeof value === 'string' ? value.trim() : '', ru = text(data.ru), en = text(data.en), about = ru || en;
+        const text = value => typeof value === 'string' ? value.trim() : '', ru = text(data.ru), en = englishOnly(text(data.en)), about = en || ru;
         if (!/\p{L}{3}/u.test(about)) continue;
         const rows = Array.isArray(data.words) ? data.words : text(data.words).split(','), seen = new Set(), words = [];
         for (const row of rows) for (const word of plain(row).split(',').map(part => part.trim())) {
             const key = word.toLocaleLowerCase('ru');
             if (/\p{L}{2}/u.test(word) && !seen.has(key)) { seen.add(key); words.push(word); }
         }
-        return { name: plain(data.name).replace(/[.\s]+$/, ''), words, about, english: /[a-z]{3}/i.test(en) && !needsEnglish(en) ? en : '' };
+        return { name: plain(data.name).replace(/[.\s]+$/, ''), words, about, russian: en && needsEnglish(ru) ? ru : '' };
     }
     const answer = plain(raw);
     throw new Error('Модель ответила не описанием места' + (answer ? ': «' + answer + '»' : '') + '. Проверь, что она умеет смотреть картинки.');
@@ -70,11 +76,25 @@ export function freeWords(words, others) {
 /** What the picture is drawn from: { text, english }. `english` is empty while the words are still to be translated. */
 export function placeWords(place) {
     const about = String(place?.about || '').trim(), name = named(place), kept = place?.english, ready = text => kept?.of === text && plain(kept.text) || '';
-    // The model that has seen the photo has said the same in English at once.
     if (about && ready(about)) return { text: about, english: plain(kept.text) };
     // A Russian name beside an English description is not worth a request.
     const text = [about && needsEnglish(name) && !needsEnglish(about) ? '' : name, about].filter(Boolean).join('\n');
     return { text, english: !text || needsEnglish(text) ? ready(text) : plain(text) };
+}
+
+/** The Russian of an English description, while nobody has changed that description. */
+export const inRussian = place => place?.russian?.of === String(place?.about || '').trim() && plain(place.russian.text) ? place.russian.text : '';
+/** For the director: English where it is known already, else as it is written. */
+export function aboutPlace(place) {
+    const about = String(place?.about || '').trim();
+    return about && needsEnglish(about) && placeWords(place).english || about;
+}
+/** The first cards kept the Russian text of the model in the field and hid the English one. They change places. True when the card has changed. */
+export function englishFirst(place) {
+    const about = String(place?.about || '').trim(), text = place?.english?.of === about ? plain(place.english.text) : '';
+    if (!text || !named(place) || !needsEnglish(about) || needsEnglish(text)) return false;
+    place.russian = { of: text, text: about }; place.about = text; delete place.english;
+    return true;
 }
 
 export async function placeInEnglish({ text, textApi, context, signal, generate = generateTextCompletion }) {

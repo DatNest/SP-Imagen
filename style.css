@@ -5280,6 +5280,12 @@ label.spi-import-move[hidden] { display:none; }
 .spp-takes img { display:block; width:100%; height:100%; object-fit:cover; }
 .spi-wardrobe .spw-btn.spp-undo { justify-self:start; }
 .spi-wardrobe .spw-btn.spp-undo[hidden] { display:none; }
+.spp-russian { margin-block-start:-4px; }
+/* The floating style button would lie on «Готово» at the very end of the card. */
+@media (max-width:700px) { .spp-editor .spp-edit { padding-block-end:68px; } }
+.spp-russian[hidden] { display:none; }
+.spp-russian > summary { width:fit-content; min-height:32px; padding:4px 0; color:var(--spw-muted); cursor:pointer; }
+.spp-russian > p { margin:4px 0 0; line-height:1.5; overflow-wrap:anywhere; white-space:pre-line; }
 .spp-shot .spw-actions { flex-wrap:wrap; }
 .spp-editor > .spw-status:empty { display:none; }
 .spp-here.is-busy { color:var(--spw-accent); }
