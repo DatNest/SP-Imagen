@@ -115,13 +115,15 @@ svg.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor;
   .duo .who:hover .tg { translate: 2px -2px; rotate: -12deg; }
   .duo .gh:hover { background: var(--surface-hover); color: var(--text); }
   .credits:hover .x { rotate: 90deg; scale: 1.15; }
-  .credits:hover .duo:first-of-type .mono { translate: 3px 0; }
-  .credits:hover .duo:last-of-type .mono { translate: -3px 0; }
+  .duo .who:hover .tg { box-shadow: 0 0 0 2px var(--surface-hover); }
+  .credits:hover .credits-label + .duo .ava { translate: 3px 0; }
+  .credits:hover .x + .duo .ava { translate: -3px 0; }
 }
+.ava { transition: translate .25s cubic-bezier(0.2, 0, 0, 1); }
 @media (max-width: 440px) { .duo .gh { width: 36px; } .duo .who small .wide { display: none; } }
 @media (max-width: 340px) { .credits .x { display: none; } }
-@media (max-width: 360px) { .credits { gap: 8px 6px; } .who { gap: 8px; padding-inline-end: 10px; } .duo .gh { width: 38px; } }
-@media (prefers-reduced-motion: reduce) { .who, .who .mono, .credits .x, .tg, .duo .gh { transition: none; } .credits:hover .x { rotate: none; scale: none; } .credits:hover .duo .mono, .duo .who:hover .tg { translate: none; rotate: none; } .who:active, .duo .gh:active { scale: none; } }
+@media (max-width: 360px) { .credits { gap: 8px 6px; } .who { gap: 8px; padding-inline-end: 10px; } }
+@media (prefers-reduced-motion: reduce) { .who, .who .mono, .ava, .credits .x, .tg, .duo .gh { transition: none; } .credits:hover .x { rotate: none; scale: none; } .credits:hover .duo .ava, .duo .who:hover .tg { translate: none; rotate: none; } .who:active, .duo .gh:active { scale: none; } }
 .cover-art { position: absolute; inset-inline-end: -40px; top: -30px; width: 340px; height: 340px; color: var(--accent); opacity: .09; pointer-events: none; }
 
 /* ——— Toolbar ——— */
