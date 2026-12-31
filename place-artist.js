@@ -13,7 +13,7 @@ const named = place => { const name = plain(place?.name); return name === NAMELE
 // A photo becomes words ------------------------------------------------------------
 
 /** An artist loses its way in a long description: this one holds only what makes the place itself. */
-const IN_SHORT = 'the same place in one or two English sentences of fifteen to thirty words: what kind of place it is, its largest and most telling things and where they stand, the main colours and the light. No small things, no names, no lettering.';
+const IN_SHORT = 'the same place in one or two English sentences of fifteen to thirty words: what kind of place it is, its largest and most telling things and where they stand, the main colours and the light. No people or animals, no small things, no names, no lettering.';
 /** Always added after the instruction the player may edit: the card reads the answer by this form. */
 const ANSWER_FORMAT = [
     'ANSWER FORMAT',
@@ -24,11 +24,15 @@ const ANSWER_FORMAT = [
     'en: the whole description in English, as plain sentences, without quotation marks and vertical bars.',
     'short: ' + IN_SHORT,
     'ru: the same description in Russian, detail for detail.',
+    // Always added, also under a prompt of the player's own: the card keeps only the place.
+    'ONLY THE PLACE: people and animals are not a part of it. Whoever is in the image, leave them out of every field: no person, body, face, clothes, pose or action, not even "a woman at the counter" or "a crowd". Describe the place as if it were empty, and do not guess what somebody covers.',
 ].join('\n');
 
-/** `name` and `about`: what the player has written already. */
-export function placeMessages(imageDataUrl, { name = '', about = '', prompt = '' } = {}) {
-    const said = [plain(name) && 'The player calls this place: ' + plain(name), String(about || '').trim() && 'The player says about it, keep this in the description: ' + String(about).trim()].filter(Boolean);
+/** `name` and `about`: what the player has written already. `within`: the larger place this one is a part of, { name, short }. */
+export function placeMessages(imageDataUrl, { name = '', about = '', prompt = '', within = null } = {}) {
+    const home = plain(within?.name || ''), whole = String(within?.short || '').trim();
+    const said = [home && 'This place is a part of a larger place, «' + home + '»' + (whole ? ': ' + whole : '') + '. Describe and name only this part, as people inside would call this very part (for example «Класс естествознания» inside «Университет»), and give it words of this part only, never the name or the words of the larger place.',
+        plain(name) && 'The player calls this place: ' + plain(name), String(about || '').trim() && 'The player says about it, keep this in the description: ' + String(about).trim()].filter(Boolean);
     return [{ role: 'user', content: [
         { type: 'text', text: [String(prompt || '').trim() || CODE_PROMPT_DEFAULTS.place_photo, ANSWER_FORMAT, said.join('\n')].filter(Boolean).join('\n\n') },
         { type: 'image_url', image_url: { url: imageDataUrl } },
@@ -60,8 +64,8 @@ export function parsePlace(raw) {
     throw new Error('Модель ответила не описанием места' + (answer ? ': «' + answer + '»' : '') + '. Проверь, что она умеет смотреть картинки.');
 }
 
-export async function describePlace({ imageDataUrl, name = '', about = '', prompt = '', ...ask }) {
-    const since = Date.now(), answer = await askVision({ messages: placeMessages(imageDataUrl, { name, about, prompt }), ...ask });
+export async function describePlace({ imageDataUrl, name = '', about = '', prompt = '', within = null, ...ask }) {
+    const since = Date.now(), answer = await askVision({ messages: placeMessages(imageDataUrl, { name, about, prompt, within }), ...ask });
     try { return parsePlace(answer); }
     catch (error) { throw answerWasCut(since) ? new Error('Ответ модели оборвался на лимите токенов, поэтому описание не прочиталось. Увеличь лимит: SP Imagen → Режиссёр → «Токенов на ответ» или то же поле в настройках гардероба.') : error; }
 }

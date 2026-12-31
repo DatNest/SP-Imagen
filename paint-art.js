@@ -1,5 +1,6 @@
 // Drawings of make-up, manicures and hairstyles: what stands on the dressing table for as long as a thing has no miniature.
 import { cosmeticOf, paintHead, shadeOf, shadesIn } from './wardrobe-paint.js';
+import { remembered, word as anyWord } from './word-test.js';
 
 // Drawings ---------------------------------------------------------------------
 // Only constants and shades of our own table get into this markup. "out": the part that slides out when the thing is taken.
@@ -32,7 +33,7 @@ Object.assign(THINGS, {
 // The cut of a cosmetic -----------------------------------------------------------
 // cosmeticOf() decides what replaces what on the face and is not touched here: these words change only the picture.
 
-const word = source => new RegExp('(?<![\\p{L}])(?:' + source + ')', 'iu');
+const word = source => anyWord(source, 'i');
 const STICK = (cap, body) => '<g class="is-out">' + cap + '</g><path class="is-metal" d="M21 34h18v11H21z"/>' + body;
 const SPARK = (x, y, r) => `<path class="is-spark" d="M${x} ${y - r}l${r * .28} ${r * .72} ${r * .72} ${r * .28}-${r * .72} ${r * .28}-${r * .28} ${r * .72}-${r * .28}-${r * .72}-${r * .72}-${r * .28} ${r * .72}-${r * .28}z"/>`;
 /** Little drawings around 0 0, about 11 across: on the nails and on the face. */
@@ -128,9 +129,10 @@ const there = piece => [piece?.label, piece?.text].map(text => String(text || ''
 const found = (list, text) => list.find(([, test]) => test.test(text))?.[0] || '';
 /** The colours of a thing in their order. The description knows better, the name helps when it is silent. */
 const coloursOf = piece => { for (const words of [piece?.text, piece?.label]) { const all = [...new Set(shadesIn(words).map(one => one.colour))]; if (all.length) return all; } return []; };
+const everywhere = remembered(test => new RegExp(test.source, 'gi'), test => test.source);
 /** The colour said right before a word: "gold stars". */
 const nearest = (test, text, shades = shadesIn(text)) => {
-    for (const hit of text.matchAll(new RegExp(test.source, 'giu'))) { const own = shades.filter(one => one.end <= hit.index && hit.index - one.end < 16 && !/[,;]|(?<!\p{L})(?:and|with|on|и|со?|на)(?!\p{L})/iu.test(text.slice(one.end, hit.index))).at(-1)?.colour; if (own) return own; }
+    for (const hit of text.matchAll(everywhere(test))) { const own = shades.filter(one => one.end <= hit.index && hit.index - one.end < 16 && !/[,;]|(?<!\p{L})(?:and|with|on|и|со?|на)(?!\p{L})/iu.test(text.slice(one.end, hit.index))).at(-1)?.colour; if (own) return own; }
     return '';
 };
 const luma = hex => [1, 3, 5].reduce((sum, at, i) => sum + parseInt(hex.slice(at, at + 2), 16) * [.3, .59, .11][i], 0);

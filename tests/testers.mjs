@@ -142,7 +142,7 @@ test('How many posts show pictures is the choice of the player', () => {
     const count = value => lift('media-slots.js', '  const shownPosts =', '  const revealed =', 'shownPosts', { getExtension: () => ({ picturePosts: value }) }).shownPosts();
     assert.equal(count(undefined), 10); assert.equal(count(30), 30); assert.equal(count(null), Infinity); assert.equal(count(0), 10); assert.equal(count('all'), 10);
     assert.equal(Math.max(0, 5 - count(null)), 0);
-    assert.match(read('index.js'), /get picturePosts\(\)\{return settings\(\)\.picturePosts;\}/);
+    assert.match(read('index.js'), /get picturePosts\(\)\{return settingsNow\(\)\.picturePosts;\}/);
 });
 
 test('Nothing promises the helper that is gone', () => {

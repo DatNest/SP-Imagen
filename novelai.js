@@ -45,7 +45,8 @@ const PRESET_KEYS=['model','mode','resolution','steps','cfgScale','cfgRescale','
 export function sanitizeStylePreset(value){
     if(!value||typeof value!=='object'||!value.settings||typeof value.settings!=='object')return undefined;
     const provider=['naistera','universal'].includes(value.provider)?value.provider:'novelai';
-    const settings=Object.fromEntries(PRESET_KEYS.filter(k=>Object.hasOwn(value.settings,k)).map(k=>[k,value.settings[k]]));
+    const settings={};
+    for(const key of PRESET_KEYS)if(Object.hasOwn(value.settings,key))settings[key]=value.settings[key];
     return {provider,settings};
 }
 const DIMENSIONS = Object.freeze({
@@ -140,13 +141,16 @@ export function normalizeNovelAISettings(value) {
     for (const key of ['steps', 'seed', 'skipCfgAboveSigma']) settings[key] = Number(settings[key]);
     for (const key of ['cfgScale', 'cfgRescale']) settings[key] = parseCfgNumber(settings[key]);
     settings.negativePrompt = String(settings.negativePrompt || '').trim();
-    settings.styles = Array.isArray(settings.styles) ? settings.styles.map((style, index) => ({
+    settings.styles = Array.isArray(settings.styles) ? settings.styles.map((style, index) => {
+        const picture = stylePicture(style), preset = sanitizeStylePreset(style?.preset);
+        return {
         id: String(style?.id || `spi-style-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`),
         name: String(style?.name || '').trim() || `Стиль ${index + 1}`,
         value: String(style?.value || '').trim(),
-        ...(stylePicture(style)?{picture:stylePicture(style)}:{}),
-        ...(sanitizeStylePreset(style?.preset)?{preset:sanitizeStylePreset(style.preset)}:{}),
-    })) : [];
+        ...(picture?{picture}:{}),
+        ...(preset?{preset}:{}),
+        };
+    }) : [];
     if (!settings.styles.some(style => style.id === settings.activeStyleId)) settings.activeStyleId = '';
     return settings;
 }

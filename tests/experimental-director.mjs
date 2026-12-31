@@ -152,12 +152,12 @@ test('Only primary profiles appear in the star menu; legacy personal HTML remain
  assert.match(index,/getTemplate=\(\)=>builtInPrompt\('sp_ness_'\+kind.value\+'_director',kind.value==='snapshot'\|\|textMode.value!=='no'\)/);
  assert.match(runtime,/director.source==='custom'\?\(ratioOverride==='auto'\?director.prompt/);
  assert.match(runtime,/if\(experimental\)config.structuredDirector=true/);
- assert.match(runtime,/parseExperimentalDirector\(raw/);
+ assert.match(runtime,/parseExperimentalDirector\((?:raw|directorAnswer)/);
  assert.match(runtime,/experimental\s*\?\s*parseExperimentalDirector/);
  assert.match(runtime,/if\(!experimental\)config.prompt=normalizeImagePrompt/);
  assert.match(runtime,/if\(useDialogueSettings&&!experimental\)/);
  assert.match(runtime,/if\(npcLanguage&&!experimental\)/);
- assert.match(runtime,/:parseImageHtml\(raw\)/);
+ assert.match(runtime,/:parseImageHtml\((?:raw|directorAnswer)\)/);
 });
 
 
@@ -552,7 +552,7 @@ test('Page-specific dialogue settings are passed unchanged to director and compi
  assert.match(runtime,/const maxLines=baseKind==='comic'\?runtimeSettings\.dialogue\.comicLines:runtimeSettings\.dialogue\.storyLines/);
  assert.match(runtime,/const maxWords=baseKind==='comic'\?runtimeSettings\.dialogue\.comicWords:runtimeSettings\.dialogue\.storyWords/);
  assert.match(runtime,/maxLines:useDialogueSettings\?maxLines:8,maxWords:useDialogueSettings\?maxWords:40/);
- assert.match(runtime,/parseExperimentalDirector\(raw,\{kind:baseKind,includeText,maxLines:useDialogueSettings\?maxLines:null,maxWords:useDialogueSettings\?maxWords:null,transformWardrobe:transformWornNow,fitClothes,chosenFrame,framing,paintWords,ownWords:playerWords\}/);
+ assert.match(runtime,/parseExperimentalDirector\((?:raw|directorAnswer),\{kind:baseKind,includeText,maxLines:useDialogueSettings\?maxLines:null,maxWords:useDialogueSettings\?maxWords:null,transformWardrobe:transformWornNow,fitClothes,chosenFrame,framing,paintWords,ownWords:playerWords\}/);
  for(const kind of ['comic','story_page']){
   const data=sample();data.lettering=[];data.bubbles=Array.from({length:8},(_,i)=>({...data.bubbles[0],words:'Line '+i}));
   for(const maxLines of [0,1,3,8]){

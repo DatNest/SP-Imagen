@@ -227,9 +227,10 @@ export function wearIn(message) {
     // A swipe that is being written right now still holds the text of the previous one.
     if (Array.isArray(message.swipes) && message.swipe_id >= message.swipes.length) return NOTHING;
     const text = typeof message.mes === 'string' ? message.mes : '';
-    if (!mayHold(text)) return NOTHING;
     const known = read.get(message);
     if (known?.text === text) return known;
+    // Most posts are long and say nothing about the clothes: that is remembered too.
+    if (!mayHold(text)) { const nothing = { ...NOTHING, text }; read.set(message, nothing); return nothing; }
     // A line about the place in the same comment is not a garment.
     const spoken = spaced(stripPlaces(text)).replace(/<(think|thinking|reasoning|analysis|reflection)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
     const rows = findMarks(spoken).flatMap(mark => mark.rows);

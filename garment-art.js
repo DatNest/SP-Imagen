@@ -2,7 +2,7 @@
 // The clothes are drawn by alewwi for her TavernOS HUD (render/clothes-art.js, render/underwear.js) and are given to SP Imagen by her.
 // style.css colours them, see .spg: --c is the cloth, --metal the chains and clasps, .g-s the light and shade.
 
-const word = source => new RegExp('(?<![\\p{L}])(?:' + source + ')', 'giu');
+import { remembered, word } from './word-test.js';
 
 // [drawing, parts of an outfit it belongs to, its words]. The part decides between "dress" and "dress shirt".
 const NAMES = [
@@ -186,7 +186,7 @@ function thingOf(piece) {
     return told.find(kind => kind && kind[0] !== '?') || told.find(Boolean)?.slice(1) || (Object.hasOwn(USUAL, String(part)) ? USUAL[part] : 'cover');
 }
 /** The part of an outfit a new thing goes to by its name, '' when the name says nothing. */
-export const garmentPart = text => { const kind = named(String(text || ''), '').replace('?', ''); return kind ? [...NAMES.find(([name]) => name === kind)[1]][0] : ''; };
+export const garmentPart = remembered(text => { const kind = named(String(text || ''), '').replace('?', ''); return kind ? [...NAMES.find(([name]) => name === kind)[1]][0] : ''; }, text => String(text || ''));
 
 // The colour ----------------------------------------------------------------------
 
@@ -467,7 +467,7 @@ const TILES = {
 };
 let drawn = 0;
 /** The words that change the drawing: the same answer means the same picture. */
-export const garmentLook = (piece, only = '') => { const kind = only || garmentOf(piece); return [kind, garmentColour(piece, kind), kind === 'chainmail' ? 'mail' : PLAIN.has(kind) ? '' : printOf(piece), SILVER.test((SILVER.lastIndex = 0, String(piece?.label || '') + ' ' + String(piece?.text || ''))) ? 'silver' : ''].join('|'); };
+export const garmentLook = remembered((piece, only = '') => { const kind = only || garmentOf(piece); return [kind, garmentColour(piece, kind), kind === 'chainmail' ? 'mail' : PLAIN.has(kind) ? '' : printOf(piece), SILVER.test((SILVER.lastIndex = 0, String(piece?.label || '') + ' ' + String(piece?.text || ''))) ? 'silver' : ''].join('|'); }, (piece, only = '') => JSON.stringify([piece?.slot, piece?.label, piece?.text, only]));
 /** An SVG of the garment, a picture beside its name. */
 export function garmentFigure(piece, only = '') {
     const [kind, colour, print, silver] = garmentLook(piece, only).split('|'), id = 'spg-' + ++drawn, node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');

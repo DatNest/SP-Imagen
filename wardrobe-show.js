@@ -484,7 +484,7 @@ export function createShow(kit) {
         start.append(icon('plus')); el('span', '', 'Новая коллекция', start);
         start.addEventListener('click', () => begin(who));
         for (const [key, { node, face, more }] of nodes) { node.classList.toggle('is-open', key === bag); face.setAttribute('aria-expanded', String(key === bag)); more.inert = key !== bag; if (key === bag) face.title = 'Открыть коллекцию'; }
-        rail.scrollLeft = scrolled;
+        if (scrolled) rail.scrollLeft = scrolled; // even zero makes the browser lay everything out
         rail.addEventListener('scroll', () => { scrolled = rail.scrollLeft; }, { passive: true });
     }
     function begin(who) {

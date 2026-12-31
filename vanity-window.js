@@ -1098,7 +1098,7 @@ export function createVanity(kit) {
             const bagAt = making && !called ? byKey('bag-title')?.getBoundingClientRect().top : undefined;
             const tops = [room, side, table].map(node => node.scrollTop), rows = [...host.querySelectorAll('.spv-shelf,[data-scroll]')].map(node => [node.dataset.scroll || 'shelf', node.scrollLeft]);
             redrawPeople(); paint();
-            [room, side, table].forEach((node, n) => { node.scrollTop = tops[n]; });
+            [room, side, table].forEach((node, n) => { if (tops[n]) node.scrollTop = tops[n]; }); // even zero makes the browser lay everything out
             const bagNow = bagAt === undefined ? undefined : byKey('bag-title')?.getBoundingClientRect().top;
             if (bagNow !== undefined && Math.abs(bagNow - bagAt) > 1) for (const node of [room, table]) if (/auto|scroll/.test(getComputedStyle(node).overflowY)) node.scrollTop += bagNow - bagAt;
             for (const [name, left] of rows) { const node = host.querySelector(name === 'shelf' ? '.spv-shelf' : '[data-scroll="' + name + '"]'); if (node && left) node.scrollLeft = left; }

@@ -32,6 +32,7 @@ export const CODE_PROMPT_LABELS = Object.freeze({
   "shelf_photo": "Косметический столик: своя категория по фото",
   "shelf_words": "Косметический столик: своя категория по словам",
   "scene_place": "Места: описание места для режиссёра",
+  "place_choice": "Места: режиссёр называет место кадра",
   "place_photo": "Места: описание места по фото",
   "place_picture": "Места: картинка места",
   "tag_layout": "Библиотека: раскладка тегов по ракурсам",
@@ -267,6 +268,14 @@ const SCENE_PLACE = [
   'If the moment clearly happens somewhere else, ignore this section.',
   'The name of the place is not lettering: do not write it into the picture.',
 ].join('\n');
+// After the place: where the picture happens, so that the picture of the right place goes to the artist. The list of the places follows it.
+const PLACE_CHOICE = [
+  'PLACE CHOICE: after everything else, end the answer with one hidden line that names where the depicted moment happens, exactly as written in the list below:',
+  '<!--[place: NAME]-->',
+  'If it happens in none of these places: <!--[place: none]-->',
+  'The RP posts decide, also against the note above: the characters may have gone to another part of the place or somewhere else. Never write this line into the image prompt.',
+  'Places:',
+].join('\n');
 // The same place from a photo. The answer format is added by place-artist.js.
 const PLACE_PHOTO = [
   'Describe the place in this image, so that an artist could draw the same place again, also from another side, without seeing the image.',
@@ -278,7 +287,7 @@ const PLACE_PHOTO = [
   '- furniture and large things: shape, material, colour, place',
   '- the lamps, fires and other sources of light, and the colour of their light',
   '- the small things by which this very place is recognised',
-  'Leave out people, animals and what they wear or do, lettering, the art style and the quality of the image. If somebody covers a part of the place, do not guess what is behind.',
+  'Leave out people and animals completely, even when they fill most of the image: who they are, what they wear and what they do. Leave out lettering, the art style and the quality of the image. If somebody covers a part of the place, do not guess what is behind.',
   'The hour, the weather and a passing disorder belong to the story: name them only if the place is always like that.',
   'Name only what is visible.',
 ].join('\n');
@@ -309,7 +318,7 @@ const NPC_LOOKS = [
   'Posts tell what the story says of the person. What neither the posts, the canon nor the wishes say, leave out; do not invent a person who is not described.',
   'Precise phrases are better than many vague ones.'
 ].join('\n');
-const DEFAULT_PROMPTS = Object.freeze({ scene_place: SCENE_PLACE, place_photo: PLACE_PHOTO, place_picture: PLACE_PICTURE, tag_layout: TAG_LAYOUT, npc_looks: NPC_LOOKS,...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_back: WARDROBE_BACK, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP, makeup_photo: MAKEUP_PHOTO, makeup_words: MAKEUP_WORDS, hair_photo: HAIR_PHOTO, hair_words: HAIR_WORDS, nails_photo: NAILS_PHOTO, nails_words: NAILS_WORDS, shelf_photo: SHELF_PHOTO, shelf_words: SHELF_WORDS });
+const DEFAULT_PROMPTS = Object.freeze({ scene_place: SCENE_PLACE, place_choice: PLACE_CHOICE, place_photo: PLACE_PHOTO, place_picture: PLACE_PICTURE, tag_layout: TAG_LAYOUT, npc_looks: NPC_LOOKS,...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_back: WARDROBE_BACK, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP, makeup_photo: MAKEUP_PHOTO, makeup_words: MAKEUP_WORDS, hair_photo: HAIR_PHOTO, hair_words: HAIR_WORDS, nails_photo: NAILS_PHOTO, nails_words: NAILS_WORDS, shelf_photo: SHELF_PHOTO, shelf_words: SHELF_WORDS });
 export { DEFAULT_PROMPTS as CODE_PROMPT_DEFAULTS };
 
 export function resolveCodePrompt(overrides, key) {

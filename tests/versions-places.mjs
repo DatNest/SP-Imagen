@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import * as closet from '../wardrobe-closet.js';
 import { NAMELESS } from '../place-artist.js';
 
-const RULES = 'import { NAMELESS, aboutPlace } from ' + JSON.stringify(new URL('../place-artist.js', import.meta.url).href) + ';';
+const RULES = 'import { NAMELESS, aboutPlace } from ' + JSON.stringify(new URL('../place-artist.js', import.meta.url).href) + ';import { remembered } from ' + JSON.stringify(new URL('../word-test.js', import.meta.url).href) + ';';
 
 const load = async (name, from) => {
     const text = readFileSync(new URL('../' + name, import.meta.url), 'utf8').replace(/\r\n/g, '\n');

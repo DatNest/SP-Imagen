@@ -1,6 +1,7 @@
 // Make-up, nails and the hairstyle of a person. They are not clothes: they cover nothing, and how much is said about
 // them depends on how close the camera is. Pure text rules: no DOM, no network, no model calls.
 
+import { remembered } from './word-test.js';
 import { worded } from './paint-note.js';
 
 export const PAINT_SLOTS = Object.freeze({ makeup: 'Макияж', hair: 'Причёска', nails: 'Ногти' });
@@ -113,11 +114,11 @@ export function offStand(text) {
     return head + tail.replace(ONE_TIP, '$1 $2 nail$3').replace(/\b((?:back|front|under|lower|upper|inner)[ -]?sides?|undersides?|backs?|surface|edges?|outline|cent(?:er|re)|middle|base) of the (?:nail[ -])?tip(s?)\b/gi, '$1 of the nail$2');
 }
 /** A manicure is a manicure wherever it lies: among the accessories, in a category of the player's own. */
-export const wornNails = piece => {
+export const wornNails = remembered(piece => {
     // "False nails, long, cherry": the thing is named first and its details follow.
     const said = String(piece.text ?? '').replace(/::|[{}[\]()]|-?\d*\.?\d+(?=::)/g, ' ').trim();
     return piece.slot === 'nails' || [said, said.split(',')[0]].some(text => paintKind(offStand(text)) === 'nails') ? onHands(piece.text) : piece.text;
-};
+}, piece => JSON.stringify([piece.slot === 'nails', piece.text === undefined ? 0 : piece.text]));
 /** The same for words the player has typed or that came from a translation: only what stands on a stand is changed. Words that still wait for a translation are found by their own text and stay. */
 export const onHands = text => { if (/[а-яё]/i.test(text)) return text; const said = offStand(text); return said === text ? text : fingerNails(said); };
 /**

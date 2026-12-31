@@ -27,7 +27,9 @@ export async function installSpImagenMediaSlots(options) {
     throw new Error('SP Imagen: контекст SillyTavern недоступен в текущем окне.');
   }
   const doc = document;
-  const context = () => host.SillyTavern.getContext();
+  // Tavern builds the whole context anew for every question; while the chat is painted it is asked once.
+  let painting=false,contextNow=null;
+  const context = () => painting ? contextNow ||= host.SillyTavern.getContext() : host.SillyTavern.getContext();
   const STORE = 'ness_media_slots_v2';
   const KINDS = Object.freeze(['snapshot','comic','story_page']); // Permanent built-in slots.
   const LABEL = new Proxy({snapshot:'Snapshot',comic:'Comic',story_page:'Story Page'},{
@@ -37,7 +39,8 @@ export async function installSpImagenMediaSlots(options) {
   });
   const validCustomId=id=>/^custom_[a-z0-9_-]{3,75}$/i.test(String(id||''));
   // While the chat is painted the kinds of pictures are the same for every post.
-  let painting=false,kindsNow=null;
+  let kindsNow=null;
+  const painted=()=>{painting=false;kindsNow=contextNow=null;};
   const generationProfiles=()=>painting?kindsNow||=readProfiles():readProfiles();
   const readProfiles=()=>getExtension?.()?.getGenerationProfiles?.()||KINDS.map(k=>({id:k,name:LABEL[k],visible:true}));
   const availableKinds=slots=>[...new Set([...KINDS,...generationProfiles().map(x=>x.id).filter(validCustomId),...Object.keys(slots||{}).filter(validCustomId)])];
@@ -129,6 +132,10 @@ export async function installSpImagenMediaSlots(options) {
   }
 
   function migrateTail() {
+    painting=true;
+    try { migrateLast(); } finally { painted(); }
+  }
+  function migrateLast() {
     const current = context();
     const chat = current?.chat;
     if (!Array.isArray(chat)) return;
@@ -1325,7 +1332,7 @@ export async function installSpImagenMediaSlots(options) {
 
   function paint() {
     painting=true;
-    try { paintPosts(); } finally { painting=false; kindsNow=null; }
+    try { paintPosts(); } finally { painted(); }
   }
   function paintPosts() {
     const current = context();
@@ -1338,9 +1345,12 @@ export async function installSpImagenMediaSlots(options) {
       unmountPost(view);
       mounted.delete(index);
     }
+    // One walk over the chat instead of a search through all of it for every post.
+    const posts = new Map();
+    for (const node of chatElement.querySelectorAll('.mes[mesid]')) if (!posts.has(node.getAttribute('mesid'))) posts.set(node.getAttribute('mesid'), node);
     const older = [...revealed].map(message => chat.indexOf(message)).filter(index => index >= 0 && index < first);
     for (const index of [...older, ...Array.from({ length: chat.length - first }, (_, at) => first + at)]) {
-      const messageElement = chatElement.querySelector(`.mes[mesid="${index}"]`);
+      const messageElement = posts.get(String(index));
       const anchor = messageElement?.querySelector('.mes_text');
       if (!anchor) continue;
       const message = chat[index];

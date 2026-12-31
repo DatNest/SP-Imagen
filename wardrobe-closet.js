@@ -664,14 +664,16 @@ export const visiblePieces = wear => [
 /** The story dressed someone in clothes that hang on no hanger. No id and no photo: nothing to attach. */
 const storyOutfit = change => ({ id: '', name: 'Одежда из чата', partial: false, photo: '', tryOns: {}, pieces: change.pieces });
 
+/** The words of the last posts. They may be very long and are asked about again and again: only the latest answer is kept. */
+let sceneSeen = { scene: '', words: '  ' };
+const sceneWords = scene => (scene === sceneSeen.scene ? sceneSeen : sceneSeen = { scene, words: ' ' + normalizeCharacterName(scene) + ' ' }).words;
 /**
  * Who is dressed right now. A favourite counts only for people who are really in the scene.
  * `everyone`: the caller picks the people itself, as the phone does.
  * `bare`: also people who have taken everything off, for the note to the role-play model.
  */
 export function dressedPeople({ closet, worn, people, scene = '', everyone = false, bare = false, story = {} }) {
-    const text = ' ' + normalizeCharacterName(scene) + ' ';
-    const mentioned = person => [...personKeys(person)].some(key => key.length >= 2 && text.includes(' ' + key + ' '));
+    const mentioned = person => sceneWords(scene).length > 2 && [...personKeys(person)].some(key => key.length >= 2 && sceneWords(scene).includes(' ' + key + ' '));
     // Two cards with one name are one person for the scene: the one with a choice in this chat, then the one who is here.
     const best = new Map(), keys = new Set(list(people).map(person => person.key)), byName = new Set(list(people).flatMap(person => characterNameKeys(person.name)));
     for (const person of list(people)) {

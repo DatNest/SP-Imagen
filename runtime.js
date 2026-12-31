@@ -40,6 +40,8 @@ import { hasSkinSelections, skinAppearanceInstruction, insertSkinAppearance } fr
 import { prepareBodyAppearance } from './legacy-body-migration.js';
 import { mountPromptAreas } from './prompt-areas-view.js';
 import { homeOf, noteVariant } from './reply-variant.js';
+import { stripPlaces } from './place-story.js';
+import { pickedPlace } from './place-tree.js';
 import { findPost, markChat, markPost, sameChat } from './picture-delivery.js';
 import { applyEdit, applyScene, editRequest, sceneRequest, splitPrompt, withoutAdded } from './prompt-areas.js';
 import { markPicture, openCastRule, catalogueText, oneRequestRule, possibleZones, readDirectorReview, settleCoverage, settleZones } from './quick-mode.js';
@@ -2919,7 +2921,7 @@ const filteredSource=filterProfileSources(source,profile);
  if(momentWishes)filteredSource['MOMENT WISHES']=momentWishes;
  // A place the player keeps among the decorations. A scrapbook is a strict close crop, there is no room for it.
  let scenePlace=null;
- if(!scrapbook&&profile?.parser?.options?.includeScene!==false)try{scenePlace=getExtension?.()?.scenePlace?.({until:nessGenerationTargets.get(beforeChat)?.index})||null;}catch(error){console.warn('[SP Imagen] place:',error);}
+ if(!scrapbook&&profile?.parser?.options?.includeScene!==false)try{scenePlace=getExtension?.()?.scenePlace?.({until:nessGenerationTargets.get(beforeChat)?.index,choose:!ask})||null;}catch(error){console.warn('[SP Imagen] place:',error);}
  if(scenePlace)filteredSource['PLACE OF THE SCENE']=scenePlace.text;
  await libraryStore?.refresh();
  if(SillyTavern.getContext().chat!==lockedChat||SillyTavern.getContext().chatId!==beforeId)throw Error('Чат изменился.');
@@ -3029,15 +3031,19 @@ if(oneRequest&&experimental){
   visibility.set(id,{...record,reviewCoverage:coverage,...(record.zones?{regionTags:settleZones(record.zones,coverage,mode)}:{})});
  }
 }
+// The director names where its picture happens: the picture of that place goes to the artist, also when the chat says another one.
+const placePick=scenePlace?.choices?.length?pickedPlace(raw,scenePlace.choices):null;
+const pictured=placePick?.none?null:placePick?.id?scenePlace.choices.find(item=>item.id===placePick.id):scenePlace;
+const directorAnswer=stripPlaces(raw);
 let parsedTransport,readable=false;
 // What the player has written: "no makeup" stays only when it is the player's own word.
 const playerWords=[filteredSource['COMPOSITION WISHES'],momentWishes,filteredSource['FIXED CHARACTER APPEARANCE']].filter(Boolean).join('\n');
 try{
  parsedTransport=experimental&&scrapbook
-  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,fitClothes,paintWords,ownWords:playerWords,transformWardrobe:transformWornNow,resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,visibility)})
+  ?parseExperimentalDirector(directorAnswer,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,fitClothes,paintWords,ownWords:playerWords,transformWardrobe:transformWornNow,resolveAppearance:(name,appearance)=>resolveScrapbookAppearance(name,appearance,visibility)})
   :experimental
-  ?parseExperimentalDirector(raw,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,transformWardrobe:transformWornNow,fitClothes,chosenFrame,framing,paintWords,ownWords:playerWords})
-  :parseImageHtml(raw);
+  ?parseExperimentalDirector(directorAnswer,{kind:baseKind,includeText,maxLines:useDialogueSettings?maxLines:null,maxWords:useDialogueSettings?maxWords:null,transformWardrobe:transformWornNow,fitClothes,chosenFrame,framing,paintWords,ownWords:playerWords})
+  :parseImageHtml(directorAnswer);
  readable=true;
  verifyApprovedDirectorCast(parsedTransport.config.prompt,castGate);
  verifyRejectedNpcNames(parsedTransport.config.prompt,rejectedNpcs,approvedCast);
@@ -3100,7 +3106,7 @@ if(useDialogueSettings&&!experimental)config.prompt=limitComicDialogue(config.pr
 if(/\[\[NESS_(?:VIS|SKIN)\b/.test(config.prompt))throw Error('Режиссёр поставил метку внешности персонажу, у которого в библиотеке не настроены ракурсы. Картинка не заказана. Запусти режиссёра ещё раз.');
 // Which piece came from where: the editor shows the prompt by areas.
 // `views`: the photo of the clothes needs the side, even when the card has no traits for that view.
-config.spImagenAreas={rating:oneRequest&&experimental?ratingChosen||seen?.rating||reviewMode:reviewMode,place:scenePlace?.name||'',views:chosenSides,mood:seen?.mood||String(v.sp_imagen_composition_wishes||'').match(/^Mood: (.+)$/m)?.[1]?.trim()||'',opening:parsedTransport.slots?.opening||'',borders:parsedTransport.slots?.borders||'',chosen:chosenFrame,frame:parsedTransport.slots?.frame||'',
+config.spImagenAreas={rating:oneRequest&&experimental?ratingChosen||seen?.rating||reviewMode:reviewMode,place:pictured?.name||'',views:chosenSides,mood:seen?.mood||String(v.sp_imagen_composition_wishes||'').match(/^Mood: (.+)$/m)?.[1]?.trim()||'',opening:parsedTransport.slots?.opening||'',borders:parsedTransport.slots?.borders||'',chosen:chosenFrame,frame:parsedTransport.slots?.frame||'',
  people:(parsedTransport.slots?.characters||[]).map(actor=>{
   const id=actor.appearance.match(/\[\[NESS_(?:VIS|SKIN):([a-z][a-z0-9_]*)/)?.[1]||'',view=views.find(item=>item.id===id),skin=skins.find(item=>item.id===id);
   return {name:actor.name,id,preset:view?.preset||'',view:view?.text||'',skin:skin?.text||'',wear:actor.wardrobe||'',frame:actor.frame||''};
@@ -3116,7 +3122,7 @@ if(generationPreset)config.spImagenDirect=generationPreset;
 try{
  const looks=getExtension?.()?.closetLooks?.(readReviewedWardrobe(filteredSource['CURRENT WARDROBE']),{until:nessGenerationTargets.get(beforeChat)?.index})||[];
  if(looks.length)config.spImagenLooks=looks;
- if(scenePlace)config.spImagenPlace={id:scenePlace.id,name:scenePlace.name};
+ if(pictured)config.spImagenPlace={id:pictured.id,name:pictured.name};
 }catch(error){console.warn('[SP Imagen] wardrobe photos:',error);}
 requireOrigin();
 const selected=nessGenerationTargets.get(beforeChat);

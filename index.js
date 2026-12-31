@@ -267,12 +267,26 @@ function settings() {
     const scrapbookUpdated=migrateScrapbookTemplates(value);
     if(migrated||promoted||scrapbookUpdated)context().saveSettingsDebounced?.();
     exposePhoneSettings(value);
+    settled.add(value);
     return value;
+}
+// Tavern builds its whole context anew for every question. Within one burst of work the settings are the same object.
+let stored = null;
+function storedNow() {
+    if (!stored) { stored = context().extensionSettings; queueMicrotask(() => { stored = null; }); }
+    return stored[EXTENSION_KEY];
+}
+// States that `settings()` has already put in order. A restored copy is another object and goes through it again.
+const settled = new WeakSet();
+/** For those who only read, and do it many times for one post: `settings()` rebuilds every style each time. */
+function settingsNow() {
+    const value = storedNow();
+    return settled.has(value) ? value : settings();
 }
 
 /** The wardrobe alone. Its window asks for it hundreds of times per drawing, and `settings()` puts every style in order each time. */
 function closetNow() {
-    const value = context().extensionSettings[EXTENSION_KEY];
+    const value = storedNow();
     return value?.closet ? ensureCloset(value) : settings().closet;
 }
 
@@ -2135,17 +2149,17 @@ function presentPeople(st=context()){
     return people;
 }
 function dressedNow({library=closetLibrary(),scene='',everyone=false,bare=false,chat=context().chat,until}={}){
-    const closet=settings().closet;
+    const closet=closetNow();
     if(!closet.outfits.length&&!closet.looks.length)return [];
     const vars=context().chatMetadata?.variables;
     return dressedPeople({closet,scene,everyone,bare,story:{chat,until,follow:followedBy(closet.options)==='marker',face:closet.options.trackFace?null:false,paint:vars?.[FACE_KEY]},worn:vars?.[WORN_KEY],
         people:closetPeople({library,present:presentPeople(),outfits:[...closet.outfits,...closet.looks]})});
 }
 /** The same people with the words the artist gets: every Russian phrase has one stored translation. */
-const inEnglish=dressed=>dressed.map(row=>({...row,pieces:englishPieces(row.pieces,settings().closet.words)}));
+const inEnglish=dressed=>dressed.map(row=>({...row,pieces:englishPieces(row.pieces,closetNow().words)}));
 /** The short words for make-up and nails and the words for the back of clothes and hair: the director copies the detailed ones, the framing decides which are used. */
 const closetPaint=()=>{
-    const told=rows=>rows.flatMap(row=>englishPieces(row.pieces,settings().closet.words)),{closet}=settings();
+    const told=rows=>rows.flatMap(row=>englishPieces(row.pieces,closet.words)),closet=closetNow();
     // Two people in the same dress: the one whose back is described comes last and wins.
     return paintWords([...told([...closet.outfits,...closet.looks.map(look=>({pieces:look.pieces.map(worded)}))]),...told(dressedNow({everyone:true})).sort((a,b)=>(typeof a.back==='string')-(typeof b.back==='string'))]);
 };
@@ -2176,7 +2190,7 @@ const promptWardrobe={
 let closetLog=true;
 function refreshClosetNote(type){
     try{
-        const st=context(),{options}=settings().closet;
+        const st=context(),{options,shelves}=closetNow();
         // Service requests of other extensions and "write for me" must not be asked for a hidden line.
         if(typeof type==='string')closetLog=!['quiet','impersonate'].includes(type);
         const log=followedBy(options)==='marker';
@@ -2184,7 +2198,7 @@ function refreshClosetNote(type){
         const replaced=['swipe','regenerate'].includes(type)&&st.chat?.length&&!st.chat.at(-1).is_user;
         const chat=replaced?st.chat.slice(0,-1):st.chat||[];
         const scene=chat.slice(-4).map(message=>message.name+' '+stripWear(message.mes)).join(' ');
-        const note=options.tellModel&&st.chatId?closetNote(dressedNow({bare:log,chat,scene}),{log:log&&closetLog,face:options.trackFace,shelves:settings().closet.shelves}):'';
+        const note=options.tellModel&&st.chatId?closetNote(dressedNow({bare:log,chat,scene}),{log:log&&closetLog,face:options.trackFace,shelves}):'';
         // Position 1 is "in chat". Two messages deep, so that the latest post stays the freshest text.
         st.setExtensionPrompt?.(CLOSET_PROMPT_KEY,note,1,2,false,0);
         refreshPlaceNote(chat);
@@ -2212,7 +2226,7 @@ let chatSeen={id:'',dates:[]};
 function followClothes({deleted=false}={}){
     if(!initialized)return;
     const st=context(),chat=st.chat||[];
-    if(st.chatId&&st.chatMetadata){const raw=closetLibrary();moveWornToVersions(st.chatMetadata.variables??={},readLibraryPins(st),card=>Object.keys((raw.personas?.[card]||raw.characters?.[card])?.versions||{}),settings().closet.favourites);}
+    if(st.chatId&&st.chatMetadata){const raw=closetLibrary();moveWornToVersions(st.chatMetadata.variables??={},readLibraryPins(st),card=>Object.keys((raw.personas?.[card]||raw.characters?.[card])?.versions||{}),closetNow().favourites);}
     if(chat.length||deleted)for(const key of [WORN_KEY,FACE_KEY])settleAnchors(st.chatMetadata?.variables?.[key],chat,deleted&&chatSeen.id===st.chatId?chatSeen.dates:null);
     chatSeen={id:st.chatId,dates:chatDates(chat)};
     refreshCloset();wardrobe.update();
@@ -2368,7 +2382,7 @@ const places=createPlaces({
     getState:settings,saveState:saveSettings,getContext:context,viewImage:bigPicture,
     storeImage:async source=>await saveBase64AsFile(source.split(',')[1],CLOSET_FOLDER,'wear_'+Date.now().toString(36)+Math.random().toString(36).slice(2,8),'jpeg'),
     dropImage:dropClosetImage,cropPhotos,
-    prompt:()=>resolveCodePrompt(settings().codePrompts,'scene_place'),picturePrompt:()=>resolveCodePrompt(settings().codePrompts,'place_picture'),
+    prompt:()=>resolveCodePrompt(settings().codePrompts,'scene_place'),choosePrompt:()=>resolveCodePrompt(settings().codePrompts,'place_choice'),picturePrompt:()=>resolveCodePrompt(settings().codePrompts,'place_picture'),
     toast:message=>toasts.show(message),styleLine:parent=>wardrobe.styleLine(parent,'places'),
     // The same switch and the same model as for the photos of the wardrobe.
     looksAtOnce:()=>{const state=settings();return state.closet.options.autoDescribe&&canDescribe(state.closet.vision,state.textApi);},
@@ -3666,9 +3680,9 @@ const extensionApi = {
     directGenerationEnabled,
     generateImage,
     snapshotGenerationConfig,
-    fitsClothesToFrame: () => fitsClothesToFrame(settings()),
-    oneRequest: () => settings().quick.oneRequest,
-    openCast: () => settings().quick.openCast,
+    fitsClothesToFrame: () => fitsClothesToFrame(settingsNow()),
+    oneRequest: () => settingsNow().quick.oneRequest,
+    openCast: () => settingsNow().quick.openCast,
     peopleLimit: () => peopleLimit(settings()),
     promptTools: async () => (await getRuntime()).promptTools,
     namesFrame: page => namesFrame(settings(), page),
@@ -3677,18 +3691,18 @@ const extensionApi = {
     saveImageStyle,
     getDirector,
     getActiveProfile: kind => experimentalProfileFor(kind)||profileById(settings(),kind),
-    get cleanPostFiles(){return settings().cleanPostFiles===true;},
-    get picturePosts(){return settings().picturePosts;},
-    get scenesKept(){return settings().scenesKept;},
+    get cleanPostFiles(){return settingsNow().cleanPostFiles===true;},
+    get picturePosts(){return settingsNow().picturePosts;},
+    get scenesKept(){return settingsNow().scenesKept;},
     picturesDeleted: offerPictureCleanup,
     getProfileBaseKind: kind => baseKindFor(settings(),kind),
-    getGenerationProfiles: () => generationFormats(settings()),
-    getVisibleGenerationProfiles: () => generationFormats(settings(),{visibleOnly:true}),
+    getGenerationProfiles: () => generationFormats(settingsNow()),
+    getVisibleGenerationProfiles: () => generationFormats(settingsNow(),{visibleOnly:true}),
     answerWasCut,
     setupNeeded,
-    getGenerationProfileLabel: kind => generationFormats(settings()).find(p=>p.id===kind)?.name||(Object.hasOwn(PROFILE_KINDS,kind)?PROFILE_KINDS[kind]+' · архив':'Свой профиль'),
+    getGenerationProfileLabel: kind => generationFormats(settingsNow()).find(p=>p.id===kind)?.name||(Object.hasOwn(PROFILE_KINDS,kind)?PROFILE_KINDS[kind]+' · архив':'Свой профиль'),
     getGlobalDirectorRules: () => normalizeProfileStore(settings()).rules.filter(r=>r.enabled),
-    getCodePrompt: key => resolveCodePrompt(settings().codePrompts,key),
+    getCodePrompt: key => resolveCodePrompt(settingsNow().codePrompts,key),
     generateText,
     // Remembered with the picture, so that a repeat uses the clothes it was made with.
     hairOf,
@@ -3699,7 +3713,7 @@ const extensionApi = {
     promptWardrobe,
     viewImage: bigPicture,
     // "Without tags" in the photo wardrobe: clothes are read neither from the posts nor from the card.
-    ignoresClothesTags: () => settings().closet.options.priority==='only',
+    ignoresClothesTags: () => closetNow().options.priority==='only',
     dressFromCloset: (records,{canonical,library,scene,everyone,until}={}) => applyClosetToWardrobe(records,inEnglish(dressedNow({library,scene,everyone,until})),{priority:settings().closet.options.priority,canonical,keepRecords:followedBy(settings().closet.options)==='chat'}),
 };
 
