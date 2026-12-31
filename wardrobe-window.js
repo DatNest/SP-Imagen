@@ -4,7 +4,7 @@ import { cleanPause, createTurns, pauseTime, photoReport } from './photo-turns.j
 import { cardOf,
     CLOSET_SLOTS, FACE_KEY, MAX_OUTFITS, ON_MANNEQUIN, WORN_KEY,
     closetId, closetPeople, collectionsFor, followedBy, goodHeat, isOwnType, knownType, looksPartial, looseOwnerKey, normalizeOutfit, normalizePiece, outfitFiles, outfitPictures, fromBehind, sideOfKey, outfitTypes, outfitsFor, personaFirst, whoFirst,
-    englishPieces, markWorn, needsEnglish, outfitPicture, ownersOf, ownsOutfit, rememberEnglish, repairOutfits, setWorn, slotName, tryOnPrompt, visiblePieces, faceWorn, otherName, pictureNames, wornOutfit,
+    englishPieces, markWorn, needsEnglish, outfitPicture, drawnPicture, ownersOf, ownsOutfit, rememberEnglish, repairOutfits, setWorn, slotName, tryOnPrompt, visiblePieces, faceWorn, otherName, pictureNames, wornOutfit,
 } from './wardrobe-closet.js';
 import { anchorNow, cleanNote } from './wardrobe-story.js';
 import { autoFrame } from './draw-view.js';
@@ -1731,11 +1731,16 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
             const turn = value => { back = value; render(); };
             const left = el('div', 'spw-edit-photo', '', body);
             if (sided) sideSwitch(left, back, turn, 'edit-side');
-            const front = back ? outfit.photoBack : outfit.photo, glass = el('div', 'spw-glass' + (front ? '' : ' is-empty'), '', left);
-            if (back) {
-                if (front) { picture(glass, front, outfit.name + ', сзади'); zoomable(glass, outfit.name, () => picturesOf(outfit), front, { key: 'zoom-edit' }); }
-                else { glass.append(icon('camera')); el('span', '', 'Фото сзади нет. Можно описать спину словами.', glass); }
-            } else if (outfit.photo) { picture(glass, outfit.photo, outfit.name); zoomable(glass, outfit.name, () => picturesOf(outfit), outfit.photo, { key: 'zoom-edit' }); }
+            // Without a photo the drawing of this outfit is shown, as on the rail: an outfit made from the chat has only that.
+            const found = drawnPicture(outfit, view?.roster?.find(item => item.key === showing) || view?.roster?.[0] || null, back);
+            // A drawing on another hero is signed with that hero's name, as in the mirror.
+            const drawing = found && /^other/.test(found.key) ? { ...found, label: otherName(outfit, found.src, view?.roster).replace(/^Сзади: /, '').replace(/^./u, first => first.toUpperCase()) } : found;
+            const front = back ? outfit.photoBack || drawing?.src : outfit.photo || drawing?.src, glass = el('div', 'spw-glass' + (front ? '' : ' is-empty'), '', left);
+            if (front) {
+                picture(glass, front, outfit.name + (back ? ', сзади' : '') + (drawing ? ' — ' + drawing.label : ''));
+                if (drawing) el('span', 'spv-caption', drawing.label, glass);
+                zoomable(glass, outfit.name, () => picturesOf(outfit), front, { key: 'zoom-edit' });
+            } else if (back) { glass.append(icon('camera')); el('span', '', 'Фото сзади нет. Можно описать спину словами.', glass); }
             else { glass.append(icon('camera')); el('span', '', 'Без фото тоже работает: добавь вещи словами.', glass); }
             busyNote(glass, id);
             if (back) {

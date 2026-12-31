@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
     applyClosetToWardrobe, followedBy, cleanPieceText, englishPieces, needsEnglish, rememberEnglish, untranslated, closetNote, closetPeople, dressedPeople, ensureCloset, looksPartial,
-    normalizeOutfit, outfitFiles, outfitPicture, outfitsFor, ownedClosetPath, repairOutfits, setWorn, tryOnPrompt, wornOutfit, wornText,
+    normalizeOutfit, outfitFiles, outfitPicture, drawnPicture, outfitsFor, ownedClosetPath, repairOutfits, setWorn, tryOnPrompt, wornOutfit, wornText,
 } from '../wardrobe-closet.js';
 import { describeClothes, needsTranslation, parseVisionOutfit, translateWords, visionMessages, visionSettings } from '../wardrobe-vision.js';
 import { CODE_PROMPT_DEFAULTS, CODE_PROMPT_LABELS, userCodePrompts } from '../code-prompts.js';
@@ -135,6 +135,29 @@ test('A try-on may hang on the hanger, the photo stays', () => {
     assert.equal(text.split("'Снять', undress").length, 2, 'one button that undresses');
     // An untouched field may not write its old words over an undo or a finished translation.
     assert.match(text, /label\.value === held\[0\] && text\.value === held\[1\]\)\) return;/);
+});
+
+test('The window «Образ» shows the drawing of an outfit without a photo (an outfit made from the chat)', () => {
+    const drawn = photo.replace('wear_', 'wear_try'), back = photo.replace('wear_', 'wear_back'), dummy = photo.replace('wear_', 'wear_man'), them = photo.replace('wear_', 'wear_them');
+    const made = extra => normalizeOutfit({ id: 'd', ...extra }), who = { key: 'c1' };
+    // Sasha's bug: «Создать новый» → «Нарисовать» → back, and the glass stayed empty, though the hanger showed the try-on.
+    assert.deepEqual(drawnPicture(made({ tryOns: { c1: drawn } }), who), { src: drawn, key: 'tryon', label: 'Примерка' });
+    assert.equal(drawnPicture(made({ tryOns: { c1: drawn } }), who, true), null, 'the back has nothing of its own');
+    assert.deepEqual(drawnPicture(made({ tryOns: { c1: drawn, 'c1 from behind': back } }), who, true), { src: back, key: 'tryon-back', label: 'Примерка' });
+    assert.deepEqual(drawnPicture(made({ tryOns: { ':mannequin': dummy } }), who), { src: dummy, key: 'mannequin', label: 'На манекене' });
+    assert.deepEqual(drawnPicture(made({ tryOns: { c2: them } }), who), { src: them, key: 'other', label: 'На другом герое' });
+    // The picture hung on the hanger leads; a real photo is never replaced by a drawing.
+    assert.equal(drawnPicture(made({ cover: 'mannequin', tryOns: { c1: drawn, ':mannequin': dummy } }), who).src, dummy);
+    assert.equal(drawnPicture(made({ photo, tryOns: { c1: drawn } }), who), null);
+    assert.deepEqual(drawnPicture(made({ photo, tryOns: { c1: drawn, 'c1 from behind': back } }), who, true), { src: back, key: 'tryon-back', label: 'Примерка' });
+    assert.equal(drawnPicture(made({}), null), null);
+    // Another hero lends only the same side, and a photo of the back alone does not hide the front drawing of another hero.
+    assert.equal(drawnPicture(made({ tryOns: { 'c2 from behind': back } }), who), null, 'the back of another hero is no front');
+    assert.deepEqual(drawnPicture(made({ tryOns: { 'c2 from behind': back } }), who, true), { src: back, key: 'other-back', label: 'На другом герое' });
+    assert.equal(drawnPicture(made({ photoBack: back, tryOns: { c2: them } }), who).src, them);
+    assert.equal(drawnPicture(made({ photoBack: back, tryOns: { c2: them } }), who, true), null, 'the back has its photo');
+    assert.equal(drawnPicture(null, who), null);
+    assert.match(read('wardrobe-window.js'), /const found = drawnPicture\(outfit, /);
 });
 
 test('Only files written by the wardrobe can be deleted', () => {

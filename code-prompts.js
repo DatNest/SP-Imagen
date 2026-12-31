@@ -292,7 +292,7 @@ const PLACE_PHOTO = [
   'Name only what is visible.',
 ].join('\n');
 // {{place}} is the description in English.
-const PLACE_PICTURE = 'scenery, no humans, {{place}}, wide shot, eye level, empty place, detailed background, clean image without any lettering';
+const PLACE_PICTURE = 'scenery, -9::face, body, hands::, {{place}}, wide shot, eye level, empty place, detailed background, clean image without any lettering';
 // A library card laid out by camera angles. The places, the answer format and the rule of added tags come from tag-layout.js.
 const TAG_LAYOUT = [
   'You sort the tags of the permanent appearance of one person for an image generator.',

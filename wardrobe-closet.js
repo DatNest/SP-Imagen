@@ -311,6 +311,21 @@ export function outfitPicture(outfit, person) {
     const all = outfitPictures(outfit, person);
     return all[outfit.cover] || all.photo || Object.values(all).find(Boolean) || '';
 }
+const DRAWN_NAMES = { tryon: 'Примерка', 'tryon-back': 'Примерка', mannequin: 'На манекене', 'mannequin-back': 'На манекене', other: 'На другом герое', 'other-back': 'На другом герое' };
+/**
+ * The drawing the window «Образ» shows for one side when that side has no photo: the one hung on the hanger first,
+ * then the try-on, the mannequin, another hero. An outfit made from the chat has nothing else (Sasha's bug, 31.12.2026).
+ */
+export function drawnPicture(outfit, person, back = false) {
+    if (!outfit || (back ? outfit.photoBack : outfit.photo)) return null;
+    // Somebody else's drawing of the same side: the other side of another hero would show the outfit turned the wrong way.
+    // It is looked for even when this side has a photo of the other side: a back photo alone shows nothing of the front.
+    const own = ownPictures(outfit, person), theirs = Object.entries(outfit.tryOns || {}).find(([key, src]) => src && sideOfKey(key).key !== person?.key && sideOfKey(key).back === back)?.[1] || '';
+    const all = { ...own, other: theirs, 'other-back': theirs }, side = key => /-back$/.test(String(key || '')) === back;
+    const keys = [...(side(outfit.cover) && Object.hasOwn(DRAWN_NAMES, outfit.cover) ? [outfit.cover] : []), ...(back ? ['tryon-back', 'mannequin-back', 'other-back'] : ['tryon', 'mannequin', 'other'])];
+    const key = keys.find(name => all[name]);
+    return key ? { src: all[key], key, label: DRAWN_NAMES[key] } : null;
+}
 
 /** The pictures of a look: its reference (its own photo or the one of the outfit it was read from), the portrait, the hair from behind, the try-on of that outfit. `other`: drawn on somebody else, only while there is nothing nearer. `hung`: the one on the shelf. */
 export function lookPictures(look, person, outfits) {

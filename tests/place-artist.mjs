@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { NAMELESS, NO_PEOPLE, aboutPlace, canDescribe, dropPicture, englishFirst, freeWords, inRussian, isLong, keepEnglish, parsePlace, placeInEnglish, placeInShort, placeMessages, placePictures, placePrompt, placeWords, setShort, shortIsOld, shortOf, shortenPlace, usePicture } from '../place-artist.js';
 import { CODE_PROMPT_DEFAULTS, CODE_PROMPT_LABELS } from '../code-prompts.js';
 import { MINI_KINDS } from '../mini-styles.js';
+import { NOBODY } from '../draw-view.js';
+import { withoutWeights } from '../wardrobe-closet.js';
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 const textApi = { mode: 'direct', endpoint: 'https://example.com/v1', approvedOrigin: 'https://example.com', apiKey: 'k', model: 'm' };
@@ -71,7 +73,10 @@ test('The short description goes to the artist and to the story, the whole one t
 
 test('Nobody is on the picture of a place', () => {
     const { prompt, negative } = placePrompt('A pier | with $& boats.\nLamps. ');
-    assert.match(prompt, /^scenery, no humans, A pier, with \$& boats\. Lamps, wide shot/); assert.doesNotMatch(prompt, /\||\n|\{\{/); assert.equal(negative, NO_PEOPLE);
+    // As on the nails: a weighted "no face, body, hands" in the prompt itself, since V5 Medium sends no negative at all.
+    assert.ok(prompt.startsWith('scenery, ' + NOBODY + ', A pier, with $& boats. Lamps, wide shot')); assert.doesNotMatch(prompt, /\||\n|\{\{|no humans/); assert.equal(negative, NO_PEOPLE);
+    // A service of its own knows no weights: there it is the plain "no humans" again.
+    assert.ok(withoutWeights(prompt).startsWith('scenery, no humans, A pier')); assert.doesNotMatch(withoutWeights(prompt), /::/);
     // The words of the player are stronger: whoever is wanted there is not forbidden behind the back.
     assert.deepEqual(placePrompt('a pier', 'crowded market'), { prompt: 'crowded market, a pier', negative: '' });
     assert.equal(MINI_KINDS.places.faceless, true);
