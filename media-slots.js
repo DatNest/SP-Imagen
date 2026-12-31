@@ -153,7 +153,6 @@ export async function installSpImagenMediaSlots(options) {
     }
     :host([data-ms="post"]) { clear: both; }
     :host([data-ms="post"][hidden]), .gallery[hidden], .post-tools[hidden] { display: none !important; }
-    :host([data-ms="wand"]) { opacity: 1 !important; pointer-events: auto !important; }
     :host([data-ms="floating"]), :host([data-ms="prompt-preview"]) {
       position: fixed !important;
       inset: var(--ms-top, 0px) auto auto var(--ms-left, 0px) !important;
@@ -1921,17 +1920,48 @@ export async function installSpImagenMediaSlots(options) {
     const menu = doc.getElementById('extensionsMenu');
     if (!menu || !force && wand?.node.parentNode === menu) return;
     wand?.node.remove();
-    wand = component('wand');
+    // An older copy of SP Imagen that did not clean up must not leave a second pair.
+    doc.getElementById('sp_imagen_wand_container')?.remove();
+    // The same plain entries as the neighbours in the wand menu, so the theme of the Tavern draws them alike.
+    const box = element('div', 'extension_container');
+    box.id = 'sp_imagen_wand_container';
+    wand = { node: box };
     const isNew = Boolean(getExtension?.()?.hasNew);
-    for (const [command, label] of [
-      ['sp_imagen_menu', `✧ SP Imagen${isNew ? '  NEW!' : ''}`],
-      ['sp_imagen_wardrobe', '✧ Гардероб'],
+    // Solid like the icons beside them: the star of SP Imagen, and a T-shirt with that star cut out on its chest.
+    const STAR = 'M12 1.5 14.8 9.2 22.5 12 14.8 14.8 12 22.5 9.2 14.8 1.5 12 9.2 9.2Z';
+    const SHIRT = 'M8 3 3.4 5.6 1.4 10.2 5 11.7V21h14v-9.3l3.6-1.5-2-4.6L16 3c-.7 1.6-2.2 2.6-4 2.6S8.7 4.6 8 3Z'
+      + 'M12 8.4 13.7 12.3 17.6 14 13.7 15.7 12 19.6 10.3 15.7 6.4 14 10.3 12.3Z';
+    for (const [command, label, drawing] of [
+      ['sp_imagen_menu', 'SP Imagen', STAR],
+      ['sp_imagen_wardrobe', 'Гардероб', SHIRT],
     ]) {
-      const entry = element('button', 'option', label);
+      const entry = element('div', 'list-group-item flex-container flexGap5 interactable');
+      entry.setAttribute('role', 'button');
+      const sign = element('div', 'extensionsMenuExtensionButton');
+      sign.setAttribute('aria-hidden', 'true');
+      sign.style.alignSelf = 'center';
+      const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('width', '1.05em');
+      svg.setAttribute('height', '1.05em');
+      svg.style.display = 'block';
+      const path = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', drawing);
+      path.setAttribute('fill', 'currentColor');
+      path.setAttribute('fill-rule', 'evenodd');
+      svg.append(path);
+      sign.append(svg);
+      entry.append(sign, element('span', '', label));
+      if (isNew && command === 'sp_imagen_menu') {
+        const badge = element('b', '', 'NEW!');
+        badge.style.cssText = 'font-size:.75em;color:var(--SmartThemeQuoteColor);align-self:center';
+        entry.append(badge);
+      }
+      // Enter and the focus come from the Tavern itself (keyboard.js, the class interactable), as for the neighbours.
       entry.addEventListener('click', () => void executeCommand(command));
-      wand.root.append(entry);
+      box.append(entry);
     }
-    menu.append(wand.node);
+    menu.append(box);
   }
 
   function documentClick(event) {
@@ -2025,7 +2055,7 @@ export async function installSpImagenMediaSlots(options) {
     installed: true,
     version: 65,
     controlsRevision: 28,
-    bundleVersion: '2.9.129',
+    bundleVersion: '3.0.0',
     guideStep,
     endGuideDemo,
     viewImage: showImageViewer,
