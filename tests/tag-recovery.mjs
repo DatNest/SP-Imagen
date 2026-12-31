@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {auditLostTags,recoverLostTags,restoreStoredAssignments} from '../tag-recovery.js';
+import {auditLostTags,recoverLostTags,restoreStoredAssignments,deleteLostTag} from '../tag-recovery.js';
 import {normalizeAppearanceCatalog} from '../appearance-board.js';
 import {createLibraryStore,LIBRARY_FILE,BACKUP_FILE} from '../library-persistence.js';
 import {readFileSync} from 'node:fs';
@@ -128,4 +128,22 @@ test('Assignment recovery respects empty fields, conflicting backups and unrelat
  assert.equal(auditLostTags(current,[make({name:'Example',base:'blue eyes',nsfwChest:'missing text'})]).assignmentRepairs.length,0);
  current.characters.a.nsfwChest='';
  assert.equal(auditLostTags(current,[old]).assignmentRepairs.length,0);
+});
+
+test('Deleting a lost tag keeps the angles of the tags that stand after it in the text, also in versions',()=>{
+ const base='blue eyes, old scar, long red hair;';
+ const at=text=>({start:base.indexOf(text),end:base.indexOf(text)+text.length,text});
+ const entry=()=>({name:'Example',base,
+  appearanceRanges:[{...at('blue eyes'),region:'face',view:'front'},{...at('long red hair'),region:'hair',view:'any'}],
+  appearanceSelections:{face:[at('blue eyes')],head:[at('long red hair')]}});
+ const data=make({...entry(),versions:{v2:entry()}});
+ const {data:next,removed}=deleteLostTag(data,{id:'a',identity:'old scar'});
+ assert.equal(removed,true);
+ for(const card of [next.characters.a,next.characters.a.versions.v2]){
+  assert.equal(card.base,'blue eyes, long red hair;');
+  assert.deepEqual(card.appearanceRanges.map(r=>[card.base.slice(r.start,r.end),r.region]),[['blue eyes','face'],['long red hair','hair']]);
+  assert.deepEqual(card.appearanceSelections.head.map(r=>card.base.slice(r.start,r.end)),['long red hair']);
+  assert.deepEqual(card.appearanceSelections.face.map(r=>card.base.slice(r.start,r.end)),['blue eyes']);
+ }
+ assert.equal(data.characters.a.base,base,'the original data is left as it was');
 });

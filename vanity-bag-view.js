@@ -61,7 +61,8 @@ export function createBag(kit, table) {
         for (const node of document.querySelectorAll('.spi-vanity [data-mini]')) if (keys.includes(node.dataset.mini)) {
             const thing = findThing(closet(), node.dataset.mini);
             if (!thing) continue;
-            const spare = document.createElement('span'); node.firstElementChild?.replaceWith(...face(spare, thing.piece).childNodes); // only the picture: the tick of the look stays node.classList.toggle('is-drawing', run.now === node.dataset.mini);
+            const spare = document.createElement('span'); node.firstElementChild?.replaceWith(...face(spare, thing.piece).childNodes); // only the picture: the tick of the look stays
+            node.classList.toggle('is-drawing', run.now === node.dataset.mini);
         }
         for (const note of document.querySelectorAll('.spi-vanity [data-minis]')) note.textContent = progress();
     }

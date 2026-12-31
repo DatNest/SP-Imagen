@@ -23,12 +23,13 @@ const HAIR = /\b(?:hair(?:ed|style|cut|line)?|bangs|fringe|ponytails?|pigtails?|
 const FACE = /\b(?:eyes?|eyed|eyebrows?|brows?|eyelashes|lashes|pupils?|iris(?:es)?|heterochromia|face|facial|nose|lips?|mouth|jaw(?:line)?|chin|cheeks?|cheekbones?|dimples?|freckles?|beard|bearded|stubble|moustache|mustache|goatee|sideburns|teeth|smile)\b|глаз|бров|ресниц|лиц[оа]|скул|губ|подбород|нос(?![а-яё])|веснуш|бород|щетин|усы|ямочк/iu;
 const SKIN = /\b(?:skin(?:ned)?|complexion|tanned|tan|pale)\b|кож|бледн|загорел|смугл/iu;
 const BODY = /\b(?:build|body|figure|physique|tall|short|height|slim|slender|petite|muscular|muscles?|toned|athletic|lean|curvy|plump|chubby|stocky|shoulders?|waist|hips?|thighs?|legs?|arms?|chest|breasts?|bust|abs|torso|neck|back|hands?|fingers?|cm|kg|weight)\b|телослож|фигур|рост|высок|низк|худ|строен|мускул|плеч|тали|бёдр|бедр|ног|рук|груд|\d\s?(?:см|кг)/iu;
+// Russian stems start a word: «носит» is no nose, «много» no leg, «лобке» no forehead, «ногти» are nails, not legs.
 const SPOTS = [
-    ['face', /\b(?:face|cheeks?|brows?|eyebrows?|eyes?|lips?|nose|chin|jaw|forehead)\b|лиц|щек|щёк|бров|глаз|губ|нос|подбород|лоб|лбу/iu],
-    ['neck', /\b(?:neck|throat|collarbones?)\b|ше[яеи]|горл|ключиц/iu], ['hands', /\b(?:hands?|fingers?|knuckles?|wrists?)\b|кист|палец|пальц|ладон|запяст/iu],
-    ['arms', /\b(?:arms?|forearms?|biceps|sleeves?|shoulders?|elbows?)\b|рук|плеч|предплеч|локт/iu], ['chest', /\b(?:chest|breasts?|ribs?|sternum)\b|груд|рёбр|ребр/iu],
-    ['belly', /\b(?:belly|stomach|abdomen|abs|navel)\b|живот|пуп/iu], ['back', /\b(?:back|spine|shoulder blades?)\b|спин|лопатк/iu],
-    ['hips', /\b(?:hips?|waist|pelvis|lower back)\b|бедр|бёдр|талии|поясниц/iu], ['legs', /\b(?:legs?|thighs?|knees?|calf|calves|ankles?|feet|foot)\b|ног|колен|лодыж|стоп|икр/iu],
+    ['face', /\b(?:face|cheeks?|brows?|eyebrows?|eyes?|lips?|nose|chin|jaw|forehead)\b|(?<![а-яё])(?:лиц|щек|щёк|бров|глаз|губ|нос(?:[аеуы]|ом|ик[а-яё]*)?(?![а-яё])|подбород|лоб(?![а-яё])|лб[ауе]|лбом|переносиц|надбров)/iu],
+    ['neck', /\b(?:neck|throat|collarbones?)\b|(?<![а-яё])(?:ше[яеию](?![а-яё])|шеей|шейк|горл|ключиц)/iu], ['hands', /\b(?:hands?|fingers?|knuckles?|wrists?)\b|(?<![а-яё])(?:кист|палец|пальц|ладон|запяст|ногт|ногот)/iu],
+    ['arms', /\b(?:arms?|forearms?|biceps|sleeves?|shoulders?|elbows?)\b|(?<![а-яё])(?:рук|плеч|предплеч|локт|локот)/iu], ['chest', /\b(?:chest|breasts?|ribs?|sternum)\b|(?<![а-яё])(?:груд|рёбр|ребр)/iu],
+    ['belly', /\b(?:belly|stomach|abdomen|abs|navel)\b|(?<![а-яё])(?:живот|пуп)/iu], ['back', /\b(?:back|spine|shoulder blades?)\b|(?<![а-яё])(?:спин|лопатк|лопаток)/iu],
+    ['hips', /\b(?:hips?|waist|pelvis|lower back)\b|(?<![а-яё])(?:бедр|бёдр|тали[яиюе](?![а-яё])|талией|поясниц|лобк|лобок)/iu], ['legs', /\b(?:legs?|thighs?|knees?|calf|calves|ankles?|feet|foot)\b|(?<![а-яё])(?:ног(?!т|от)|колен|лодыж|стоп|икр)/iu],
 ];
 /** A guess by words, only to put a new line under the right heading and into the right shots. */
 export function placeOf(text) {

@@ -153,8 +153,10 @@ async function regexWardrobe(text,rule,operation='wardrobe'){
   // Do not run arbitrary imported regex on the main chat thread.
   worker=new WorkerClass(new URL('./regex-worker.js',import.meta.url));
   return await new Promise((resolve,reject)=>{
-   timer=setTimeout(()=>reject(Error('Поиск regex выполнялся слишком долго. Упрости выражение.')),1500);
-   worker.onmessage=e=>e.data.error?reject(Error(e.data.error)):resolve(e.data);
+   // 1.5 s for the search itself, counted once the worker has loaded. Loading has its own long wait, for a slow phone or a cloud Tavern.
+   const slow=()=>{clearTimeout(timer);timer=setTimeout(()=>reject(Error('Поиск regex выполнялся слишком долго. Упрости выражение.')),1500);};
+   timer=setTimeout(()=>reject(Error('Поиск regex не запустился: файл regex-worker.js долго не загружается.')),30000);
+   worker.onmessage=e=>e.data?.spReady?slow():e.data.error?reject(Error(e.data.error)):resolve(e.data);
    worker.onerror=e=>reject(Error('Не удалось запустить поиск regex. Проверь доступность файла regex-worker.js и настройки безопасности браузера.'));
    worker.postMessage({text,rule,operation});
   });
@@ -3339,10 +3341,11 @@ async function generateAt(request=null){
    discardPostDraft(st,request.index);
  }
  if(auto&&manualRuns.has(st.chat))throw Object.assign(Error('Сначала закончится картинка, запущенная вручную.'),{quiet:true});
- const running=auto?autoRuns:manualRuns;running.add(st.chat);
  const progress=createSpImagenProgress({waiting:()=>auto?.waiting||0});
  const checkStopped=()=>{if(progress.signal.aborted)throw Error('Генерация остановлена пользователем.');};
  showAtPost(progress,request.message,request.kind);
+ // Taken right before the try that gives it back: a card that failed to show must not leave the chat locked.
+ const running=auto?autoRuns:manualRuns;running.add(st.chat);
  try{
   // Nothing is asked for a second time behind the back of the player: the card tells it and offers the request.
   if(scene&&!scene.raw)throw Object.assign(Error(scene.reason||'Модель чата не добавила сцену к ответу.'),{only:true,apart:true});

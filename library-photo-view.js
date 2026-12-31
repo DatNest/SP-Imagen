@@ -41,8 +41,11 @@ export function createPhotoStrip({ ui, parent, state, act }) {
     root.addEventListener('dragleave', () => delete root.dataset.over);
     root.addEventListener('drop', event => {
         delete root.dataset.over;
+        if (!files(event)) return;
+        // Any file dropped here stays here: Tavern would take a JSON for a character card to import.
+        event.preventDefault(); event.stopPropagation();
         const file = [...(event.dataTransfer?.files || [])].find(item => item.type.startsWith('image/'));
-        if (file) { event.preventDefault(); event.stopPropagation(); act.choose(file); }
+        if (file) act.choose(file);
     });
     // On a phone a card that is already described needs its height for the text.
     let folded = Boolean(libraryPhoto(state().entry) && String(state().entry.base || '').trim());

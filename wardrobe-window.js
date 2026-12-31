@@ -1661,7 +1661,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
         // Only the window in front leafs: not while it is folded, not under another window of SP Imagen.
         const onTop = () => { const box = dialog.closest('.spi-overlay'); return Boolean(box) && !box.classList.contains('spi-collapsed') && [...document.querySelectorAll('.spi-overlay:not(.spi-collapsed,.spi-parked)')].at(-1) === box; };
         /** What closing the window keeps: the field being typed in, the new garment typed and not added. True: the empty draft is gone. */
-        function leave() {
+        function leave(next = '') {
             unsaved?.dispatchEvent(new Event('change')); unsaved = null;
             const outfit = find(id), typed = outfit && draft.text.trim() && normalizePiece({ slot: draft.slot, label: draft.text });
             draft = { slot: 'top', text: '' };
@@ -1670,6 +1670,8 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
             if (outfit && !outfit.photo && !outfit.photoBack && !outfit.pieces.length && outfit.name === 'Новый образ') {
                 closet().outfits = closet().outfits.filter(item => item.id !== id);
                 for (const item of closet().collections) item.outfits = item.outfits.filter(other => other !== id);
+                // Leafing on: the window already shows the next outfit, the redraw of the save would close it for the gone draft.
+                if (next) id = next;
                 save();
                 return true;
             }
@@ -1680,7 +1682,7 @@ export function createWardrobe({ shell, theme, getState, getCloset = () => getSt
             if (!next || !find(next) || !view || view.editor !== mine || !onTop()) return;
             // A field still under the finger reports its words now, to its own outfit: the redraw would give them to the next one.
             if (body.contains(document.activeElement)) document.activeElement.blur();
-            leave();
+            leave(next);
             id = next; back = false; undo = null; hint = ''; touched.clear();
             status.textContent = ''; status.classList.remove('is-error');
             render();

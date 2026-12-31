@@ -81,6 +81,8 @@ export function createSpImagenProgress({ waiting = () => 0 } = {}) {
     const leave = () => { const gone = follower; follower = null; gone?.(null); };
     const updateTime = () => {
         if (ended) return;
+        // Over: the time and the queue stay as they were at the end, only the label of the button follows the tap.
+        if (root.dataset.finished === 'true') { compact.setAttribute('aria-label', `${compactStage.textContent}. Прошло ${compactTime.textContent}. ${root.dataset.mobileExpanded === 'true' ? 'Скрыть подробности' : 'Показать подробности'}.`); return; }
         const seconds = Math.floor((Date.now() - start) / 1000);
         const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
         const more = waiting();

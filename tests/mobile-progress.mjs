@@ -101,6 +101,20 @@ test('the same mobile timer persists after submission and expands on failure', (
  });
 });
 
+test('a finished card keeps the time of the end when it is opened minutes later', () => {
+ withProgress(({ progress, root, pill, elapsed, advance }) => {
+  advance(9000);
+  progress.fail(new Error('Проверочная ошибка'));
+  pill.onclick(); // folded by the player
+  advance(200000);
+  pill.onclick(); // and opened again much later
+  assert.equal(root.dataset.mobileExpanded, 'true');
+  assert.equal(elapsed.textContent, 'Прошло 0:09');
+  assert.equal(pill.children[1].textContent, '0:09');
+  assert.match(pill.attributes['aria-label'], /Прошло 0:09\. Скрыть подробности\.$/);
+ });
+});
+
 test('mobile layout keeps the timer above dialogs and maintenance buttons readable', () => {
  const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
  assert.match(css, /\.spi-generation-progress\[data-mobile-expanded="false"\]/);

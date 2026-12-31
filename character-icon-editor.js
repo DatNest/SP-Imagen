@@ -187,7 +187,10 @@ export function openCharacterIconEditor(D, panel, {createDialog, initial='', res
    let data='';
    for(const [size,quality] of [[224,.82],[192,.7],[160,.58]]){
     const target=D.createElement('canvas');target.width=size;target.height=size;paint(target);
-    data=target.toDataURL('image/webp',quality);if(data.length<=120000)break;
+    data=target.toDataURL('image/webp',quality);
+    // Safari gives a PNG for WebP and forgets the quality: then a JPEG, on white for a picture with transparent places.
+    if(!data.startsWith('data:image/webp')&&data.length>120000){const flat=D.createElement('canvas');flat.width=flat.height=size;const ctx=flat.getContext('2d');if(ctx){ctx.fillStyle='#fff';ctx.fillRect(0,0,size,size);ctx.drawImage(target,0,0);data=flat.toDataURL('image/jpeg',quality);}}
+    if(data.length<=120000)break;
    }
    if(data.length>120000)throw Error('Слишком большая иконка.');
    saving=true;

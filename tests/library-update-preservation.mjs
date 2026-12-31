@@ -151,3 +151,13 @@ test('Explicit save migrates remaining old fields once, preserves raw backup and
   assert.equal(again.raw,result.raw);assert.equal(writes,1);
  }finally{globalThis.SillyTavern=old;}
 });
+
+test('A v3 library without a known tag filter shows everybody, a string of tags matches nothing by parts',()=>{
+ const data=sample();delete data.organizer.filterTagId;data.organizer.characters.a.tagIds='tagatagb';
+ const result=helpers.validateMasterLibrary(data,{preserveCurrent:true});
+ assert.equal(result.organizer.filterTagId,'*');assert.deepEqual(result.organizer.characters.a.tagIds,[]);
+ const gone=sample();gone.organizer.filterTagId='nothere';
+ assert.equal(helpers.validateMasterLibrary(gone,{preserveCurrent:true}).organizer.filterTagId,'*');
+ const none=sample();none.organizer.filterTagId='';
+ assert.equal(helpers.validateMasterLibrary(none,{preserveCurrent:true}).organizer.filterTagId,'');
+});

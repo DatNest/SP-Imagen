@@ -146,8 +146,19 @@ function isDirectorHeightFragment(fragment){
  if(descriptive.test(clean))return true;
  const stated=new RegExp('(?:\\bheight\\s*(?:is|of|[:=])?\\s*|\\bstands?\\s+(?:at\\s+)?|(?:^|\\s)рост\\s*[:=]?\\s*)'+number+'(?![\\p{L}\\d])|'+number+'\\s+(?:tall|in\\s+height)\\b','iu');
  if(stated.test(value))return true;
- const prose=new RegExp('(?:\\b(?:is|of|has)\\s+|\\bheight\\s*[:=]\\s*)('+qualifier+'(?:(?:above|below)[ -]average[ -]height|average[ -]height|tall|short|taller\\s+than\\s+others|shorter\\s+than\\s+others))(?=\\s*(?:[.!?]?$|\\b(?:and|with|for)\\b))','iu');
- return prose.test(value);
+ // Only the person is tall or short: «She is tall», «Ji is short». «Her hair is short and messy» and «She has short, wavy hair» are no height.
+ const prose=new RegExp('(?:^\\s*([\\p{L}\u0027’-]+(?:\\s+[\\p{L}\u0027’-]+)?)\\s+(?:is|was|stands)\\s+(?:of\\s+)?|\\b(of)\\s+|\\bheight\\s*[:=]\\s*)('+qualifier+'(?:(?:above|below)[ -]average[ -]height|average[ -]height|tall|short|taller\\s+than\\s+others|shorter\\s+than\\s+others))(?=\\s*(?:[.!?]?$|\\b(?:and|with|for)\\b))','iu');
+ const found=prose.exec(value);
+ if(!found)return false;
+ const who=found[1];
+ // «a woman of average height»: after «of» only the height itself, «of short» alone is no height.
+ // «She is of short» is no height either: only «of … height».
+ if(found[2]||/\bof\s*$/i.test(found[0].slice(0,found[0].length-found[3].length)))return /height/i.test(found[3]);
+ if(who===undefined)return true;
+ // The case is read without the i flag: a name starts with a capital letter, a part of the body does not stand alone.
+ if(/^(?:she|he|they|i|who)$/i.test(who)||/^(?:the|a)\s+(?:girl|woman|man|boy|guy|lady|kid|child)$/i.test(who))return true;
+ return /^\p{Lu}[\p{L}\u0027’-]*(?:\s+\p{Lu}[\p{L}\u0027’-]*)?$/u.test(who)&&!/^(?:her|his|their|my|its|the|our|your)\b/i.test(who)
+  &&!/(?:^|\s)(?:hair\p{L}*|eyes?|eyelash\p{L}*|lashes|brows?|eyebrows?|skin|legs?|arms?|nails?|fingernails?|bangs|fringe|braids?|ponytails?|pigtails?|beard|stubble|moustache|mustache|lips?|ears?|horns?|tail|tails|fur|mane|wings?|neck|body|figure|face|nose|torso|skirt|dress|sleeves?|coat|jacket|shirt|top|cape|cloak|robe|gown|shorts|pants|trousers|jeans|boots|heels|socks|stockings|gloves|scarf|tie|hem|cut|crop|bob)$/iu.test(who);
 }
 function withoutDirectorHeight(text){
  return String(text||'').split(/(?<!\d),|,(?!\d)|[;\r\n]/u).filter(part=>!isDirectorHeightFragment(part)).map(part=>part.trim()).filter(Boolean).join(', ');

@@ -180,3 +180,19 @@ test('A title with nobody left under it leaves the prompt, with somebody left it
     assert.equal(promptWithoutPeople('Characters:\nKeep two of them.\n\n' + a + '\n\nEnd.'), 'Characters:\nKeep two of them.\n\nEnd.');
     assert.equal(promptWithoutPeople(''), ''); assert.equal(promptWithoutPeople('Characters:\n'), 'Characters:');
 });
+
+test('A Russian stem inside another word does not choose the place of a mark', () => {
+    const under = text => placeOf(text).section === "Под одеждой";
+    const face = text => placeOf(text).views.includes('face');
+    assert.ok(under('Родинка на лобке')); assert.ok(!face('Родинка на лобке'));
+    assert.ok(under('Носит пирсинг в пупке')); assert.ok(!face('Носит пирсинг в пупке'));
+    assert.ok(!under('Много шрамов'));
+    for (const text of ['Шрам на носу', 'Пирсинг в носу', 'Шрам на лбу', 'Родинка над губой']) assert.ok(face(text), text);
+    assert.ok(under('Шрам на ноге'));
+    // A nail is on the hand, in every form of the word.
+    for (const text of ['Шрам у ногтя', 'Ноготь со шрамом', 'Шрам под ногтями']) assert.deepEqual(placeOf(text), placeOf('Шрам на ладони'), text);
+    assert.deepEqual(placeOf('Шрам на ногой'), placeOf('Шрам на ноге'));
+    // Words without the stem at their start.
+    for (const text of ['Шрам на переносице', 'Родинка над переносицей']) assert.ok(face(text), text);
+    for (const [text, like] of [['Шрам между лопаток', 'Шрам на спине'], ['Тату на талии', 'Тату на бедре'], ['Тату вокруг талию', 'Тату на бедре'], ['Шрам на локоть', 'Шрам на руке'], ['Родинка на шейке', 'Родинка на шее']]) assert.deepEqual(placeOf(text), placeOf(like), text);
+});

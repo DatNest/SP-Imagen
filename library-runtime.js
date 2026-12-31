@@ -635,6 +635,10 @@ function validateMasterLibrary(input,{copy=true,preserveCurrent=false}={}){
  // duplicate labels or regenerate tag IDs when merely loading a library.
  if(source.version===3&&Array.isArray(source.tags)&&source.characters&&typeof source.characters==='object'&&!Array.isArray(source.characters)){
   for(const tag of source.tags)if(!tag||!safeLibraryId(tag.id)||typeof tag.name!=='string'||!tag.name.trim())throw Error('Некорректный тег библиотеки.');
+  // A file written by hand or by another version: without a known filter the list would stay empty, a string of tags would match by parts.
+  const known=new Set(source.tags.map(tag=>tag.id));
+  if(source.filterTagId!=='*'&&source.filterTagId!==''&&!known.has(source.filterTagId))source.filterTagId='*';
+  for(const row of Object.values(source.characters))if(row&&typeof row==='object'&&row.tagIds!==undefined&&!Array.isArray(row.tagIds))row.tagIds=[];
   return data;
  }
  const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/ё/g,'е').trim();
@@ -730,7 +734,7 @@ async function openLibraryEditor(){
  if(typeof document==='undefined')throw Error('Редактор доступен только внутри SillyTavern.');
  if(document.querySelector('#sp-imagen-review-overlay'))throw Error('Сначала закрой уже открытое окно.');
  await libraryStore?.refresh();
- let baseline=masterLibraryRaw(),draft=loadMasterLibrary(),dirty=false,busy=false,saving=false,saveFailed=false,done=false,editor=null,discardAsked=false,editingTag=null,closeTagPicker=()=>{};
+ let baseline=masterLibraryRaw(),draft=loadMasterLibrary(),dirty=false,busy=false,saving=false,saveFailed=false,done=false,editor=null,discardAsked=false,editingTag=null,tagDraft=null,closeTagPicker=()=>{};
  // Opening a library after an extension update must never write to storage.
  const origin=SillyTavern.getContext(),originChat=origin.chat,originId=origin.chatId,selected=new Set();
  let appearanceHintPinned=false;
@@ -1703,17 +1707,22 @@ async function openLibraryEditor(){
   return true;
  };
  function showTagEditor(id=null){
-  if(!tryFlush())return;closeTagPicker();editingTag=id;deleteTagAsked=false;view.deleteTag.textContent='Удалить';view.tagEditor.hidden=false;view.tagName.value=draft.organizer.tags.find(t=>t.id===id)?.name||'';view.tagColor.value=draft.organizer.tags.find(t=>t.id===id)?.color||(loadNessTheme()?.accent || activeNessThemeForEditor().accent);view.deleteTag.hidden=!id;renderTags();view.tagName.focus({preventScroll:true});
+  if(!tryFlush())return;closeTagPicker();editingTag=id;tagDraft=draft;deleteTagAsked=false;view.deleteTag.textContent='Удалить';view.tagEditor.hidden=false;view.tagName.value=draft.organizer.tags.find(t=>t.id===id)?.name||'';view.tagColor.value=draft.organizer.tags.find(t=>t.id===id)?.color||(loadNessTheme()?.accent || activeNessThemeForEditor().accent);view.deleteTag.hidden=!id;renderTags();view.tagName.focus({preventScroll:true});
  }
+ /** True: the draft is another one now, and the editor of the tag is closed instead of changing a tag of it. */
+ const tagChanged=()=>{if(tagDraft===draft)return false;view.tagEditor.hidden=true;editingTag=null;tagDraft=null;renderTags();renderList();status('Библиотека сменилась, пока был открыт тег. Открой его заново.');return true;};
  function applyTag(){
   if(busy)return;const name=view.tagName.value.trim();if(!name){status('Введи название тега.');return;}
   const duplicate=draft.organizer.tags.find(t=>norm(t.name)===norm(name));
   if(duplicate&&duplicate.id!==editingTag){status('Тег с таким именем уже есть. Выбери его в списке.');return;}
+  // The library may have changed while the editor was open: a file or a copy put into the draft keeps the ids of its tags.
+  if(tagChanged())return;
+  if(editingTag&&!draft.organizer.tags.some(t=>t.id===editingTag)){view.tagEditor.hidden=true;editingTag=null;renderTags();renderList();status('Этого тега больше нет: библиотека сменилась. Создай его заново.');return;}
   if(editingTag){Object.assign(draft.organizer.tags.find(t=>t.id===editingTag),{name,color:view.tagColor.value});}else{editingTag=newLibraryId('tag',new Set(draft.organizer.tags.map(t=>t.id)));draft.organizer.tags.push({id:editingTag,name,color:view.tagColor.value});}
   view.tagEditor.hidden=true;changed();renderTags();renderList();
  }
  view.addTag.onclick=()=>showTagEditor();view.editTag.onclick=()=>showTagEditor(draft.organizer.filterTagId);view.applyTag.onclick=applyTag;view.tagName.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();applyTag();}};view.cancelTag.onclick=()=>{view.tagEditor.hidden=true;editingTag=null;renderTags();};
- let deleteTagAsked=false;view.deleteTag.onclick=()=>{if(!deleteTagAsked){deleteTagAsked=true;view.deleteTag.textContent='Удалить у всех?';return;}draft.organizer.tags=draft.organizer.tags.filter(t=>t.id!==editingTag);for(const meta of Object.values(draft.organizer.characters))meta.tagIds=(meta.tagIds||[]).filter(t=>t!==editingTag);editor?.tagIds.delete(editingTag);if(draft.organizer.filterTagId===editingTag)draft.organizer.filterTagId='*';view.tagEditor.hidden=true;editingTag=null;deleteTagAsked=false;view.deleteTag.textContent='Удалить';amend=false;changed();renderTags();renderList();};
+ let deleteTagAsked=false;view.deleteTag.onclick=()=>{if(tagChanged())return;if(!deleteTagAsked){deleteTagAsked=true;view.deleteTag.textContent='Удалить у всех?';return;}draft.organizer.tags=draft.organizer.tags.filter(t=>t.id!==editingTag);for(const meta of Object.values(draft.organizer.characters))meta.tagIds=(meta.tagIds||[]).filter(t=>t!==editingTag);editor?.tagIds.delete(editingTag);if(draft.organizer.filterTagId===editingTag)draft.organizer.filterTagId='*';view.tagEditor.hidden=true;editingTag=null;deleteTagAsked=false;view.deleteTag.textContent='Удалить';amend=false;changed();renderTags();renderList();};
  function assignSelectedTag(id,add){if(busy||!selected.size||!tryFlush())return;if(!setBulkTag(draft,selected,id,add))return;if(editor&&selected.has(editor.id))editor.tagIds=new Set(draft.organizer.characters[editor.id]?.tagIds||[]);changed();renderList();}
  function confirmDeleteRecords(ids){
   if(busy||done||!ids.length||panel.querySelector('[data-ness-child-dialog]'))return;
@@ -1906,7 +1915,8 @@ async function openLibraryEditor(){
    await libraryStore?.refresh();if(libraryStore&&libraryStore.raw!==baseline)throw Error('Библиотека изменилась. Открой редактор заново.');
    const dialog=createNessChildDialog(document,panel,{title:'Резервные копии библиотеки'}),versions=libraryStore?.history||[];
    if(!versions.length)el('p','Пока нет предыдущих сохранений.',dialog.body,'ness-note');
-   for(const raw of versions){const data=validateMasterLibrary(JSON.parse(raw),{preserveCurrent:true});const row=el('div',undefined,dialog.body,'ness-row');el('span',(data.savedAt?new Date(data.savedAt).toLocaleString():'Без даты')+' · персонажей: '+libraryEntries(data).length+' · иконок: '+libraryEntries(data).filter(x=>x.entry.libraryIconData).length,row);
+   // One copy that today's checks do not take must not hide the older ones and the button «Закрыть».
+   for(const raw of versions){let data;try{data=validateMasterLibrary(JSON.parse(raw),{preserveCurrent:true});}catch(error){el('p','Эту копию не получилось прочитать: '+(error?.message||error),dialog.body,'ness-note');continue;}const row=el('div',undefined,dialog.body,'ness-row');el('span',(data.savedAt?new Date(data.savedAt).toLocaleString():'Без даты')+' · персонажей: '+libraryEntries(data).length+' · иконок: '+libraryEntries(data).filter(x=>x.entry.libraryIconData).length,row);
     button('В черновик',row,()=>{if(dirty&&!window.confirm('Заменить несохранённый черновик этой копией?'))return;editor?.visibility?.closeBoard?.();draft=data;held=true;editor=null;selected.clear();view.resetEditor();changed(true);renderTags();renderList();status('Резервная копия в черновике. Нажми «Сохранить» для восстановления.');dialog.finish();});
    }
    button('Закрыть',dialog.actions,dialog.finish);

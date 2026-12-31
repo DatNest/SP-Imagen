@@ -18,7 +18,9 @@ test('The rail tells the window its order, the window leafs only through it', ()
 
 test('Leafing keeps what closing keeps and starts the next outfit clean', () => {
     const flip = editor.slice(editor.indexOf('function flip(way)'), editor.indexOf('body.addEventListener(\'animationend\''));
-    assert.ok(flip.indexOf('leave();') > -1 && flip.indexOf('leave();') < flip.indexOf('id = next'), 'the typed field and the new garment go to the outfit left behind');
+    assert.ok(flip.indexOf('leave(next);') > -1 && flip.indexOf('leave(next);') < flip.indexOf('id = next'), 'the typed field and the new garment go to the outfit left behind');
+    // An empty draft left behind is removed, and the redraw of that save already shows the next outfit: it must not close the window.
+    assert.match(editor, /if \(next\) id = next;\n\s*save\(\);\n\s*return true;/);
     assert.match(flip, /id = next; back = false; undo = null; hint = ''; touched\.clear\(\);/);
     // A focused field gives its words to its own outfit before the id changes: the redraw would hand them to the next one.
     assert.ok(flip.indexOf('document.activeElement.blur()') > -1 && flip.indexOf('document.activeElement.blur()') < flip.indexOf('id = next'));

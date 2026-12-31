@@ -177,3 +177,11 @@ test('Coverage filtering does not misclassify arms or legs as torso regions',()=
  assert.match(result,/arm freckles/);
  assert.match(result,/leg scar/);
 });
+test('Words about hair or clothes with short or tall are no height and stay for the artist',()=>{
+ const kept=text=>createFinalAppearanceVisibility(new Map([['x',{base:text,ranges:[],selections:{}}]])).get('x').base;
+ for(const text of ['Her hair is short and messy','She has short','Brown hair is short','Hair is short','the skirt is short and pleated','a coat of short fur'])assert.equal(kept(text),text,text);
+ for(const text of ['She is tall and slender','Ji is short','Tovi Ren is tall','she is of average height','a woman of average height','height: tall'])assert.equal(kept(text),'',text);
+ // A capital letter is not yet a name: «Haircut», «Tail» and «Coat» stand at the start of a sentence too.
+ for(const text of ['Haircut is short','Hairstyle is short','Tail is short','Fur is short','Coat is short','Stubble is short','She is of short'])assert.equal(kept(text),text,text);
+ for(const text of ['The girl is tall','who is tall','Mira stands tall','Ji Woo is of average height'])assert.equal(kept(text),'',text);
+});

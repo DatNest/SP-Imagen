@@ -156,7 +156,8 @@ export function createShow(kit) {
         let text;
         try { text = await request; } finally { translating.delete(key); }
         stopped();
-        if (live()?.backdrop === backdrop) { if (item.place) find(id).place.english = text; else if (item.own) find(id).behindEnglish = text; else { const { place } = get(id); get(id).backdropEnglish = text; if (place && !place.wish && place.text === backdrop) place.english = text; } kit.saveState(); }
+        // A collection may stand in a place too: only the outfit's own place is found among the outfits.
+        if (live()?.backdrop === backdrop) { if (item.own && item.place) { const { place } = find(id); if (place.text === backdrop) place.english = text; } else if (item.own) find(id).behindEnglish = text; else { const { place } = get(id); get(id).backdropEnglish = text; if (place && !place.wish && place.text === backdrop) place.english = text; } kit.saveState(); }
         return text;
     }
     /** A small choice of the backdrop: of any collection, a plain one, or own words for this outfit. */

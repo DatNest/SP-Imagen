@@ -83,4 +83,6 @@
   else result=wardrobe(text,rule.rules||[rule]);
   self.postMessage(result);
  }catch(e){self.postMessage({error:String(e?.message||e)});}};
+ // Loaded: the time for the search starts now, not while a slow phone is still fetching this file.
+ self.postMessage({spReady:true});
 })();

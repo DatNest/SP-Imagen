@@ -883,6 +883,8 @@ export async function installSpImagenMediaSlots(options) {
     });
     styleInput.addEventListener('input', () => {
       chosenStyle = {id:'', name:'Свой стиль', value:styleInput.value};
+      // Own text keeps the settings of this picture, as the hint under the field says: the model of the saved style no longer comes with it.
+      chosenPreset = null;
       styleSelect.value = 'manual';
       showStyleFace();
     });
@@ -971,11 +973,21 @@ export async function installSpImagenMediaSlots(options) {
       } catch (error) { host.toastr?.error?.(String(error?.message || error), 'SP Imagen'); }
     });
 
+    // The post, not its number: a post above may be deleted while the window is open, and the paid picture would go to the next one.
+    const post = context().chat?.[index];
+    const postNow = () => {
+      const chat = context().chat || [], at = post ? chat.indexOf(post) : -1;
+      if (at >= 0) return at;
+      // Read from the disk again, the same post is a new object: its time and text tell it.
+      const same = chat[index];
+      if (post && same && same.send_date === post.send_date && same.mes === post.mes) return index;
+      throw Object.assign(new Error('Этого поста больше нет на прежнем месте. Закрой окно и открой промпт у нужного поста заново.'), { gone: true });
+    };
     const areasMap = clone(config?.spImagenAreas) || {};
     // In the guide nothing is asked from the library or the model.
     const areas = mountPromptAreas(promptArea, { map: areasMap, kind, doc, isLocked: () => running || previewOnly && 'Это пример из гайда, здесь ничего не меняется.',
       getTools: async () => previewOnly || guideDemo ? null : await extension?.promptTools?.(),
-      facts: [config?.aspect_ratio], story: () => collectPostPrompts(host.SillyTavern?.getContext?.()?.chat?.[index]).parsedScene });
+      facts: [config?.aspect_ratio], story: () => { let at = -1; try { at = postNow(); } catch {} return collectPostPrompts(at >= 0 ? context().chat[at] : null).parsedScene; } });
     let initialPrompt = promptArea.value;
     let initialStyleText = styleInput.value;
     let running = false, keptStyle = initialStyle;
@@ -1010,15 +1022,18 @@ export async function installSpImagenMediaSlots(options) {
         next.spImagenDirect ||= {version:1, provider:'novelai', settings:{}};
         next.spImagenDirect.style = {...clone(chosenStyle), value:styleInput.value.trim()};
         if(chosenPreset){next.spImagenDirect.provider=chosenPreset.provider;next.spImagenDirect.settings=clone(chosenPreset.settings);}
+        // Asked before the note about the paid request: nothing is ordered for a post that is gone.
+        const at = postNow();
         setRunning(true);
         note.textContent = 'Рисую новую версию. Остановить можно, но запрос уже отправлен: сервис может списать за него оплату.';
-        await regenerate(index, kind, next);
+        await regenerate(at, kind, next);
         if (promptPopup?.node === node) closePromptPopup();
       } catch (error) {
         setRunning(false);
         // The edits are kept for the next time, so closing the window must not ask about losing them.
         if (attemptOf(kind, item)) { initialPrompt = promptArea.value; initialStyleText = styleInput.value; keptStyle = clone(chosenStyle); }
-        note.textContent = error?.stopped ? 'Остановлено. Промпт на месте: поправь его и запусти снова.' : 'Картинка не получилась. ' + String(error?.message || error) + ' Промпт на месте, его можно поправить и отправить снова.';
+        // Nothing was ordered for a post that is gone: its words alone.
+        note.textContent = error?.stopped ? 'Остановлено. Промпт на месте: поправь его и запусти снова.' : error?.gone ? String(error.message) : 'Картинка не получилась. ' + String(error?.message || error) + ' Промпт на месте, его можно поправить и отправить снова.';
         // The open editor says it itself.
         if (promptPopup?.node !== node) tellFailure(error);
       }
@@ -1869,7 +1884,8 @@ export async function installSpImagenMediaSlots(options) {
       // The post may stand elsewhere by now, or in a chat that is closed: a paid picture still belongs to it.
       // The last prompt goes to the file in the same save as the picture, not in one more after it.
       if (typeof generated.config?.prompt === 'string' && generated.config.prompt.trim() && context().chat === current.chat && context().chatId === current.chatId)
-        (current.chatMetadata.variables ||= {}).sp_imagen_last_final_image_prompt = generated.config.prompt;
+        // The metadata of now: after leaving the chat and coming back the same array holds the posts, but Tavern has a new metadata object.
+        (context().chatMetadata.variables ||= {}).sp_imagen_last_final_image_prompt = generated.config.prompt;
       const stored = await settle(message, kind, generated, mark, true);
       attempts.delete(attempt);
       if (stored.waiting) { host.toastr?.success?.('Картинка готова. Она ждёт в том чате, где её заказали: открой его, и она встанет к своему посту.', 'SP Imagen', { timeOut: 9000 }); return; }

@@ -1,4 +1,4 @@
-import {normalizeAppearanceCatalog,parseBaseTags,normalizeSkinTags,NSFW_PRESETS} from './appearance-board.js';
+import {normalizeAppearanceCatalog,parseBaseTags,normalizeSkinTags,NSFW_PRESETS,moveBaseRanges} from './appearance-board.js';
 import {LEGACY_BODY_FIELDS,splitLegacyBodyTags,prepareBodyAppearance} from './legacy-body-migration.js';
 import {normalizeAppearanceRanges,normalizeAppearanceSelections,visibleAppearanceRanges} from './appearance-visibility.js';
 import {NESS_APPEARANCE_PRESETS} from './shared-data.js';
@@ -176,8 +176,15 @@ function removeFromRecord(record,identity){
   if(!obj||typeof obj!=='object')return;
   for(const field of [...Object.keys(LEGACY_BODY_FIELDS),'base']){
    if(typeof obj[field]!=='string')continue;
-   const next=removeMatchingText(obj[field],identity);
-   if(next!==obj[field]){obj[field]=next;changed=true;}
+   const before=obj[field],next=removeMatchingText(before,identity);
+   if(next===before)continue;
+   obj[field]=next;changed=true;
+   // The angles of the other tags are kept as places in this text: they move with it, or every tag after the removed one lost its angle.
+   if(field==='base'){
+    const remap=(list,allow)=>normalizeAppearanceRanges(next,moveBaseRanges(before,next,list),allow);
+    if(Array.isArray(obj.appearanceRanges))obj.appearanceRanges=remap(obj.appearanceRanges,false);
+    if(obj.appearanceSelections&&typeof obj.appearanceSelections==='object')obj.appearanceSelections=normalizeAppearanceSelections(next,Object.fromEntries(Object.entries(obj.appearanceSelections).map(([id,list])=>[id,Array.isArray(list)?remap(list,true):list])));
+   }
   }
  };
  cleanObjectFields(record);cleanObjectFields(record.legacyBodyArchive);
