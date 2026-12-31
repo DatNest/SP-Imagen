@@ -3517,7 +3517,17 @@ async function initialize() {
         refreshQuickStyleSwitch();
         // Hidden lines stay hidden even where SillyTavern shows tags as text.
         const formatter=context().messageFormatter;
-        if(typeof formatter?.addHook==='function')formatter.addHook(stripWear,{stage:formatter.stage?.BEFORE_REGEX||'beforeRegex'});
+        if(typeof formatter?.addHook==='function'){
+            formatter.addHook(stripWear,{stage:formatter.stage?.BEFORE_REGEX||'beforeRegex'});
+            // SP Imagen may come when the chat is already on the screen (start.js): such posts were painted without the line above.
+            for(const node of document.querySelectorAll('#chat .mes')){
+                const index=Number(node.getAttribute('mesid')),message=context().chat?.[index],text=node.querySelector('.mes_text')?.textContent||'';
+                if(!message||!text.includes('<!--')||stripWear(text)===text||node.querySelector('#curEditTextarea'))continue;
+                context().updateMessageBlock?.(index,message);
+                if(event_types.MESSAGE_UPDATED)void eventSource.emit(event_types.MESSAGE_UPDATED,index);
+            }
+        }
+        tidySceneLater();
         followClothes();
         if (Object.keys(settings().pendingPrompts).length) setTimeout(() => openPromptCenter({ askUpdates: true }), 800);
     } catch (error) {
