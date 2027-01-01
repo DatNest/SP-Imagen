@@ -33,7 +33,7 @@ const NAMES = [
     ['vest', 'outer top', 'жилет|безрукавк|vest(?!\\p{L})|waistcoat|gilet'],
     ['cloak', 'outer full acc', 'накидк|манти[яию](?!\\p{L})|плащ-накидк|пелерин|кейп|капелет|cloak|mantle|cape(?:let)?(?!\\p{L})'],
     ['coat', 'outer full top', 'пальто|плащ|тренч|шуб|пуховик|парк[аиуе](?!\\p{L})|шинел|манто|халат|кафтан|ряс[ауеы](?!\\p{L})|балахон|пончо|дубл[её]нк|дождевик|(?:over|top|rain|trench)?coat|trench|parka|(?:bath)?robe|poncho|kaftan|caftan'],
-    ['jacket', 'outer top full', 'пиджак|жакет|куртк|ветровк|анорак|китель|мундир|фрак|сюртук|камзол|дублет|олимпийк|джинсовк|блейзер|бомбер|косух|кожанк|кардиган|болеро|jacket|blazer|cardigan|bomber|windbreaker|anorak|tailcoat|bolero|doublet'],
+    ['jacket', 'outer top full', 'пиджа[кч]|жакет|курт(?:к|оч)|ветровк|анорак|китель|мундир|фрак|сюртук|камзол|дублет|олимпийк|джинсовк|блейзер|бомбер|косух|кожанк|кардиган|болеро|jacket|blazer|cardigan|bomber|windbreaker|anorak|tailcoat|bolero|doublet'],
     ['hoodie', 'outer top', 'худи|толстовк|кенгуру|зипк|hoodie|hooded sweatshirt|zip-up'],
     ['sweater', 'top outer', 'свитер|кофт|водолазк|бадлон|джемпер|пуловер|лонгслив|свитшот|sweater|jumper|sweatshirt|pullover|turtleneck|long[- ]?sleeve'],
     ['tank', 'top under', 'майк|топ(?:ик|(?!\\p{L}))|кроп-топ|туб|tank(?: top)?(?!\\p{L})|crop(?: top)?(?!\\p{L})|cami(?:sole)?(?!\\p{L})|halter(?: top)?|tube top|undershirt'],
@@ -118,12 +118,12 @@ const STYLES = Object.fromEntries(Object.entries({
         catsuit: 'латекс|спандекс|супергеро|latex|spandex|superhero', sailor: 'матрос|моряк|школьн|sailor|school|seifuku', uniform: 'униформ|военн|парадн|офицер|полиц|гусар|форм(?:а|ы|у|е|ой)(?!\\p{L})|uniform|military|officer|police', tuxedo: 'смокинг|фрак|tux|black[- ]tie', skirtsuit: 'юбк|юбоч|skirt', pyjamas: 'домашн|пижам|lounge|pajama|pyjama',
     },
     jacket: {
-        doublet: 'камзол|дублет|колет(?!\\p{L})|doublet|' + OLD, uniform: 'мундир|китель|военн|гусар|uniform|military', biker: 'косух|кожан|байкер|мотоцикл|biker|moto(?!\\p{L})|leather', puffer: 'пухов|дут(?:ая|ый|ик)|ст[её]ган|зимн|puffer|quilt|padded|winter|down[- ](?:jacket|coat|parka|filled)', cardigan: 'кардиган|вязан|cardigan|knit',
+        bomber2: 'бомбер|bomber|varsity|letterman', denimjacket: 'джинсовк|джинсов\\p{L}* (?:\\p{L}+ )?(?:курт|жакет)|курт(?:к|оч)\\p{L}* (?:из )?(?:\\p{L}+ )?(?:деним|джинс)|деним\\p{L}*[ -]курт|(?:denim|jeans?) (?:\\p{L}+ ){0,2}?jacket|jackets? (?:made )?(?:of|from|in) (?:\\p{L}+ )?denim', doublet: 'камзол|дублет|колет(?!\\p{L})|doublet|' + OLD, uniform: 'мундир|китель|военн|гусар|uniform|military', biker: 'косух|кос\\p{L}{2} молни|asymmetric\\p{L}* zip|кожан|из (?:\\p{L}+ )?(?:эко-?)?кожи|байкер|мотоцикл|biker|moto(?!\\p{L})|leather', puffer: 'пухов|дут(?:ая|ый|ик)|ст[её]ган|зимн|puffer|quilt|padded|winter|down[- ](?:jacket|coat|parka|filled)', cardigan: 'кардиган|вязан|cardigan|knit',
         bomber: 'бомбер|ветровк|олимпийк|спортивн|bomber|varsity|letterman|windbreaker|flight|track', parka: 'анорак|аляск|anorak|parka', hoodie: 'hoodie',
     },
     coat: {
-        labcoat: 'медицинск|врач|лаборатор|lab(?!\\p{L})|doctor|medical', raincoat: 'дождев|rain', cloak: 'ряс|балахон|плащ(?=.*капюш)|cloak|cape(?!\\p{L})|' + OLD, parka: 'парк[аиуе](?!\\p{L})|аляск|parka|duffle', furcoat: 'шуб|мехов|дубл[её]нк|манто|норк|fur(?!\\p{L})|shearling|sheepskin', puffer: 'пухов|ст[её]ган|puffer|quilt|padded|down[- ](?:jacket|coat|parka|filled)',
-        poncho: 'пончо|poncho', kimono: 'халат|(?:bath)?robe', parka2: 'капюшон|hood', // the digit: one more line of the same drawing
+        labcoat: 'медицинск|врач|лаборатор|lab(?!\\p{L})|doctor|medical', raincoat: 'дождев|rain[- ]?(?:coat|jacket|proof|gear|mac(?!\\p{L}))', cloak: 'ряс|балахон|плащ(?=.*капюш)|cloak|cape(?!\\p{L})|' + OLD, parka: 'парк[аиуе](?!\\p{L})|аляск|parka|duffle', furcoat: 'шуб|мехов|из (?:\\p{L}+ )?меха|дубл[её]нк|манто|норк|fur(?!\\p{L})|shearling|sheepskin', kimono2: 'халат|(?:bath)?robe', puffer: 'пухов|ст[её]ган|puffer|quilt|padded|down[- ](?:jacket|coat|parka|filled)',
+        poncho: 'пончо|poncho', parka2: 'капюшон|hood', // the digit: one more line of the same drawing
     },
     cloak: { capelet: 'пелерин|капелет|коротк|capelet|short(?!\\p{L})|cropped' },
     sweater: { turtleneck: 'водолаз|бадлон|горл|turtle|roll[- ]?neck|mock[- ]?neck|high[- ]?neck', offshoulder: 'плеч|off[- ](?:the[- ])?shoulder|bardot', hoodie: 'капюшон|hood', cardigan: 'пуговиц|молни|button|zip|cardigan' },
@@ -155,8 +155,33 @@ const STYLES = Object.fromEntries(Object.entries({
     tie: { bowtie: 'бабочк|bow' },
     belt: { suspenders: 'подтяж|suspenders', harness: 'портупе|harness' },
 }).map(([kind, cuts]) => [kind, Object.entries(cuts).map(([name, source]) => [name.replace('2', ''), word(source)])]));
+// A detail is not the cut: "padded shoulders", "quilted lining", "leather elbow patches", «меховой воротник».
+const STUFF = '(?:padded|quilted|leather|suede|ribbed|knit(?:ted)?|fur(?!\\p{L})|military|shearling|sheepskin|mink|норк|овчин|denim|велюров|ст[её]ган|кожан|вязан|трикотаж|мехов|джинсов)\\p{L}*';
+const PLACES = '(?:(?:shoulders?|sleeves?|lining|collars?|cuffs?|elbows?|patch(?:es)?|trim(?:s|med)?|lined|pockets?|panels?|inserts?|hems?|lapels?|buttons?|straps?|belts?|piping|hoods?|details?|accents?|yoke|cups?|bust|waistband|edges?|edging)(?!\\p{L})|(?:плеч|рукав|подклад|ворот|манжет|локт|заплат|нашивк|вставк|карман|лацкан|отделк|окантовк|оторочк|опушк|кант(?!\\p{L})|пояс|ремн|ремеш|пугов|капюшон|кокетк|детал|чашк)\\p{L}*)';
+// Between the two stand no comma, no garment and no "with": in "a quilted jacket with pockets" the whole jacket is quilted.
+const APART = '(?:with(?!\\p{L})|со?(?!\\p{L})|на(?!\\p{L})|(?:jacket|coat|parka|vest|blazer|bomber|dress|gown|suit|jumpsuit|romper|overall|dungaree|catsuit|sweater|cardigan|pullover|jumper|hoodie|sweatshirt|turtleneck|shirt|blouse|top|tunic|corset|bodysuit|skirt|pants|trousers|jeans|leggings|shorts|cloak|cape|poncho|robe|kimono|boots?|shoes|heels|gloves|hat|cap|bag|scarf|armou?r)s?(?!\\p{L})|курт|косух|бомбер|пальт|плащ|шуб|дубл[её]нк|парк|жакет|пиджа|кардиган|свит|джемпер|пуловер|водолаз|бадлон|худи|толстов|кофт|рубаш|блуз|туник|футбол|топ(?!\\p{L})|корсет|боди|плать|сарафан|юбк|брюк|штан|шорт|джинс[ыа]|лег+инс|лосин|жилет|комбинез|костюм|халат|накид|манти|сапог|ботин|туфл|перчат|шапк|сумк|шарф|доспех)';
+const SMALL = [word(STUFF + '[\\s-]+(?:(?!' + APART + ')\\p{L}+[\\s-]+){0,3}?' + PLACES + '|padded,\\s+(?:(?!' + APART + ')\\p{L}+\\s+){0,2}shoulders?'),
+    // The other way round: "lined with quilted satin", "the shoulders are padded", «воротник из меха».
+    word(PLACES + '\\s+(?:is|are|of|in|with|from|из|со?)\\s+(?:(?!' + APART + ')\\p{L}+\\s+){0,2}?' + STUFF.replace('мехов', 'мех')),
+    // What is under it, and the season: "worn over a hoodie", "for winter".
+    word('(?:(?:worn|layered|thrown|draped|pulled|put)\\s+(?:\\p{L}+\\s+)?(?:over|with|under|above|atop)|over\\s+(?:an?|the|his|her|their)|поверх|надет\\p{L}*\\s+на)\\s[^,;.]*|for\\s+(?:the\\s+|cold\\s+)*winter|winter[- ]?weight')];
+// A blazer stays a blazer whatever is said of it, but a jacket with the lapels of a blazer is not one.
+const BLAZER = word('(?:пиджа[кч]|блейзер|blazer(?: jacket)?|(?:suit|tuxedo|dinner|sports?) jacket)$');
+// «Жакет», a tailcoat or a bolero is cut as a blazer too, a plain jacket is not: it has a zip, unless lapels are spoken of.
+const PLAIN_JACKET = word('(?:курт(?:к|оч)|jacket)$'), TAILORED = word('лацкан|твидов|двубортн|однобортн|пиджа|lapel|tweed|tailored|(?:single|double)[- ]breasted|blazer|buttoned|tailcoat|bolero');
+/** 'blazer', 'plain' or '': what the words call the jacket. */
+function jacketName(words) {
+    const jacket = NAMES.find(([kind]) => kind === 'jacket')[2], head = /[а-яё]/i.test(words) ? '' : headOf(words), inHead = [...head.matchAll(jacket)].at(-1), hit = inHead || [...words.matchAll(jacket)][0];
+    const till = hit ? words.slice(0, hit.index + hit[0].length) : '';
+    return till.search(BLAZER) >= 0 ? 'blazer' : till.search(PLAIN_JACKET) >= 0 ? 'plain' : '';
+}
 const cutOf = (kind, piece) => {
-    for (const words of [piece?.label, piece?.text]) for (const [name, test] of STYLES[kind] || []) { test.lastIndex = 0; if (test.test(String(words || ''))) return name; }
+    const told = [piece?.label, piece?.text].map(words => String(words || ''));
+    const name = kind === 'jacket' ? jacketName(told.find(words => /^[^?]/.test(named(words, piece?.slot))) || '') : '';
+    if (name === 'blazer') return kind;
+    const cuts = told.map(words => SMALL.reduce((left, small) => left.replace(small, ' '), words));
+    for (const words of cuts) for (const [cut, test] of STYLES[kind] || []) { test.lastIndex = 0; if (test.test(words)) return cut; }
+    if (name === 'plain' && cuts.every(words => words.search(TAILORED) < 0)) return 'zipjacket';
     return kind;
 };
 
@@ -209,12 +234,14 @@ const DARK = /(?<!\p{L})(?:т[её]мн\p{L}*|dark|deep)[\s-]*$/iu, LIGHT = /(?<
 const early = (list, text) => list.flatMap(([test, hex]) => { test.lastIndex = 0; const hit = test.exec(text); return hit ? [{ at: hit.index, size: hit[0].length, hex }] : []; }).sort((a, b) => a.at - b.at || b.size - a.size)[0];
 // "Black dress with a white collar" is black: the first phrase knows the colour of the thing, the rest is about its details.
 const mainOf = text => text.split(/[,;:(]|(?<!\p{L})(?:with|and|in|on|at|near|around|over|under|featuring|trimmed|made|worn|that|for|со?|на|в|из|под|без|для)(?!\p{L})/iu)[0];
-const DETAIL = /(?<!\p{L})(?:with|со?|на)\s(?:[\p{L}-]+\s+){0,4}?(?:пояс|ремн|ремеш|пряж|пуговиц|воротни|манжет|логотип|принт|надпис|рисунк|подошв|каблук|отделк|кружев|вышивк|шнур|молни|бант|belts?|buckles?|buttons?|collars?|cuffs?|logos?|prints?|letter|soles?|heels?|trims?|lace|embroider|zippers?|laces|bows?|sash)\p{L}*/giu;
+// «Джинсовка с белым мехом» is blue, but «шуба с белым мехом» is white.
+const FURRED = /(?<!\p{L})(?:with|со?|на)\s(?:[\p{L}-]+\s+){0,3}?(?:мех(?:ом|у)|fur|shearling|fleece)(?!\p{L})/giu;
+const DETAIL = /(?<!\p{L})(?:with|со?|на)\s(?:[\p{L}-]+\s+){0,4}?(?:пояс|ремн|ремеш|пряж|пуговиц|воротни|манжет|логотип|принт|надпис|рисунк|подошв|каблук|отделк|подклад|строч|заплат|нашив|кружев|вышивк|шнур|молни|бант|linings?|stitch|patch|sherpa|belts?|buckles?|buttons?|collars?|cuffs?|logos?|prints?|letter|soles?|heels?|trims?|lace|embroider|zippers?|laces|bows?|sash)\p{L}*/giu;
 /** The colour of a garment as #rrggbb, or '' when nothing tells it: then it is drawn in the colours of the theme. */
 export function garmentColour(piece, kind = garmentOf(piece)) {
     // «тёмно-синий»: the first half is not the colour, the second does not start a word.
     const told = [piece?.label, piece?.text].map(words => String(words || '').replace(/(т[её]мно|светло|бледно|нежно)-/giu, '$1 '));
-    const rest = told.map(text => text.replace(DETAIL, ' '));
+    const rest = told.map(text => { const left = text.replace(DETAIL, ' '); return kind === 'furcoat' ? left : left.replace(FURRED, ' '); });
     for (const [list, texts] of [[COLOURS, [...told.map(mainOf), ...rest]], [CLOTH, rest]]) for (const text of texts) {
         const hit = early(list, text); if (!hit) continue;
         const before = text.slice(0, hit.at);
@@ -348,6 +375,8 @@ const DRAWINGS = {
     raincoat: () => HOODED('') + '<path class="g-white" d="M46 66h8v3h-8ZM46 82h8v3h-8ZM46 98h8v3h-8Z"/>',
     parka: () => HOODED('<path class="g-white" d="M50 3C33 4 25 20 28 38c5 12 13 17 22 21 9-4 17-9 22-21C75 20 67 4 50 3Z"/>') + '<path class="g-zip" d="M50 60v70"/><path class="g-cord" d="M30 84c13 4 27 4 40 0"/>' + f('M29 94h14v14H28ZM57 94h14l1 14H57Z') + t('M29 99h14M57 99h14'),
     biker: () => dk('M42 24h16l-4 40h-8Z') + f('M37 22 20 29C12 38 9 64 7 94l14 3c2-16 4-30 6-42l-1 47c10 3 20 4 30 3l12-46-8-30Z') + f('M63 22l17 7c8 9 11 35 13 65l-14 3c-2-16-4-30-6-42l1 47c-6 2-12 3-18 3l4-46 4-24Z') + f('M37 22l6-3 7 24-6 14-20-18 8-6ZM63 22l-6-3-1 22 6 14 14-18-8-6Z') + '<path class="g-metalline" d="M64 56 57 104M32 62l12-6M66 74l8-4M10 88l12 2M90 88l-12 2"/>' + '<path class="g-belt" d="M26 95c16 5 32 5 48 0v7c-16 5-32 5-48 0Z"/><path class="g-metalline" d="M40 97h10v7H40Z"/>' + metal(38, 48, 1.6) + metal(64, 46, 1.6),
+    zipjacket: () => dk('M39 19h22l-11 20Z') + f('M36 23 21 30C13 39 10 64 8 94l13 3c2-16 4-30 6-41l-1 50c16 5 32 5 48 0l-1-50c2 11 4 25 6 41l13-3C90 64 87 39 79 30l-15-7C59 30 41 30 36 23Z') + both(f('M30.5 75l4-1.6 7.5 16-4 1.6Z') + t('M27 46c8 3 15 4 23 4M26 97c8 2.5 16 3.7 24 3.7M9.4 84l12.8 2.8') + metal(12, 89.5, 1.4)) + '<path class="g-zip" d="M50 37v72"/><path class="g-puller" d="M50 44l2.5 7h-5Z"/>' + l('M31 53c-1 12-1 22-1 40') + both(f('M37 21l6-5 7 21-11 6-9-15Z') + t('M34 27l6 12 8-4')),
+    denimjacket: () => dk('M39 19h22l-11 20Z') + f('M36 23 21 30C13 39 10 64 8 94l13 3c2-16 4-30 6-41l-1 47c16 5 32 5 48 0l-1-47c2 11 4 25 6 41l13-3C90 64 87 39 79 30l-15-7C59 30 41 30 36 23Z') + both(f('M31 51h13v7l-6.5 4-6.5-4Z') + '<path class="g-trim" d="M27 47c6 2 12 3 19 3M32 62l4 32M43 62l-3 33M9.4 84l12.8 2.8M27.5 97.5c6 1.6 12 2.5 18 2.8"/>' + metal(37.5, 57.5, 1.5) + metal(12, 89.5, 1.4)) + t('M45.5 38v66M54.5 38v66M26.2 94c16 5 31.6 5 47.6 0') + [46, 58, 70, 82, 101].map(y => metal(50, y, 1.9)).join('') + both(f('M37 21l6-5 7 21-11 6-9-15Z') + '<path class="g-trim" d="M33 27.5l6.5 12 8-4.3"/>'),
     bomber: () => f('M37 22 20 29C11 42 7 66 7 88l12 6c4-14 6-26 8-38l-3 42c17 7 35 7 52 0l-3-42c2 12 4 24 8 38l12-6c0-22-4-46-13-59l-17-7Z') + '<path class="g-belt" d="M24 97c17 7 35 7 52 0l-1 10c-16 6-34 6-50 0ZM6 86l14 6-2 9-13-5ZM94 86l-14 6 2 9 13-5ZM37 22c7 6 19 6 26 0l1-6H36Z"/>' + '<path class="g-zip" d="M50 24v86"/><path class="g-puller" d="M50 36l2.5 7h-5Z"/>' + t('M32 70l8 14M68 70l-8 14') + l('M34 40c-2 18-3 36-3 54'),
     cardigan: () => dk('M38 23h24l-6 46H44Z') + both(f('M38 21 20 30C12 40 9 66 7 94l13 2c2-16 4-30 7-42l-1 56c8 4 16 5 23 5V74C44 60 40 42 38 21Z') + '<path class="g-ribs" d="M28 98v8M33 100v8M38 101v8M43 102v8M9 89v6M13 90v6M17 90v6"/>' + '<path class="g-rib" d="M38 22c2 20 6 38 11 52v40"/>' + t('M30 84h11v14H29')) + buttons(50, [80, 92, 104]),
     // Tops
@@ -433,7 +462,7 @@ const DRAWINGS = {
 /** Where each drawing really is on its sheet: the hanger it used to hang on is not taken along. */
 const SHEET = {
     dress: '10.5 25.5 79 108', skirt: '13.5 28.5 73 85.3', pants: '23.5 28.5 53 107.9', shorts: '20.5 28.5 59 61.4', tee: '6.5 23.5 87 94.8', sweater: '5.5 22.5 89 93.5', hoodie: '5.5 22.5 89 92.8', shirt: '6.5 18.5 87 101',
-    jacket: '6.5 18.5 87 98', coat: '6.5 18.5 87 118.2', stockings: '21.5 28.5 69 104.6', socks: '23.5 28.5 70 69.1', scarf: '25.5 20 49 103.5', tie: '36.5 22.5 27 90', belt: '40.5 20.5 19 107', cover: '16.1 19 67.8 116.3',
+    jacket: '6.5 18.5 87 98', zipjacket: '6.5 14.5 87 97.5', denimjacket: '6.5 14.5 87 94.5', coat: '6.5 18.5 87 118.2', stockings: '21.5 28.5 69 104.6', socks: '23.5 28.5 70 69.1', scarf: '25.5 20 49 103.5', tie: '36.5 22.5 27 90', belt: '40.5 20.5 19 107', cover: '16.1 19 67.8 116.3',
     armor: '4.5 26.5 91 95.8', jumpsuit: '14.5 22.5 71 110', apron: '7.9 28.5 84.1 97.5', gloves: '17.6 28.5 64.7 81', heels: '3.1 10.1 113.3 61.4', boots: '15.4 -0.7 89.5 73.2', sneakers: '4.4 25.2 107.7 45.3', shoes: '4.6 26.7 107.6 43.8',
     bag: '13.5 9 83 61.5', hat: '6.1 12.5 97.7 53', cap: '20.5 3.5 69 64', box: '20.5 10.5 69 60', helmet: '26.3 6.5 59.4 66', crown: '10.5 2 89 70', folded: '16.5 9.5 85 60', mask: '7.9 20 94.3 45.5',
     watch: '36.5 0.5 37 71', glasses: '6.5 28.5 97 32', vest: '20.5 20.5 59 94.1', tank: '21.5 20.5 57 95.5', bra: '2.5 1.5 35 29.5', panties: '2.5 9.5 35 27', thong: '2.5 9.5 35 26', briefs: '3.5 7.5 33 28',

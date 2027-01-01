@@ -8,7 +8,7 @@ const kind = (slot, label, text = '') => garmentOf({ slot, label, text });
 test('The part of an outfit decides between two words of one name', () => {
     assert.equal(kind('top', '', 'white dress shirt'), 'shirt');
     assert.equal(kind('full', '', 'denim shirt dress with a belt'), 'shirtdress');
-    assert.equal(kind('outer', '', 'black denim jacket'), 'jacket');
+    assert.equal(kind('outer', '', 'black denim jacket'), 'denimjacket');
     assert.equal(kind('outer', '', 'beige trench coat with a belt'), 'coat');
     assert.equal(kind('head', '', 'black top hat'), 'tophat');
     assert.equal(kind('shoes', '', 'high-top sneakers'), 'sneakers');
@@ -61,7 +61,7 @@ test('Every kind has a drawing and a sheet, and the words of the player never re
     const sheets = new Set([...part('const SHEET', 'const TILES').matchAll(/(\w+): '[\d. -]+'/g)].map(hit => hit[1]));
     const kinds = [...part('const NAMES', '.map(([kind').matchAll(/^ {4}\['(\w+)'/gm)].map(hit => hit[1]).concat('cover');
     const cuts = [...part('const STYLES', 'const cutOf').matchAll(/(\w+): (?:'|KID|OLD)/g)].map(hit => hit[1].replace('2', ''));
-    kinds.push(...cuts); assert.ok(cuts.length > 100);
+    kinds.push(...cuts, 'zipjacket'); assert.ok(cuts.length > 100);
     assert.deepEqual([...drawings].filter(name => !kinds.includes(name)), [], 'every drawing has its words');
     assert.ok(kinds.length > 45);
     for (const name of kinds) { assert.ok(drawings.has(name), name + ' drawing'); assert.ok(sheets.has(name), name + ' sheet'); }
@@ -81,4 +81,46 @@ test('The colour of a detail is not the colour of the garment', () => {
     assert.equal(tint('shoes', 'кроссовки на белой подошве', 'black sneakers with white soles'), black);
     assert.notEqual(tint('acc', '', 'belt with golden buckle'), tint('acc', 'золотой пояс'));
     assert.equal(tint('full', 'платье в красном цвете'), red); assert.equal(tint('full', 'красное платье с белым поясом'), red);
+});
+
+test('padded shoulders, a quilted lining or a fur collar do not change the cut', () => {
+    const cut = (label, text = '', slot = 'outer') => garmentOf({ label, text, slot });
+    for (const text of ['black tailored blazer with sharp padded shoulders, satin lapels', 'black blazer, quilted lining', 'black wool blazer for winter', 'black jacket with leather elbow patches, knit cuffs', 'blazer padded at the shoulders']) assert.equal(cut('Чёрный пиджак', text), 'jacket', text);
+    for (const label of ['Чёрный пиджак со стёганой подкладкой', 'Зимний пиджак', 'Серый оверсайз-пиджак']) assert.equal(cut(label), 'jacket', label);
+    for (const text of ['black puffer jacket', 'quilted black jacket, zip', 'padded jacket with leather collar', 'quilted jacket with pockets', 'quilted, puffy jacket with pockets']) assert.equal(cut('Куртка', text), 'puffer', text);
+    assert.equal(cut('Кожаная куртка', 'black leather jacket with quilted shoulders'), 'biker');
+    assert.equal(cut('Пальто', 'long wool coat with fur collar, padded shoulders'), 'coat');
+    assert.equal(cut('Меховое пальто', 'white fur coat'), 'furcoat');
+    assert.equal(cut('Комбинезон', 'black jumpsuit with padded shoulders, leather belt', 'full'), 'jumpsuit');
+    for (const text of ['shoulders are padded', 'lined with quilted satin', 'worn over a hoodie', 'black wool jacket for winter', 'collar of black fur', 'gold military buttons']) assert.equal(cut('Куртка', 'black jacket, ' + text), 'zipjacket', text);
+    assert.equal(cut('Пальто', 'rain-soaked grey wool coat'), 'coat');
+    assert.equal(cut('Плащ', 'yellow raincoat'), 'raincoat');
+    for (const label of ['Пальто с отделкой из норки', 'Пальто с норковым воротником']) assert.equal(cut(label), 'coat', label);
+    assert.equal(cut('Норковая шуба'), 'furcoat');
+});
+
+test('only a blazer itself stays a blazer', () => {
+    const cut = (label, text = '') => garmentOf({ label, text, slot: 'outer' });
+    assert.equal(cut('Верх', 'black leather jacket with blazer lapels'), 'biker');
+    assert.equal(cut('Верх', 'black puffer jacket worn over a blazer'), 'puffer');
+    assert.equal(cut('Кожаная куртка поверх пиджака'), 'biker');
+    for (const text of ['black leather blazer jacket', 'black dinner jacket, quilted', 'black tailored, single-breasted blazer with padded shoulders']) assert.equal(cut('Верх', text), 'jacket', text);
+});
+
+test('a detail beside a garment does not take the cut of the garment away', () => {
+    for (const [slot, want, label, text] of [
+        ['outer', 'cardigan', 'Вязаный кардиган, крупные пуговицы'], ['outer', 'cardigan', 'Верх', 'knit cardigan, wooden buttons'], ['outer', 'biker', 'Кожаная косуха, вставки'], ['outer', 'kimono', 'Стёганый халат'],
+        ['outer', 'puffer', 'Верх', 'quilted hooded jacket'], ['outer', 'biker', 'Верх', 'leather belted jacket'], ['outer', 'furcoat', 'Верх', 'fur hooded coat'], ['outer', 'bomber', 'Кожаный бомбер с карманами'],
+        ['top', 'offshoulder', 'Вязаный свитер, открытые плечи'], ['top', 'hoodie', 'Вязаный свитер, капюшон'], ['top', 'turtleneck', 'Вязаная водолазка рукава'], ['bottom', 'miniskirt', 'Юбка', 'leather mini skirt, belt'],
+    ]) assert.equal(kind(slot, label, text), want, label + ' ' + (text || ''));
+});
+
+test('a plain jacket has a zip, a denim one its own drawing, and a blazer keeps its lapels', () => {
+    for (const [want, label, text = ''] of [
+        ['zipjacket', 'Куртка'], ['zipjacket', 'Чёрная куртка', 'black jacket'], ['zipjacket', 'Верх', 'red cropped jacket'], ['zipjacket', 'Тёплая куртка поверх пиджака'], ['zipjacket', 'Куртка', 'black jacket, denim collar'],
+        ['denimjacket', 'Джинсовка'], ['denimjacket', 'Джинсовая оверсайз куртка'], ['denimjacket', 'Верх', 'light blue denim jacket'], ['denimjacket', 'Куртка из денима'],
+        ['jacket', 'Пиджак', 'black jacket'], ['jacket', 'Чёрный жакет', 'black jacket'], ['jacket', 'Верх', 'tweed jacket'], ['jacket', 'Двубортная куртка'], ['jacket', 'Верх', 'black jacket with notched lapels'], ['jacket', 'Пиджак поверх джинсовой куртки'], ['jacket', 'Фрак', 'black tailcoat jacket'],
+        ['bomber', 'Джинсовый бомбер'], ['biker', 'Кожаная куртка'], ['puffer', 'Зимняя куртка'],
+        ['zipjacket', 'Детская курточка'], ['jacket', 'Пиджачок'], ['denimjacket', 'Куртка джинсовая'], ['denimjacket', 'Верх', 'jacket made of denim'], ['biker', 'Куртка из чёрной экокожи'], ['zipjacket', 'Куртка с джинсовыми вставками'],
+    ]) assert.equal(kind('outer', label, text), want, label + ' ' + text);
 });
