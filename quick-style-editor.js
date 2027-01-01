@@ -3,6 +3,7 @@ import {NOVELAI_MODELS,ASPECT_POLICIES,MEDIUM_MODEL,cfgValidationErrors} from '.
 import {NAISTERA_MODELS} from './naistera.js';
 import {presetFromSettings} from './generation-presets.js';
 import {mountStylePictureBox} from './style-pictures.js';
+import {toggleFavorite,paintStar,STAR} from './image-style-selection.js';
 
 const NAMES={novelai:'NovelAI',naistera:'NAISTERA',universal:'Универсальный API'};
 const styleOf=(state,id)=>id?state.novelai.styles.find(style=>style.id===id)||null:null;
@@ -78,7 +79,13 @@ export function drawQuickStyleEditor(host,id,{state,save,back,done,more,resized,
   save();fill();undo.hidden=true;say(id?(repainted?'Название, теги и настройки снова прежние. Картинка осталась новой.':'Стиль снова такой, каким был до правки.'):'Настройки снова такие, какими были до правки.');goBack.focus({preventScroll:true});
  });
  undo.title=id?'Вернуть стиль, каким он был до правки':'Вернуть настройки, какими они были до правки';undo.setAttribute('aria-label',undo.title);undo.hidden=true;
- head.append(goBack,title,undo,press('Готово','spi-quick-edit-done',()=>done()));
+ const star=id?press('','spi-star',()=>{
+  const on=toggleFavorite(state().novelai.styles,id);
+  if(on===null){say('Этот стиль уже удалён.',true);return;}
+  save();paintStar(star,styleOf(state(),id));say(on?'В избранных: теперь первый во всех списках.':'Убран из избранных, стоит на своём месте.');
+ }):null;
+ if(star){star.innerHTML=STAR;paintStar(star,styleOf(state(),id));}
+ head.append(goBack,title,undo,...(star?[star]:[]),press('Готово','spi-quick-edit-done',()=>done()));
 
  const field=(label,control,wide=true)=>{
   const row=make('label','spi-quick-edit-field'+(wide?' spi-quick-edit-wide':''));
@@ -142,5 +149,5 @@ export function drawQuickStyleEditor(host,id,{state,save,back,done,more,resized,
   else if(own.bottom>box.bottom-10)body.scrollTop+=own.bottom-box.bottom+10;
  }).observe(body);
  say(usual());fill();face?.paint();
- return {focus:()=>goBack.focus({preventScroll:true}),refresh:()=>face?.paint()};
+ return {focus:()=>goBack.focus({preventScroll:true}),refresh:()=>{face?.paint();if(star)paintStar(star,styleOf(state(),id));}};
 }

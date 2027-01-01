@@ -2,6 +2,7 @@
 // Nothing is chosen here for the player except which of the identical ones stays; the window is in style-copies-window.js.
 import { MINI_KINDS, miniPin, setMiniPin } from './mini-styles.js';
 import { ownedStylePicture, stylePicture } from './style-pictures.js';
+import { isFavorite } from './image-style-selection.js';
 
 const SIGNS = /(::|[,;|\n{}[\]]|\.(?=\s|$))/;
 const WEIGHT = /(?:^|\s)(-?(?:\d+(?:\.\d+)?|\.\d+))\s*$/;
@@ -180,14 +181,15 @@ export function closestLeft(member, family, left) {
 
 /**
  * Deletes styles. `gone`: Map of the id to the id that stays instead of it, or ''.
- * What was chosen in the chat or pinned to miniatures moves there, and so does the picture when the one that stays has none.
+ * What was chosen in the chat or pinned to miniatures moves there, and so do the picture and the star when the one that stays has none.
  * Returns { styles, undo }: the deleted ones and the way back.
  */
 export function dropStyles(novelai, closet, gone) {
-    const before = novelai.styles, active = novelai.activeStyleId, styles = before.filter(style => gone.has(style.id)), moved = [], pins = [];
+    const before = novelai.styles, active = novelai.activeStyleId, styles = before.filter(style => gone.has(style.id)), moved = [], stars = [], pins = [];
     for (const style of styles) {
         const heir = before.find(item => item.id === gone.get(style.id) && !gone.has(item.id)), picture = stylePicture(style);
         if (heir && picture && !stylePicture(heir)) { heir.picture = picture; moved.push([heir.id, picture]); }
+        if (heir && isFavorite(style) && (!isFavorite(heir) || stars.some(([id, star]) => id === heir.id && star < style.favorite))) { heir.favorite = style.favorite; stars.push([heir.id, style.favorite]); }
     }
     novelai.styles = before.filter(style => !gone.has(style.id));
     if (gone.has(active)) novelai.activeStyleId = gone.get(active);
@@ -200,6 +202,7 @@ export function dropStyles(novelai, closet, gone) {
     return { styles, undo(live, box) {
         const here = new Map(live.styles.map(style => [style.id, style])), back = new Map(styles.map(style => [style.id, style]));
         for (const [id, picture] of moved) if (here.get(id) && ownedStylePicture(here.get(id).picture) === picture) delete here.get(id).picture;
+        for (const [id, star] of stars) if (here.get(id)?.favorite === star) delete here.get(id).favorite;
         live.styles = [...order.map(id => here.get(id) || back.get(id)).filter(Boolean), ...live.styles.filter(style => !order.includes(style.id))];
         if (live.activeStyleId === now) live.activeStyleId = active;
         if (box) for (const [kind, style, heir] of pins) if (miniPin(box, kind).style === heir) setMiniPin(box, kind, { style });

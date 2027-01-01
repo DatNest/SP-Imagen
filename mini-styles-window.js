@@ -2,6 +2,7 @@
 // Everything is saved at once; the rules are in mini-styles.js, controls and settings come from the wardrobe through `kit`.
 import { MINI_KINDS, NONE, NOW, OWN, miniPin, personWords, setMiniPin, withoutPerson } from './mini-styles.js';
 import { paintStyleFace, styleFace } from './style-pictures.js';
+import { isFavorite } from './image-style-selection.js';
 
 const STAR = '✦';
 
@@ -110,7 +111,7 @@ export function createMiniStyles(kit) {
                 const now = stateOf(kind), { pin, source } = now, mineNow = pin.style === OWN, text = source.now;
                 which.textContent = now.title; note.textContent = now.bad.length ? 'есть слова про лицо' : now.note; note.classList.toggle('is-warn', now.bad.length > 0 || now.lost); fold.classList.toggle('is-pinned', !now.now);
                 paintStyleFace(face, now.face, now.letter || undefined);
-                options(pick.node, [[NOW, 'Как в чате' + (text ? ': ' + text.name : ': без стиля')], [NONE, 'Без стиля'], [OWN, 'Свой, только для этих картинок'], ...(now.lost ? [[pin.style, 'Удалённый стиль']] : []), ...(source.styles || []).map(({ id, name: label }) => [id, label, 'Твои стили'])], pin.style);
+                options(pick.node, [[NOW, 'Как в чате' + (text ? ': ' + text.name : ': без стиля')], [NONE, 'Без стиля'], [OWN, 'Свой, только для этих картинок'], ...(now.lost ? [[pin.style, 'Удалённый стиль']] : []), ...(source.styles || []).map(style => [style.id, (isFavorite(style) ? '★ ' : '') + style.name, 'Твои стили'])], pin.style);
                 pick.hint.textContent = now.lost ? 'Этот стиль удалён, поэтому пока берётся тот, что в чате. Выбери другой.' : '';
                 warn.hidden = !now.bad.length; warnText.textContent = 'На таких картинках людей нет, а в стиле есть: ' + now.bad.join(', ') + '. Поэтому может нарисоваться лицо.'; clean.disabled = !now.bad.length;
                 mine.hidden = !mineNow;

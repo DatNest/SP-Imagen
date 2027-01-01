@@ -11,6 +11,7 @@ import { skinAppearanceInstruction, insertSkinAppearance } from './appearance-bo
 import { prepareBodyAppearance } from './legacy-body-migration.js';
 import { normalizeCharacterName, characterNameKeys, findCharacter } from './character-identity.js';
 import { novelAIKey } from './novelai.js';
+import { favoritesFirst } from './image-style-selection.js';
 import { resolveGenerationPreset, publicGenerationSettings, fitsClothesToFrame, namesFrame } from './generation-presets.js';
 
 import { hairInRecord, restyleEntry } from './wardrobe-hair.js';
@@ -32,7 +33,7 @@ export function phoneSettings(state){
  // The legacy phone recognizes this schema; the token is a readiness sentinel,
  // never a real credential. Provider/model/style are resolved in SP Imagen.
  const ready=!!(novelAIKey(state.novelai)||state.naistera?.apiKey);
- return {spiConnect:true,spiWardrobe:true,spiDirectorId:PHONE_PROFILE,apiType:'sp-imagen',endpoint:'/scripts/extensions/third-party/',apiKey:ready?'SP_IMAGEN_LOCAL_BRIDGE':'',model:PHONE_MODEL,novelaiModel:PHONE_MODEL,aspectRatio:'1:1',novelaiAspectRatio:'1:1',maxRetries:0,styles:(state.novelai?.styles||[]).map(s=>({id:s.id,name:s.name})),activeStyleId:state.novelai?.activeStyleId||'',connectionProfiles:profiles,sendCharAvatar:false,sendUserAvatar:false,imageContextEnabled:false,npcList:[],npcReferences:[],novelaiPresets:[],lorebooks:[],additionalReferences:[],characterReferenceLibrary:{characters:{},users:{}}};
+ return {spiConnect:true,spiWardrobe:true,spiDirectorId:PHONE_PROFILE,apiType:'sp-imagen',endpoint:'/scripts/extensions/third-party/',apiKey:ready?'SP_IMAGEN_LOCAL_BRIDGE':'',model:PHONE_MODEL,novelaiModel:PHONE_MODEL,aspectRatio:'1:1',novelaiAspectRatio:'1:1',maxRetries:0,styles:favoritesFirst(state.novelai?.styles||[]).map(s=>({id:s.id,name:s.name})),activeStyleId:state.novelai?.activeStyleId||'',connectionProfiles:profiles,sendCharAvatar:false,sendUserAvatar:false,imageContextEnabled:false,npcList:[],npcReferences:[],novelaiPresets:[],lorebooks:[],additionalReferences:[],characterReferenceLibrary:{characters:{},users:{}}};
 }
 export function exposePhoneSettings(state){
  // The phone enumerates extension settings buckets, then reads fields by name.

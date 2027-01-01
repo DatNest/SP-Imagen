@@ -66,21 +66,22 @@
 .spi-style-header h3 { flex:1; min-width:0; margin:0; font-size:14px; line-height:1.2; align-self:stretch; display:flex; align-items:center; touch-action:manipulation; -webkit-user-select:none; user-select:none; }
 .spi-style-controls { display:flex; flex:none; gap:3px; align-items:center; }
 .spi-style-rows { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:4px; min-height:0; overflow:auto; overscroll-behavior:auto; scrollbar-width:thin; }
-.spi-style-row { display:grid; grid-template-columns: 34px minmax(0, 1fr) 34px 34px; gap:3px; align-items:center; padding:3px; border:1px solid var(--SmartThemeBorderColor, #666); border-radius:8px; }
+.spi-style-row { display:grid; grid-template-columns: 34px minmax(0, 1fr) repeat(3,34px); gap:3px; align-items:center; padding:3px; border:1px solid var(--SmartThemeBorderColor, #666); border-radius:8px; }
 .spi-style-row.spi-selected { border-color:var(--SmartThemeQuoteColor, #8b5cf6); }
 .spi-style-window .menu_button.spi-style-icon { flex:none; width:34px; min-width:34px; max-width:34px; height:34px; min-height:34px; padding:0; font-size:17px; border-radius:7px; }
 .spi-style-icon[data-style-none][aria-pressed=true], .spi-style-icon[data-style-activate][aria-pressed=true] { outline:1px solid var(--SmartThemeQuoteColor, #8b5cf6); outline-offset:-2px; }
-.spi-dialog.spi-style-window .spi-style-row { display:grid !important; grid-template-columns:34px minmax(0,1fr) 34px 34px !important; min-width:0; width:100%; box-sizing:border-box; }
+.spi-dialog.spi-style-window .spi-style-row { display:grid !important; grid-template-columns:34px minmax(0,1fr) repeat(3,34px) !important; min-width:0; width:100%; box-sizing:border-box; }
 .spi-dialog.spi-style-window .spi-style-row > :nth-child(1) { grid-column:1; grid-row:1; }
 .spi-dialog.spi-style-window .spi-style-row > :nth-child(2) { grid-column:2; grid-row:1; }
 .spi-dialog.spi-style-window .spi-style-row > :nth-child(3) { grid-column:3; grid-row:1; }
 .spi-dialog.spi-style-window .spi-style-row > :nth-child(4) { grid-column:4; grid-row:1; }
+.spi-dialog.spi-style-window .spi-style-row > :nth-child(5) { grid-column:5; grid-row:1; }
 .spi-dialog.spi-style-window .menu_button.spi-style-summary { display:flex !important; flex-direction:column; align-items:stretch; justify-content:center; gap:2px; width:100% !important; min-width:0 !important; max-width:100% !important; min-height:34px; height:auto; padding:2px 4px; margin:0; box-sizing:border-box; border:0; background:transparent; color:var(--SmartThemeBodyColor,#eee) !important; text-align:start !important; text-indent:0 !important; opacity:1 !important; visibility:visible !important; cursor:pointer; overflow:hidden; }
 .spi-dialog.spi-style-window .spi-style-summary > :is(strong,small) { display:block !important; width:100%; min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:1.25; color:inherit !important; visibility:visible !important; text-indent:0 !important; }
 .spi-dialog.spi-style-window .spi-style-summary > strong { font-size:13px !important; font-weight:650; opacity:1 !important; }
 .spi-dialog.spi-style-window .spi-style-summary > small { font-size:11px !important; font-weight:400; opacity:.78 !important; }
 @media(max-width:620px) {
-  .spi-dialog.spi-style-window .spi-style-row { grid-template-columns:36px minmax(0,1fr) 36px 36px !important; }
+  .spi-dialog.spi-style-window .spi-style-row { grid-template-columns:36px minmax(0,1fr) repeat(3,36px) !important; }
 }
 .spi-style-editor { display:grid; align-content:start; gap:5px; }
 .spi-style-editor h3 { margin:0; }
@@ -146,7 +147,7 @@ label.spi-import-block { cursor:pointer; }
   .spi-field:has(.spi-token-row), .spi-field:has(.spi-short-area) { grid-column:auto; }
   .spi-style-library { max-height:34dvh; }
   .spi-style-window .menu_button.spi-style-icon { width:36px; min-width:36px; max-width:36px; height:36px; min-height:36px; }
-  .spi-style-row { grid-template-columns:36px minmax(0,1fr) 36px 36px; }
+  .spi-style-row { grid-template-columns:36px minmax(0,1fr) repeat(3,36px); }
   .spi-style-editor .spi-field textarea { min-height:160px; }
   .spi-dialog .menu_button { min-height:42px; }
   .spi-dialog.spi-prompt-center, .spi-dialog.spi-prompt-window, .spi-dialog.spi-prompt-json { height:100%; }
@@ -3365,6 +3366,23 @@ button.spw-send { cursor:pointer; }
 .spi-dialog.spi-style-window .spi-style-row.spi-selected { border-color:var(--st-accent); background:var(--st-tint); }
 .spi-dialog.spi-style-window .spi-style-row .menu_button { border-color:transparent!important; background:transparent!important; }
 .spi-dialog.spi-style-window .menu_button.spi-style-icon[aria-pressed=true] { outline:0; background:var(--st-accent)!important; color:var(--st-on-accent)!important; }
+/* A favourite style: the star is filled, without a plate behind it, so it is not taken for the style that is on. */
+.spi-star svg { display:block; transition:scale .18s var(--st-ease); }
+.spi-star[aria-pressed=true] svg, .spi-quick-style-star svg { fill:currentColor; stroke:color-mix(in srgb,var(--st-accent,currentColor) 45%,var(--st-text,currentColor)); } /* the edge keeps it seen on a light theme */
+.spi-dialog.spi-style-window .menu_button.spi-style-icon.spi-star { display:grid; place-items:center; color:var(--st-muted)!important; }
+.spi-dialog.spi-style-window .spi-style-rows .menu_button.spi-style-icon.spi-star[aria-pressed=true] { background:transparent!important; color:var(--st-accent)!important; }
+/* The star must not take the place of the name: with pictures the row is tall enough for it under the circle, without them a long name takes two lines. */
+.spi-dialog.spi-dialog.spi-style-window .spi-style-rows[data-faces]:not([data-view=tiles]) > .spi-style-row { grid-template-columns:36px minmax(0,1fr) 36px 36px !important; grid-template-rows:auto auto; row-gap:0; }
+.spi-dialog.spi-dialog.spi-style-window .spi-style-rows[data-faces]:not([data-view=tiles]) > .spi-style-row > .spi-star { grid-area:2/1; }
+.spi-dialog.spi-dialog.spi-style-window .spi-style-rows[data-faces]:not([data-view=tiles]) > .spi-style-row > .spi-style-summary { grid-area:1/2/3/3; }
+.spi-dialog.spi-dialog.spi-style-window .spi-style-rows[data-faces]:not([data-view=tiles]) > .spi-style-row > :nth-child(4) { grid-area:1/3/3/4; }
+.spi-dialog.spi-dialog.spi-style-window .spi-style-rows[data-faces]:not([data-view=tiles]) > .spi-style-row > :nth-child(5) { grid-area:1/4/3/5; }
+.spi-dialog.spi-style-window .spi-style-rows:not([data-view=tiles]) .spi-style-summary > strong { display:-webkit-box !important; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere; }
+.spi-quick-style .spi-quick-edit-head .spi-star { display:grid; place-items:center; flex:none; width:44px; padding:0; color:var(--st-muted); }
+.spi-quick-style .spi-quick-edit-head .spi-star[aria-pressed=true] { color:var(--st-accent)!important; }
+.spi-quick-style-star { display:inline-block; margin-inline-end:5px; color:var(--st-accent,currentColor); vertical-align:-1px; }
+.spi-quick-style-star svg { display:block; width:13px; height:13px; }
+@media (prefers-reduced-motion:no-preference) { .spi-star:active svg { scale:1.25; } }
 
 /* -- Formats (profiles) -- */
 .spi-dialog.spi-prompt-center { width:min(760px,100%); height:min(760px,100%); }
@@ -4873,10 +4891,14 @@ label.spi-import-move[hidden] { display:none; }
 .spi-dialog.spi-dialog .spi-style-rows[data-view=tiles] .menu_button.spi-style-icon { position:absolute; z-index:1; inset-block-start:10px; width:36px; min-width:36px; height:36px; min-height:36px; margin:0; border-radius:50%; background:var(--st-raise)!important; color:var(--st-text)!important; box-shadow:0 1px 5px #0006; }
 .spi-dialog.spi-dialog .spi-style-rows[data-view=tiles] .menu_button.spi-style-icon[data-style-activate] { inset-inline-start:10px; }
 .spi-dialog.spi-dialog .spi-style-rows[data-view=tiles] .menu_button.spi-style-icon[data-style-activate][aria-pressed=true] { background:var(--st-accent)!important; color:var(--st-on-accent)!important; }
-.spi-dialog.spi-dialog .spi-style-rows[data-view=tiles] .menu_button.spi-style-icon:not([data-style-activate]) { inset-inline-end:10px; }
+.spi-dialog.spi-dialog .spi-style-rows[data-view=tiles] .menu_button.spi-style-icon:not([data-style-activate],.spi-star) { inset-inline-end:10px; }
+.spi-dialog.spi-dialog .spi-style-rows[data-view=tiles] .menu_button.spi-style-icon.spi-star { inset-block-start:54px; inset-inline-start:10px; background:var(--st-raise)!important; }
 .spi-dialog.spi-dialog .spi-style-rows[data-view=tiles] .spi-style-summary ~ .menu_button.spi-style-icon:last-child { inset-block-start:54px; }
 /* Copying and deleting belong to the open style: on every tile they would cover the pictures. */
-.spi-dialog.spi-dialog .spi-style-rows[data-view=tiles] > .spi-style-row:not(.spi-selected) > .spi-style-icon:not([data-style-activate]) { display:none!important; }
+.spi-dialog.spi-dialog .spi-style-rows[data-view=tiles] > .spi-style-row:not(.spi-selected) > .spi-style-icon:not([data-style-activate],.spi-star[aria-pressed=true]) { display:none!important; }
+/* On a closed tile the star only tells: a slip of the finger must not take it off. */
+.spi-dialog.spi-dialog .spi-style-rows[data-view=tiles] > .spi-style-row:not(.spi-selected) > .menu_button.spi-style-icon.spi-star { inset-block-start:10px; inset-inline:auto 10px; width:26px; min-width:26px; height:26px; min-height:26px; pointer-events:none; }
+.spi-dialog.spi-dialog .spi-style-rows[data-view=tiles] > .spi-style-row:not(.spi-selected) > .spi-star svg { width:15px; height:15px; }
 
 .spi-style-picture { display:grid; grid-template-columns:84px minmax(0,1fr); gap:12px 14px; align-items:center; padding:12px; border-radius:12px; background:var(--st-lift); }
 .spi-style-picture[hidden], .spi-style-picture [hidden] { display:none!important; }

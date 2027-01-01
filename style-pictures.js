@@ -1,4 +1,6 @@
 // Pictures of the styles: the player puts a picture on a style to know it at sight. Nothing is drawn here and nothing goes to the artist.
+import { favoritesFirst } from './image-style-selection.js';
+
 export const STYLES_FOLDER = 'sp-imagen-styles';
 const OWNED = /^user[/]images[/]sp-imagen-styles[/]look_[a-z0-9]{6,40}[.](?:png|webp|jpe?g)$/i;
 
@@ -30,7 +32,7 @@ export function picturesForStyle(pictures, id) {
 }
 /** What the big view shows: all styles with a picture, opened at this one. A copy with the same file must not show its name instead. */
 export function bigStylePictures(styles, id) {
-    const own = stylePicture(styles.find(style => style.id === id)), list = own ? styles.filter(style => style.id === id || stylePicture(style) && stylePicture(style) !== own) : [];
+    const own = stylePicture(styles.find(style => style.id === id)), list = own ? favoritesFirst(styles).filter(style => style.id === id || stylePicture(style) && stylePicture(style) !== own) : [];
     return { list: list.map(style => ({ src: '/' + stylePicture(style), label: style.name })), start: Math.max(0, list.findIndex(style => style.id === id)) };
 }
 /** What stands in place of a picture that has not been put yet. */

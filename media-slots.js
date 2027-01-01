@@ -14,6 +14,7 @@ import { mountPromptAreas } from './prompt-areas-view.js';
 import { homeOf, noteVariant } from './reply-variant.js';
 import { savePicture } from './picture-save.js';
 import { stylePicture } from './style-pictures.js';
+import { isFavorite } from './image-style-selection.js';
 import { mountPictureZoom, sayScale } from './picture-zoom.js';
 import { followShape, formatGlyph, FORMAT_HINTS } from './studio-view.js';
 import { NEW_PICTURE, REPEATED, STEPS_CSS, stepsView } from './drawing-steps.js';
@@ -858,7 +859,7 @@ export async function installSpImagenMediaSlots(options) {
     saveStyle.disabled = previewOnly;
 
     function refreshStyles(selected = 'current') {
-      const choices=[['current','Стиль этой картинки'],['none','Без стиля'],['manual','Свой текст'],...styles().map(style=>['saved:'+style.id,style.name])];
+      const choices=[['current','Стиль этой картинки'],['none','Без стиля'],['manual','Свой текст'],...styles().map(style=>['saved:'+style.id,(isFavorite(style)?'★ ':'')+style.name])];
       const existing=new Map([...styleSelect.options].map(option=>[option.value,option]));
       for(const [position,[id,name]] of choices.entries()){
         let option=existing.get(id);if(!option){option=doc.createElement('option');option.value=id;}
@@ -875,7 +876,7 @@ export async function installSpImagenMediaSlots(options) {
       else if (styleSelect.value === 'none') chosenStyle = {id:'', name:'Без стиля', value:''};
       else if (styleSelect.value.startsWith('saved:')) {
         chosenStyle = clone(styles().find(style => `saved:${style.id}` === styleSelect.value) || {id:'',name:'Без стиля',value:''});
-        delete chosenStyle.picture;
+        delete chosenStyle.picture; delete chosenStyle.favorite;
       } else return;
       chosenPreset=styleSelect.value.startsWith('saved:')?clone(chosenStyle.preset||null):null;
       styleInput.value = chosenStyle.value;

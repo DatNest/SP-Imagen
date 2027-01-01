@@ -2,6 +2,7 @@
 // so the player says which styles get it, and sees what stands there now before anything is replaced.
 import { control, el, icon, plural } from './wardrobe-window.js';
 import { styleFace } from './style-pictures.js';
+import { isFavorite } from './image-style-selection.js';
 
 const tidy = text => String(text || '').trim().replace(/[\s,]+$/, '');
 /** What a style will have: the new text, or both one after another. A tag that is there already is not written twice. */
@@ -50,7 +51,7 @@ export async function pickStyles(item, { shell, theme, styles }) {
         const holder = el('div', 'spw-negative-list', '', body);
         for (const style of list) {
             const row = el('div', 'spw-negative-row', '', holder), label = el('label', '', '', row), tick = el('input', '', '', label); tick.type = 'checkbox'; tick.dataset.key = 'negative-style-' + style.id;
-            label.append(styleFace(document, style)); const copy = el('span', 'spw-move-copy', '', label); el('strong', '', style.name, copy); const note = el('small', '', '', copy);
+            label.append(styleFace(document, style)); const copy = el('span', 'spw-move-copy', '', label); el('strong', '', (isFavorite(style) ? '★ ' : '') + style.name, copy); const note = el('small', '', '', copy);
             const was = el('div', 'spw-negative-was', '', row), will = el('div', 'spw-negative-will', '', row);
             tick.addEventListener('change', () => { if (tick.checked) chosen.add(style.id); else chosen.delete(style.id); paint(); });
             rows.set(style, { row, tick, note, was, will });

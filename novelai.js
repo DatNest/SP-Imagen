@@ -1,4 +1,5 @@
 import { stylePicture } from './style-pictures.js';
+import { isFavorite } from './image-style-selection.js';
 import { extractNovelAiPng, imageBlobDataUrl } from './zip-image.js';
 import { OFFICIAL_NOVELAI_ORIGIN, officialNovelAIEndpoint, novelAIProxyBase, credentialRequestOptions } from './security-network.js';
 import { NATIVE_PATH, PLAIN_PATH, askProxy, pictureOf, plainBody, proxyWords, refusalKind, textOf } from './novelai-proxy.js';
@@ -148,6 +149,7 @@ export function normalizeNovelAISettings(value) {
         name: String(style?.name || '').trim() || `Стиль ${index + 1}`,
         value: String(style?.value || '').trim(),
         ...(picture?{picture}:{}),
+        ...(isFavorite(style)?{favorite:style.favorite}:{}),
         ...(preset?{preset}:{}),
         };
     }) : [];
