@@ -99,9 +99,9 @@ export function readDoc(text) {
 /** The texts of one part: from them it is seen what pictures it needs. */
 function textOfPart(doc, part) {
     if (part === 'library') return doc.library || '';
-    if (part === 'wardrobe') return JSON.stringify([doc.settings.closet, doc.settings.places]) || '';
+    if (part === 'wardrobe') return JSON.stringify([doc.settings.closet, doc.settings.places, doc.settings.studio]) || '';
     if (part === 'styles') return JSON.stringify(doc.settings.novelai?.styles) || '';
-    const { closet, places, novelai, ...rest } = doc.settings;
+    const { closet, places, studio, novelai, ...rest } = doc.settings;
     return JSON.stringify([rest, { ...novelai, styles: null }]);
 }
 export function picturesOf(doc, parts = PARTS) {
@@ -125,7 +125,7 @@ export function mergeSettings(current, copy, parts) {
     const take = part => parts.includes(part), next = clone(take('rest') ? copy : current);
     const put = (target, source, key) => { if (source?.[key] === undefined) delete target[key]; else target[key] = clone(source[key]); };
     const wardrobe = take('wardrobe') ? copy : current, styles = take('styles') ? copy : current;
-    for (const key of ['closet', 'places']) put(next, wardrobe, key);
+    for (const key of ['closet', 'places', 'studio']) put(next, wardrobe, key);
     if (!plain(next.novelai)) next.novelai = {};
     for (const key of ['styles', 'activeStyleId']) put(next.novelai, styles.novelai, key);
     // The key that is typed here stays with its own address: it must not go to an address that came with the file.

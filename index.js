@@ -1,5 +1,6 @@
 import { activeLibraryForChat, readLibraryPins, resolveLibraryForChat, saveLibraryPin } from './library-versions.js';
 import { createPlaces } from './places.js';
+import { createStudio } from './studio-window.js';
 import { canDescribe, describePlace } from './place-artist.js';
 import { PHONE_DIRECTOR_NAME, phoneDirectorPrompt } from './phone-director.js';
 import { untilStopped } from './operation-timeout.js';
@@ -59,7 +60,7 @@ import { paintChanges } from './wardrobe-post.js';
 import { paintPlaces } from './place-post.js';
 import { isPaint, paintWords, paintOutfit } from './wardrobe-paint.js';
 import { worded } from './paint-note.js';
-import { MAX_OUTFITS, closetId, looksPartial, normalizeOutfit, CLOSET_FOLDER, WORN_KEY, FACE_KEY, ensureCloset, closetPeople as everybody, moveWornToVersions, dressedPeople, englishPieces, avatarLooks, avatarPrompt, needsEnglish, outfitPicture, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath, withoutWeights } from './wardrobe-closet.js';
+import { MAX_OUTFITS, closetId, looksPartial, normalizeOutfit, CLOSET_FOLDER, WORN_KEY, FACE_KEY, ensureCloset, closetPeople as everybody, moveWornToVersions, dressedPeople, englishPieces, avatarLooks, avatarPrompt, needsEnglish, outfitPicture, untranslated, wornText, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath, withoutWeights } from './wardrobe-closet.js';
 import { characterNameKeys } from './character-identity.js';
 import { createToasts } from './spi-toast.js';
 import { translateWords } from './wardrobe-vision.js';
@@ -1312,7 +1313,8 @@ function openAllCodePrompts() {
     setGuard(()=>[...areas].every(([key,area])=>area.value===resolveCodePrompt(settings().codePrompts,key))||confirm('Текст изменён, но не сохранён.\n\nЗакрыть окно без сохранения?'));
     const intro=document.createElement('p');intro.textContent='Здесь все остальные системные инструкции, кроме профилей Snapshot, Comic и Story Page. Изменения действуют только внутри SP Imagen. Свой текст сохраняется после перезагрузки и обновления, вернуть исходный можно в любой момент.';
     const list=document.createElement('div');list.className='spi-code-prompt-list';
-    for (const [key,label] of Object.entries(CODE_PROMPT_LABELS)) {
+    // The prompts of the hidden Studio are shown only when it is switched on.
+    for (const [key,label] of Object.entries(CODE_PROMPT_LABELS).filter(([key])=>!key.startsWith('studio_')||settings().studioOn===true)) {
         const details=document.createElement('details');details.className='spi-code-prompt';
         const summary=document.createElement('summary');summary.textContent=label;details.append(summary);
         const mark=()=>{const own=settings().codePrompts?.[key];details.dataset.changed=String(typeof own==='string'&&own!==CODE_PROMPT_DEFAULTS[key]);};mark();
@@ -2423,6 +2425,52 @@ const places=createPlaces({
     drawPlace:async(prompt,negative,signal)=>{const state=settings();return (await generateImage({prompt:state.imageProvider==='universal'?withoutWeights(prompt):prompt,aspect_ratio:'3:2',kind:'snapshot',spImagenLooks:[],spImagenMini:{...miniPin(state.closet,'places'),square:true},...(negative?{spImagenNegative:negative}:{})},{signal,pictured:[]})).src;},
     artist:()=>{const state=settings();return {takes:state.imageProvider==='universal'&&Boolean(universalReferences(state.universalApi).kind),name:state.imageProvider==='universal'?state.universalApi.model||'свой сервис':state.imageProvider==='novelai'?'NovelAI':'NAISTERA'};},
 });
+// The hidden Studio: a picture outside any chat. Its pictures lie with the wardrobe and go into its copy.
+const storeStudioFile=async source=>{
+    let value=String(source||'');
+    if(!/^data:/i.test(value)){const response=await fetch(value,{credentials:'same-origin'});if(!response.ok)throw Error('Картинка не сохранилась: HTTP '+response.status);const blob=await response.blob();value=await new Promise((done,fail)=>{const reader=new FileReader();reader.onload=()=>done(String(reader.result));reader.onerror=()=>fail(reader.error);reader.readAsDataURL(blob);});}
+    const match=value.match(/^data:image\/(png|jpe?g|webp);base64,([a-z\d+/=]+)$/i);
+    if(!match)throw Error('Не удалось сохранить картинку.');
+    return await saveBase64AsFile(match[2],CLOSET_FOLDER,'wear_'+Date.now().toString(36)+Math.random().toString(36).slice(2,8),/^png$/i.test(match[1])?'png':/^webp$/i.test(match[1])?'webp':'jpeg');
+};
+const studio=createStudio({
+    shell,theme:dialog=>applyNessTheme(dialog,loadNessTheme()||activeNessThemeForEditor()),
+    getState:settings,saveState:saveSettings,getContext:context,viewImage:bigPicture,cropPhotos,dropImage:dropClosetImage,
+    storeImage:storeStudioFile,storeWork:storeStudioFile,
+    readLibrary:async()=>{const raw=await libraryStore.refresh();return raw?JSON.parse(raw):{};},
+    closet:()=>settings().closet,
+    // The words of an outfit as a prompt takes them: with its make-up, translated where it is still Russian.
+    outfitWords:async(id,signal)=>{
+        const find=()=>settings().closet.outfits.find(item=>item.id===id),painted=()=>{const outfit=find();return outfit?paintOutfit(outfit,null,settings().closet.looks):null;};
+        if(!find())return null;
+        await translateDressed(()=>[painted()].filter(Boolean),signal);
+        const outfit=find();
+        return outfit?wornText(outfit,englishPieces(painted().pieces,settings().closet.words)):null;
+    },
+    generate:(config,options)=>generateImage(config,options),
+    // The clothes of a studio picture become an outfit. The picture goes with it as a copy: deleting one does not take the other.
+    hangOutfit:async({owner='',ownerName='',words='',src=''})=>{
+        const text=String(words||'').trim();if(!text)return null;
+        if(onlySkin(text))return {skin:true};
+        const closet=ensureCloset(settings());
+        const pieces=roughPieces(text),list=pieces.length?pieces:[{slot:'acc',text,label:text}],same=JSON.stringify(list.map(piece=>piece.text));
+        const twin=closet.outfits.find(outfit=>(outfit.owner||'')===owner&&JSON.stringify(outfit.pieces.map(piece=>piece.text))===same);
+        if(twin)return {twin};
+        if(closet.outfits.length>=MAX_OUTFITS)throw Error('В гардеробе уже '+MAX_OUTFITS+' нарядов: удали лишние.');
+        const picture=owner&&src?await storeStudioFile(src).catch(error=>{console.warn('[SP Imagen] studio outfit picture:',error);return '';}):'';
+        const outfit=normalizeOutfit({id:closetId(),owner,ownerName,name:nameOfPieces(list)||'Из студии',pieces:list,partial:looksPartial('other',list),createdAt:Date.now(),...(picture?{tryOns:{[owner]:picture},cover:'tryon'}:{})});
+        ensureCloset(settings()).outfits.push(outfit);
+        saveSettings();refreshCloset();
+        return {outfit};
+    },
+    openWardrobe:person=>void wardrobe.open(person?{person}:{}),
+    keepPlace:async({name,about,src})=>{
+        const response=await fetch(src,{credentials:'same-origin'});
+        if(!response.ok)throw Error('Файла картинки больше нет.');
+        return await places.take({name,about,blob:await response.blob()});
+    },
+    openPlace:id=>void places.open({card:id}),
+});
 // "Переезд в SP": what other picture extensions of this SillyTavern have saved.
 const importStyle=style=>{
     const {negative='',...rest}=style;
@@ -2871,6 +2919,7 @@ const HUB_ICONS = Object.freeze({
     copy: '<path d="M5.500 8.500h13A1.500 1.500 0 0 1 20 10v8.500a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 18.500V10a1.500 1.500 0 0 1 1.500-1.500z"/><path d="M9 8.500V6a1.500 1.500 0 0 1 1.500-1.500h3A1.500 1.500 0 0 1 15 6v2.500M8 8.500V20M16 8.500V20"/>',
     diet: '<path d="M14.500 3.500 11 10.500M7.500 9.800l7.200 3.600c.8 2.600-.2 5.300-1.700 7.100L4 16.600c1.700-1.700 2.800-4 3.500-6.800z"/><path d="m8.200 18.400 1.300-2.700M18 6.500h3M17 10h3.500"/>',
     guide: '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3h.01"/>',
+    studio: '<path d="M4 4.5h16v10H4zM12 2.5v2M8 14.5 5.5 21.5M16 14.5l2.5 7M12 14.5v4"/><path d="m12 6.8.9 1.8 2 .3-1.4 1.4.3 2-1.8-.9-1.8.9.3-2-1.4-1.4 2-.3z"/>',
     arrow: '<path d="m9 6 6 6-6 6"/>',
 });
 function hubIcon(name) {
@@ -2923,6 +2972,18 @@ function openHub(page = 'home') {
             hubMenuAction(main,{id:'library',title:'Библиотека',description:'Внешность персонажей',icon:'library',featured:true},()=>void openRuntimeChild(openLibrary));
             hubMenuAction(main,{id:'wardrobe',title:'Гардероб',description:'Одежда, мейк, причёски',icon:'wardrobe',featured:true},()=>void openRuntimeChild(()=>wardrobe.open()));
             hubMenuAction(main,{id:'places',title:'Места',description:places.line(),icon:'places',featured:true},()=>void openRuntimeChild(()=>places.open()));
+            // Hidden: three taps on the heading bring «Студия» under «Места», three more take it away.
+            const addStudio=()=>{const node=hubMenuAction(main,{id:'studio',title:'Студия',description:studio.line(),icon:'studio',featured:true},()=>void openRuntimeChild(()=>studio.open()));main.querySelector('[data-spi-action="places"]')?.after(node);return node;};
+            if(settings().studioOn===true)addStudio();
+            let studioTaps=0,studioTap=-1e9;
+            main.querySelector('h3')?.addEventListener('click',event=>{
+                studioTaps=event.timeStamp-studioTap<700?studioTaps+1:1;studioTap=event.timeStamp;
+                if(studioTaps<3)return;
+                studioTaps=0;const state=settings();state.studioOn=state.studioOn!==true;saveSettings();
+                main.querySelector('[data-spi-action="studio"]')?.remove();
+                if(state.studioOn)addStudio().focus();
+                toastr.info(state.studioOn?'Под «Местами» появилась «Студия».':'«Студия» спрятана. Картинки в ней остались.','SP Imagen');
+            });
             const tools=hubMenuGroup(body,'Управление');
             hubMenuAction(tools,{id:'settings',title:'Настройки',description:'Модели и генерация',icon:'settings'},()=>render('settings'));
             hubMenuAction(tools,{id:'all-prompts',title:'Все промпты',description:'Системные инструкции',icon:'prompts'},openAllCodePrompts);

@@ -5936,3 +5936,170 @@ label.spi-import-move[hidden] { display:none; }
 @media (prefers-reduced-motion:no-preference) { .spi-wardrobe .spw-flip .spw-btn { transition:scale .15s ease-out; } .spi-wardrobe .spw-flip .spw-btn:active:not(:disabled) { scale:.96; } }
 @media (max-width:380px) { .spi-wardrobe .spw-flip-count { min-width:2.6em; font-size:12px; } .spi-wardrobe .spw-flip .spw-btn { width:30px; min-width:30px; } }
 .spi-overlay.spi-collapsed .spw-flip { display:none; }
+/* The hidden Studio: a picture outside any chat. Its empty frame is a photo studio: a paper backdrop bent into the floor and one softbox. */
+.spi-dialog.spi-studio { width:min(1120px,100%); }
+.sps-room { display:grid; flex:1; grid-template-columns:minmax(0,1fr) minmax(0,1.05fr); gap:24px; min-height:0; }
+.sps-build,.sps-side { display:grid; grid-auto-rows:max-content; align-content:start; gap:16px; min-width:0; min-height:0; margin:-5px; padding:5px; overflow:hidden auto; overscroll-behavior:contain; }
+.sps-part { display:grid; gap:10px; min-width:0; padding:14px; border-radius:16px; background:var(--spw-soft); }
+.sps-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; min-width:0; }
+.spi-dialog.spi-studio .sps-head h3 { margin:0; font:650 15px/1.3 system-ui,sans-serif; color:var(--spw-text); }
+.sps-head small { font-size:12px; line-height:1.4; color:var(--spw-muted); text-wrap:pretty; }
+.sps-works > .sps-head small { font-variant-numeric:tabular-nums; }
+.spi-studio :is(.spw-field textarea,.sps-name) { box-sizing:border-box; width:100%; min-height:40px; margin:0; padding:8px 11px; border:1px solid var(--spw-line)!important; border-radius:10px; background:var(--spw-bg)!important; color:var(--spw-text)!important; font:400 14px/1.4 system-ui,sans-serif; transition:border-color .15s var(--spw-ease); }
+.spi-studio .spw-field textarea { field-sizing:content; min-height:40px; max-height:40vh; overflow:auto; resize:vertical; }
+.spi-studio .sps-wish .spw-field textarea { min-height:78px; }
+.spi-studio :is(.spw-field textarea,.sps-name):focus-visible { border-color:var(--spw-accent)!important; outline:2px solid var(--spw-accent); outline-offset:1px; }
+.spi-studio .spw-field small { line-height:1.45; text-wrap:pretty; }
+.sps-row { display:flex; flex-wrap:wrap; gap:8px; }
+.sps-part > .spw-btn,.sps-clothes > .spw-btn { justify-self:start; }
+/* Heroes */
+.sps-heroes { display:grid; gap:10px; }
+.sps-heroes:empty { display:none; }
+.sps-hero { display:grid; gap:10px; min-width:0; padding:12px; border-radius:14px; background:var(--spw-bg); box-shadow:inset 0 0 0 1px var(--spw-line); }
+.sps-hero-top { display:flex; align-items:center; gap:10px; min-width:0; }
+.sps-face { flex:none; display:grid; place-items:center; width:44px; height:44px; overflow:hidden; border-radius:50%; background:var(--spw-tint); color:var(--spw-accent); font:700 17px/1 system-ui,sans-serif; }
+.sps-face img { width:100%; height:100%; object-fit:cover; }
+.sps-who { display:grid; flex:1; gap:2px; min-width:0; }
+.sps-who strong { overflow:hidden; font:650 15px/1.3 system-ui,sans-serif; text-overflow:ellipsis; white-space:nowrap; }
+.sps-who small { font-size:12px; line-height:1.4; color:var(--spw-muted); }
+.sps-hero-acts { flex:none; display:flex; gap:2px; }
+.sps-pills { display:flex; flex-wrap:wrap; gap:6px; }
+.spi-wardrobe .sps-pills .spw-btn { min-height:36px; padding-inline:12px; border-radius:999px; }
+.spi-wardrobe .sps-pills .spw-btn[aria-checked=true] { border-color:var(--spw-accent); background:var(--spw-tint); }
+.sps-clothes { display:grid; gap:8px; min-width:0; }
+.sps-chip { display:flex; align-items:center; gap:10px; min-width:0; padding:6px; border-radius:12px; background:var(--spw-tint); }
+.sps-chip-face { flex:none; display:grid; place-items:center; width:48px; height:48px; overflow:hidden; border-radius:9px; background:var(--spw-bg); color:var(--spw-muted); }
+.sps-chip-face img { width:100%; height:100%; object-fit:cover; }
+.spi-wardrobe .sps-chip-face svg { width:22px; height:22px; }
+.sps-chip-words { display:grid; flex:1; gap:1px; min-width:0; }
+.sps-chip-words strong { overflow:hidden; font:650 14px/1.3 system-ui,sans-serif; text-overflow:ellipsis; white-space:nowrap; }
+.sps-chip-words small { font-size:12px; color:var(--spw-muted); }
+/* References: a contact sheet, each frame with its own role */
+.sps-refs { display:flex; flex-wrap:wrap; align-items:flex-start; gap:14px 10px; }
+.sps-ref { display:grid; align-content:start; gap:6px; width:min(136px,calc(50% - 5px)); min-width:0; }
+.spi-wardrobe :is(.sps-ref-face,.sps-ref-add,.sps-work-face,.sps-shot) { position:relative; display:grid; width:100%; margin:0; padding:0; box-sizing:border-box; overflow:hidden; border:0; background:var(--spw-bg); color:var(--spw-text); font:inherit; cursor:pointer; transition:scale .15s var(--spw-ease),box-shadow .15s var(--spw-ease); }
+.spi-wardrobe :is(.sps-ref-face,.sps-ref-add) { border-radius:12px; }
+.spi-wardrobe .sps-ref-face { aspect-ratio:var(--ratio,1); }
+.spi-wardrobe .sps-ref-add { flex:none; width:96px; height:96px; }
+.sps-ref-hint { flex:1 1 150px; align-self:center; max-width:32ch; margin:0; font-size:12px; line-height:1.45; color:var(--spw-muted); text-wrap:pretty; }
+.sps-ref-face img,.sps-work-face img,.sps-shot img { grid-area:1/1; display:block; width:100%; height:100%; min-height:0; object-fit:cover; }
+.sps-ref-face::after,.sps-work-face::after { content:""; position:absolute; inset:0; border-radius:inherit; box-shadow:inset 0 0 0 1px rgb(255 255 255 / .1); pointer-events:none; }
+.spi-wardrobe .sps-ref-add { place-content:center; justify-items:center; gap:3px; padding:10px; border:1.5px dashed var(--spw-edge); background:transparent; text-align:center; }
+.spi-wardrobe .sps-ref-add svg { width:26px; height:26px; stroke-width:1.4; }
+.sps-ref-add strong { font:650 14px/1.3 system-ui,sans-serif; }
+.sps-ref-add small { font-size:12px; line-height:1.35; color:var(--spw-muted); }
+.spi-wardrobe .sps-ref .spw-btn { justify-content:flex-start; min-width:0; }
+.spi-wardrobe .sps-ref .spw-btn > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.spi-wardrobe .sps-ref-role { flex-direction:row-reverse; justify-content:space-between!important; }
+.spi-wardrobe .sps-ref .spw-btn.is-asking { color:var(--spw-accent); }
+.spi-dialog.spi-studio .sps-ref-tags { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; margin:0; overflow:hidden; font-size:12px; line-height:1.4; color:var(--spw-text); overflow-wrap:anywhere; }
+.spi-dialog.spi-studio .sps-ref-tags.is-new { color:var(--spw-muted); }
+.sps-ref-foot { display:flex; justify-content:flex-end; gap:2px; margin-block-start:-4px; }
+.spi-studio.is-drop .sps-ref-add { border-color:var(--spw-accent); background:var(--spw-tint); }
+/* The picture */
+.sps-stage { display:grid; gap:12px; min-width:0; }
+.sps-frame { --tall:min(52vh,600px); position:relative; justify-self:center; width:min(100%,calc(var(--tall) * var(--ratio,2 / 3))); aspect-ratio:var(--ratio,2 / 3); overflow:hidden; border-radius:16px; background:#1d1b1d; box-shadow:inset 0 0 0 1px rgb(255 255 255 / .1),0 12px 30px rgb(0 0 0 / .32); }
+.spi-wardrobe .sps-shot { position:absolute; inset:0; height:100%; border-radius:inherit; }
+.spi-wardrobe .sps-shot:focus-visible,.spi-wardrobe :is(.sps-ref-face,.sps-ref-add,.sps-work-face):focus-visible { outline:3px solid var(--spw-accent); outline-offset:-3px; }
+.sps-empty { position:absolute; inset:0; display:grid; place-content:end center; justify-items:center; gap:4px; padding:20px 12% 15%; box-sizing:border-box; text-align:center; color:#efe7e1; background:radial-gradient(ellipse 72% 30% at 50% 88%,rgb(255 244 228 / .16),transparent 72%),linear-gradient(#2a282b 0,#38353a 52%,#4a4548 68%,#3a3638 82%,#242123 100%); }
+/* The softbox leans in a little when the frame is touched, and its light follows. */
+.sps-empty::before { content:""; position:absolute; inset:9% auto auto 11%; width:24%; aspect-ratio:1 / .78; border-radius:6px; background:linear-gradient(150deg,#fffaf1,#e9ddcd 70%,#cdbfae); box-shadow:0 0 0 3px #19171a,0 0 34px 6px rgb(255 240 215 / .28); rotate:-14deg; transform-origin:30% 0; transition:rotate .5s var(--spw-ease); }
+.sps-sweep { position:absolute; inset:14% 8% 6% 6%; background:linear-gradient(128deg,rgb(255 244 226 / .2),rgb(255 244 226 / .07) 42%,transparent 66%); clip-path:polygon(10% 0,34% 0,100% 100%,22% 100%); filter:blur(14px); opacity:.9; pointer-events:none; transition:opacity .5s var(--spw-ease),translate .5s var(--spw-ease); }
+.sps-empty strong { position:relative; font:650 16px/1.3 system-ui,sans-serif; }
+.spi-dialog.spi-studio .sps-empty small { position:relative; font-size:13px; line-height:1.4; color:#d4c9c1!important; text-wrap:balance; }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .sps-frame:hover .sps-empty::before { rotate:-7deg; }
+  .sps-frame:hover .sps-sweep { opacity:1; translate:4% 0; }
+  .sps-shot:hover img { scale:1.03; }
+  .sps-work-face:hover img,.sps-ref-face:hover img { scale:1.05; }
+}
+.sps-shot img,.sps-work-face img,.sps-ref-face img { transition:scale .5s var(--spw-ease); }
+.sps-tools { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; }
+.sps-ratios { display:flex; flex-wrap:wrap; gap:6px; }
+.spi-wardrobe .sps-ratio { display:inline-flex; align-items:center; gap:7px; min-height:40px; margin:0; padding:6px 12px; box-sizing:border-box; border:1px solid var(--spw-line); border-radius:999px; background:var(--spw-bg); color:var(--spw-text); font:600 13px/1.2 system-ui,sans-serif; font-variant-numeric:tabular-nums; cursor:pointer; transition:background-color .15s var(--spw-ease),border-color .15s var(--spw-ease),scale .15s var(--spw-ease); }
+.spi-wardrobe .sps-ratio[aria-checked=true] { border-color:var(--spw-accent); background:var(--spw-tint); }
+.spi-wardrobe .sps-ratio:active { scale:.96; }
+.spi-wardrobe .sps-ratio:focus-visible { outline:2px solid var(--spw-accent); outline-offset:2px; }
+@media (hover:hover) { .spi-wardrobe .sps-ratio:not([aria-checked=true]):hover { border-color:var(--spw-edge); } }
+.sps-ratio-box { flex:none; width:calc(16px * var(--w) / max(var(--w),var(--h))); height:calc(16px * var(--h) / max(var(--w),var(--h))); box-sizing:border-box; border:1.5px solid currentColor; border-radius:3px; }
+.sps-ratio[aria-checked=true] .sps-ratio-box { background:color-mix(in srgb,var(--spw-accent) 35%,transparent); border-color:var(--spw-accent); }
+.sps-go { display:flex; flex-wrap:wrap; gap:8px; }
+.spi-wardrobe .sps-go .spw-btn.is-main { flex:1 1 200px; min-height:48px; font-size:15px; }
+.sps-prompt.is-stale > summary small { color:var(--spw-accent); }
+.sps-prompt-body { display:grid; gap:10px; padding:4px 6px 14px; }
+.spi-studio .sps-prompt-body textarea { font:400 13px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace; }
+.sps-prompt-body > .sps-row > .spw-btn { justify-self:start; }
+/* Every picture of the studio */
+.sps-works { display:grid; gap:10px; min-width:0; }
+.sps-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:8px; }
+.sps-work { position:relative; min-width:0; }
+.spi-wardrobe .sps-work-face { aspect-ratio:1; border-radius:12px; }
+.spi-wardrobe :is(.sps-ref-face,.sps-ref-add,.sps-work-face):active { scale:.96; }
+.spi-wardrobe .spw-btn.sps-work-more { position:absolute; inset:6px 6px auto auto; width:32px; min-height:32px; border:0; border-radius:50%; background:color-mix(in srgb,var(--spw-bg) 82%,transparent); backdrop-filter:blur(6px); }
+.spi-wardrobe .sps-work-more svg { width:18px; height:18px; }
+.sps-status { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }
+.spi-wardrobe .sps-status.is-error { color:var(--ness-danger,#e88b8b); }
+.sps-status:empty { display:none; }
+@media (prefers-reduced-motion:no-preference) {
+  .sps-hero,.sps-ref,.sps-work { animation:sps-enter .28s var(--spw-ease) both; }
+}
+@keyframes sps-enter { from { opacity:0; translate:0 8px; } }
+@container spw (max-width:700px) {
+  /* One column: the picture with its button under it, as on a camera; then what to draw and the rest.
+     The button stays high on the screen, clear of the floating preset button in the bottom corner. */
+  .sps-room { display:flex; flex-direction:column; gap:16px; margin:-5px; padding:5px; overflow:hidden auto; overscroll-behavior:contain; }
+  .sps-build,.sps-side { display:contents; }
+  .sps-stage { order:1; } .sps-wish { order:2; }
+  .sps-stage > .sps-go { order:1; } .sps-stage > .sps-tools { order:2; } .sps-build > .sps-part:not(.sps-wish) { order:3; } .sps-prompt { order:4; } .sps-works { order:5; }
+  .sps-frame { --tall:58vh; }
+  .sps-frame:has(> .sps-empty) { --tall:34vh; }
+  .sps-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .spi-studio :is(.spw-field textarea,.sps-name) { font-size:16px; min-height:44px; }
+  .spi-wardrobe .sps-ratio { min-height:44px; padding-inline:10px; }
+  .spi-wardrobe .sps-ratio > span:last-child { display:none; }
+  .spi-wardrobe .sps-ratio { width:44px; justify-content:center; }
+  .spi-wardrobe .sps-pills .spw-btn { min-height:44px; }
+}
+/* Scrolled to the end, «Скачать» and the pictures stand above the floating preset button. */
+.has-style-switch .spi-studio .sps-side { padding-block-end:70px; }
+@container spw (max-width:700px) { .has-style-switch .spi-studio .sps-room { padding-block-end:70px; } }
+
+/* The first screen of the Studio: everything drawn, and a card for a new picture. */
+.spi-studio :is(.sps-home,.sps-room)[hidden] { display:none!important; }
+.sps-home { display:grid; flex:1; grid-auto-rows:max-content; align-content:start; gap:14px; min-width:0; min-height:0; margin:-5px; padding:5px; overflow:hidden auto; overscroll-behavior:contain; }
+.sps-home-top { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; }
+.spi-dialog.spi-studio .sps-home-top h3 { margin:0; font:650 17px/1.3 system-ui,sans-serif; color:var(--spw-text); }
+.sps-home-top small { font-size:12px; color:var(--spw-muted); font-variant-numeric:tabular-nums; }
+.sps-home-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); align-items:start; gap:16px 12px; }
+.spi-wardrobe .sps-home .sps-work-face { aspect-ratio:4 / 5; border-radius:14px; }
+.sps-work-words { display:grid; gap:1px; min-width:0; padding:7px 2px 0; }
+.sps-work-words strong { overflow:hidden; font:600 13px/1.35 system-ui,sans-serif; color:var(--spw-text); text-overflow:ellipsis; white-space:nowrap; }
+.sps-work-words small { font-size:12px; line-height:1.35; color:var(--spw-muted); font-variant-numeric:tabular-nums; }
+.sps-work.is-lost .sps-work-face { background:repeating-linear-gradient(135deg,var(--spw-soft) 0 8px,transparent 8px 16px); }
+
+.spi-wardrobe :is(.sps-new,.sps-draft) { position:relative; display:grid; align-content:center; justify-items:center; gap:6px; width:100%; aspect-ratio:4 / 5; margin:0; padding:16px; box-sizing:border-box; border-radius:14px; color:var(--spw-text); font:inherit; text-align:center; cursor:pointer; transition:scale .15s var(--spw-ease),border-color .15s var(--spw-ease),background-color .15s var(--spw-ease); }
+.spi-wardrobe .sps-new { border:1.5px dashed var(--spw-edge); background:transparent; }
+.spi-wardrobe .sps-draft { border:0; background:var(--spw-soft); box-shadow:inset 0 0 0 1px var(--spw-line); }
+.spi-wardrobe :is(.sps-new,.sps-draft):active { scale:.96; }
+.spi-wardrobe :is(.sps-new,.sps-draft):focus-visible { outline:3px solid var(--spw-accent); outline-offset:2px; }
+.sps-new strong,.sps-draft strong { font:650 15px/1.3 system-ui,sans-serif; }
+.spi-dialog.spi-studio :is(.sps-new,.sps-draft) small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; font-size:12px; line-height:1.4; color:var(--spw-muted); text-wrap:balance; overflow-wrap:anywhere; }
+.sps-new-mark { display:grid; place-items:center; width:52px; height:52px; margin-block-end:4px; border-radius:50%; background:var(--spw-tint); color:var(--spw-accent); transition:rotate .3s var(--spw-ease),scale .3s var(--spw-ease); }
+.spi-wardrobe .sps-new-mark svg { width:26px; height:26px; stroke-width:1.6; }
+.sps-draft-faces { display:flex; margin-block-end:4px; }
+.sps-draft-faces .sps-face { width:46px; height:46px; box-shadow:0 0 0 3px var(--spw-soft); }
+.sps-draft-faces .sps-face + .sps-face { margin-inline-start:-14px; }
+.spi-wardrobe .sps-draft-faces svg { width:20px; height:20px; }
+.sps-draft-go { margin-block-start:6px; padding:5px 12px; border-radius:999px; background:var(--spw-tint); color:var(--spw-text); font:600 12px/1.3 system-ui,sans-serif; }
+@media (hover:hover) {
+  .spi-wardrobe .sps-new:hover { border-color:var(--spw-accent); background:color-mix(in srgb,var(--spw-tint) 40%,transparent); }
+  .sps-new:hover .sps-new-mark { rotate:90deg; scale:1.08; }
+  .spi-wardrobe .sps-draft:hover { background:var(--spw-tint); }
+  .sps-draft:hover .sps-draft-faces .sps-face + .sps-face { margin-inline-start:-8px; }
+}
+.sps-draft-faces .sps-face + .sps-face { transition:margin .25s var(--spw-ease); }
+@media (prefers-reduced-motion:reduce) { .sps-new-mark,.sps-draft-faces .sps-face { transition:none; } }
+@container spw (max-width:700px) {
+  .sps-home-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 10px; }
+}
+.has-style-switch .spi-studio .sps-home { padding-block-end:70px; }

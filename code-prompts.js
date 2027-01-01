@@ -36,7 +36,9 @@ export const CODE_PROMPT_LABELS = Object.freeze({
   "place_photo": "Места: описание места по фото",
   "place_picture": "Места: картинка места",
   "tag_layout": "Библиотека: раскладка тегов по ракурсам",
-  "npc_looks": "Библиотека: внешность NPC тегами"
+  "npc_looks": "Библиотека: внешность NPC тегами",
+  "studio_director": "Студия: режиссёр заполняет поля и пишет сцену",
+  "studio_reference": "Студия: теги по референсу"
 });
 
 // Visual-only NPC descriptions for Comic/Story Page without printed lettering.
@@ -318,7 +320,37 @@ const NPC_LOOKS = [
   'Posts tell what the story says of the person. What neither the posts, the canon nor the wishes say, leave out; do not invent a person who is not described.',
   'Precise phrases are better than many vague ones.'
 ].join('\n');
-const DEFAULT_PROMPTS = Object.freeze({ scene_place: SCENE_PLACE, place_choice: PLACE_CHOICE, place_photo: PLACE_PHOTO, place_picture: PLACE_PICTURE, tag_layout: TAG_LAYOUT, npc_looks: NPC_LOOKS,...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_back: WARDROBE_BACK, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP, makeup_photo: MAKEUP_PHOTO, makeup_words: MAKEUP_WORDS, hair_photo: HAIR_PHOTO, hair_words: HAIR_WORDS, nails_photo: NAILS_PHOTO, nails_words: NAILS_WORDS, shelf_photo: SHELF_PHOTO, shelf_words: SHELF_WORDS });
+// The Studio: a reference is seen only by the vision model, NovelAI gets the tags. {{role}} is what the player marked it as.
+const STUDIO_REFERENCE = [
+  'You turn a reference image into NovelAI tags (Danbooru style) for one part of a new picture.',
+  'The player marked the image as {{role}}. Describe only that part and leave out everything else:',
+  '- THE WHOLE PICTURE: the composition, the camera angle and distance, how many people and who they are (1girl, 1boy…), their poses and actions, the place, the light, the colours and the mood. Not the art style.',
+  '- THE PLACE: only the surroundings: the kind of place, the layout, the materials, the furniture, the light, the weather and the hour. No people, no animals.',
+  '- THE POSES: for every person from left to right: the pose, the hands, the gaze and the action, and how the people stand to each other. Not their looks or clothes.',
+  '- THE OUTFIT: every garment, shoes and accessories of the one person: kind, colour, material, fit, length and details. Not the face, the body or the pose.',
+  '- THE LOOKS: the permanent appearance of the one person: age group, build, skin, face, eyes, hair colour, length and style, marks of the body. No clothes, no pose.',
+  'Answer with one line of English tags separated by commas and nothing else: no header, no quotes, no explanation.',
+  'Tags as Danbooru writes them, with spaces instead of underscores. A detail with no tag becomes a short phrase: «knee-length pleated skirt». Name only what is visible.',
+  'Leave out lettering, watermarks, the art style and the quality of the image.',
+].join('\n');
+// The Studio: one request fills the empty fields and writes the scene. The player's fields stay theirs.
+const STUDIO_DIRECTOR = [
+  'You are the director of one picture for the NovelAI image generator. There is no story: the player builds the picture in a studio.',
+  'The brief tells what the player wished, what she filled and what is empty. Fill only what is empty and fits the wish, and translate what she wrote in Russian.',
+  'Answer with one JSON object and nothing else:',
+  '{"view": "", "scene": "", "place": {"pick": "", "tags": ""}, "heroes": [{"n": 1, "pick": "", "name": "", "type": "girl", "young": false, "looks": "", "outfit": "", "wear": "", "pose": ""}]}',
+  'Every value except pick, name, outfit and n is NovelAI tags in English: Danbooru tags with spaces instead of underscores, separated by commas, short phrases only where no tag exists. Never sentences, never Russian.',
+  'view: portrait, upper body, cowboy shot or full body, when the frame is empty; otherwise leave it empty.',
+  'scene: what the whole picture shows: the action, the composition and the camera (from above, from side…), the light, the time of day, the mood and the colours. Not the looks or the clothes of anybody, not the count of people.',
+  'place: pick = the exact name of one of the places the player has, when the place is empty and one of them fits; tags = the surroundings in tags when the place is empty and none fits, or the translation of the place the player wrote. Empty when the player chose a place.',
+  'heroes: one entry for every hero of the brief, with the same n, in the same order. A filled field: its translation into tags, or the same words if they are already English. An empty field: what fits the wish, or empty if the wish says nothing of it and the picture does not need it.',
+  'A hero the wish names who is not in the brief: add an entry with the next n; pick = the exact name from LIBRARY when the person is there, otherwise name = the name and looks = the appearance the wish gives.',
+  'type: girl, boy or other (for an own hero). young: true when the hero is a child or a teenager. outfit: the exact name of an outfit of their wardrobe, only when the wear is empty and it fits the wish; then wear stays empty.',
+  'looks only for own heroes: the permanent appearance. wear: garments, shoes and accessories. pose: the pose, the hands, the gaze, the expression and the action of this hero.',
+  'References were described by a vision model: follow them. The whole picture gives the composition, the poses give the poses of the heroes from left to right.',
+  'A young hero: nothing sexual, nude, revealing or suggestive anywhere in the picture.',
+].join('\n');
+const DEFAULT_PROMPTS = Object.freeze({ scene_place: SCENE_PLACE, place_choice: PLACE_CHOICE, place_photo: PLACE_PHOTO, place_picture: PLACE_PICTURE, tag_layout: TAG_LAYOUT, npc_looks: NPC_LOOKS, studio_director: STUDIO_DIRECTOR, studio_reference: STUDIO_REFERENCE,...CODE_PROMPT_TEXTS, appearance_photo: APPEARANCE_PHOTO, wardrobe_photo: WARDROBE_PHOTO, wardrobe_back: WARDROBE_BACK, wardrobe_translate: WARDROBE_TRANSLATE, wardrobe_cover: WARDROBE_COVER, wardrobe_mannequin: WARDROBE_MANNEQUIN, wardrobe_backdrop: WARDROBE_BACKDROP, makeup_photo: MAKEUP_PHOTO, makeup_words: MAKEUP_WORDS, hair_photo: HAIR_PHOTO, hair_words: HAIR_WORDS, nails_photo: NAILS_PHOTO, nails_words: NAILS_WORDS, shelf_photo: SHELF_PHOTO, shelf_words: SHELF_WORDS });
 export { DEFAULT_PROMPTS as CODE_PROMPT_DEFAULTS };
 
 export function resolveCodePrompt(overrides, key) {
