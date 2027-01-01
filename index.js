@@ -55,6 +55,7 @@ import { closetLooks, picturedNames, planReferences, referenceInstruction, shown
 import { clothesFor, outfitChoices } from './prompt-wardrobe.js';
 import { chatDates, settleAnchors, stripWear } from './wardrobe-story.js';
 import { paintChanges } from './wardrobe-post.js';
+import { paintPlaces } from './place-post.js';
 import { isPaint, paintWords, paintOutfit } from './wardrobe-paint.js';
 import { worded } from './paint-note.js';
 import { MAX_OUTFITS, closetId, looksPartial, normalizeOutfit, CLOSET_FOLDER, WORN_KEY, FACE_KEY, ensureCloset, closetPeople as everybody, moveWornToVersions, dressedPeople, englishPieces, avatarLooks, avatarPrompt, needsEnglish, outfitPicture, untranslated, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath, withoutWeights } from './wardrobe-closet.js';
@@ -2220,7 +2221,12 @@ function paintClothesChanges(){
         });
     }catch(error){console.warn('[SP Imagen] clothes in the chat:',error);}
 }
-function refreshCloset(){refreshClosetNote();paintClothesChanges();}
+/** Under the post where the characters have come to a place nobody has kept yet. */
+function paintNewPlaces(){
+    try{paintPlaces(context().chatId?places.offers():[],places.offerActs);}
+    catch(error){console.warn('[SP Imagen] new place in the chat:',error);}
+}
+function refreshCloset(){refreshClosetNote();paintClothesChanges();paintNewPlaces();}
 // Dates of the messages as they were at the last event: after a deletion they tell what has gone.
 let chatSeen={id:'',dates:[]};
 function followClothes({deleted=false}={}){
@@ -2383,7 +2389,7 @@ const places=createPlaces({
     storeImage:async source=>await saveBase64AsFile(source.split(',')[1],CLOSET_FOLDER,'wear_'+Date.now().toString(36)+Math.random().toString(36).slice(2,8),'jpeg'),
     dropImage:dropClosetImage,cropPhotos,
     prompt:()=>resolveCodePrompt(settings().codePrompts,'scene_place'),choosePrompt:()=>resolveCodePrompt(settings().codePrompts,'place_choice'),picturePrompt:()=>resolveCodePrompt(settings().codePrompts,'place_picture'),
-    toast:message=>toasts.show(message),styleLine:parent=>wardrobe.styleLine(parent,'places'),
+    toast:message=>toasts.show(message),styleLine:parent=>wardrobe.styleLine(parent,'places'),changed:()=>{if(initialized)paintNewPlaces();},
     // The same switch and the same model as for the photos of the wardrobe.
     looksAtOnce:()=>{const state=settings();return state.closet.options.autoDescribe&&canDescribe(state.closet.vision,state.textApi);},
     look:async(photo,words,signal)=>{

@@ -3124,7 +3124,7 @@ if(generationPreset)config.spImagenDirect=generationPreset;
 try{
  const looks=getExtension?.()?.closetLooks?.(readReviewedWardrobe(filteredSource['CURRENT WARDROBE']),{until:nessGenerationTargets.get(beforeChat)?.index})||[];
  if(looks.length)config.spImagenLooks=looks;
- if(pictured)config.spImagenPlace={id:pictured.id,name:pictured.name};
+ if(pictured?.id)config.spImagenPlace={id:pictured.id,name:pictured.name};
 }catch(error){console.warn('[SP Imagen] wardrobe photos:',error);}
 requireOrigin();
 const selected=nessGenerationTargets.get(beforeChat);

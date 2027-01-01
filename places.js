@@ -5,11 +5,12 @@ import { waitingScene, waitingView } from './waiting-view.js';
 import { cleanPause, createTurns, photoReport } from './photo-turns.js';
 import { stripWear } from './wardrobe-story.js';
 import { NAMELESS, aboutPlace, dropPicture, englishFirst, freeWords, inRussian, isLong, keepEnglish, placeInEnglish, placeInShort, placePictures, placePrompt, placeWords, setShort, shortIsOld, shortOf, shortenPlace, usePicture } from './place-artist.js';
-import { lastMark, placeNote } from './place-story.js';
+import { lastMark, lookBefore, placeMark, placeNote } from './place-story.js';
+import { labelSeen } from './place-post.js';
 import { PATH, canGoInto, isLocation, parentOf, partsOf, pathName, resolveMark, topOf } from './place-tree.js';
 import { remembered } from './word-test.js';
 
-const PLACE_KEY = 'sp_imagen_place', AT_KEY = 'sp_imagen_place_at';
+const PLACE_KEY = 'sp_imagen_place', AT_KEY = 'sp_imagen_place_at', SKIP_KEY = 'sp_imagen_place_skip';
 const list = value => Array.isArray(value) ? value : [];
 const newId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -53,22 +54,26 @@ export function recognise(places, posts) {
 
 /**
  * What the director is told about the place, or '' when there is nothing to tell.
- * `home`: the location the place belongs to, `parts`: the parts of that location, `fresh`: a part nobody has kept yet,
+ * `home`: the location the place belongs to, `parts`: the parts of that location,
+ * `fresh`: a part nobody has kept yet, or without a `place` a whole place nobody has kept yet,
  * `choices`: [{ name }] of every kept place, for the line that names where the picture happens, asked by `choose`.
  */
 export function placeText({ place, words = [], mode, by, home = null, parts = [], fresh = null, choices = [] } = {}, prompt = '', choose = '') {
+    const named = list(choices).map(item => String(item?.name || '').trim()).filter(Boolean), asked = String(choose).trim();
+    const choice = named.length && asked && asked + '\n' + named.map(item => '- ' + item).join('\n');
+    // Not kept yet, but the author of the posts has written down what it looks like: it stays the same from picture to picture already.
+    if (!place && fresh?.name && fresh.look) return [String(prompt).trim(), 'The author of the posts has noted that the characters are in this place.', 'Name: ' + fresh.name, 'What it looks like: ' + fresh.look, choice].filter(Boolean).join('\n');
     const name = nameOf(place), about = aboutPlace(place);
     if (!name && !about) return '';
     const inside = Boolean(home) && home !== place, others = list(parts).filter(part => part !== place && (nameOf(part) || aboutPlace(part)));
     const brief = part => (nameOf(part) || NAMELESS) + (placeInShort(part) ? ': ' + placeInShort(part) : '');
-    const named = list(choices).map(item => String(item?.name || '').trim()).filter(Boolean), asked = String(choose).trim();
     return [String(prompt).trim(),
         mode === 'own' ? 'The player has set this place for the chat by hand. If the RP posts have moved the characters elsewhere since then, the posts win: the story has gone on.' : by === 'mark' ? 'The author of the posts has noted that the characters are in this place.' : 'Recognised in the recent posts by: ' + words.map(word => JSON.stringify(word)).join(', ') + '. Being mentioned is not being there: check that the characters are in this place.',
         name && 'Name: ' + (inside && nameOf(home) ? nameOf(home) + PATH : '') + name, about ? 'What it looks like: ' + about : 'There is no description: keep what the posts say about it.',
         inside && 'It is a part of ' + (nameOf(home) || 'a larger place') + (placeInShort(home) ? '. The place as a whole: ' + placeInShort(home) : '.'),
         fresh?.name && 'The characters have come to a part of it that is not kept yet: ' + fresh.name + (fresh.look ? '. From the posts: ' + fresh.look : '.'),
         others.length && (inside ? 'Its other parts' : 'Its parts') + ', for a moment that happens in one of them:\n' + others.map(part => '- ' + brief(part)).join('\n'),
-        named.length && asked && asked + '\n' + named.map(item => '- ' + item).join('\n')].filter(Boolean).join('\n');
+        choice].filter(Boolean).join('\n');
 }
 
 const foldedAway = node => Boolean(node.closest('.spi-collapsed,.spi-parked'));
@@ -76,21 +81,23 @@ const parted = text => text.split(',').map(word => word.trim()).filter(Boolean);
 
 export function createPlaces({ shell, theme, getState, saveState, getContext, storeImage, dropImage = async () => {}, artist, prompt = () => '', choosePrompt = () => '', cropPhotos = async files => [...files],
     // `look(photo, words, signal)`: the model with eyes; `looksAtOnce()`: a new photo is described without a press, as in the wardrobe.
-    look, looksAtOnce = () => false, drawPlace, picturePrompt = () => '', styleLine = () => {}, toast = () => {}, viewImage = () => {} }) {
-    const options = () => { const { tell = true, mark = true } = getState().placeOptions || {}; return { tell, mark }; };
+    look, looksAtOnce = () => false, drawPlace, picturePrompt = () => '', styleLine = () => {}, toast = () => {}, viewImage = () => {},
+    // `changed()`: something under the posts of the chat has to be painted again.
+    changed = () => {} }) {
+    const options = () => { const { tell = true, mark = true, offer = true } = getState().placeOptions || {}; return { tell, mark, offer }; };
     const all = () => getState().places ??= [], find = id => all().find(place => place.id === id);
     // Requests outlive the window: { kind, label, controller, since } by the id of the place.
     const jobs = new Map(), former = new Map(), UNWANTED = new Error('Остановлено');
     /** What is open now: { draw, say, editor: { id, paint, say } }. */
     let screen = null;
     let fileInput = null; // held, so that a detached input is not collected before the choice is made
-    const repaint = id => { if (screen?.editor?.id === id) screen.editor.paint(); else screen?.draw(); };
+    const repaint = id => { if (screen?.editor?.id === id) screen.editor.paint(); else screen?.draw(); if (cards.some(item => item.id === id)) changed(); };
     /** The news of a place: in its own window, in the list, or beside the chat when everything is closed. */
     function tell(id, text, error = false) {
         const here = screen?.editor ? screen.editor.id === id && screen.editor : screen;
         if (here) here.say(here === screen && text ? (find(id)?.name || NAMELESS) + ': ' + text : text, error);
-        // A window folded into its title shows no news either.
-        if (text && (!here || here.folded())) toast({ kind: error ? 'error' : 'success', title: '«' + (find(id)?.name || NAMELESS) + '»', lines: [text], key: 'place-' + id });
+        // A window folded into its title shows no news either. A label on the screen has told it already.
+        if (text && (!here || here.folded()) && !(cards.some(item => item.id === id) && labelSeen('card|' + id))) toast({ kind: error ? 'error' : 'success', title: '«' + (find(id)?.name || NAMELESS) + '»', lines: [text], key: 'place-' + id });
     }
     async function job(id, first, run, quiet = false) {
         if (jobs.has(id)) return {};
@@ -189,8 +196,8 @@ export function createPlaces({ shell, theme, getState, saveState, getContext, st
     /** One picture at a time: a service often refuses the second one. */
     function drawPicture(id) {
         const other = [...jobs].find(([key, now]) => key !== id && now.draws);
-        if (other) { tell(id, 'Сейчас рисуется «' + (find(other[0])?.name || NAMELESS) + '». Дождись её или останови.', true); return; }
-        void job(id, { kind: 'sketch-place', label: 'Рисую место', draws: true }, async (signal, step) => {
+        if (other) { const news = 'Сейчас рисуется «' + (find(other[0])?.name || NAMELESS) + '». Дождись её или останови.'; tell(id, news, true); return Promise.resolve({ failed: true, news }); }
+        return job(id, { kind: 'sketch-place', label: 'Рисую место', draws: true }, async (signal, step) => {
             const about = find(id).about.trim(), { text, english } = placeWords(find(id)); let words = english, note = '';
             if (!shortOf(find(id)) && isLong(text)) {
                 // In a long description the artist loses its way. Without a text model it still gets everything.
@@ -229,12 +236,13 @@ export function createPlaces({ shell, theme, getState, saveState, getContext, st
     const tidy = () => { if (all().filter(englishFirst).length) saveState(); };
     // `until`: the post the picture is made for. What has been written after it is not known there yet.
     const upTo = until => list(getContext()?.chat).slice(0, Number.isInteger(until) && until >= 0 ? until + 1 : undefined);
-    const seen = chat => recognise(all(), chat.filter(post => !post.is_system).slice(-4).map(post => stripWear(post.mes)));
+    const seen = chat => all().length ? recognise(all(), chat.filter(post => !post.is_system).slice(-4).map(post => stripWear(post.mes))) : null;
     /** Is the role-play model asked to note where the characters are? */
     const marks = () => { const { tell, mark } = options(); return tell && mark; };
     /**
      * { place, words, mode, by, fresh }: what stands behind the heroes now. The note of the model holds until the next one,
-     * so a memory of another place changes nothing; the words help where there is no note. `fresh`: a place nobody has kept yet.
+     * so a memory of another place changes nothing; the words help where there is no note. `fresh`: a place nobody has kept yet,
+     * then `mark` is the line that has named it.
      */
     /**
      * A place chosen by hand holds until the story goes on: a note of the model in a later post wins.
@@ -252,7 +260,7 @@ export function createPlaces({ shell, theme, getState, saveState, getContext, st
             // A second «Парковка» somewhere else: the one of the location they were in before this line.
             const before = lastMark(chat.slice(0, latest.index)), near = own ? topOf(places, own)?.id : before && topOf(places, resolveMark(before, named, { guess }).place)?.id;
             const { place, fresh } = resolveMark(latest, named, { guess, near });
-            start = { place, fresh, at: latest.index, mode: 'auto', by: 'mark' };
+            start = { place, fresh: fresh && { ...fresh, look: lookBefore(chat, latest) }, at: latest.index, mode: 'auto', by: 'mark', mark: latest };
         } else if (own) start = { place: own, fresh: null, at: chosenAt(chat, own), mode: 'own' };
         if (!start) return { place: null, words: [], ...seen(chat), mode: 'auto' };
         // Inside the location the words of the later posts move them: «вышли на парковку» is its own parking lot.
@@ -263,16 +271,18 @@ export function createPlaces({ shell, theme, getState, saveState, getContext, st
             const hit = later.length ? recognise(partsOf(places, home.id), later) || recognise([home], later) : null;
             if (hit && hit.place !== place) { place = hit.place; words = hit.words; }
         }
-        return { place, words, mode: start.mode, by: words.length ? 'words' : start.by, fresh: start.fresh };
+        return { place, words, mode: start.mode, by: words.length ? 'words' : start.by, fresh: start.fresh, mark: start.mark };
     };
     const inChat = () => Boolean(getContext()?.chatId);
     /** For the role-play model, before its reply. `log`: it may be asked for the hidden line. */
     const note = ({ chat, log = true } = {}) => {
-        if (!options().tell || !inChat() || !all().length || choice() === 'none') return '';
+        // Without a single place kept the line is asked for only to offer the first one.
+        const first = marks() && options().offer;
+        if (!options().tell || !inChat() || !all().length && !first || choice() === 'none') return '';
         settleChoice(chat);
         const here = now(undefined, chat), { place, fresh, mode, by } = here;
         return placeNote({ here: place ? { name: fresh?.parent ? fullName(place) + PATH + fresh.name : fullName(place), look: fresh?.parent ? fresh.look : placeInShort(place), sure: mode === 'own' ? 'own' : by || 'words' } : fresh ? { ...fresh, sure: 'mark' } : null,
-            names: all().map(fullName), log: log && marks() });
+            names: all().map(fullName), log: log && marks(), first });
     };
     /** A choice made before the hand-picked place could give way to the story: from now on, it may. */
     function settleChoice(chat = list(getContext()?.chat)) {
@@ -289,7 +299,100 @@ export function createPlaces({ shell, theme, getState, saveState, getContext, st
         return out;
     };
 
-    function open() {
+    // Under a post of the chat ------------------------------------------------
+    // The story has come to a place nobody has kept: the same kind of label as for new clothes. The line is in the post, so a swipe takes the label back.
+
+    /** What has been done from a label: it stays under its post until it is hidden or the story has gone on. */
+    const cards = [];
+    const put = item => cards.push(Object.assign(item, { length: list(getContext()?.chat).length }));
+    /** The place the story has come to becomes a card: the model has written its looks already. */
+    function hang({ name, look, parent = '' }) {
+        const place = { id: newId(), name, words: [], about: look, photo: '', send: true, at: Date.now(), ...(parent && find(parent) && !parentOf(all(), find(parent)) ? { parent } : {}) };
+        all().push(place); saveState();
+        return place;
+    }
+    const skipName = fresh => (fresh.parent || '') + '|' + fold(fresh.name);
+    /** The place to offer now: { post, index, fresh, said } or null. */
+    function offered() {
+        // Without a line in the chat there is nothing to offer, and the posts need not be read through: they may be huge.
+        if (!options().offer || !marks() || !inChat() || !lastMark(list(getContext().chat))) return null;
+        const { fresh, mark } = now();
+        if (!fresh || !mark || list(vars()?.[SKIP_KEY]).includes(skipName(fresh))) return null;
+        return { post: list(getContext().chat)[mark.index], index: mark.index, fresh, said: mark.name };
+    }
+    /** All the labels: { key, index, kind: 'new' | 'kept' | 'busy' | 'same', id, name, home, look, photo, note, failed, draws, others }. */
+    function offers() {
+        const chat = list(getContext()?.chat), out = [];
+        for (const item of [...cards]) {
+            const index = chat.indexOf(item.post), place = find(item.id), mark = index >= 0 && placeMark(item.post.mes);
+            // Deleted, swiped away, another chat: the card itself stays in «Места».
+            const over = !item.failed && !jobs.has(item.id) && chat.slice(item.length).some(post => post && !post.is_user && !post.is_system);
+            if (!mark || !place || over || fold(mark.name) !== fold(item.said)) { cards.splice(cards.indexOf(item), 1); continue; }
+            const busy = jobs.get(item.id), home = parentOf(all(), place);
+            out.push({ key: 'card|' + item.id, index, kind: busy ? 'busy' : item.kind, id: item.id, name: place.name || NAMELESS, home: home ? home.name || NAMELESS : '', look: '', photo: place.photo || '', note: busy ? busy.label : item.note || '', failed: !busy && Boolean(item.failed), draws: Boolean(placeWords(place).text), others: false });
+        }
+        const offer = offered();
+        if (offer) out.push({ key: 'new|' + skipName(offer.fresh), index: offer.index, kind: 'new', id: '', name: offer.fresh.name, home: offer.fresh.parent ? find(offer.fresh.parent)?.name || NAMELESS : '', look: offer.fresh.look, photo: '', note: '', failed: false, draws: Boolean(offer.fresh.look), others: all().length > 0 });
+        return out;
+    }
+    const cardOf = id => cards.find(item => item.id === id);
+    const offerActs = {
+        keep() {
+            const offer = offered(); if (!offer) { changed(); return ''; }
+            const { id } = hang(offer.fresh);
+            put({ post: offer.post, said: offer.said, id, kind: 'kept' });
+            screen?.draw(); changed();
+            return id;
+        },
+        /** One press: the card and its picture. `id`: the card is there already. */
+        async draw(id = offerActs.keep()) {
+            const item = cardOf(id); if (!item) return;
+            item.note = ''; item.failed = false;
+            const { failed, news } = await drawPicture(id);
+            // The story may have gone on while it was drawn: the picture is to be seen all the same.
+            Object.assign(item, { failed: Boolean(failed), note: failed ? news : '', length: list(getContext()?.chat).length });
+            changed();
+        },
+        stop: id => stop(id),
+        open: id => void open({ card: id }),
+        view(id, anchor) { const place = find(id); if (!place?.photo) return; const set = pictureSet(placePictures(place).map(src => ({ src, label: place.name || NAMELESS })), place.photo), first = set.items[set.start]; viewImage(anchor, first.src, first.label, set); },
+        hide(id) { const item = cardOf(id); if (item) cards.splice(cards.indexOf(item), 1); changed(); },
+        async skip() {
+            const offer = offered(), st = getContext(); if (!offer || !st?.chatMetadata) { changed(); return; }
+            const bag = st.chatMetadata.variables ??= {}; bag[SKIP_KEY] = [...list(bag[SKIP_KEY]), skipName(offer.fresh)];
+            changed();
+            try { await st.saveMetadata?.(); } catch (error) { toast({ kind: 'error', title: 'Чат не сохранился', lines: [String(error?.message || error)], key: 'places' }); }
+        },
+        /** The same place under another name: the card learns the name, and the line of the post finds it from now on. */
+        same: () => { const offer = offered(); if (offer) pickSame(offer); else changed(); },
+        apart(id) {
+            const item = cardOf(id), place = find(id); if (!item || !place) return;
+            place.aka = list(place.aka).filter(name => !item.names.includes(name)); if (!place.aka.length) delete place.aka;
+            saveState(); offerActs.hide(id); screen?.draw();
+        },
+    };
+    function pickSame({ post, fresh, said }) {
+        const { dialog, close } = shell('Какое это место?', 'spi-wardrobe spi-places spp-same', { back: true });
+        theme(dialog);
+        el('p', 'spw-hint', 'В посте оно названо «' + fresh.name + '». Выбери своё место: с этого поста герои будут там, а новое имя запомнится.', dialog);
+        const side = el('div', 'spp-side', '', dialog), grid = el('div', 'spp-grid', '', side), near = fresh.parent;
+        const order = place => topOf(all(), place)?.id === near ? 1 : 0;
+        for (const place of [...all()].sort((a, b) => order(b) - order(a) || b.at - a.at)) {
+            const card = el('div', 'spp-card', '', grid), face = el('button', 'spp-face', '', card), home = parentOf(all(), place);
+            face.type = 'button'; face.dataset.key = 'same-' + place.id; face.setAttribute('aria-label', 'Это «' + (fullName(place) || NAMELESS) + '»');
+            if (place.photo) { const image = el('img', '', '', face); image.alt = ''; image.src = place.photo; image.loading = 'lazy'; } else el('span', 'spp-words', inRussian(place) || place.about || place.name, face);
+            const copy = el('span', 'spw-title', '', el('div', 'spw-label', '', card)); el('strong', '', place.name || NAMELESS, copy); if (home) el('small', '', 'Внутри «' + (home.name || NAMELESS) + '»', copy);
+            face.addEventListener('click', () => {
+                const item = find(place.id); close(); if (!item) return;
+                const names = [...new Set([said, fresh.parent ? fresh.name : ''])].filter(name => name && !list(item.aka).includes(name));
+                item.aka = [...list(item.aka), ...names]; saveState();
+                const old = cardOf(item.id); if (old) cards.splice(cards.indexOf(old), 1);
+                put({ post, said, id: item.id, kind: 'same', names }); screen?.draw(); changed();
+            });
+        }
+    }
+
+    function open({ card = '' } = {}) {
         tidy();
         const { dialog, closed } = shell('Места', 'spi-wardrobe spi-places', { back: true });
         theme(dialog);
@@ -297,7 +400,7 @@ export function createPlaces({ shell, theme, getState, saveState, getContext, st
         status.setAttribute('role', 'status');
         const say = (text, error = false) => { status.textContent = text; status.classList.toggle('is-error', error); };
         const mine = screen = { draw: () => draw(), say, folded: () => foldedAway(dialog), editor: null };
-        void closed.then(() => { if (screen === mine) screen = null; });
+        void closed.then(() => { if (screen === mine) screen = null; changed(); });
 
         // The stage: what stands behind the heroes in this chat.
         const frame = el('div', 'spp-frame', '', stage), scene = el('div', 'spp-scene', '', frame);
@@ -333,11 +436,7 @@ export function createPlaces({ shell, theme, getState, saveState, getContext, st
             if (shown !== id) return;
             drawScene(here.place, fresh); await new Promise(done => setTimeout(done, 90)); frame.classList.remove('is-closed');
         }
-        /** The place the story has come to becomes a card: the model has written its looks already. */
-        function keep({ name, look, parent = '' }) {
-            const place = { id: newId(), name, words: [], about: look, photo: '', send: true, at: Date.now(), ...(parent && find(parent) && !parentOf(all(), find(parent)) ? { parent } : {}) };
-            all().push(place); saveState(); draw(); edit(place.id);
-        }
+        const keep = fresh => { const { id } = hang(fresh); draw(); edit(id); };
         const extra = el('details', 'spw-fold spp-options', '', stage), summary = el('summary', '', '', extra); summary.dataset.key = 'place-options';
         const head = el('span', '', '', summary); el('strong', '', 'Что знает модель чата', head); const briefly = el('small', '', '', head), choices = el('div', 'spp-choices', '', extra);
         function drawOptions() {
@@ -351,6 +450,7 @@ export function createPlaces({ shell, theme, getState, saveState, getContext, st
             };
             flip('tell', 'Рассказывать модели чата, где герои', 'Короткая заметка перед каждым ответом, чтобы в тексте было то же место.');
             flip('mark', 'Модель сама отмечает переходы', 'Скрытая строчка в конце ответа, когда герои пришли в другое место. Без неё место узнаётся по словам.', !set.tell);
+            flip('offer', 'Предлагать сохранить новое место', 'Плашка под постом, когда герои пришли туда, чего в «Местах» ещё нет.', !set.tell || !set.mark);
             if (shortening) control(choices, 'Остановить сокращение', stopShortening, { key: 'shorten-stop' });
             else if (long) control(choices, 'Сократить длинные описания: ' + long, () => void shortenAll(), { glyph: 'words', key: 'shorten-all', title: 'Один запрос к текстовой модели на каждое. Полные описания останутся' });
             if (held) (choices.querySelector('[data-key="' + held + '"]') || summary).focus({ preventScroll: true });
@@ -366,6 +466,7 @@ export function createPlaces({ shell, theme, getState, saveState, getContext, st
         }
 
         function draw() {
+            changed(); // the label under the post says the same
             void drawStage();
             const at = side.querySelector('.spp-grid')?.scrollTop || 0;
             const here = now(), key = dialog.contains(document.activeElement) ? document.activeElement.dataset.key : '';
@@ -531,6 +632,14 @@ export function createPlaces({ shell, theme, getState, saveState, getContext, st
             inward.hidden = Boolean(within.value);
             within.addEventListener('change', () => { const item = place(), into = find(within.value); if (into && canGoInto(all(), item, into)) item.parent = into.id; else delete item.parent; inward.hidden = Boolean(item.parent); saveState(); });
             const words = field('По каким словам узнавать', 'Через запятую. Окончания не важны: «таверна» найдёт и «в таверне».', el('input')); words.type = 'text'; words.value = list(place().words).join(', '); words.placeholder = 'таверна, медный чайник, очаг'; words.dataset.key = 'place-tags'; words.addEventListener('input', () => { place().words = parted(words.value); saveState(); });
+            // Former names and the names of the posts («Это уже есть»): a wrong one has to be taken away somewhere.
+            const names = el('div', 'spp-aka', '', right);
+            function drawNames() {
+                const known = list(place().aka); names.replaceChildren(); names.hidden = !known.length; if (!known.length) return;
+                el('span', '', 'Ещё узнаётся как', names);
+                for (const old of known) control(names, old, () => { const item = place(); item.aka = list(item.aka).filter(one => one !== old); if (!item.aka.length) delete item.aka; saveState(); drawNames(); (names.querySelector('button') || words).focus({ preventScroll: true }); }, { glyph: 'cross', key: 'aka-' + old, title: 'Забыть это имя' });
+            }
+            drawNames();
             const about = field('Что здесь есть', 'Главные приметы: свет, мебель, цвета. Модель пишет по-английски, так понимает художник. Сама можешь и по-русски.', el('textarea')); about.rows = 4; about.value = place().about; about.placeholder = 'Низкий потолок, большой очаг слева, медная посуда на стене, тёплый жёлтый свет'; about.dataset.key = 'place-about';
             const fit = () => { about.style.height = 'auto'; about.style.height = Math.max(96, about.scrollHeight + 2) + 'px'; };
             about.addEventListener('input', () => { place().about = about.value; saveState(); fit(); drawRussian(); drawShort(); }); queueMicrotask(() => { fit(); fitShort(); });
@@ -589,6 +698,7 @@ export function createPlaces({ shell, theme, getState, saveState, getContext, st
             if (fresh && !(place().photo && looksAtOnce())) name.focus();
         }
         draw();
+        if (find(card)) edit(card);
         return closed;
     }
     /** For one picture: the words for the director and which place it was, null without one. */
@@ -597,9 +707,12 @@ export function createPlaces({ shell, theme, getState, saveState, getContext, st
         const here = now(until), places = all(), home = here.place && topOf(places, here.place);
         // Every kept place can be named back: the story may have gone on to another one, and its picture follows.
         // The chat model that writes the scene with its reply is not asked: the line would land in the story.
-        const choices = choose ? places.filter(place => fullName(place)).map(place => ({ id: place.id, name: fullName(place) })) : [];
+        const choices = choose ? places.filter(place => fullName(place)).map(place => ({ id: place.id, name: fullName(place) })) : [], { fresh } = here;
+        // The place nobody has kept yet may be named back too; it has no picture of its own, so no picture goes to the artist.
+        const own = !here.place && fresh?.look ? { id: '', name: fresh.name } : null;
+        if (own && choices.length) choices.unshift(own);
         const text = placeText({ ...here, home: home && isLocation(places, home) ? home : null, parts: home ? partsOf(places, home.id) : [], choices }, prompt(), choose ? choosePrompt() : '');
-        return text ? { text, id: here.place.id, name: fullName(here.place), choices } : null;
+        return text ? { text, ...(own || { id: here.place.id, name: fullName(here.place) }), choices } : null;
     };
     /** The picture that goes to the artist as a sample. Read when the picture is ordered: a repeat takes the place as it is now. */
     const sample = id => { const place = all().find(item => item.id === id); return place?.photo && place.send !== false ? { name: fullName(place) || place.name, source: place.photo } : null; };
@@ -623,5 +736,5 @@ export function createPlaces({ shell, theme, getState, saveState, getContext, st
             return { name: nameOf(place) || NAMELESS, text: flat(text), english: flat([place.shortEnglish, place.english].find(kept => kept?.of === text)?.text), trouble };
         },
     };
-    return { open, line, now, note, scenery, brief, sample, take, artist, list: () => [...all()] };
+    return { open, line, now, note, offers, offerActs, scenery, brief, sample, take, artist, list: () => [...all()] };
 }
