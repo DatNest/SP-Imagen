@@ -4,6 +4,7 @@
  */
 import { normalizeCharacterName, characterNameKeys } from './character-identity.js';
 import { exactPersonFinder, formsInText, ownNameWords } from './name-forms.js';
+import { withoutPictures } from './picture-tags.js';
 
 const text = value => typeof value === 'string' ? value.trim() : '';
 const oneLine = value => text(value).replace(/\s*[\r\n]+\s*/g, ' ');
@@ -153,7 +154,7 @@ export function postsAbout(chat, name, aliases = []) {
   const rows = [];
   chat.forEach((message, index) => {
     if (!message || message.is_system) return;
-    const body = String(message.mes ?? '');
+    const body = withoutPictures(message.mes);
     // «Её вера крепла» is no post about Вера: a changed form counts with a capital letter only.
     const forms = exactPersonFinder(body)([name, ...aliases]) || names.some(key => formsInText(body, key).length);
     if (forms) rows.push('ПОСТ ' + (index + 1) + ', ' + oneLine(message.name || '') + ':\n' + body.trim());

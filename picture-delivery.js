@@ -1,6 +1,7 @@
 // A paid picture belongs to its post, even when the player has opened another chat meanwhile.
 // Here is how that chat and that post are recognised later, and the shelf where a finished picture waits for them.
 // No DOM and no network: the gallery gives the functions that save and show.
+import { withoutPictures } from './picture-tags.js';
 
 /** A short stamp of a text, so that the words of the chat are not copied into the settings. */
 export function textKey(text) {
@@ -27,13 +28,14 @@ export function sameChat(mark, ctx) {
     return mark.id === now.id && mark.owner === now.owner;
 }
 
-export const markPost = (message, index) => ({ at: index, date: String(message?.send_date ?? ''), user: Boolean(message?.is_user), who: textKey(message?.name), key: textKey(message?.mes) });
+export const markPost = (message, index) => ({ at: index, date: String(message?.send_date ?? ''), user: Boolean(message?.is_user), who: textKey(message?.name), key: textKey(withoutPictures(message?.mes)) });
 
 /** Where that post stands now, -1 when it is gone. The chat was read from the disk again, so the objects are new. */
 export function findPost(chat, mark) {
     const all = (Array.isArray(chat) ? chat : []).map((message, index) => ({ message, index }));
     const nearest = list => list.reduce((best, one) => !best || Math.abs(one.index - mark.at) < Math.abs(best.index - mark.at) ? one : best, null)?.index ?? -1;
-    const texts = message => [message.mes, ...(Array.isArray(message.swipes) ? message.swipes : [])].map(text => String(text ?? ''));
+    // A picture of another extension gets its address later, so the words are compared without it. Older records counted it in.
+    const texts = message => [message.mes, ...(Array.isArray(message.swipes) ? message.swipes : [])].flatMap(text => bothWays(text));
     // The date of a post is the date of the swipe on the screen, the dates of the others lie beside them.
     const dates = message => [message, ...(Array.isArray(message.swipe_info) ? message.swipe_info : [])].map(home => String(home?.send_date ?? ''));
     // Two of a group may say the same in the same minute: the author has to be the same, too. Older records do not name him.
@@ -54,9 +56,11 @@ export function findPost(chat, mark) {
     return longer.some(({ index }) => index === mark.at) ? mark.at : -1;
 }
 
+const bothWays = text => { const whole = String(text ?? ''), words = withoutPictures(whole); return words === whole ? [whole] : [words, whole]; };
+
 /** The swipe a picture was ordered for, without its text, and back again for the post as it is now. */
-export const packSwipe = swipe => swipe ? { id: swipe.id, count: swipe.count, key: textKey(swipe.text) } : null;
-export const openSwipe = (packed, message) => packed ? { id: packed.id, count: packed.count, text: (message?.swipes || []).find(text => textKey(text) === packed.key) } : null;
+export const packSwipe = swipe => swipe ? { id: swipe.id, count: swipe.count, key: textKey(withoutPictures(swipe.text)) } : null;
+export const openSwipe = (packed, message) => packed ? { id: packed.id, count: packed.count, text: (message?.swipes || []).find(text => bothWays(text).some(one => textKey(one) === packed.key)) } : null;
 
 /** Whether the picture is already kept by any swipe of this post. */
 export function holdsPicture(message, store, kind, src) {

@@ -12,6 +12,7 @@ import { createPostPictureCleanup, picturesInOtherChats } from './post-picture-c
 import { isLocalGalleryImage } from './security-network.js';
 import { mountPromptAreas } from './prompt-areas-view.js';
 import { homeOf, noteVariant } from './reply-variant.js';
+import { sameWords } from './picture-tags.js';
 import { savePicture } from './picture-save.js';
 import { stylePicture } from './style-pictures.js';
 import { isFavorite } from './image-style-selection.js';
@@ -981,7 +982,7 @@ export async function installSpImagenMediaSlots(options) {
       if (at >= 0) return at;
       // Read from the disk again, the same post is a new object: its time and text tell it.
       const same = chat[index];
-      if (post && same && same.send_date === post.send_date && same.mes === post.mes) return index;
+      if (post && same && same.send_date === post.send_date && sameWords(same.mes, post.mes)) return index;
       throw Object.assign(new Error('Этого поста больше нет на прежнем месте. Закрой окно и открой промпт у нужного поста заново.'), { gone: true });
     };
     const areasMap = clone(config?.spImagenAreas) || {};

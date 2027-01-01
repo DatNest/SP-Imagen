@@ -4,6 +4,7 @@ import { askDelete, openMenu } from './wardrobe-menu.js';
 import { waitingScene, waitingView } from './waiting-view.js';
 import { cleanPause, createTurns, photoReport } from './photo-turns.js';
 import { stripWear } from './wardrobe-story.js';
+import { withoutPictures } from './picture-tags.js';
 import { NAMELESS, aboutPlace, dropPicture, englishFirst, freeWords, inRussian, isLong, keepEnglish, placeInEnglish, placeInShort, placePictures, placePrompt, placeWords, setShort, shortIsOld, shortOf, shortenPlace, usePicture } from './place-artist.js';
 import { lastMark, lookBefore, placeMark, placeNote, withoutPlaces } from './place-story.js';
 import { labelSeen } from './place-post.js';
@@ -237,7 +238,7 @@ export function createPlaces({ shell, theme, getState, saveState, getContext, st
     const tidy = () => { if (all().filter(englishFirst).length) saveState(); };
     // `until`: the post the picture is made for. What has been written after it is not known there yet.
     const upTo = until => list(getContext()?.chat).slice(0, Number.isInteger(until) && until >= 0 ? until + 1 : undefined);
-    const seen = chat => all().length ? recognise(all(), chat.filter(post => !post.is_system).slice(-4).map(post => stripWear(post.mes))) : null;
+    const seen = chat => all().length ? recognise(all(), chat.filter(post => !post.is_system).slice(-4).map(post => withoutPictures(stripWear(post.mes)))) : null;
     /** Is the role-play model asked to note where the characters are? */
     const marks = () => { const { on, tell, mark } = options(); return on && tell && mark; };
     /**
@@ -269,7 +270,7 @@ export function createPlaces({ shell, theme, getState, saveState, getContext, st
         let { place } = start, words = [];
         const home = place && topOf(places, place);
         if (home && isLocation(places, home) && !start.fresh) {
-            const later = chat.slice(start.at + 1).filter(post => !post?.is_system).slice(-4).map(post => stripWear(post?.mes));
+            const later = chat.slice(start.at + 1).filter(post => !post?.is_system).slice(-4).map(post => withoutPictures(stripWear(post?.mes)));
             const hit = later.length ? recognise(partsOf(places, home.id), later) || recognise([home], later) : null;
             if (hit && hit.place !== place) { place = hit.place; words = hit.words; }
         }

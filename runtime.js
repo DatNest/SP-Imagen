@@ -32,6 +32,7 @@ import { rollScenes } from './chat-diet.js';
 import { createChatSaver, saveSteps as chatSteps } from './chat-save.js';
 import { sceneOffFile } from './scene-off-file.js';
 import { dressScene, stripScene } from './reply-scene.js';
+import { onlyPicture, sameWords, withoutPictures } from './picture-tags.js';
 import { formQuestions, hudClothes, mawsPeople, parseNpcCard } from './npc-record.js';
 import { createNpcOffers, openNpcRecordWindow } from './npc-record-view.js';
 import { openTagLayoutWindow } from './tag-layout-view.js';
@@ -283,7 +284,7 @@ async function collectConfiguredRp(kind,settings,options=loadGen2Settings(),endI
  };
  let i=last;
  for(;i>=0&&recent.length<count;i--){
-  const m=history[i],raw=getCarrierRpText(m,Boolean(options.cleanup.exceptions?.length));if(!raw)continue;
+  const m=history[i],raw=getCarrierRpText(m,Boolean(options.cleanup.exceptions?.length),i===endIndex);if(!raw)continue;
   let read;
   try{read=await readConfiguredWardrobe(raw,settings);}
   catch(e){warning='Гардероб: '+String(e?.message||e);read={text:stripWardrobeTags(raw),pairs:[]};}
@@ -1738,7 +1739,8 @@ function stripWardrobeTags(text) {
       .replace(/\n{3,}/g, '\n\n')
       .trim();
   }
-  function getCarrierRpText(m,preserveHidden=false) {
+  // `chosen`: the player has pressed the button under this very post, so a few words in a frame are enough.
+  function getCarrierRpText(m,preserveHidden=false,chosen=false) {
     if (!m || m.is_system) return '';
     if (m.name === 'GlassPhone' || m.extra?.model === 'GlassPhone' || m.extra?.isSmsSilent === true) return '';
     // The hidden line about the clothes is read by the wardrobe, the scene does not need it.
@@ -1753,7 +1755,10 @@ function stripWardrobeTags(text) {
       .replace(/<image_lite\b[^>]*>[\s\S]*?<\/image_lite>/gi, '')
       .replace(/<imagen_structured_test\b[^>]*>[\s\S]*?<\/imagen_structured_test>/gi, '')
       .trim();
-    if (!text || /data-iig-instruction\s*=|\[IMG:GEN\]/i.test(text)) return '';
+    // Another extension draws inside the post: its picture goes, the words stay a post. A message that is only a picture is none.
+    if (onlyPicture(text, chosen ? 0 : undefined)) return '';
+    text = withoutPictures(text).trim();
+    if (!text) return '';
     if (/^\[(?:СМС|SMS|Голосовое|Voice)\s*(?:→|в\s+чат|to\s+chat)/i.test(text)) return '';
     if (/^\[Событие мира\s*[—–-]\s*(?:соцсети|телефон)/i.test(text)) return '';
     return text;
@@ -1830,7 +1835,7 @@ includeText=configuredPageTextEnabled(kind,includeText);
   const st = SillyTavern.getContext();
   if (!st?.chatMetadata||!Array.isArray(st.chat)) throw new Error('SillyTavern chat context недоступен');
   const chat=st.chat,id=st.chatId;
-  if(targetIndex!==null&&(!Number.isInteger(targetIndex)||!getCarrierRpText(chat[targetIndex])))throw Error("Выбери настоящий RP-пост.");
+  if(targetIndex!==null&&(!Number.isInteger(targetIndex)||!getCarrierRpText(chat[targetIndex],false,true)))throw Error(onlyPicture(chat[targetIndex]?.mes,0)?'В этом посте только картинка, без слов. Нажми ✧ под постом, где есть история.':'Выбери настоящий RP-пост.');
   if(preparationLocks.has(chat)||generationLocks.has(chat))throw Error('Подготовка или генерация уже выполняется.');
   if(!dry&&typeof document!=='undefined'&&document.querySelector('#sp-imagen-review-overlay'))throw Error('Сначала закрой открытое окно.');
   preparationLocks.add(chat);try{
@@ -2883,7 +2888,7 @@ onOriginChanged=()=>{
 if(originEvent)st.eventSource?.on?.(originEvent,onOriginChanged);
 const requireSamePost=()=>{
  const selected=nessGenerationTargets.get(beforeChat);
- if(selected&&(selected.chatId!==beforeId||beforeChat[selected.index]!==selected.message||selected.message.mes!==selected.text))
+ if(selected&&(selected.chatId!==beforeId||beforeChat[selected.index]!==selected.message||!sameWords(selected.message.mes,selected.text)))
   throw Error('Пока работал режиссёр, пост изменился или у него открыли другой свайп. Картинка не заказывалась. Если это был свайп, листни обратно и нажми ↪ под постом: сцена сохранена.');
 };
 const requireOrigin=()=>{

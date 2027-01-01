@@ -54,6 +54,7 @@ import { normalizeUniversalApiSettings, generateUniversalImage, universalReferen
 import { closetLooks, picturedNames, planReferences, referenceInstruction, shownFromBehind, swapLooks, viewOfPerson } from './image-references.js';
 import { clothesFor, outfitChoices } from './prompt-wardrobe.js';
 import { chatDates, settleAnchors, stripWear } from './wardrobe-story.js';
+import { withoutPictures } from './picture-tags.js';
 import { paintChanges } from './wardrobe-post.js';
 import { paintPlaces } from './place-post.js';
 import { isPaint, paintWords, paintOutfit } from './wardrobe-paint.js';
@@ -2218,7 +2219,7 @@ function refreshClosetNote(type){
         // The reply that is about to be replaced must not tell its own future.
         const replaced=['swipe','regenerate'].includes(type)&&st.chat?.length&&!st.chat.at(-1).is_user;
         const chat=replaced?st.chat.slice(0,-1):st.chat||[];
-        const scene=chat.slice(-4).map(message=>message.name+' '+stripWear(message.mes)).join(' ');
+        const scene=chat.slice(-4).map(message=>message.name+' '+withoutPictures(stripWear(message.mes))).join(' ');
         const note=options.tellModel&&st.chatId?closetNote(dressedNow({bare:log,chat,scene}),{log:log&&closetLog,face:options.trackFace,shelves}):'';
         // Position 1 is "in chat". Two messages deep, so that the latest post stays the freshest text.
         st.setExtensionPrompt?.(CLOSET_PROMPT_KEY,note,1,2,false,0);
