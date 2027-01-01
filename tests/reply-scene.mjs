@@ -191,5 +191,7 @@ test('The scene of a reply that is still being written saves nothing', () => {
     assert.match(runtime, /const saveSteps=dry\?\{soon\(\)\{\}\}:chatSteps;/);
     assert.doesNotMatch(runtime, /dry\)saveSteps/);
     // Whoever saved it all the same: it goes when the chat is opened.
+    // A post is not drawn anew while the player is editing one: what has been typed would be lost.
+    assert.match(index, /getElementById\('curEditTextarea'\)\)\{tidySceneLater\(\);return;\}\s+if\(!replyScene\.tidy\(\)\)/);
     assert.match(index, /CHAT_CHANGED,\(\)=>\{autoDraw\.forget\(\);replyScene\.forget\(\);tidySceneLater\(\);\}/);
 });

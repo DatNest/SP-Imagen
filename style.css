@@ -5433,6 +5433,13 @@ label.spi-import-move[hidden] { display:none; }
 .spi-wardrobe .spw-scenery button:focus-visible { outline:2px solid var(--spw-accent); outline-offset:2px; }
 @media (hover:hover) { .spw-scenery button:not([aria-pressed=true]):hover > span:first-child { box-shadow:0 0 0 2px var(--spw-line); } }
 .spp-board > .spw-btn { justify-self:start; margin-block-start:10px; }
+.spp-switches { display:grid; border-radius:14px; background:var(--spw-soft); }
+.spp-switches .spw-check { padding:10px 14px; }
+.spp-switches .spw-check + .spw-check { border-block-start:1px solid var(--spw-line); }
+.spp-switches .spw-check small { line-height:1.4; }
+.spp-switches .spw-check.is-off { cursor:default; }
+.spp-switches .spw-check.is-off :is(strong,input) { opacity:.55; }
+.spp-switches [hidden],.spp-modes[hidden],.spp-options[hidden] { display:none; }
 .spp-choices { display:grid; gap:12px; padding:6px 6px 14px; }
 .spp-choices .spw-check small { line-height:1.4; }
 .spp-choices .spw-check.is-off { opacity:.55; cursor:default; }

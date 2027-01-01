@@ -54,6 +54,40 @@ test('Nothing is offered when it is switched off, when the place is free, withou
     assert.deepEqual(stand([post('<!--[place: elsewhere]-->')]).kit.offers(), []); assert.deepEqual(stand([]).kit.offers(), []);
 });
 
+test('The places are switched off as a whole: no model and no artist hears of them, and the cards wait', () => {
+    const kept = { id: 'k', name: 'Таверна', about: 'A tavern', photo: 'user/images/t.jpg', at: 1 }, chat = [post('Они в таверне.\n<!--[place: Таверна]-->'), post('Идём.', true), post(NEW)];
+    for (const vars of [{}, { sp_imagen_place: 'k' }]) {
+        const made = stand(chat, { places: [kept], options: { on: false }, vars });
+        assert.deepEqual([made.kit.offers(), made.kit.note({ chat }), made.kit.brief(), made.kit.brief({ until: 0 }), made.kit.sample('k'), made.kit.now().place, made.kit.line()], [[], '', null, null, null, null, 'Выключены']);
+        assert.equal(made.kit.offerActs.keep(), ''); assert.equal(made.state.places.length, 1);
+        assert.equal(made.kit.scenery.list().length, 1, 'as a background of an outfit it is the choice of the player');
+        made.state.placeOptions = { ...made.state.placeOptions, on: true };
+        // A place chosen by hand just now is stronger than the line.
+        assert.deepEqual(made.kit.offers().map(item => item.name), vars.sp_imagen_place ? [] : ['Кухня Норы']); assert.match(made.kit.note({ chat }), /Current place/); assert.ok(made.kit.brief({ until: 0 }).text); assert.ok(made.kit.sample('k'));
+    }
+});
+
+test('Switched off, the old lines stay in the chat and do not go to the model', () => {
+    const line = 'Сели.\n<!--[place: Таверна]-->', both = 'Сели.\n<!--[place: Таверна]\n[wear: Mira | coat | on]-->', ask = () => [{ role: 'assistant', content: line }, { role: 'assistant', content: both }, { role: 'user', content: [{ type: 'text', text: line }, { type: 'image_url' }] }, { role: 'assistant', content: null }, null];
+    for (const [options, vars] of [[{ on: false }, {}], [{ mark: false }, {}], [{ tell: false }, {}], [{}, { sp_imagen_place: 'none' }]]) {
+        const { kit, context } = stand([post(line)], { options, vars }), got = kit.sent(ask());
+        assert.doesNotMatch(JSON.stringify(got), /\[place/); assert.equal(got[0].content, 'Сели.'); assert.match(got[1].content, /\[wear: Mira/); assert.equal(got.length, 5);
+        assert.equal(kit.sent('A: ' + line), 'A: Сели.'); assert.equal(context.chat[0].mes, line);
+    }
+    assert.deepEqual(stand([post(line)]).kit.sent(ask()), ask(), 'while they are on, the model sees its own lines');
+});
+
+test('The label alone is switched off: the place is still known', () => {
+    const chat = [post(NEW)], made = stand(chat, { places: [{ id: 'k', name: 'Таверна', about: 'A tavern', at: 1 }], options: { offer: false } });
+    assert.deepEqual(made.kit.offers(), []); assert.match(made.kit.note({ chat }), /Кухня Норы/); assert.match(made.kit.brief().text, /blue tiles/);
+});
+
+test('A picture that is being drawn when the places are switched off is kept', async () => {
+    let done; const made = stand([post(NEW)], { draw: () => new Promise(ready => { done = ready; }) }), drawing = made.kit.offerActs.draw();
+    await new Promise(next => setTimeout(next, 5)); made.state.placeOptions = { on: false }; assert.deepEqual(made.kit.offers(), []);
+    done('data:image/jpeg;base64,AA'); await drawing; assert.equal(made.state.places.length, 1); assert.deepEqual(made.kit.offers(), []);
+});
+
 test('«Нарисовать» without a service keeps the place and says why there is no picture', async () => {
     const made = stand([post(NEW)], { draw: async () => { throw Error('Нет ключа'); } });
     await made.kit.offerActs.draw();

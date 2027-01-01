@@ -2623,7 +2623,8 @@ let sceneTidy=null;
 function tidySceneLater(){
     clearTimeout(sceneTidy);
     sceneTidy=setTimeout(()=>{
-        if(document.body.dataset.generating||document.body.dataset.swiping){tidySceneLater();return;}
+        // A post drawn anew under the typing hand would lose what has been typed.
+        if(document.body.dataset.generating||document.body.dataset.swiping||document.getElementById('curEditTextarea')){tidySceneLater();return;}
         if(!replyScene.tidy())return;
         // SillyTavern silently gives up a save that waits for another one: the hidden scene would stay in the file.
         const st=context(),{chat,chatId}=st;
@@ -2981,6 +2982,8 @@ function openHub(page = 'home') {
         finally {
             hubChildOpen = false;
             stepAside();
+            // The places may have been switched or chosen anew behind this window.
+            const placesLine = body.querySelector('[data-spi-action="places"] .spi-hub-copy small'); if (placesLine) placesLine.textContent = places.line();
             if (overlay.isConnected) { overlay.inert = false; decorateHub(body, currentPage, openRuntimeChild); body.querySelector('button')?.focus(); }
         }
     };
@@ -3772,6 +3775,9 @@ if(event_types.GENERATION_STOPPED)eventSource.on(event_types.GENERATION_STOPPED,
 if(event_types.MESSAGE_RECEIVED)eventSource[typeof eventSource.makeFirst==='function'?'makeFirst':'on'](event_types.MESSAGE_RECEIVED,index=>replyScene.received(index));
 if(event_types.CHAT_COMPLETION_PROMPT_READY)eventSource.on(event_types.CHAT_COMPLETION_PROMPT_READY,data=>{if(!data?.dryRun&&Array.isArray(data?.chat))replyScene.sent(data.chat);});
 if(event_types.GENERATE_AFTER_COMBINE_PROMPTS)eventSource.on(event_types.GENERATE_AFTER_COMBINE_PROMPTS,data=>{if(data&&!data.dryRun&&data.prompt)data.prompt=replyScene.sent(data.prompt);});
+// The places are switched off: the old hidden lines about them stay in the chat and do not go to the model.
+if(event_types.CHAT_COMPLETION_PROMPT_READY)eventSource.on(event_types.CHAT_COMPLETION_PROMPT_READY,data=>{if(initialized&&!data?.dryRun&&Array.isArray(data?.chat))places.sent(data.chat);});
+if(event_types.GENERATE_AFTER_COMBINE_PROMPTS)eventSource.on(event_types.GENERATE_AFTER_COMBINE_PROMPTS,data=>{if(initialized&&data&&!data.dryRun&&data.prompt)data.prompt=places.sent(data.prompt);});
 if(event_types.STREAM_TOKEN_RECEIVED)eventSource.on(event_types.STREAM_TOKEN_RECEIVED,text=>replyScene.streaming(text));
 for(const name of ['GENERATION_ENDED','GENERATION_STOPPED'])if(event_types[name])eventSource.on(event_types[name],()=>{replyScene.ended();tidySceneLater();});
 if(event_types.CHARACTER_MESSAGE_RENDERED)eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED,()=>tidySceneLater());

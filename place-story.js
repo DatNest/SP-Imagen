@@ -47,6 +47,16 @@ export function stripPlaces(value) {
     return from ? out + raw.slice(from) : raw;
 }
 
+/** The same for a whole request: a text, or messages with a text or with parts. The messages are changed in place. */
+export function withoutPlaces(prompt) {
+    if (!Array.isArray(prompt)) return typeof prompt === 'string' ? stripPlaces(prompt) : prompt;
+    for (const message of prompt) {
+        if (typeof message?.content === 'string') message.content = stripPlaces(message.content);
+        else if (Array.isArray(message?.content)) for (const part of message.content) if (typeof part?.text === 'string') part.text = stripPlaces(part.text);
+    }
+    return prompt;
+}
+
 /** What the last line of a post says: { name, fresh, look } or null. */
 export function placeMark(value) {
     const raw = String(value ?? '');
