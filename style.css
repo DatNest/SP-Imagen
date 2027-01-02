@@ -5444,7 +5444,27 @@ label.spi-import-move[hidden] { display:none; }
 .spp-shot .spw-actions { flex-wrap:wrap; }
 .spp-editor > .spw-status:empty { display:none; }
 .spp-here.is-busy { color:var(--spw-accent); }
-/* The picture of a place behind the chat: a layer inside the background of SillyTavern, with the same fitting. */
+/* The picture of a place behind the chat: a layer inside the background of SillyTavern, so the blur or the tint a theme gives the background falls on it too. */
+.spi-place-wall { position:absolute; inset:0; min-height:100%; overflow:hidden; pointer-events:none; }
+.spi-place-wall-picture { position:absolute; inset:0; display:block; width:100%; height:100%; max-width:none; margin:0; border:0; border-radius:0; object-fit:cover; opacity:0; transition:opacity .6s ease-in-out; }
+.spi-place-wall-picture.is-in { opacity:1; }
+/* The same place on the screen of a phone, in its card. */
+.spp-phone { display:grid; grid-template-columns:84px minmax(0,1fr); gap:14px; align-items:center; padding:12px 14px; border-radius:14px; background:var(--spw-soft); }
+.spp-phone-screen { aspect-ratio:9/19.5; overflow:hidden; border-radius:14px; background:#120c0d; box-shadow:0 0 0 3px #17171b,0 0 0 4px rgb(255 255 255 / .22),0 8px 18px rgb(0 0 0 / .3); }
+.spp-phone-screen img { display:block; width:100%; height:100%; object-fit:cover; }
+.spp-phone-copy { display:grid; gap:8px; justify-items:start; min-width:0; }
+.spp-phone-copy strong { font-size:14px; font-weight:600; }
+.spp-phone-copy small { font-size:12.5px; line-height:1.4; color:var(--spw-muted); }
+.spp-phone-part { display:grid; gap:2px; width:100%; font-size:13px; }
+/* The slider of SillyTavern is a thick grey pill: here it is a thin line with a knob for a finger. */
+.spi-wardrobe .spp-phone-part input { appearance:none; -webkit-appearance:none; width:100%; height:32px; min-height:0; margin:0; padding:0; border:0; border-radius:10px; background:linear-gradient(var(--spw-line),var(--spw-line)) center/100% 4px no-repeat; box-shadow:none; filter:none; opacity:1; cursor:pointer; touch-action:pan-y; }
+.spi-wardrobe .spp-phone-part input::-webkit-slider-runnable-track { height:32px; border:0; background:none; box-shadow:none; }
+.spi-wardrobe .spp-phone-part input::-webkit-slider-thumb { -webkit-appearance:none; width:22px; height:22px; margin:5px 0 0; border:3px solid var(--spw-bg); border-radius:50%; background:var(--spw-accent); box-shadow:0 0 0 1px var(--spw-line); }
+.spi-wardrobe .spp-phone-part input::-moz-range-track { height:4px; border:0; background:none; }
+.spi-wardrobe .spp-phone-part input::-moz-range-thumb { width:16px; height:16px; border:3px solid var(--spw-bg); border-radius:50%; background:var(--spw-accent); }
+.spi-wardrobe .spp-phone-part input:focus-visible { outline:2px solid var(--spw-accent); outline-offset:2px; }
+.spi-wardrobe .spp-takes button.is-tall { position:relative; }
+.spp-takes .is-tall svg { position:absolute; inset:auto 4px 4px auto; width:18px; height:18px; padding:2px; border-radius:6px; background:rgb(18 12 13 / .72); color:#fff; }
 .spi-wardrobe .spw-wall textarea[data-key=col-twist] { min-height:44px; resize:none; }
 .spw-wall textarea[aria-busy=true] { opacity:.5; }
 .spw-wall > [hidden],.spw-wall small[hidden],.spw-behind-own small[hidden] { display:none!important; }
@@ -6086,8 +6106,10 @@ label.spi-import-move[hidden] { display:none; }
 .sps-work { position:relative; min-width:0; }
 .spi-wardrobe .sps-work-face { aspect-ratio:1; border-radius:12px; }
 .spi-wardrobe :is(.sps-ref-face,.sps-ref-add,.sps-work-face):active { scale:.96; }
-.spi-wardrobe .spw-btn.sps-work-more { position:absolute; inset:6px 6px auto auto; width:32px; min-height:32px; border:0; border-radius:50%; background:color-mix(in srgb,var(--spw-bg) 82%,transparent); backdrop-filter:blur(6px); }
-.spi-wardrobe .sps-work-more svg { width:18px; height:18px; }
+.spi-wardrobe .spw-btn:is(.sps-work-more,.sps-work-edit) { position:absolute; inset:6px 6px auto auto; width:32px; min-height:32px; border:0; border-radius:50%; background:color-mix(in srgb,var(--spw-bg) 82%,transparent); backdrop-filter:blur(6px); }
+.spi-wardrobe :is(.sps-work-more,.sps-work-edit) svg { width:18px; height:18px; }
+/* The pencil stands under «⋯»: the fields of the picture at once. */
+.spi-wardrobe .spw-btn.sps-work-edit { inset-block-start:44px; }
 .sps-status { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }
 .spi-wardrobe .sps-status.is-error { color:var(--ness-danger,#e88b8b); }
 .sps-status:empty { display:none; }
@@ -6141,7 +6163,7 @@ label.spi-import-move[hidden] { display:none; }
 .sps-home-grid:has(.sps-stack) { margin-block-start:6px; }
 .sps-stack-count { position:absolute; inset:auto auto 8px 8px; display:flex; align-items:center; gap:4px; padding:3px 8px 3px 6px; border-radius:999px; background:color-mix(in srgb,var(--spw-bg) 82%,transparent); backdrop-filter:blur(6px); font:650 12px/1.2 system-ui,sans-serif; color:var(--spw-text); font-variant-numeric:tabular-nums; pointer-events:none; }
 .spi-wardrobe .sps-stack-count svg { width:14px; height:14px; }
-.spi-wardrobe .sps-stack > .spw-btn.sps-work-more { z-index:4; }
+.spi-wardrobe .sps-stack > .spw-btn:is(.sps-work-more,.sps-work-edit) { z-index:4; }
 @media (hover:hover) and (prefers-reduced-motion:no-preference) {
   .sps-stack-sheet { transition:translate .28s var(--spw-ease),rotate .28s var(--spw-ease); transition-delay:calc(var(--at) * 45ms); }
   .sps-stack:hover .sps-stack-sheet { translate:0 calc(var(--at) * -9px); rotate:calc((var(--at) * 2 - 3) * 1.5deg); }

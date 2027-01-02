@@ -95,7 +95,8 @@ test('A drawn picture never pushes out a photo', () => {
 test('The window: the files of a place go only when no place shows them, and the shape of the picture is its own', () => {
     const places = read('places.js'), index = read('index.js');
     assert.match(places, /!all\(\)\.some\(place => placePictures\(place\)\.includes\(src\)\)/); assert.match(places, /old\.forEach\(drop\)/);
-    assert.match(index, /aspect_ratio:'3:2',kind:'snapshot',spImagenLooks:\[\],spImagenMini:\{\.\.\.miniPin\(state\.closet,'places'\),square:true\}/);
+    assert.match(index, /aspect_ratio:ratio,kind:'snapshot',spImagenLooks:\[\],\.\.\.\(like\?\{spImagenPlace:\{id:like\}\}:\{\}\),spImagenMini:\{\.\.\.miniPin\(state\.closet,'places'\),square:true\}/);
+    assert.match(index, /drawPlace:async\(prompt,negative,signal,\{ratio='3:2',like=''\}=\{\}\)/, 'wide and without a sample, unless it is drawn for a phone');
     assert.match(index, /looksAtOnce:\(\)=>\{const state=settings\(\);return state\.closet\.options\.autoDescribe&&canDescribe/);
 });
 

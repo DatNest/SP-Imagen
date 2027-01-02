@@ -2,7 +2,7 @@
 import { el, control, icon, zoomButton, pictureSet, shrinkPhoto, plural } from './wardrobe-window.js';
 import { openMenu, askDelete } from './wardrobe-menu.js';
 import { waitingView } from './waiting-view.js';
-import { createViewPill, cardLook } from './draw-view.js';
+import { createViewPill, cardLook, eyeless } from './draw-view.js';
 import { askVision, visionSettings, visionReady, jsonCandidates } from './wardrobe-vision.js';
 import { generateTextCompletion, answerWasCut } from './text-api.js';
 import { resolveCodePrompt } from './code-prompts.js';
@@ -10,13 +10,15 @@ import { resolveLibraryEntry } from './library-versions.js';
 import { closetPeople, asVersion, outfitsFor, outfitPicture, slotName, CLOSET_SLOTS } from './wardrobe-closet.js';
 import { garmentFigure } from './garment-art.js';
 import { thingFigure } from './paint-art.js';
-import { isPaint, PAINT_SLOTS } from './wardrobe-paint.js';
+import { facesAway, isPaint, PAINT_SLOTS } from './wardrobe-paint.js';
+import { bareWords, bodyWords } from './wardrobe-bare.js';
+import { bareCoverage } from './wardrobe-state.js';
 import { placeWords } from './place-artist.js';
 import { savePicture } from './picture-save.js';
 import {
     STUDIO_RATIOS, REF_ROLES, HERO_ROLES, normalizeStudio, blankHero, blankDraft, studioId, hasCyrillic, inTags, joinTags, assemblePrompt, promptText,
     referenceMessages, referenceTags, directorBrief, directorMessages, parseDirector, mergeDirector, youngHero, directorKey, draftSignature,
-    draftHasContent, draftStamp, draftUnfinished, workClothes, workPlace, workSeries, workTitle, placeOff, backdropTags, followCollection,
+    draftHasContent, draftStamp, draftUnfinished, workClothes, workPlace, workSeries, workTitle, placeOff, backdropTags, followCollection, showsBack,
 } from './studio-rules.js';
 
 const CUT = 'Ответ модели оборвался на лимите токенов. Увеличь лимит: SP Imagen → Режиссёр → «Токенов на ответ».';
@@ -154,19 +156,12 @@ export function createStudio(kit) {
     async function assemble(signal, step) {
         await loadLibrary();
         const draft = d(), frame = draft.view || draft.autoView, heroes = [], cast = [];
+        // The scene is the director's reading of the wish and the whole-picture references: with neither left, it goes too.
+        const sceneFrom = draft.wish.trim() || draft.refs.some(ref => ref.role === 'scene' || ref.role === 'poses'), scene = sceneFrom ? draft.scene : '';
         if (needsDirector(draft)) return null;
         for (const hero of draft.heroes) {
             const entry = entryOf(hero), name = nameOf(hero);
             if (hero.card && !entry) throw new Error(libraryFailed ? 'Библиотека не открылась. Попробуй ещё раз.' : 'Героя «' + name + '» больше нет в библиотеке. Убери его из кадра или выбери заново.');
-            let looks;
-            if (entry) {
-                looks = joinTags(cardLook(entry, frame || 'full body') ?? String(entry.base || ''), refTags('looks', hero.id));
-                if (hasCyrillic(looks)) throw new Error('Внешность «' + name + '» в библиотеке написана по-русски, а NovelAI понимает английский. Переведи её в библиотеке.');
-            } else {
-                const own = inTags(hero.looks, hero.en.looks);
-                if (own === null) return null;
-                looks = joinTags(own, refTags('looks', hero.id));
-            }
             let wear;
             if (hero.outfit) {
                 step('Перевожу вещи образа');
@@ -180,7 +175,35 @@ export function createStudio(kit) {
             }
             const pose = inTags(hero.pose, hero.en.pose);
             if (pose === null) return null;
-            heroes.push({ name, subject: entry ? String(entry.subject || '').trim().toLowerCase() : hero.subject, looks, wear, pose, young: youngHero(hero, entry?.base) });
+            // «Ракурсы» of the library: the front of the crop; the back too under a backless dress; only the back, without the eyes, when the hero turns away.
+            const away = facesAway(pose) || draft.heroes.length === 1 && facesAway(scene);
+            let looks;
+            if (entry) {
+                // The pieces still on, in the words of the wardrobe: a dress may say «открытая спина» only in its description from behind.
+                const gone = new Set(hero.off || []), worn = hero.outfit ? outfitPieces(hero.outfit).filter(piece => !gone.has(piece.id)).flatMap(piece => [piece.text, piece.back]) : [];
+                const open = [wear, pose, ...worn].some(showsBack);
+                const seen = cardLook(entry, frame || 'full body', away || (open ? 'both' : false)) ?? String(entry.base || '');
+                looks = joinTags(away ? eyeless(seen) : seen, refTags('looks', hero.id));
+                if (hasCyrillic(looks)) throw new Error('Внешность «' + name + '» в библиотеке написана по-русски, а NovelAI понимает английский. Переведи её в библиотеке.');
+            } else {
+                const own = inTags(hero.looks, hero.en.looks);
+                if (own === null) return null;
+                looks = joinTags(own, refTags('looks', hero.id));
+            }
+            // A grown-up hero with nothing on, or with rings and bracelets alone: the marks «Под одеждой» and the NSFW of the card,
+            // as in the wardrobe and the chat. An outfit says it by its pieces taken off, the words of a field by «nude», «topless».
+            const young = youngHero(hero, entry?.base);
+            let body = '';
+            if (entry && !young) {
+                if (hero.outfit) {
+                    const gone = new Set(hero.off || []), all = outfitPieces(hero.outfit);
+                    body = bareWords(entry, all, all.filter(piece => !gone.has(piece.id)), { behind: away });
+                } else {
+                    const open = bareCoverage(wear);
+                    if (open) body = bodyWords(entry, { upper: open.upper === 'uncovered', lower: open.lower === 'uncovered' }, { behind: away, told: true });
+                }
+            }
+            heroes.push({ name, subject: entry ? String(entry.subject || '').trim().toLowerCase() : hero.subject, looks, wear, body, pose, young });
             // The clothes as the player or the director said them: the plain t-shirt of the young is not hers.
             cast.push({ card: hero.card, version: hero.version, name, wear, outfit: hero.outfit, off: hero.outfit ? (hero.off || []).length : 0 });
         }
@@ -194,9 +217,7 @@ export function createStudio(kit) {
         }
         const behind = backdropTags(draft);
         if (behind === null) return null;
-        // The scene is the director's reading of the wish and the whole-picture references: with neither left, it goes too.
-        const sceneFrom = draft.wish.trim() || draft.refs.some(ref => ref.role === 'scene' || ref.role === 'poses');
-        const made = assemblePrompt({ heroes, scene: sceneFrom ? draft.scene : '', place: joinTags(placeTags, behind), view: frame });
+        const made = assemblePrompt({ heroes, scene, place: joinTags(placeTags, behind), view: frame });
         return { ...made, made: draftSignature(d()), edited: false, cast, placeTags, backdropTags: behind };
     }
     async function makePrompt(signal, step) {
@@ -721,7 +742,10 @@ export function createStudio(kit) {
                 el('strong', '', where === 'folder' ? when(work.at) : workTitle(work), words);
                 el('small', '', where === 'folder' ? work === set[0] ? 'Последняя' : '' : when(work.at), words);
             }
-            if (!picking || where === 'room') { const more = control(tile, 'Что сделать с картинкой', () => workMenu(more, work), { glyph: 'more', iconOnly: true, className: 'sps-work-more', key: 'studio-' + where + '-work-more-' + work.id }); }
+            if (!picking || where === 'room') {
+                const more = control(tile, 'Что сделать с картинкой', () => workMenu(more, work), { glyph: 'more', iconOnly: true, className: 'sps-work-more', key: 'studio-' + where + '-work-more-' + work.id });
+                editButton(tile, work, where + '-work-' + work.id);
+            }
             return tile;
         }
         /** Pictures drawn again from the same fields: the newest on top, two more peeking from behind, and their number. */
@@ -753,8 +777,15 @@ export function createStudio(kit) {
                     { label: 'Оставить только последнюю', note: 'Остальные ' + (list.length - 1) + ' удалятся', glyph: 'check', key: 'studio-stack-last', run: () => askDelete(more, { title: 'Оставить только последнюю?', note: plural(list.length - 1, 'картинка', 'картинки', 'картинок') + ' этой стопки удалится.', run: () => dropWorks(rest.map(work => work.id)) }) },
                     { label: 'Удалить всю стопку', glyph: 'bin', key: 'studio-stack-drop', run: () => askDelete(more, { title: 'Удалить всю стопку?', note: 'Все ' + count + ' пропадут из студии. Что уже перенесено в гардероб и «Места», останется там.', run: () => dropWorks(list.map(work => work.id)) }) },
                 ]), { glyph: 'more', iconOnly: true, className: 'sps-work-more', key: 'studio-' + where + '-stack-more-' + key });
+                editButton(tile, last, where + '-stack-' + key);
             }
             return tile;
+        }
+        /** The pencil under «⋯»: the fields of this picture come back at once, no menu on the way. Only a picture that keeps its fields. */
+        function editButton(tile, work, key) {
+            if (!work.draft) return null;
+            const edit = control(tile, 'Изменить и нарисовать ещё', () => reuse(edit, work), { glyph: 'pencil', iconOnly: true, className: 'sps-work-edit', key: 'studio-' + key + '-edit', title: 'Изменить и нарисовать ещё: поля, референсы и промпт станут как у этой картинки' });
+            return edit;
         }
         /** While the player chooses what to delete, a press marks a picture or a whole stack instead of opening it. */
         function pickable(tile, face, ids, label) {
@@ -823,7 +854,6 @@ export function createStudio(kit) {
         }
         function workMenu(anchor, work) {
             openMenu(anchor, when(work.at), [
-                work.draft && { label: 'Изменить и нарисовать ещё', note: 'Поля, референсы и промпт станут как у неё', glyph: 'pencil', key: 'studio-work-take', run: () => reuse(anchor, work) },
                 ...takeItems(anchor, work),
                 { label: 'Скачать', glyph: 'save', key: 'studio-work-save', run: () => void savePicture(work.src, 'sp-imagen-studio') },
                 { label: 'Удалить', glyph: 'bin', key: 'studio-work-drop', run: () => askDelete(anchor, { title: 'Удалить картинку?', note: 'Она пропадёт из студии. Что уже перенесено в гардероб и «Места», останется там.', run: () => void dropWork(work.id) }) },

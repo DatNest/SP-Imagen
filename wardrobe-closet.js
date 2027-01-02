@@ -9,7 +9,7 @@ import { FACE_REQUEST, OUTER, SHOES, WEAR_END, WEAR_REQUEST, cleanNote, cleanPie
 import { hairColour, restyleEntry } from './wardrobe-hair.js';
 import { hasConfiguredAppearanceViews, visibleAppearanceRanges } from './appearance-visibility.js';
 import { looseCover, withoutHiddenFigure } from './loose-fit.js';
-import { FRAME_WORDS, NOBODY, NO_FACE, angleLook, cardLook, frameClothes, hairFrame, handWords, isDrawView, plainStraight, showcase, straight, withoutHands } from './draw-view.js';
+import { FRAME_WORDS, NOBODY, NO_FACE, angleLook, cardLook, eyeless, frameClothes, hairFrame, handWords, isDrawView, plainStraight, showcase, straight, withoutHands } from './draw-view.js';
 import { AS_OUTFIT, PAINT_SLOTS, cleanPaint, backPieces, cosmeticOf, hairLength, hasBack, hasClothes, stripped, isOwnSlot, isPaint, isPaintSlot, knowOwn, onlyFringe, paintOutfit, placesOf, shortPaint, spoken, wornKind, fingerNails, onNails, hasFar, wornNails, trinket, trinketHead } from './wardrobe-paint.js';
 import { plainShape, worded } from './paint-note.js';
 import { isYoung } from './prompt-import.js';
@@ -836,9 +836,6 @@ export function ownedClosetPath(source) {
 
 // Try-on -------------------------------------------------------------------
 
-const EYES = /^(?!.*hair)[\s\w-]*[\s_]eyes\s*$/i;
-/** The eyes in the words turn the head to the viewer. Only a tag of its own goes, a sentence stays as it is. */
-const eyeless = appearance => appearance.split(',').filter(part => !EYES.test(part)).join(',').trim();
 /** One hairstyle on a person, near enough to see it and far enough to see all of it. */
 /** `frame`: the «Ракурс» the player chose, otherwise the length of the hair decides. `seen(frame)`: the words of the card for that crop. */
 function hairPrompt({ subject, appearance, pieces, backdrop, behind, dress = '', frame = '', seen = null }) {

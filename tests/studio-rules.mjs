@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
     normalizeStudio, blankHero, blankDraft, inTags, splitTags, joinTags, safeTags, youngClothes, assemblePrompt, promptText,
     referenceMessages, referenceTags, directorBrief, parseDirector, mergeDirector, youngHero, YOUNG_NEGATIVE,
-    draftHasContent, draftStamp, draftUnfinished, draftSignature, workClothes, workPlace, workSeries, workTitle, placeOff, backdropTags, takeBackdrop,
+    draftHasContent, draftStamp, draftUnfinished, draftSignature, workClothes, workPlace, workSeries, workTitle, placeOff, backdropTags, takeBackdrop, showsBack,
 } from '../studio-rules.js';
 import { jsonCandidates } from '../wardrobe-vision.js';
 import { CODE_PROMPT_DEFAULTS, CODE_PROMPT_LABELS } from '../code-prompts.js';
@@ -373,4 +373,51 @@ test('the backdrop follows its collection, unless she changed its words; empty w
     assert.equal(placeOff(draft), false);
     draft.backdrop.text = 'дождь';
     assert.equal(placeOff(draft), true);
+});
+
+test('an open back brings the words of the back from the library, a hero turned away only them', () => {
+    for (const said of ['backless black dress', 'open-back gown', 'low back dress', 'dress with back cutout', 'showing her bare back', 'платье с открытой спиной', 'глубокий вырез на спине', 'топ без спинки'])
+        assert.ok(showsBack(said), said);
+    for (const said of ['bareback', 'back of the room', 'looking back over the shoulder', 'black dress, long sleeves', 'спинка стула', '']) assert.ok(!showsBack(said), said);
+    const source = readFileSync(new URL('../studio-window.js', import.meta.url), 'utf8');
+    assert.match(source, /const open = \[wear, pose, \.\.\.worn\]\.some\(showsBack\)/);
+    assert.match(source, /cardLook\(entry, frame \|\| 'full body', away \|\| \(open \? 'both' : false\)\)/);
+    assert.match(source, /looks = joinTags\(away \? eyeless\(seen\) : seen/);
+});
+
+test('the pencil of a picture stands under «⋯» and opens its fields at once, the menu no longer holds it', () => {
+    const source = readFileSync(new URL('../studio-window.js', import.meta.url), 'utf8');
+    const menu = source.slice(source.indexOf('function workMenu('), source.indexOf('function reuse('));
+    assert.ok(menu.length > 0);
+    assert.doesNotMatch(menu, /Изменить и нарисовать ещё/);
+    assert.match(source, /editButton\(tile, work, where \+ '-work-' \+ work\.id\)/);
+    assert.match(source, /editButton\(tile, last, where \+ '-stack-' \+ key\)/);
+    assert.match(source, /if \(!work\.draft\) return null;/);
+    assert.match(source, /control\(tile, 'Изменить и нарисовать ещё', \(\) => reuse\(edit, work\)/);
+    const style = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+    assert.match(style, /\.spw-btn\.sps-work-edit \{ inset-block-start:44px; \}/);
+});
+
+test('a scene that does not reach the prompt does not turn the hero away either', () => {
+    const source = readFileSync(new URL('../studio-window.js', import.meta.url), 'utf8');
+    assert.match(source, /scene = sceneFrom \? draft\.scene : '';/);
+    assert.match(source, /draft\.heroes\.length === 1 && facesAway\(scene\)/);
+    assert.match(source, /assemblePrompt\(\{ heroes, scene, place:/);
+    assert.doesNotMatch(source, /facesAway\(draft\.scene\)/);
+    for (const text of ['rubbing her lower back', '', null, 'open back of the room']) assert.equal(showsBack(text), false, String(text));
+    assert.equal(showsBack('Open-Back Gown'), true);
+    assert.equal(showsBack('ПЛАТЬЕ С ОТКРЫТОЙ СПИНОЙ'), true);
+    assert.equal(showsBack('open_back'), true);
+});
+
+test('the bare body of a grown-up hero stands after the clothes; a young one never gets it', () => {
+    const made = assemblePrompt({ heroes: [{ name: 'A', subject: 'girl', looks: 'long hair', wear: 'nude, rings, bracelets', body: 'nude, scar across chest, adult anatomy', pose: 'standing' }] });
+    assert.equal(made.people[0].text, 'girl, long hair, nude, rings, bracelets, scar across chest, adult anatomy, standing');
+    const young = assemblePrompt({ heroes: [{ name: 'B', subject: 'girl', looks: 'short hair', wear: 'red dress', body: 'nude, scar across chest, adult anatomy', pose: 'sitting', young: true }] });
+    assert.ok(!/nude|scar across chest|adult anatomy/.test(young.people[0].text), young.people[0].text);
+    const source = readFileSync(new URL('../studio-window.js', import.meta.url), 'utf8');
+    assert.match(source, /if \(entry && !young\) \{/);
+    assert.match(source, /body = bareWords\(entry, all, all\.filter\(piece => !gone\.has\(piece\.id\)\), \{ behind: away \}\);/);
+    assert.match(source, /const open = bareCoverage\(wear\);/);
+    assert.match(source, /looks, wear, body, pose, young \}/);
 });

@@ -1,5 +1,6 @@
 import { activeLibraryForChat, readLibraryPins, resolveLibraryForChat, saveLibraryPin } from './library-versions.js';
 import { createPlaces } from './places.js';
+import { createWall } from './place-wall.js';
 import { createStudio } from './studio-window.js';
 import { takeBackdrop } from './studio-rules.js';
 import { canDescribe, describePlace } from './place-artist.js';
@@ -2252,7 +2253,7 @@ function paintNewPlaces(){
     try{paintPlaces(context().chatId?places.offers():[],places.offerActs);}
     catch(error){console.warn('[SP Imagen] new place in the chat:',error);}
 }
-function refreshCloset(){refreshClosetNote();paintClothesChanges();paintNewPlaces();}
+function refreshCloset(){refreshClosetNote();paintClothesChanges();paintNewPlaces();places.wallpaper();}
 // Dates of the messages as they were at the last event: after a deletion they tell what has gone.
 let chatSeen={id:'',dates:[]};
 function followClothes({deleted=false}={}){
@@ -2416,6 +2417,7 @@ const places=createPlaces({
     dropImage:dropClosetImage,cropPhotos,
     prompt:()=>resolveCodePrompt(settings().codePrompts,'scene_place'),choosePrompt:()=>resolveCodePrompt(settings().codePrompts,'place_choice'),picturePrompt:()=>resolveCodePrompt(settings().codePrompts,'place_picture'),
     toast:message=>toasts.show(message),styleLine:parent=>wardrobe.styleLine(parent,'places'),changed:()=>{if(initialized)paintNewPlaces();},
+    wall:createWall({document,onTurn:()=>{if(initialized)places.wallpaper();}}),
     // The same switch and the same model as for the photos of the wardrobe.
     looksAtOnce:()=>{const state=settings();return state.closet.options.autoDescribe&&canDescribe(state.closet.vision,state.textApi);},
     look:async(photo,words,signal)=>{
@@ -2425,8 +2427,16 @@ const places=createPlaces({
         return await describePlace({imageDataUrl:await shrinkPhoto(await response.blob()),...words,signal,prompt:resolveCodePrompt(state.codePrompts,'place_photo'),vision:state.closet.vision,textApi:state.textApi,context:context()});
     },
     // `square` keeps the shape asked for here: a profile that is always vertical has no say.
-    drawPlace:async(prompt,negative,signal)=>{const state=settings();return (await generateImage({prompt:state.imageProvider==='universal'?withoutWeights(prompt):prompt,aspect_ratio:'3:2',kind:'snapshot',spImagenLooks:[],spImagenMini:{...miniPin(state.closet,'places'),square:true},...(negative?{spImagenNegative:negative}:{})},{signal,pictured:[]})).src;},
+    // `like`: the place as it looks already, for an artist who takes pictures.
+    drawPlace:async(prompt,negative,signal,{ratio='3:2',like=''}={})=>{const state=settings();const config={prompt:state.imageProvider==='universal'?withoutWeights(prompt):prompt,aspect_ratio:ratio,kind:'snapshot',spImagenLooks:[],...(like?{spImagenPlace:{id:like}}:{}),spImagenMini:{...miniPin(state.closet,'places'),square:true},...(negative?{spImagenNegative:negative}:{})};return (await generateImage(config,{signal,pictured:[]})).src;},
     artist:()=>{const state=settings();return {takes:state.imageProvider==='universal'&&Boolean(universalReferences(state.universalApi).kind),name:state.imageProvider==='universal'?state.universalApi.model||'свой сервис':state.imageProvider==='novelai'?'NovelAI':'NAISTERA'};},
+});
+// A background chosen in SillyTavern lies under the picture of the place: without a word it would look as if the press did nothing.
+document.addEventListener('click',event=>{
+    const tile=event.target.closest?.('#Backgrounds .bg_example');
+    if(!tile||event.target.closest('.jg-menu,.mobile-only-menu-toggle')||!initialized)return;
+    const name=places.onWall();
+    if(name)toasts.show({kind:'success',title:'Фон выбран',lines:['Сейчас его закрывает картинка места «'+name+'». Выключить: SP Imagen → Места → «Ставить картинку места на обои Таверны».'],key:'place-wall'});
 });
 // The Studio: a picture outside any chat. Its pictures lie with the wardrobe and go into its copy.
 const storeStudioFile=async source=>{

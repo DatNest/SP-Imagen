@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { tryOnPrompt, withoutWeights } from '../wardrobe-closet.js';
 import { mannequinPrompt } from '../wardrobe-collections.js';
-import { DRAW_VIEWS, FRAME_WORDS, autoFrame, cardLook, frameClothes, hairFrame, isDrawView } from '../draw-view.js';
+import { DRAW_VIEWS, FRAME_WORDS, autoFrame, cardLook, eyeless, frameClothes, hairFrame, isDrawView } from '../draw-view.js';
 import { hairLength } from '../wardrobe-paint.js';
 
 const source = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
@@ -219,4 +219,31 @@ test('An angle that the player asks for in the backdrop is not forbidden', () =>
     const entry = { name: 'Oren', base: 'short black hair', subject: 'boy' }, pieces = [{ id: 'a', slot: 'outer', text: 'long black coat' }], ask = backdrop => tryOnPrompt({ entry, outfit: { partial: false }, pieces, backdrop, view: 'full body' });
     for (const said of ['city roof, view from above', 'stairs, low angle', 'plaza, bird\'s-eye view', 'hall, dutch_angle']) { assert.ok(!ask(said).includes('-3::'), said); assert.ok(!mannequinPrompt({ outfit: { pieces }, backdrop: said }).includes('-3::'), said); }
     for (const said of ['', 'snowy stone arch, cold blue light', 'light from the window above the bed']) assert.ok(ask(said).includes('-3::foreshortening'), said);
+});
+
+test('A backless dress shows the back the card describes: both angles once, in the order of the card', () => {
+    const parts = ['green eyes', 'long black hair', 'scars on back', 'slim waist'];
+    const base = parts.join(', '), at = [];
+    let from = 0;
+    for (const part of parts) { at.push([from, from + part.length]); from += part.length + 2; }
+    const range = (index, region, view) => ({ start: at[index][0], end: at[index][1], text: parts[index], region, view });
+    const entry = { name: 'Side', subject: 'girl', base, appearanceSelections: {},
+        appearanceRanges: [range(0, 'face', 'front'), range(1, 'hair', 'any'), range(2, 'upper', 'back'), range(3, 'upper', 'front')] };
+    assert.equal(cardLook(entry, 'upper body'), 'green eyes, long black hair, slim waist');
+    assert.equal(cardLook(entry, 'upper body', true), 'long black hair, scars on back');
+    assert.equal(cardLook(entry, 'upper body', 'both'), 'green eyes, long black hair, scars on back, slim waist', 'the hair both sides share is said once');
+    assert.equal(cardLook({ name: 'Plain', base: 'scars on back' }, 'upper body', 'both'), null);
+    assert.equal(eyeless('green eyes, long black hair, scars on back'), 'long black hair, scars on back');
+});
+
+test('Two angles whose words overlap are joined by the text of the card, not cut in the middle', () => {
+    const base = 'freckles on shoulders and back, long hair';
+    const front = { start: 0, end: 21, text: base.slice(0, 21), region: 'upper', view: 'front' };
+    const back = { start: 12, end: 30, text: base.slice(12, 30), region: 'upper', view: 'back' };
+    const hair = { start: 32, end: 41, text: 'long hair', region: 'hair', view: 'any' };
+    const entry = { name: 'Overlap', subject: 'girl', base, appearanceSelections: {}, appearanceRanges: [front, back, hair] };
+    assert.equal(cardLook(entry, 'upper body', 'both'), 'freckles on shoulders and back, long hair');
+    assert.equal(eyeless(''), '');
+    assert.equal(eyeless(null), '');
+    assert.equal(eyeless('blue eyes, long hair with blue eyes, hair over eyes'), 'long hair with blue eyes, hair over eyes', 'only a tag of its own goes');
 });

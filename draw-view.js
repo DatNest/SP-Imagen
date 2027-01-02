@@ -110,19 +110,40 @@ export function handWords(card) {
  * null: the card has no angles of its own, the caller keeps the whole description.
  */
 export function cardLook(card, frame, behind = false, worn = []) {
-    return angleLook(card, PRESETS[frame]?.[behind ? 1 : 0], worn);
+    const sides = PRESETS[frame];
+    return angleLook(card, behind === 'both' ? sides : sides?.[behind ? 1 : 0], worn);
 }
-/** The words of one angle of the library: 'face', 'head', 'upper_front'… null: this card has no angles of its own. */
+/** The ranges of several angles as one text: what two of them share is said once, in the order of the card. */
+function joinRanges(lists, base) {
+    const out = [], seen = new Set();
+    for (const range of lists.flat().sort((a, b) => a.start - b.start || b.end - a.end)) {
+        const last = out.at(-1);
+        if (last && range.start < last.end) { if (range.end > last.end) { last.end = range.end; last.text = base.slice(last.start, last.end); } continue; }
+        const key = String(range.text || '').normalize('NFKC').trim().replace(/[_\s]+/g, ' ').toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key); out.push({ ...range });
+    }
+    return out;
+}
+/**
+ * The words of one angle of the library: 'face', 'head', 'upper_front'… null: this card has no angles of its own.
+ * Several angles at once (`['upper_front', 'upper_back']`): a backless dress shows the back the card describes.
+ */
 export function angleLook(card, preset, worn = []) {
-    if (!preset || !card?.base || !hasConfiguredAppearanceViews(card)) return null;
+    const presets = (Array.isArray(preset) ? preset : [preset]).filter(Boolean);
+    if (!presets.length || !card?.base || !hasConfiguredAppearanceViews(card)) return null;
     let entry;
     try { entry = restyleEntry(withAutoRegionAssignments(prepareBodyAppearance(card)), worn); } catch { return null; }
     if (!entry?.base) return null;
-    const parts = visibleAppearanceRanges(entry.appearanceRanges || [], preset, entry.appearanceSelections || {}, true)
+    const lists = presets.map(one => visibleAppearanceRanges(entry.appearanceRanges || [], one, entry.appearanceSelections || {}, true));
+    const parts = (lists.length > 1 ? joinRanges(lists, String(entry.base)) : lists[0])
         .map(range => String(range.text || '').replace(/[|\r\n]+/g, ' ').trim().replace(/[,;]+$/, '')).filter(Boolean);
     if (entry.appearanceFormat !== 'prose') return parts.join(', ');
     return parts.reduce((text, part) => text ? text + (/[.,;:!?…]$/.test(text) ? ' ' : ', ') + part : part, '').replace(/[.,;!?\s]+$/, '');
 }
+const EYES = /^(?!.*hair)[\s\w-]*[\s_]eyes\s*$/i;
+/** The eyes in the words turn the head to the viewer. Only a tag of its own goes, a sentence stays as it is. */
+export const eyeless = appearance => String(appearance || '').split(',').filter(part => !EYES.test(part)).join(',').trim();
 /** Clothes outside the crop leave the words: shoes are not seen on a picture to the thighs, and the artist would step back to show them. */
 export function frameClothes(text, frame) {
     const view = FRAMES[frame]?.view;

@@ -266,3 +266,70 @@ test('older Safari can read the files of these rules: no lookbehind', async () =
     assert.equal(isYoung('несовершеннолетняя, с 12 лет поёт'), true);
     assert.equal(isYoung('совершеннолетняя, с 12 лет поёт'), false);
 });
+
+test('«nude, rings, bracelets» is a bare body: the marks under the clothes and the anatomy, from the front and from behind (Sasha, 02.01.2027)', async () => {
+    const { wardrobeCoverage, bareCoverage } = await import('../wardrobe-state.js');
+    const { bodyWords } = await import('../wardrobe-bare.js');
+    const both = { upper: 'uncovered', lower: 'uncovered' };
+    for (const text of ['nude', 'nude, rings, bracelets', 'completely nude, rings, bracelets', 'nude except for rings and bracelets', 'nude, wearing only silver rings and bracelets', 'fully naked, a silver necklace', 'nude, choker, stockings', 'голая, кольца, браслеты', 'no clothing, red nails']) {
+        assert.deepEqual(wardrobeCoverage(text), both, text);
+        assert.deepEqual(bareCoverage(text), both, text);
+    }
+    // «Nothing but a towel» is a towel; «nude lipstick» and «nude heels» are a colour; an empty field or jeans say nothing about a bare body.
+    assert.deepEqual(bareCoverage('nothing but a towel'), { upper: 'covered', lower: 'covered' });
+    for (const text of ['nude lipstick, black dress', 'nude heels, jeans', 'black dress', '', null, 'jeans', 'rings, bracelets']) assert.equal(bareCoverage(text), null, String(text));
+    assert.deepEqual(bareCoverage('topless, jeans'), { upper: 'uncovered', lower: 'covered' });
+    assert.deepEqual(bareCoverage('bottomless, oversized shirt'), { upper: 'covered', lower: 'uncovered' });
+    const front = bodyWords(card, { upper: true, lower: true });
+    for (const word of ['nude', 'scar across chest', 'snake tattoo on thigh', 'freckled shoulders', 'defined pecs, small nipples', 'adult anatomy']) assert.ok(front.includes(word), word + ' — ' + front);
+    assert.ok(!front.includes('firm buttocks') && !front.includes('scar on lower back'), front);
+    const back = bodyWords(card, { upper: true, lower: true }, { behind: true });
+    for (const word of ['scar on lower back', 'firm buttocks']) assert.ok(back.includes(word), word + ' — ' + back);
+    assert.ok(!back.includes('small nipples') && !back.includes('adult anatomy'), back);
+    assert.equal(bodyWords(card, { upper: false, lower: false }), '');
+    assert.equal(bodyWords(card, null), '');
+    assert.equal(bodyWords(card, { upper: true, lower: false }).includes('adult anatomy'), false);
+});
+
+test('the words of a studio field already say «nude»: the body words do not say it a second time', async () => {
+    const { bodyWords } = await import('../wardrobe-bare.js');
+    const told = bodyWords(card, { upper: true, lower: true }, { told: true });
+    assert.ok(!told.split(', ').includes('nude'), told);
+    assert.ok(told.includes('defined pecs, small nipples') && told.includes('scar across chest'), told);
+    assert.ok(!bodyWords(card, { upper: true, lower: false }, { told: true }).split(', ').some(tag => /^topless/.test(tag)));
+});
+
+test('the word «nude» alone is enough, wherever it stands; a colour is not nudity (Sasha, 02.01.2027)', async () => {
+    const { bareCoverage } = await import('../wardrobe-state.js');
+    const both = { upper: 'uncovered', lower: 'uncovered' };
+    for (const text of ['nude under the sheets, rings', 'she is naked, bracelets', 'nude body, gold anklet', 'rings, bracelets, otherwise nude', 'NAKED, choker', 'stark naked', 'nudity, silver rings', 'nude_body', 'полностью голая, кольца', 'обнажённая, браслеты'])
+        assert.deepEqual(bareCoverage(text), both, text);
+    for (const text of ['nude lipstick, black dress', 'nude heels, jeans', 'nude bra, jeans', 'nude-colored dress', 'nude stockings, skirt, blouse', 'nude tone top, shorts', 'half-naked', 'semi-nude'])
+        assert.notDeepEqual(bareCoverage(text), both, text);
+    assert.deepEqual(bareCoverage('naked to the waist, jeans'), { upper: 'uncovered', lower: 'covered' });
+    assert.deepEqual(bareCoverage('голая по пояс, джинсы'), { upper: 'uncovered', lower: 'covered' });
+});
+
+test('next to «nude» the bed is no clothes, but what is worn stays worn', async () => {
+    const { bareCoverage, wardrobeCoverage } = await import('../wardrobe-state.js');
+    const both = { upper: 'uncovered', lower: 'uncovered' }, dressed = { upper: 'covered', lower: 'covered' };
+    assert.deepEqual(bareCoverage('lying under the sheets, nude, rings'), both);
+    assert.deepEqual(bareCoverage('nude, under a blanket'), both);
+    assert.deepEqual(bareCoverage('голая, под одеялом'), both);
+    // A worn thing is honoured: panties stay on, a towel stays on.
+    assert.deepEqual(wardrobeCoverage('nude except for panties'), { upper: 'uncovered', lower: 'covered' });
+    assert.deepEqual(bareCoverage('nude, black panties, rings'), { upper: 'uncovered', lower: 'covered' });
+    assert.deepEqual(wardrobeCoverage('nude, towel around her hips'), dressed);
+    assert.deepEqual(wardrobeCoverage('nothing but a towel'), dressed);
+    assert.deepEqual(wardrobeCoverage('nude lipstick, black dress'), dressed);
+    // The bed alone, with no «nude», is still a cover: nothing is said about the body under it.
+    assert.deepEqual(wardrobeCoverage('lying under the sheets'), dressed);
+});
+
+test('«nude» only when it means the body: not a colour, not a part, not «not nude»', async () => {
+    const { bareCoverage } = await import('../wardrobe-state.js');
+    const bare = ['she is naked, bracelets', 'nude body, gold anklet', 'rings, bracelets, otherwise nude', 'nude_body', 'nude (rings, bracelets)', 'completely nude.', 'nude in the bath', 'обнажённая, браслеты', 'нагая, кольца'];
+    for (const text of bare) assert.deepEqual(bareCoverage(text), { upper: 'uncovered', lower: 'uncovered' }, text);
+    const not = ['nude cardigan, jeans', 'nude trench coat, white shirt, trousers', 'nude stockings, skirt, blouse', 'naked shoulders, black dress', 'голые ноги, платье', 'голая спина, платье', 'раздета до белья, бельё', 'not nude, black dress', 'no longer naked, wrapped in a towel', 'не голая, в халате', 'half-naked', 'semi-nude', 'denuded trees'];
+    for (const text of not) assert.equal(bareCoverage(text), null, text);
+});

@@ -81,9 +81,13 @@ const GIRL = /\b(?:1?girls?|wom[ae]n|female|lady|ladies)\b|(?:^|[^а-яё])(?:д
  * The words for the bare parts of a grown-up person: "topless"/"bottomless", the marks of the open skin and the anatomy
  * of the card for what is bare and seen from this side. Underwear that stays on hides the anatomy, not the marks.
  */
-export function bareWords(card, all, left, { behind = false } = {}) {
-    const bare = bareParts(all, left);
-    if (!bare.upper && !bare.lower) return '';
+export const bareWords = (card, all, left, { behind = false } = {}) => bodyWords(card, bareParts(all, left), { behind });
+/**
+ * The same words for the open halves told in another way: `bare` { upper, lower, chest, hips, open }, as bareParts() gives them.
+ * The studio knows them from the words of a field: «nude, rings, bracelets» is a bare body with rings on.
+ */
+export function bodyWords(card, bare, { behind = false, told = false } = {}) {
+    if (!bare?.upper && !bare?.lower) return '';
     const entry = withAutoRegionAssignments(prepareBodyAppearance(card && typeof card === 'object' ? card : {})) || {};
     const kind = String(entry.subject || '').trim().toLowerCase(), male = kind === 'boy' || !kind && MAN.test(String(entry.base || '')) && !GIRL.test(String(entry.base || ''));
     const open = { upper: bare.upper && !bare.chest, lower: bare.lower && !bare.hips };
@@ -94,6 +98,8 @@ export function bareWords(card, all, left, { behind = false } = {}) {
     else if (open.upper && open.lower) said.push('nude');
     else if (open.upper) said.push(male ? 'topless male' : 'topless');
     else if (open.lower) said.push('bottomless');
+    // `told`: the words of the field already say «completely nude» or «topless»: it is not said a second time.
+    if (told) said.length = 0;
     const upper = !bare.upper ? [] : bare.open ? (behind ? [] : ['upper_front']) : [behind ? 'upper_back' : 'upper_front', 'arms'];
     const parts = [...upper, ...(bare.lower ? [behind ? 'lower_back' : 'lower_front', 'legs'] : [])];
     said.push(formatSkinParts(entry.appearanceSkin, parts));

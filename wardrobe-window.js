@@ -41,6 +41,7 @@ const ICONS = {
     doors: '<rect x="4" y="3.500" width="16" height="16" rx="1.500"/><path d="M12 3.500v16M10 11v2M14 11v2M6.500 19.500V21M17.500 19.500V21"/>',
     pin: '<path d="M12 21s-6.500-5.700-6.500-11a6.500 6.500 0 0 1 13 0c0 5.300-6.500 11-6.500 11z"/><circle cx="12" cy="10" r="2.300"/>',
     hanger: '<path d="M10 5.2a2.2 2.2 0 1 1 3.3 1.9c-.9.5-1.3 1-1.3 1.9v.8"/><path d="M12 9.8 2.6 17c-.8.7-.4 2 .7 2h17.4c1.1 0 1.5-1.3.7-2z"/>',
+    phone: '<rect x="7" y="2.500" width="10" height="19" rx="2.500"/><path d="M10.800 18.500h2.400"/>',
     camera: '<path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.2" r="3.4"/>',
     pencil: '<path d="M4 20l1-4.2L15.8 5a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.2 19z"/><path d="m14 7 3 3"/>',
     star: '<path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/>',
@@ -148,11 +149,12 @@ export async function loadBitmap(blob) {
     } catch { throw new Error('Не удалось открыть картинку. Подойдут JPG, PNG и WebP.'); }
     finally { URL.revokeObjectURL(url); }
 }
-export async function shrinkPhoto(blob, limit = 1024) {
+export async function shrinkPhoto(blob, limit = 1024, quality = .88, shape = null) {
     if (!blob || blob.size > 60 * 1024 * 1024) throw new Error('Картинка слишком большая: до 60 МБ.');
     const source = await loadBitmap(blob);
     const width = source.naturalWidth || source.width, height = source.naturalHeight || source.height;
     if (!width || !height) throw new Error('Картинка пустая или повреждена.');
+    if (shape) Object.assign(shape, { width, height });
     const scale = Math.min(1, limit / Math.max(width, height));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(width * scale)); canvas.height = Math.max(1, Math.round(height * scale));
@@ -160,7 +162,7 @@ export async function shrinkPhoto(blob, limit = 1024) {
     paint.fillStyle = '#fff'; paint.fillRect(0, 0, canvas.width, canvas.height); // transparent PNG
     paint.drawImage(source, 0, 0, canvas.width, canvas.height);
     source.close?.();
-    return canvas.toDataURL('image/jpeg', 0.88);
+    return canvas.toDataURL('image/jpeg', quality);
 }
 
 /** Several photos on one sheet: an outfit has one photo, and all its things must be on it. */

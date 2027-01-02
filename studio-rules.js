@@ -26,6 +26,12 @@ const text = value => typeof value === 'string' ? value : '';
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
 export const studioId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 export const hasCyrillic = value => /[а-яё]/i.test(String(value || ''));
+// Clothes or a pose that bare the back: the words the card has for the back are seen too, a scar or a tattoo there.
+const OPEN_BACK = /\b(?:backless|(?:open|low|bare|exposed|naked|deep)[- ]back(?:ed)?(?! (?:of|rows?|seats?|doors?|rooms?)\b)|back (?:cut-?out|cutout|opening|slit|window|keyhole)|(?:cut-?out|keyhole|open) (?:at|on) the back|(?:shows?|showing|reveals?|revealing) (?:h[ei][rs] |the |their )?(?:bare )?back)\b/i;
+// The same in the Russian words of the wardrobe: «с открытой спиной», «вырез на спине», «без спинки».
+const OPEN_BACK_RU = /(?<![а-яё])(?:открыт[а-яё]* спин|спин[а-яё]* открыт|(?:голая|голой|голую|обнаж[а-яё]*) спин|вырез[а-яё]* (?:на|по|во всю) спин|без спинки)/i;
+/** Whether these words leave the back open to the eye: "backless dress", "open back", "showing her bare back", «с открытой спиной». */
+export const showsBack = text => { const said = String(text || '').replace(/_/g, ' '); return OPEN_BACK.test(said) || OPEN_BACK_RU.test(said); };
 
 export function blankHero() {
     return { id: studioId(), card: '', version: 'main', name: '', subject: '', looks: '', outfit: '', off: [], wear: '', pose: '', en: {}, auto: {} };
@@ -252,7 +258,8 @@ export function assemblePrompt({ heroes = [], scene = '', place = '', view = '' 
     const base = joinTags(count, FRAME_TAGS[view] || '', clean(scene), clean(place));
     const people = heroes.map((hero, index) => ({
         name: hero.name,
-        text: joinTags(kinds[index], clean(hero.looks), hero.young ? youngClothes(hero.wear) : clean(hero.wear), clean(hero.pose)),
+        // `body`: the bare body of a grown-up hero, after the clothes it is seen under. A young hero never gets one.
+        text: joinTags(kinds[index], clean(hero.looks), hero.young ? youngClothes(hero.wear) : clean(hero.wear), hero.young ? '' : clean(hero.body), clean(hero.pose)),
     }));
     return { base, people, negative: young ? YOUNG_NEGATIVE : '' };
 }

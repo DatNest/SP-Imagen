@@ -178,5 +178,6 @@ export function dropPicture(place) {
     const all = placePictures(place), gone = place.photo, at = all.indexOf(gone), rest = all.filter(src => src !== gone);
     place.photo = rest[Math.min(at, rest.length - 1)] || '';
     if (rest.length > 1) place.photos = rest; else delete place.photos;
+    if (Array.isArray(place.talls)) { place.talls = place.talls.filter(src => src !== gone); if (!place.talls.length) delete place.talls; }
     return gone;
 }
