@@ -1,5 +1,5 @@
 // The window of the Studio. Its rules, the prompt and the words for the models live in studio-rules.js.
-import { el, control, icon, zoomButton, pictureSet, shrinkPhoto } from './wardrobe-window.js';
+import { el, control, icon, zoomButton, pictureSet, shrinkPhoto, plural } from './wardrobe-window.js';
 import { openMenu, askDelete } from './wardrobe-menu.js';
 import { waitingView } from './waiting-view.js';
 import { createViewPill, cardLook } from './draw-view.js';
@@ -7,13 +7,16 @@ import { askVision, visionSettings, visionReady, jsonCandidates } from './wardro
 import { generateTextCompletion, answerWasCut } from './text-api.js';
 import { resolveCodePrompt } from './code-prompts.js';
 import { resolveLibraryEntry } from './library-versions.js';
-import { closetPeople, asVersion, outfitsFor } from './wardrobe-closet.js';
+import { closetPeople, asVersion, outfitsFor, outfitPicture, slotName, CLOSET_SLOTS } from './wardrobe-closet.js';
+import { garmentFigure } from './garment-art.js';
+import { thingFigure } from './paint-art.js';
+import { isPaint, PAINT_SLOTS } from './wardrobe-paint.js';
 import { placeWords } from './place-artist.js';
 import { savePicture } from './picture-save.js';
 import {
     STUDIO_RATIOS, REF_ROLES, HERO_ROLES, normalizeStudio, blankHero, blankDraft, studioId, hasCyrillic, inTags, joinTags, assemblePrompt, promptText,
     referenceMessages, referenceTags, directorBrief, directorMessages, parseDirector, mergeDirector, youngHero, directorKey, draftSignature,
-    draftHasContent, draftStamp, draftUnfinished, workClothes, workPlace,
+    draftHasContent, draftStamp, draftUnfinished, workClothes, workPlace, workSeries, workTitle, placeOff, backdropTags, followCollection,
 } from './studio-rules.js';
 
 const CUT = 'Ответ модели оборвался на лимите токенов. Увеличь лимит: SP Imagen → Режиссёр → «Токенов на ответ».';
@@ -23,14 +26,16 @@ const when = at => { try { return new Date(at).toLocaleString('ru-RU', { day: 'n
 
 /**
  * `kit`: shell, theme, getState, saveState, getContext, viewImage, storeImage (data URL → path), storeWork (picture → path), dropImage,
- * cropPhotos, readLibrary (the whole library with its versions), closet (the wardrobe), outfitWords (outfit id, signal → English words or null),
+ * cropPhotos, readLibrary (the whole library with its versions), closet (the wardrobe), outfitWords (outfit id, signal, { off, bare } → English words or null),
+ * outfitPieces (outfit id → its pieces with the make-up of the dressing table),
  * generate (config, { signal, onStep } → { src }),
  * hangOutfit ({ owner, ownerName, words, src } → { outfit } | { twin } | { skin }), openWardrobe (person key),
- * keepPlace ({ name, about, src } → the new place), openPlace (place id).
+ * keepPlace ({ name, about, src } → the new place), openPlace (place id),
+ * preview (config → what NovelAI would get, or null), editPrompt (key of a system instruction).
  */
 export function createStudio(kit) {
-    const { shell, theme, getState, saveState, getContext, viewImage, storeImage, storeWork, dropImage, cropPhotos, readLibrary, closet, outfitWords, generate } = kit;
-    const { hangOutfit, openWardrobe, keepPlace, openPlace } = kit;
+    const { shell, theme, getState, saveState, getContext, viewImage, storeImage, storeWork, dropImage, cropPhotos, readLibrary, closet, outfitWords, outfitPieces = () => [], generate } = kit;
+    const { hangOutfit, openWardrobe, keepPlace, openPlace, keepBackdrop, preview, editPrompt } = kit;
     const studio = () => (getState().studio ??= normalizeStudio(null));
     const d = () => studio().draft, works = () => studio().works;
     let raw = {}, people = [], busy = null, screen = null, libraryFailed = false;
@@ -50,10 +55,27 @@ export function createStudio(kit) {
     const outfitsOf = hero => { const person = personOf(hero); return person ? outfitsFor(closet(), person) : closet().outfits.filter(outfit => !outfit.owner); };
     const placeList = () => Array.isArray(getState().places) ? getState().places : [];
     const chosenPlace = () => d().place.id ? placeList().find(place => place.id === d().place.id) || null : null;
+    /** The collections of the wardrobe that have a backdrop: any of them may stand behind a picture of the studio. */
+    const backdropList = () => (closet()?.collections || []).filter(item => String(item.backdrop || '').trim());
+    /** The backdrop of the fields after the words of its collection, as they are in the wardrobe now. true: they had changed. */
+    const followBackdrop = () => { const behind = d().backdrop, item = behind && backdropList().find(one => one.id === behind.id); if (!followCollection(behind, item)) return false; saveState(); return true; };
+    /** The face of a hero or a person of the library: their avatar, else their photo. */
+    const faceOfPerson = person => person?.icon || person?.photo || '';
     const refsFor = (role, hero = '') => d().refs.filter(ref => ref.role === role && (!HERO_ROLES.has(role) || ref.hero === hero));
     const refTags = (role, hero) => joinTags(...refsFor(role, hero).map(ref => ref.tags));
     const needsDirector = draft => Boolean(draft.wish.trim() || draft.refs.some(ref => ref.role === 'scene' || ref.role === 'poses')) && draft.directed !== directorKey(draft);
     const usablePrompt = () => { const prompt = d().prompt; return prompt && (prompt.edited || prompt.made === draftSignature(d()) && !needsDirector(d())) ? prompt : null; };
+    /** The request of one picture. With `exact` the words go out as written: the negative is hers alone. */
+    const drawConfig = ({ text, ratio, negative, exact }) => ({ prompt: text, aspect_ratio: ratio, kind: 'snapshot', spImagenMini: { square: true }, spImagenNegative: negative, spImagenLooks: [],
+        ...exact ? { spImagenExact: { negative } } : {} });
+    /** What NovelAI would get from the prompt as it stands: with the style, the quality tags and the whole negative. */
+    function fullPreview() {
+        const prompt = d().prompt;
+        if (!prompt || !preview) return null;
+        const exact = prompt.exact;
+        try { return preview(drawConfig({ text: exact ? exact.text : promptText(prompt), ratio: d().ratio, negative: exact ? exact.negative : prompt.negative, exact })); }
+        catch (error) { return { error: String(error?.message || error) }; }
+    }
 
     // The long work. One at a time: the director, the eyes and the artist share the fields.
     async function job(kind, label, run) {
@@ -71,7 +93,7 @@ export function createStudio(kit) {
 
     /** The vision model describes the references it has not seen in their present role. */
     async function describeRefs(signal, step, only = null) {
-        const waiting = d().refs.filter(ref => (only ? ref.id === only : true) && ref.seen !== ref.role);
+        const waiting = d().refs.filter(ref => (only ? ref.id === only : !(ref.role === 'place' && placeOff(d()))) && ref.seen !== ref.role);
         let n = 0;
         for (const ref of waiting) {
             const role = ref.role, id = ref.id, who = HERO_ROLES.has(role) ? nameOf(d().heroes.find(hero => hero.id === ref.hero) || {}) : '';
@@ -96,15 +118,17 @@ export function createStudio(kit) {
         await loadLibrary();
         await describeRefs(signal, step);
         step('Режиссёр заполняет поля');
-        const draft = d(), place = chosenPlace(), words = place ? placeWords(place) : null, key = directorKey(draft), cast = draft.heroes.map(hero => hero.id).join(' ');
+        const draft = d(), off = placeOff(draft), place = off ? null : chosenPlace(), words = place ? placeWords(place) : null, key = directorKey(draft), cast = draft.heroes.map(hero => hero.id).join(' ');
+        const behind = String(draft.backdrop?.text || '').trim(), behindTags = backdropTags(draft);
         const heroes = draft.heroes.map(hero => {
             const entry = entryOf(hero), outfit = hero.outfit && outfitsOf(hero).find(item => item.id === hero.outfit);
             return { name: nameOf(hero), card: Boolean(hero.card), subject: entry ? String(entry.subject || '') : hero.subject, young: youngHero(hero, entry?.base), outfit: outfit?.name || '', outfits: outfitsOf(hero).map(item => item.name), looks: hero.looks, wear: hero.wear, pose: hero.pose };
         });
         const brief = directorBrief({
-            wish: draft.wish, view: draft.view, heroes, places: placeList().map(item => item.name).filter(Boolean), library: people.map(person => person.name),
-            place: place ? { name: place.name || 'Место', words: words?.english || '', said: words?.english ? '' : words?.text || '' } : draft.place.text.trim() ? { text: draft.place.text } : refsFor('place').length ? { text: refTags('place') } : null,
-            refs: draft.refs.map(ref => ({ role: ref.role, tags: ref.tags, who: HERO_ROLES.has(ref.role) ? nameOf(draft.heroes.find(hero => hero.id === ref.hero) || {}) : '' })),
+            wish: draft.wish, title: draft.title, view: draft.view, heroes, places: placeList().map(item => item.name).filter(Boolean), library: people.map(person => person.name),
+            backdrop: behind ? { english: behindTags || '', said: behind } : null, placeOff: off,
+            place: off ? null : place ? { name: place.name || 'Место', words: words?.english || '', said: words?.english ? '' : words?.text || '' } : draft.place.text.trim() ? { text: draft.place.text } : refsFor('place').length ? { text: refTags('place') } : null,
+            refs: draft.refs.filter(ref => !(off && ref.role === 'place')).map(ref => ({ role: ref.role, tags: ref.tags, who: HERO_ROLES.has(ref.role) ? nameOf(draft.heroes.find(hero => hero.id === ref.hero) || {}) : '' })),
         });
         const settings = visionSettings(null, getState().textApi);
         if (!visionReady(settings)) throw new Error('Режиссёру нужна текстовая модель: подключи её в настройках SP Imagen.');
@@ -146,7 +170,7 @@ export function createStudio(kit) {
             let wear;
             if (hero.outfit) {
                 step('Перевожу вещи образа');
-                wear = await outfitWords(hero.outfit, signal);
+                wear = await outfitWords(hero.outfit, signal, { off: hero.off, bare: !youngHero(hero, entry?.base) });
                 if (wear === null) throw new Error('Образа «' + name + '» больше нет в гардеробе. Выбери другой или опиши одежду словами.');
                 wear = joinTags(wear, refTags('outfit', hero.id));
             } else {
@@ -158,18 +182,25 @@ export function createStudio(kit) {
             if (pose === null) return null;
             heroes.push({ name, subject: entry ? String(entry.subject || '').trim().toLowerCase() : hero.subject, looks, wear, pose, young: youngHero(hero, entry?.base) });
             // The clothes as the player or the director said them: the plain t-shirt of the young is not hers.
-            cast.push({ card: hero.card, version: hero.version, name, wear, outfit: hero.outfit });
+            cast.push({ card: hero.card, version: hero.version, name, wear, outfit: hero.outfit, off: hero.outfit ? (hero.off || []).length : 0 });
         }
-        const place = chosenPlace(), words = place ? placeWords(place) : null;
-        const own = place ? words.english || inTags(words.text, draft.en.placeCard) : inTags(draft.place.text, draft.en.place);
-        if (own === null) return null;
+        // A backdrop of a collection stands instead of the place, unless the player wants both: then neither the place nor its references go.
+        let placeTags = '';
+        if (!placeOff(draft)) {
+            const place = chosenPlace(), words = place ? placeWords(place) : null;
+            const own = place ? words.english || inTags(words.text, draft.en.placeCard) : inTags(draft.place.text, draft.en.place);
+            if (own === null) return null;
+            placeTags = joinTags(own, refTags('place'));
+        }
+        const behind = backdropTags(draft);
+        if (behind === null) return null;
         // The scene is the director's reading of the wish and the whole-picture references: with neither left, it goes too.
         const sceneFrom = draft.wish.trim() || draft.refs.some(ref => ref.role === 'scene' || ref.role === 'poses');
-        const placeTags = joinTags(own, refTags('place'));
-        const made = assemblePrompt({ heroes, scene: sceneFrom ? draft.scene : '', place: placeTags, view: frame });
-        return { ...made, made: draftSignature(d()), edited: false, cast, placeTags };
+        const made = assemblePrompt({ heroes, scene: sceneFrom ? draft.scene : '', place: joinTags(placeTags, behind), view: frame });
+        return { ...made, made: draftSignature(d()), edited: false, cast, placeTags, backdropTags: behind };
     }
     async function makePrompt(signal, step) {
+        if (followBackdrop()) screen?.paintPlace();
         await describeRefs(signal, step);
         let prompt = await assemble(signal, step);
         if (!prompt) { await direct(signal, step); prompt = await assemble(signal, step); }
@@ -186,23 +217,27 @@ export function createStudio(kit) {
     const rebuild = () => job('pen', 'Собираю промпт', async (signal, step) => { await makePrompt(signal, step); return 'Промпт собран заново.'; });
     const look = id => job('look', 'Смотрю на референс', async (signal, step) => {
         const ref = d().refs.find(one => one.id === id);
-        if (ref) ref.seen = '';
+        // The tags leave the screen while the model looks: nothing typed there meanwhile gets lost under its answer.
+        if (ref) { ref.seen = ''; screen?.paintRefs(); }
         await describeRefs(signal, step, id);
         return 'Референс описан тегами.';
     });
     const draw = () => job('scene', 'Готовлю промпт', async (signal, step) => {
-        const prompt = usablePrompt() || await makePrompt(signal, step);
+        // A prompt of the fields is built again every time: a card of the library, an outfit or a place may have changed since, the fields not.
+        const prompt = d().prompt?.edited ? d().prompt : await makePrompt(signal, step);
         // Her prompt by hand goes out as she wrote it (Sasha's word, 02.01.2027).
-        const sent = prompt, text = promptText(sent);
+        // «Править целиком»: the whole prompt and the negative as she wrote them, the style adds nothing.
+        const sent = prompt, exact = sent.exact, text = exact ? exact.text.trim() : promptText(sent), negative = exact ? exact.negative : sent.negative;
         if (!text.replace(/[|,\s]/g, '')) throw new Error('Рисовать пока нечего: напиши, что хочешь видеть, добавь героя или место.');
         if (hasCyrillic(text)) throw new Error('В промпте остались русские слова, NovelAI их не поймёт. Поправь промпт или нажми «Собрать заново».');
+        if (exact && hasCyrillic(negative)) throw new Error('В негативе русские слова, NovelAI их не поймёт. Поправь «Весь негатив».');
         // The fields as they are drawn: what is typed while the artist works is the next picture.
         const draft = d(), ratio = draft.ratio, names = draft.heroes.map(nameOf), fields = { ...structuredClone(draft), prompt: structuredClone(prompt) }, stamp = draftStamp(draft);
         step('Рисую');
         pending = fields;
         let result;
         try {
-            result = await generate({ prompt: text, aspect_ratio: ratio, kind: 'snapshot', spImagenMini: { square: true }, spImagenNegative: sent.negative, spImagenLooks: [] },
+            result = await generate(drawConfig({ text, ratio, negative, exact }),
                 { signal, onStep: part => step(part === 'process' ? 'Проявляю картинку' : 'Рисую') });
         } finally { if (!result) pending = null; }
         // Paid for already: the picture is kept even when «Остановить» came too late.
@@ -216,8 +251,9 @@ export function createStudio(kit) {
             throw lost;
         }
         // The fields go with the picture, references too: «Изменить» brings all of them back.
-        works().unshift({ id: studioId(), src, prompt: text, negative: sent.negative, ratio, at: Date.now(), names, draft: fields,
-            cast: structuredClone(prompt.cast || []), place: { id: fields.place.id, tags: prompt.placeTags || '' }, stamp });
+        works().unshift({ id: studioId(), src, prompt: text, negative, ratio, at: Date.now(), names, draft: fields,
+            cast: structuredClone(prompt.cast || []), place: { id: placeOff(fields) ? '' : fields.place.id, tags: prompt.placeTags || '' },
+            backdrop: { id: fields.backdrop?.id || '', said: String(fields.backdrop?.text || '').trim(), tags: prompt.backdropTags || '' }, stamp });
         pending = null;
         d().shown = works()[0].id;
         saveState();
@@ -250,12 +286,14 @@ export function createStudio(kit) {
         screen?.paintRefs(); screen?.paintHeroes(); screen?.paintPlace(); screen?.paintStale();
         dropUnused([ref.src]);
     }
-    async function dropWork(id) {
-        const work = works().find(one => one.id === id);
-        if (!work) return;
-        studio().works = works().filter(one => one !== work); saveState();
+    const dropWork = id => dropWorks([id]);
+    /** Pictures go, one or a whole stack: their files go too, unless the fields or another picture still hold them. */
+    function dropWorks(ids) {
+        const gone = new Set(ids), out = works().filter(one => gone.has(one.id));
+        if (!out.length) return;
+        studio().works = works().filter(one => !gone.has(one.id)); saveState();
         screen?.paintAll();
-        dropUnused([work.src, ...(Array.isArray(work.draft?.refs) ? work.draft.refs.map(ref => ref?.src) : [])]);
+        dropUnused(out.flatMap(work => [work.src, ...(Array.isArray(work.draft?.refs) ? work.draft.refs.map(ref => ref?.src) : [])]));
     }
     /** The fields become others; references nobody needs any more go with the old ones. */
     function replaceDraft(next) {
@@ -280,8 +318,9 @@ export function createStudio(kit) {
         // Repaired on open, but not under the work that is running: it holds these very objects.
         if (!busy && !carrying.size) getState().studio = normalizeStudio(getState().studio);
         // Two screens in one window: everything drawn («home») and the fields of one picture («room»). «Назад» goes from the fields to the pictures.
-        let view = 'home', leave = () => {};
-        const shelled = shell('Студия', 'spi-wardrobe spi-studio', { back: () => view === 'room' ? showHome() : leave(), styles: true }), { dialog, closed } = shelled;
+        // `folder`: the stack open on the first screen. `picking`: the pictures chosen to be deleted, while the player chooses.
+        let view = 'home', folder = '', picking = null, leave = () => {};
+        const shelled = shell('Студия', 'spi-wardrobe spi-studio', { back: () => view === 'room' ? showHome() : picking ? stopPicking() : folder ? closeFolder() : leave(), styles: true }), { dialog, closed } = shelled;
         leave = shelled.leave;
         theme(dialog);
         const home = el('div', 'sps-home', '', dialog), room = el('div', 'sps-room', '', dialog), build = el('div', 'sps-build', '', room), side = el('div', 'sps-side', '', room);
@@ -313,9 +352,9 @@ export function createStudio(kit) {
             return area;
         };
         const head = (parent, title, note) => { const top = el('div', 'sps-head', '', parent); el('h3', '', title, top); if (note) el('small', '', note, top); return top; };
-        const chip = (parent, { picture, title, note, clear, key }) => {
-            const box = el('div', 'sps-chip', '', parent), face = el('span', 'sps-chip-face', '', box);
-            if (picture) { const image = el('img', '', '', face); image.alt = ''; image.src = picture; image.onerror = () => image.remove(); } else face.append(icon('hanger'));
+        const chip = (parent, { picture, figure, title, note, clear, key }) => {
+            const box = el('div', 'sps-chip', '', parent), face = el('span', 'sps-chip-face', '', box), rest = () => figure?.() || icon('hanger');
+            if (picture) { const image = el('img', '', '', face); image.alt = ''; image.src = picture; image.onerror = () => image.replaceWith(rest()); } else face.append(rest());
             const words = el('span', 'sps-chip-words', '', box); el('strong', '', title, words); if (note) el('small', '', note, words);
             control(box, 'Убрать: ' + title, clear, { glyph: 'cross', iconOnly: true, className: 'is-quiet', key });
             return box;
@@ -323,16 +362,28 @@ export function createStudio(kit) {
 
         // What to draw ------------------------------------------------------------
         const wishBox = el('section', 'sps-part sps-wish', '', build);
+        // The name of the picture: hers, or the director's when she leaves it empty. It names the picture and its stack, the prompt does not get it.
+        const titleBox = el('label', 'spw-field sps-title', '', wishBox); el('span', '', 'Название', titleBox);
+        const titleLine = el('input', 'sps-name', '', titleBox); titleLine.type = 'text'; titleLine.value = d().title; titleLine.dataset.key = 'studio-title'; titleLine.spellcheck = false;
+        titleLine.placeholder = 'Пусто — придумает режиссёр'; titleLine.autocomplete = 'off';
+        titleLine.addEventListener('input', () => { d().title = titleLine.value; saveState(); });
+        // Named after it was drawn: the picture of these very fields takes the name too, not only the next one.
+        titleLine.addEventListener('change', () => {
+            const shown = works().find(work => work.id === d().shown);
+            if (!shown?.draft || !shown.stamp || shown.stamp !== draftStamp(d()) || shown.draft.title === d().title) return;
+            shown.draft.title = d().title; saveState(); paintWorks();
+        });
         const wishArea = field(wishBox, { label: 'Что хочу видеть', value: d().wish, set: value => { d().wish = value; }, key: 'studio-wish', rows: 3,
             placeholder: 'Например: двое пьют кофе на балконе, закат, вид сбоку',
             hint: 'Можно написать только это: режиссёр заполнит пустые поля ниже тегами NovelAI. То, что ты заполнила сама, он не меняет, только переводит.' });
         const fillRow = el('div', 'sps-row', '', wishBox);
         const fillButton = control(fillRow, 'Заполнить за меня', fill, { glyph: 'idea', key: 'studio-fill', title: 'Один запрос к текстовой модели: пустые поля, перевод и сцена тегами NovelAI' });
+        if (editPrompt) control(fillRow, 'Инструкция режиссёра', () => editPrompt('studio_director'), { glyph: 'words', className: 'is-quiet', key: 'studio-director-prompt', title: 'Что режиссёр Студии получает вместе с полями. Твой текст остаётся после обновлений.' });
 
         const heroesBox = el('section', 'sps-part', '', build), placeBox = el('section', 'sps-part', '', build), refsBox = el('section', 'sps-part', '', build);
         function pickHero(anchor) {
             void loadLibrary().then(() => anchor.isConnected && openMenu(anchor, 'Кто в кадре', [
-                ...people.map(person => ({ label: person.name, note: (person.role === 'persona' ? 'Персона' : 'Из библиотеки') + (person.versions?.length > 1 ? ' · версий: ' + person.versions.length : ''), glyph: 'mirror', key: 'studio-pick-' + person.card,
+                ...people.map(person => ({ label: person.name, note: (person.role === 'persona' ? 'Персона' : 'Из библиотеки') + (person.versions?.length > 1 ? ' · версий: ' + person.versions.length : ''), glyph: 'mirror', key: 'studio-pick-' + person.card, picture: faceOfPerson(person),
                     run: () => { const hero = { ...blankHero(), card: person.card, version: person.version || 'main', name: person.name }; d().heroes.push(hero); changed(); paintHeroes(); focusHero(hero.id); } })),
                 { label: 'Свой герой', note: 'Описать словами, без библиотеки', glyph: 'pencil', key: 'studio-pick-own', run: () => { const hero = blankHero(); d().heroes.push(hero); changed(); paintHeroes(); focusHero(hero.id, true); } },
             ]));
@@ -342,10 +393,41 @@ export function createStudio(kit) {
             card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
             (typing ? card?.querySelector('input,textarea') : card?.querySelector('button'))?.focus({ preventScroll: true });
         };
+        // What an outfit looks like in the menu and on its chip: its photo or a drawing of it, else a drawing of its first garment.
+        const outfitFace = (outfit, person) => {
+            const piece = outfit.pieces?.find(one => !isPaint(one)) || outfit.pieces?.[0], figure = piece ? () => isPaint(piece) ? thingFigure(piece) : garmentFigure(piece) : null;
+            return { picture: outfitPicture(outfit, person), figure };
+        };
+        const unfolded = new Set(); // heroes whose pieces are open: a press draws the heroes anew
+        /** The pieces of the chosen outfit, each with a tick: a press takes it off this picture only, the outfit in the wardrobe stays whole. */
+        function pieceList(parent, hero, outfit) {
+            const order = Object.keys({ ...CLOSET_SLOTS, ...PAINT_SLOTS }), rank = piece => { const at = order.indexOf(piece.slot); return at < 0 ? order.length : at; };
+            const pieces = outfitPieces(outfit.id).map((piece, at) => [piece, at]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([piece]) => piece);
+            if (!pieces.length) return;
+            const gone = new Set(hero.off || []), taken = pieces.filter(piece => gone.has(piece.id)), shown = pieces.filter(piece => !gone.has(piece.id));
+            const fold = el('details', 'spw-fold sps-pieces', '', parent), top = el('summary', '', '', fold), about = el('span', '', '', top);
+            fold.open = unfolded.has(hero.id); top.dataset.key = 'studio-pieces-' + hero.id;
+            fold.addEventListener('toggle', () => { if (fold.open) unfolded.add(hero.id); else unfolded.delete(hero.id); });
+            el('strong', '', plural(pieces.length, 'вещь', 'вещи', 'вещей') + (taken.length ? ', снято ' + taken.length : ''), about);
+            el('small', '', shown.map(piece => piece.label).join(', ') || 'всё снято', about).lang = 'ru';
+            const list = el('ul', 'spw-pieces', '', fold);
+            list.setAttribute('aria-label', 'Вещи образа. Нажми, чтобы снять или надеть');
+            for (const piece of pieces) {
+                const on = !gone.has(piece.id), flip = el('button', 'spw-piece', '', el('li', '', '', list));
+                flip.type = 'button'; flip.dataset.key = 'studio-piece-' + hero.id + '-' + piece.id;
+                flip.setAttribute('aria-pressed', String(on)); flip.title = on ? 'Снять на этой картинке' : 'Надеть обратно';
+                const tile = el('span', 'spw-tile', '', flip); tile.setAttribute('aria-hidden', 'true');
+                tile.append(isPaint(piece) ? thingFigure(piece) : garmentFigure(piece));
+                el('span', 'spw-mark', '', tile).append(icon('check'));
+                el('span', 'spw-piece-name', piece.label, flip).lang = 'ru';
+                el('small', '', on ? PAINT_SLOTS[piece.slot] || slotName(closet(), piece.slot) : isPaint(piece) && PAINT_SLOTS[piece.slot] ? 'смыто' : 'снято', flip);
+                flip.addEventListener('click', () => { hero.off = on ? [...(hero.off || []), piece.id] : (hero.off || []).filter(id => id !== piece.id); changed(); paintHeroes(); });
+            }
+        }
         function heroCard(list, hero, index) {
             const person = personOf(hero), entry = entryOf(hero), name = nameOf(hero), young = youngHero(hero, entry?.base);
             const card = el('article', 'sps-hero', '', list); card.dataset.id = hero.id;
-            const top = el('div', 'sps-hero-top', '', card), face = el('span', 'sps-face', '', top), picture = person?.icon || person?.photo;
+            const top = el('div', 'sps-hero-top', '', card), face = el('span', 'sps-face', '', top), picture = faceOfPerson(person);
             if (picture) { const image = el('img', '', '', face); image.alt = ''; image.src = picture; } else el('b', '', (name.trim()[0] || '?').toUpperCase(), face);
             const who = el('div', 'sps-who', '', top);
             if (hero.card) {
@@ -360,7 +442,7 @@ export function createStudio(kit) {
             const acts = el('div', 'sps-hero-acts', '', top);
             if (person?.versions?.length > 1) {
                 const swap = control(acts, 'Другая версия', () => openMenu(swap, '«' + name + '»', person.versions.map(item => ({ label: item.label || 'Основная', note: item.id === (person.version || 'main') ? 'Сейчас' : '', glyph: 'swap', key: 'studio-version-' + item.id,
-                    run: () => { hero.version = item.id; if (hero.outfit && !outfitsOf(hero).some(outfit => outfit.id === hero.outfit)) hero.outfit = ''; changed(); paintHeroes(); } }))), { glyph: 'swap', iconOnly: true, key: 'studio-version-' + hero.id });
+                    run: () => { hero.version = item.id; if (hero.outfit && !outfitsOf(hero).some(outfit => outfit.id === hero.outfit)) { hero.outfit = ''; hero.off = []; } changed(); paintHeroes(); } }))), { glyph: 'swap', iconOnly: true, key: 'studio-version-' + hero.id });
             }
             const bin = control(acts, 'Убрать «' + name + '» из кадра', () => askDelete(bin, { title: 'Убрать «' + name + '» из кадра?', note: 'Его поля в студии пропадут, карточка в библиотеке останется.', run: () => {
                 d().heroes = d().heroes.filter(one => one !== hero);
@@ -377,13 +459,15 @@ export function createStudio(kit) {
             }
             const outfit = hero.outfit && outfitsOf(hero).find(item => item.id === hero.outfit);
             const clothes = el('div', 'sps-clothes', '', card);
-            if (outfit) chip(clothes, { picture: outfit.photo || Object.values(outfit.tryOns || {})[0] || '', title: outfit.name, note: 'Образ из гардероба', key: 'studio-outfit-clear-' + hero.id, clear: () => { hero.outfit = ''; changed(); paintHeroes(); } });
-            else {
+            if (outfit) {
+                chip(clothes, { ...outfitFace(outfit, person), title: outfit.name, note: 'Образ из гардероба', key: 'studio-outfit-clear-' + hero.id, clear: () => { hero.outfit = ''; hero.off = []; changed(); paintHeroes(); } });
+                pieceList(clothes, hero, outfit);
+            } else {
                 field(clothes, { label: 'Одежда', value: hero.wear, set: value => { hero.wear = value; }, key: 'studio-wear-' + hero.id, placeholder: refsFor('outfit', hero.id).length ? 'Возьмётся с референса, можно дописать' : 'Пусто — режиссёр решит сам' });
                 const own = outfitsOf(hero);
                 if (own.length) {
-                    const pick = control(clothes, 'Из гардероба', () => openMenu(pick, 'Образ для «' + name + '»', own.map(item => ({ label: item.name, note: item.pieces?.length ? item.pieces.length + ' вещ.' : '', glyph: 'hanger', key: 'studio-outfit-' + item.id,
-                        run: () => { hero.outfit = item.id; changed(); paintHeroes(); } }))), { glyph: 'hanger', className: 'is-quiet', key: 'studio-outfit-pick-' + hero.id });
+                    const pick = control(clothes, 'Из гардероба', () => openMenu(pick, 'Образ для «' + name + '»', own.map(item => ({ label: item.name, note: item.pieces?.length ? plural(item.pieces.length, 'вещь', 'вещи', 'вещей') : 'не описан', glyph: 'hanger', key: 'studio-outfit-' + item.id, ...outfitFace(item, person),
+                        run: () => { hero.outfit = item.id; hero.off = []; changed(); paintHeroes(); } }))), { glyph: 'hanger', className: 'is-quiet', key: 'studio-outfit-pick-' + hero.id });
                 }
             }
             field(card, { label: 'Поза и действие', value: hero.pose, set: value => { hero.pose = value; }, key: 'studio-pose-' + hero.id, rows: 1, placeholder: refsFor('poses').length ? 'Возьмётся с референса поз' : 'Пусто — режиссёр решит сам' });
@@ -399,15 +483,45 @@ export function createStudio(kit) {
         });
         const paintPlace = keep(() => {
             placeBox.replaceChildren();
-            head(placeBox, 'Место или фон');
-            const place = chosenPlace();
-            if (place) chip(placeBox, { picture: place.photo || '', title: place.name || 'Место', note: 'Из «Мест»', key: 'studio-place-clear', clear: () => { d().place.id = ''; changed(); paintPlace(); } });
+            head(placeBox, 'Место и фон');
+            followBackdrop();
+            const place = chosenPlace(), off = placeOff(d()), spot = el('div', 'sps-place-part' + (off ? ' is-off' : ''), '', placeBox);
+            const offNote = el('p', 'spw-hint', 'Место сейчас не рисуется, и референсы фона тоже: вместо них фон коллекции. Нужно и то и другое — поставь галочку «Вместе с местом».', spot);
+            offNote.hidden = !off;
+            // Her words of the backdrop may be wiped or typed again: the place wakes and sleeps with them, without a new paint.
+            const wake = () => { const now = placeOff(d()); spot.classList.toggle('is-off', now); offNote.hidden = !now; };
+            if (place) chip(spot, { picture: place.photo || '', figure: () => icon('pin'), title: place.name || 'Место', note: 'Из «Мест»', key: 'studio-place-clear', clear: () => { d().place.id = ''; changed(); paintPlace(); } });
             else {
-                field(placeBox, { label: 'Своими словами', value: d().place.text, set: value => { d().place.text = value; }, key: 'studio-place', placeholder: refsFor('place').length ? 'Возьмётся с референса, можно дописать' : 'Пусто — по пожеланию, или фон решит художник' });
+                field(spot, { label: 'Своими словами', value: d().place.text, set: value => { d().place.text = value; }, key: 'studio-place', placeholder: refsFor('place').length ? 'Возьмётся с референса, можно дописать' : 'Пусто — по пожеланию, или фон решит художник' });
                 const list = placeList().filter(item => item.name || item.photo);
                 if (list.length) {
-                    const pick = control(placeBox, 'Из «Мест»', () => openMenu(pick, 'Место', list.map(item => ({ label: item.name || 'Без названия', note: placeWords(item).text.slice(0, 80), glyph: 'pin', key: 'studio-place-' + item.id,
+                    const pick = control(spot, 'Из «Мест»', () => openMenu(pick, 'Место', list.map(item => ({ label: item.name || 'Без названия', note: placeWords(item).text.slice(0, 80), glyph: 'pin', key: 'studio-place-' + item.id, picture: item.photo || '',
                         run: () => { d().place.id = item.id; changed(); paintPlace(); } }))), { glyph: 'pin', className: 'is-quiet', key: 'studio-place-pick' });
+                }
+            }
+            // The backdrop of a collection: a copy of its words. What she changes here stays in this picture, the collection keeps its own.
+            const behind = d().backdrop, part = el('div', 'sps-backdrop', '', placeBox);
+            if (behind) {
+                const live = backdropList().find(item => item.id === behind.id), kept = live || (closet()?.collections || []).find(item => item.id === behind.id);
+                // Gone or emptied in the wardrobe: the words stay here, as they were.
+                const note = live ? 'Фон коллекции гардероба' : kept ? 'У коллекции больше нет фона: слова остались здесь' : 'Коллекции больше нет: слова остались здесь';
+                chip(part, { picture: live?.cover || behind.cover, figure: () => icon('picture'), title: kept?.name || behind.name || 'Фон коллекции', note, key: 'studio-backdrop-clear', clear: () => { d().backdrop = null; changed(); paintPlace(); } });
+                let reset = null;
+                field(part, { label: 'Слова фона', value: behind.text, set: value => { behind.text = value; wake(); if (reset) reset.hidden = value.trim() === behind.from.trim(); }, key: 'studio-backdrop-text', rows: 2, placeholder: 'Пусто — фона не будет, место вернётся',
+                    hint: 'Правь как хочешь: это только для Студии, фон самой коллекции не меняется.' });
+                const row = el('div', 'sps-row sps-backdrop-row', '', part), holder = el('label', 'spw-check', '', row), tick = el('input', '', '', holder);
+                tick.type = 'checkbox'; tick.checked = behind.withPlace; tick.dataset.key = 'studio-backdrop-place';
+                el('span', '', 'Вместе с местом', holder);
+                holder.title = 'Обычно фон стоит вместо места. С галочкой в промпт уйдут оба: вдруг у тебя они сойдутся.';
+                tick.addEventListener('change', () => { behind.withPlace = tick.checked; changed(); paintPlace(); });
+                reset = control(row, 'Как в коллекции', () => { behind.text = behind.from; changed(); paintPlace(); }, { glyph: 'back', className: 'is-quiet', key: 'studio-backdrop-reset', title: 'Вернуть слова фона, какими они были в коллекции' });
+                reset.hidden = behind.text.trim() === behind.from.trim();
+            } else {
+                const list = backdropList();
+                if (list.length) {
+                    const pick = control(part, 'Фон из коллекции', () => openMenu(pick, 'Фон из коллекции', list.map(item => ({ label: item.name || 'Коллекция', note: [item.ownerName, item.backdrop].filter(Boolean).join(' · ').slice(0, 90), glyph: 'picture', picture: item.cover || '', key: 'studio-backdrop-' + item.id,
+                        run: () => { d().backdrop = { id: item.id, name: item.name || '', cover: item.cover || '', text: item.backdrop, from: item.backdrop, english: item.backdropEnglish || '', withPlace: false }; changed(); paintPlace(); } }))),
+                        { glyph: 'picture', className: 'is-quiet', key: 'studio-backdrop-pick', title: 'Фон одной из коллекций гардероба. Он встанет вместо места' });
                 }
             }
         });
@@ -432,8 +546,14 @@ export function createStudio(kit) {
                         run: () => { ref.hero = hero.id; changed(); paintRefs(); paintHeroes(); } }))) : say('Сначала добавь героя, чью одежду или внешность показывает референс.', true), { glyph: 'mirror', className: 'is-quiet' + (owner ? '' : ' is-asking'), key: 'studio-ref-whose-' + ref.id });
                 }
                 const seen = ref.seen === ref.role && ref.tags;
-                const tags = el('p', 'sps-ref-tags' + (seen ? '' : ' is-new'), seen ? ref.tags : 'Ещё не описан: опишется сам перед промптом', card);
-                tags.title = seen ? ref.tags : '';
+                if (seen) {
+                    // The tags of the model are hers to change: they go into the prompt as she leaves them.
+                    const tags = el('textarea', 'sps-ref-tags', '', card); tags.rows = 3; tags.value = ref.tags; tags.spellcheck = false; tags.dataset.key = 'studio-ref-tags-' + ref.id;
+                    tags.setAttribute('aria-label', 'Теги референса «' + roleName(ref.role) + '», их можно поправить');
+                    tags.addEventListener('input', () => { ref.tags = tags.value; changed(); });
+                    // Emptied: the model looks at it again before the next prompt.
+                    tags.addEventListener('change', () => { if (ref.tags.trim()) return; ref.tags = ''; ref.seen = ''; changed(); paintRefs(); });
+                } else el('p', 'sps-ref-tags is-new', 'Ещё не описан: опишется сам перед промптом', card);
                 const foot = el('div', 'sps-ref-foot', '', card);
                 control(foot, seen ? 'Описать заново' : 'Описать сейчас', () => look(ref.id), { glyph: 'eye', iconOnly: true, className: 'is-quiet', key: 'studio-ref-look-' + ref.id });
                 const bin = control(foot, 'Удалить референс', () => askDelete(bin, { title: 'Удалить референс?', note: 'Картинка пропадёт из студии.', run: () => void dropRef(ref.id) }), { glyph: 'bin', iconOnly: true, className: 'is-danger', key: 'studio-ref-drop-' + ref.id });
@@ -443,6 +563,8 @@ export function createStudio(kit) {
             add.append(icon('plus')); el('strong', '', 'Референс', add);
             add.addEventListener('click', () => input.click());
             if (!all.length) el('p', 'sps-ref-hint', 'Фон, позы, одежда или внешность героя. Можно перетащить картинку сюда или вставить Ctrl+V.', grid);
+            else el('p', 'sps-ref-hint', 'Теги под картинкой можно поправить руками. Сотрёшь всё — модель посмотрит заново.', refsBox);
+            if (editPrompt) control(refsBox, 'Как модель смотрит на референсы', () => editPrompt('studio_reference'), { glyph: 'words', className: 'is-quiet', key: 'studio-ref-prompt', title: 'Инструкция модели с глазами для референсов Студии. Твой текст остаётся после обновлений.' });
         });
 
         // The picture -------------------------------------------------------------
@@ -454,6 +576,8 @@ export function createStudio(kit) {
         const summary = el('summary', '', '', promptBox); summary.dataset.key = 'studio-prompt-fold';
         const summaryWords = el('span', '', '', summary); el('strong', '', 'Промпт для NovelAI', summaryWords); const staleNote = el('small', '', '', summaryWords);
         const promptBody = el('div', 'sps-prompt-body', '', promptBox);
+        // The style may have changed with the ✦ button meanwhile: an unfolded prompt shows the request as it is now.
+        promptBox.addEventListener('toggle', () => { if (promptBox.open) paintPrompt(); });
 
         function paintFrame() {
             const last = shownWork(), ratio = last ? last.ratio : d().ratio, [w, h] = ratio.split(':').map(Number);
@@ -486,7 +610,7 @@ export function createStudio(kit) {
                 pill.setAttribute('role', 'radio'); pill.setAttribute('aria-checked', String(d().ratio === key)); pill.title = label + ': размер следующей картинки'; pill.setAttribute('aria-label', label + ' ' + words);
                 const [w, h] = key.split(':').map(Number), box = el('span', 'sps-ratio-box', '', pill); box.style.setProperty('--w', String(w)); box.style.setProperty('--h', String(h));
                 el('span', '', words, pill);
-                pill.addEventListener('click', () => { d().ratio = key; saveState(); paintRatios(); if (!shownWork()) paintFrame(); });
+                pill.addEventListener('click', () => { d().ratio = key; saveState(); paintRatios(); if (!shownWork()) paintFrame(); if (promptBox.open) paintPrompt(); });
             }
         }
         function paintView() {
@@ -498,22 +622,67 @@ export function createStudio(kit) {
             if (busy) control(go, 'Остановить', () => busy?.controller.abort(), { glyph: 'cross', className: 'is-main', key: 'studio-stop' });
             else control(go, 'Нарисовать', draw, { glyph: 'brush', className: 'is-main', key: 'studio-draw', title: 'Одна картинка NovelAI в активном стиле' });
             const last = shownWork();
-            if (last && !busy) control(go, 'Скачать', () => void savePicture(last.src, 'sp-imagen-studio'), { glyph: 'save', key: 'studio-save' });
+            if (last && !busy) {
+                control(go, 'Скачать', () => void savePicture(last.src, 'sp-imagen-studio'), { glyph: 'save', key: 'studio-save' });
+                // Its clothes, place and backdrop: to the wardrobe, «Места» and a collection, without looking for «⋯».
+                if (takeItems(go, last).some(Boolean)) { const take = control(go, 'Забрать', () => openMenu(take, 'Забрать с картинки', takeItems(take, last)), { glyph: 'bag', key: 'studio-take', title: 'Наряд в гардероб, место в «Места», фон в коллекцию' }); }
+            }
             fillButton.disabled = Boolean(busy);
         }
         const paintPrompt = keep(() => {
             promptBody.replaceChildren();
             const prompt = d().prompt;
             if (!prompt) { el('p', 'spw-hint', 'Появится после «Заполнить за меня» или перед рисованием. Его можно поправить руками.', promptBody); paintStale(); return; }
-            const area = (label, value, set, key) => {
-                const box = el('label', 'spw-field', '', promptBody); el('span', '', label, box);
-                const text = el('textarea', '', '', box); text.rows = 3; text.value = value; text.spellcheck = false; text.dataset.key = key;
-                text.addEventListener('input', () => { set(text.value); prompt.edited = true; changed(); });
+            const area = (parent, label, value, set, key, rows = 3) => {
+                const box = el('label', 'spw-field', '', parent); el('span', '', label, box);
+                const text = el('textarea', '', '', box); text.rows = rows; text.value = value; text.spellcheck = false; text.dataset.key = key;
+                text.addEventListener('input', () => { set(text.value); prompt.edited = true; changed(); paintFull(); });
+                return box;
             };
-            area('Сцена', prompt.base, value => { prompt.base = value; }, 'studio-prompt-base');
-            prompt.people.forEach((one, index) => area(one.name || 'Герой ' + (index + 1), one.text, value => { one.text = value; }, 'studio-prompt-' + index));
-            if (prompt.negative) el('p', 'spw-hint', 'В негатив добавится: ' + prompt.negative, promptBody);
+            const full = el('section', 'sps-full', '', promptBody);
+            if (prompt.exact) {
+                // The whole prompt by hand: what is written here is what NovelAI gets.
+                el('p', 'spw-hint', 'Уходит в NovelAI слово в слово: стиль, теги качества и негатив стиля больше не добавляются. Знак «|» отделяет героев от общей части.', promptBody);
+                area(promptBody, 'Весь промпт', prompt.exact.text, value => { prompt.exact.text = value; }, 'studio-exact-text', 6);
+                area(promptBody, 'Весь негатив', prompt.exact.negative, value => { prompt.exact.negative = value; }, 'studio-exact-negative', 3);
+            } else {
+                area(promptBody, 'Сцена', prompt.base, value => { prompt.base = value; }, 'studio-prompt-base');
+                prompt.people.forEach((one, index) => area(promptBody, one.name || 'Герой ' + (index + 1), one.text, value => { one.text = value; }, 'studio-prompt-' + index));
+            }
+            promptBody.append(full);
+            function paintFull() {
+                full.replaceChildren();
+                const seen = fullPreview();
+                if (!seen) { el('p', 'spw-hint', 'Полный вид запроса есть только для NovelAI.', full); return; }
+                if (seen.error) { el('p', 'spw-hint is-warn', 'Запрос пока не собрать: ' + seen.error, full); return; }
+                const top = el('div', 'sps-full-head', '', full);
+                el('strong', '', prompt.exact ? 'Так увидит NovelAI' : 'Что получит NovelAI', top);
+                el('small', '', [prompt.exact ? 'без стиля' : seen.style ? 'стиль «' + seen.style + '»' : '', seen.model, seen.width ? seen.width + '×' + seen.height : ''].filter(Boolean).join(' · '), top);
+                const part = (label, words, quiet = '', negative = false) => {
+                    const row = el('div', 'sps-full-part' + (negative ? ' is-negative' : ''), '', full); el('span', '', label, row);
+                    el('p', words ? '' : 'is-empty', words || quiet || 'Пусто', row);
+                };
+                // A hero with nothing written does not go out: the names follow those that do.
+                const sent = prompt.exact ? [] : prompt.people.filter(one => one.text.trim()), who = index => sent[index]?.name || 'Герой ' + (index + 1);
+                if (seen.characters.length > seen.limit) el('p', 'spw-hint is-warn', 'Героев ' + seen.characters.length + ', а ' + seen.model + ' берёт до ' + seen.limit + ': NovelAI такой запрос не примет. Убери лишних или выбери стиль с V5.', full);
+                part('Общая часть', seen.base);
+                seen.characters.forEach((words, index) => part(who(index), words));
+                if (seen.medium) part('Негатив', '', 'У V5 Full Medium негатив ставит сам NovelAI, свой не уходит.', true);
+                else {
+                    part('Негатив', seen.negative, '', true);
+                    seen.negativeCharacters.forEach((words, index) => { if (words) part('Негатив: ' + who(index), words, '', true); });
+                }
+                if (!prompt.exact) control(full, 'Править целиком', () => {
+                    const now = fullPreview();
+                    if (!now || now.error) return;
+                    prompt.exact = { text: [now.base, ...now.characters].join(' | '), negative: now.negativeCharacters.some(Boolean) ? [now.negative, ...now.negativeCharacters].join(' | ') : now.negative };
+                    prompt.edited = true; changed(); paintPrompt();
+                    promptBody.querySelector('[data-key="studio-exact-text"]')?.focus({ preventScroll: true });
+                }, { glyph: 'pencil', className: 'is-quiet', key: 'studio-exact-on', title: 'Весь запрос со стилем и негативом станет твоим текстом: что напишешь, то и уйдёт' });
+            }
+            paintFull();
             const foot = el('div', 'sps-row', '', promptBody);
+            if (prompt.exact) control(foot, 'Вернуть по частям', () => { prompt.exact = null; changed(); paintPrompt(); }, { glyph: 'back', className: 'is-quiet', key: 'studio-exact-off', title: 'Снова сцена и герои отдельно, а стиль и негатив добавятся сами' });
             let asked = 0;
             const again = control(foot, 'Собрать заново', () => {
                 if (d().prompt?.edited && performance.now() - asked > 4000) { asked = performance.now(); again.classList.add('is-asking'); again.querySelector('span').textContent = 'Правки пропадут. Собрать?'; return; }
@@ -523,7 +692,7 @@ export function createStudio(kit) {
         });
         function paintStale() {
             const prompt = d().prompt, fresh = usablePrompt();
-            staleNote.textContent = !prompt ? 'Соберётся сам' : prompt.edited ? (prompt.made === draftSignature(d()) ? 'Поправлен руками' : 'Поправлен руками, а поля с тех пор менялись: «Собрать заново» возьмёт их') : fresh ? 'Собран, можно поправить' : 'Поля изменились: соберётся заново при рисовании';
+            staleNote.textContent = !prompt ? 'Соберётся сам' : prompt.exact ? (prompt.made === draftSignature(d()) ? 'Свой промпт целиком: уйдёт слово в слово' : 'Свой промпт целиком, а поля с тех пор менялись: «Собрать заново» возьмёт их') : prompt.edited ? (prompt.made === draftSignature(d()) ? 'Поправлен руками' : 'Поправлен руками, а поля с тех пор менялись: «Собрать заново» возьмёт их') : fresh ? 'Собран, можно поправить' : 'Поля изменились: соберётся заново при рисовании';
             promptBox.classList.toggle('is-stale', Boolean(prompt && (!fresh || prompt.edited && prompt.made !== draftSignature(d()))));
         }
         const shownWork = () => d().shown ? works().find(work => work.id === d().shown) || null : null;
@@ -534,30 +703,128 @@ export function createStudio(kit) {
             paintFrame(); paintGo();
             if (!all.length) return;
             const grid = el('div', 'sps-grid', '', gallery);
-            all.forEach(work => workTile(grid, work, 'room'));
+            for (const series of workSeries(all)) if (series.list.length > 1) stackTile(grid, series, 'room'); else workTile(grid, series.list[0], 'room');
         }
         /** A picture of the studio: a press shows it big, «⋯» holds everything else. */
-        function workTile(grid, work, where) {
-            const all = works(), tile = el('article', 'sps-work', '', grid), face = el('button', 'sps-work-face', '', tile);
+        function workTile(grid, work, where, set = works()) {
+            const tile = el('article', 'sps-work', '', grid), face = el('button', 'sps-work-face', '', tile);
             tile.dataset.id = work.id; tile.style.setProperty('--ratio', work.ratio.replace(':', ' / '));
-            face.type = 'button'; face.dataset.key = 'studio-' + where + '-work-' + work.id; face.setAttribute('aria-label', 'Картинка ' + when(work.at) + (work.names.length ? ': ' + work.names.join(', ') : '') + ', открыть крупно');
+            face.type = 'button'; face.dataset.key = 'studio-' + where + '-work-' + work.id;
             const image = el('img', '', '', face); image.alt = ''; image.src = work.src; image.loading = 'lazy'; image.onerror = () => tile.classList.add('is-lost');
-            face.addEventListener('click', () => viewImage(face, work.src, 'Студия', pictureSet(all.map(one => ({ src: one.src, label: when(one.at) })), work.src)));
-            if (where === 'home') {
-                const words = el('div', 'sps-work-words', '', tile);
-                el('strong', '', work.names.length ? work.names.join(', ') : 'Без героев', words);
-                el('small', '', when(work.at), words);
+            if (picking && where !== 'room') pickable(tile, face, [work.id], 'Картинка ' + when(work.at));
+            else {
+                face.setAttribute('aria-label', 'Картинка ' + when(work.at) + (work.names.length ? ': ' + work.names.join(', ') : '') + ', открыть крупно');
+                face.addEventListener('click', () => viewImage(face, work.src, 'Студия', pictureSet(set.map(one => ({ src: one.src, label: when(one.at) })), work.src)));
             }
-            const more = control(tile, 'Что сделать с картинкой', () => workMenu(more, work), { glyph: 'more', iconOnly: true, className: 'sps-work-more', key: 'studio-' + where + '-work-more-' + work.id });
+            if (where !== 'room') {
+                const words = el('div', 'sps-work-words', '', tile);
+                el('strong', '', where === 'folder' ? when(work.at) : workTitle(work), words);
+                el('small', '', where === 'folder' ? work === set[0] ? 'Последняя' : '' : when(work.at), words);
+            }
+            if (!picking || where === 'room') { const more = control(tile, 'Что сделать с картинкой', () => workMenu(more, work), { glyph: 'more', iconOnly: true, className: 'sps-work-more', key: 'studio-' + where + '-work-more-' + work.id }); }
             return tile;
         }
+        /** Pictures drawn again from the same fields: the newest on top, two more peeking from behind, and their number. */
+        function stackTile(grid, { key, list }, where) {
+            const [last, ...rest] = list, tile = el('article', 'sps-work sps-stack', '', grid), pile = el('div', 'sps-stack-pile', '', tile);
+            tile.dataset.id = last.id;
+            rest.slice(0, 2).forEach((work, index) => {
+                const sheet = el('span', 'sps-stack-sheet', '', pile), image = el('img', '', '', sheet);
+                sheet.style.setProperty('--at', String(index + 1)); sheet.setAttribute('aria-hidden', 'true');
+                image.alt = ''; image.src = work.src; image.loading = 'lazy'; image.onerror = () => image.remove();
+            });
+            const face = el('button', 'sps-work-face', '', pile), image = el('img', '', '', face), count = plural(list.length, 'картинка', 'картинки', 'картинок');
+            face.type = 'button'; face.dataset.key = 'studio-' + where + '-stack-' + key;
+            image.alt = ''; image.src = last.src; image.loading = 'lazy'; image.onerror = () => tile.classList.add('is-lost');
+            const badge = el('span', 'sps-stack-count', '', face); badge.append(icon('picture')); el('b', '', String(list.length), badge);
+            if (picking && where !== 'room') pickable(tile, face, list.map(work => work.id), 'Стопка: ' + count);
+            else {
+                face.setAttribute('aria-label', 'Стопка: ' + count + ', ' + workTitle(last) + '. Открыть');
+                face.addEventListener('click', () => openFolder(key));
+            }
+            if (where !== 'room') {
+                const words = el('div', 'sps-work-words', '', tile);
+                el('strong', '', workTitle(last), words);
+                el('small', '', count + ' · ' + when(last.at), words);
+            }
+            if (!picking || where === 'room') {
+                const more = control(tile, 'Что сделать со стопкой', () => openMenu(more, count, [
+                    { label: 'Открыть стопку', note: 'Все перерисовки этой картинки', glyph: 'picture', key: 'studio-stack-open', run: () => openFolder(key) },
+                    { label: 'Оставить только последнюю', note: 'Остальные ' + (list.length - 1) + ' удалятся', glyph: 'check', key: 'studio-stack-last', run: () => askDelete(more, { title: 'Оставить только последнюю?', note: plural(list.length - 1, 'картинка', 'картинки', 'картинок') + ' этой стопки удалится.', run: () => dropWorks(rest.map(work => work.id)) }) },
+                    { label: 'Удалить всю стопку', glyph: 'bin', key: 'studio-stack-drop', run: () => askDelete(more, { title: 'Удалить всю стопку?', note: 'Все ' + count + ' пропадут из студии. Что уже перенесено в гардероб и «Места», останется там.', run: () => dropWorks(list.map(work => work.id)) }) },
+                ]), { glyph: 'more', iconOnly: true, className: 'sps-work-more', key: 'studio-' + where + '-stack-more-' + key });
+            }
+            return tile;
+        }
+        /** While the player chooses what to delete, a press marks a picture or a whole stack instead of opening it. */
+        function pickable(tile, face, ids, label) {
+            const on = ids.every(id => picking.has(id));
+            tile.classList.add('is-picking'); tile.classList.toggle('is-picked', on);
+            face.setAttribute('aria-pressed', String(on)); face.setAttribute('aria-label', label + (on ? ', выбрано' : ', выбрать'));
+            el('span', 'spw-mark sps-pick-mark', '', face).append(icon('check'));
+            face.addEventListener('click', () => { for (const id of ids) if (on) picking.delete(id); else picking.add(id); keep(paintHome)(); });
+        }
+        function openFolder(key) {
+            if (view !== 'home') { view = 'home'; room.hidden = true; home.hidden = false; dialog.classList.add('is-home'); }
+            folder = key; picking = null; paintHome(); home.scrollTop = 0;
+            home.querySelector('[data-key="studio-folder-back"]')?.focus({ preventScroll: true });
+        }
+        function closeFolder() {
+            const key = folder; folder = ''; picking = null; paintHome();
+            home.querySelector('[data-key="' + CSS.escape('studio-home-stack-' + key) + '"]')?.focus({ preventScroll: true });
+        }
+        function stopPicking() { picking = null; paintHome(); home.querySelector('[data-key="studio-pick"]')?.focus({ preventScroll: true }); }
+        /** The buttons of choosing: start it, or delete what is chosen, choose all of `ids`, stop. */
+        function pickBar(parent, ids, { last = null } = {}) {
+            const bar = el('div', 'sps-pick-bar', '', parent);
+            if (!picking) {
+                control(bar, 'Выбрать', () => { picking = new Set(); keep(paintHome)(); home.querySelector('[data-key="studio-pick-cancel"]')?.focus({ preventScroll: true }); }, { glyph: 'check', className: 'is-quiet', key: 'studio-pick', title: 'Отметить ненужные и удалить разом' });
+                if (last) { const thin = control(bar, 'Оставить только последнюю', () => askDelete(thin, { title: 'Оставить только последнюю?', note: plural(ids.length - 1, 'картинка', 'картинки', 'картинок') + ' этой стопки удалится.', run: () => dropWorks(ids.filter(id => id !== last)) }), { glyph: 'bin', className: 'is-quiet', key: 'studio-keep-last' }); }
+                return bar;
+            }
+            const chosen = ids.filter(id => picking.has(id)), all = chosen.length === ids.length;
+            const drop = control(bar, chosen.length ? 'Удалить: ' + plural(chosen.length, 'картинка', 'картинки', 'картинок') : 'Отметь ненужные', () => askDelete(drop, {
+                title: 'Удалить ' + plural(chosen.length, 'картинку', 'картинки', 'картинок') + '?', note: 'Они пропадут из студии. Что уже перенесено в гардероб и «Места», останется там.',
+                run: () => { picking = null; dropWorks(chosen); },
+            }), { glyph: 'bin', className: 'is-danger', key: 'studio-pick-drop' });
+            drop.disabled = !chosen.length;
+            control(bar, all ? 'Снять выбор' : 'Выбрать все', () => { if (all) picking.clear(); else for (const id of ids) picking.add(id); keep(paintHome)(); }, { glyph: all ? 'cross' : 'check', className: 'is-quiet', key: 'studio-pick-all' });
+            control(bar, 'Готово', stopPicking, { className: 'is-quiet', key: 'studio-pick-cancel' });
+            return bar;
+        }
+        /** One stack open: every picture of it, and the ways to thin it out. */
+        function paintFolder(series) {
+            const { list } = series, top = el('div', 'sps-home-top sps-folder-top', '', home);
+            control(top, 'Все картинки', closeFolder, { glyph: 'back', className: 'is-quiet', key: 'studio-folder-back' });
+            const words = el('div', 'sps-folder-words', '', top);
+            el('h3', '', workTitle(list[0]), words);
+            el('small', '', plural(list.length, 'картинка', 'картинки', 'картинок') + ' из одних и тех же полей и промпта', words);
+            pickBar(home, list.map(work => work.id), { last: list[0].id });
+            const grid = el('div', 'sps-home-grid', '', home);
+            for (const work of list) workTile(grid, work, 'folder', list);
+        }
+        /** The backdrop of a picture: the one of a collection as she left it, else the words of its place. */
+        const workBackdrop = work => {
+            if (work.backdrop?.tags) return { id: work.backdrop.id, said: work.backdrop.said || work.backdrop.tags, tags: work.backdrop.tags };
+            const place = workPlace(work), card = place.id ? placeList().find(item => item.id === place.id) : null;
+            const said = card ? placeWords(card).text : String(work.draft?.place?.text || '').trim();
+            return { id: '', said: said || place.tags, tags: place.tags };
+        };
+        /** What a picture gives away: its clothes to the wardrobe, its place to «Места», its backdrop to a collection. */
+        function takeItems(anchor, work) {
+            const clothes = workClothes(work), place = workPlace(work), kept = place.id ? placeList().find(item => item.id === place.id) : null, behind = workBackdrop(work);
+            const fromWardrobe = clothes.length && clothes.every(one => one.outfit && !one.off);
+            return [
+                clothes.length && { label: 'Наряд в гардероб', note: fromWardrobe ? 'Одежда и так из гардероба' : clothes.length > 1 ? 'Выбери, чей: ' + clothes.map(one => one.name || 'свой герой').join(', ') : !clothes[0].name || clothes[0].name === 'Свой герой' ? 'Одежда своего героя' : 'Одежда «' + clothes[0].name + '»', glyph: 'hanger', key: 'studio-work-outfit', run: () => void outfitMenu(anchor, work, clothes) },
+                kept ? { label: 'Место уже в «Местах»', note: '«' + (kept.name || 'Без названия') + '»: открыть карточку', glyph: 'pin', key: 'studio-work-place', run: () => openPlace(kept.id) }
+                    : behind.tags && { label: 'Место в «Места»', note: 'Картинка станет фоном нового места', glyph: 'pin', key: 'studio-work-place', run: () => void savePlace(work, { id: '', tags: place.tags || behind.tags }) },
+                keepBackdrop && behind.tags && { label: 'Фон в коллекцию', note: 'Слова фона станут фоном коллекции гардероба', glyph: 'picture', key: 'studio-work-backdrop', run: () => backdropMenu(anchor, work, behind) },
+            ];
+        }
         function workMenu(anchor, work) {
-            const clothes = workClothes(work), place = workPlace(work), kept = place.id ? placeList().find(item => item.id === place.id) : null;
             openMenu(anchor, when(work.at), [
                 work.draft && { label: 'Изменить и нарисовать ещё', note: 'Поля, референсы и промпт станут как у неё', glyph: 'pencil', key: 'studio-work-take', run: () => reuse(anchor, work) },
-                clothes.length && { label: 'Наряд в гардероб', note: clothes.length > 1 ? 'Выбери, чей: ' + clothes.map(one => one.name || 'свой герой').join(', ') : !clothes[0].name || clothes[0].name === 'Свой герой' ? 'Одежда своего героя' : 'Одежда «' + clothes[0].name + '»', glyph: 'hanger', key: 'studio-work-outfit', run: () => void outfitMenu(anchor, work, clothes) },
-                kept ? { label: 'Место уже в «Местах»', note: '«' + (kept.name || 'Без названия') + '»: открыть карточку', glyph: 'pin', key: 'studio-work-place', run: () => openPlace(kept.id) }
-                    : place.tags && { label: 'Место в «Места»', note: 'Картинка станет фоном нового места', glyph: 'pin', key: 'studio-work-place', run: () => void savePlace(work, place) },
+                ...takeItems(anchor, work),
                 { label: 'Скачать', glyph: 'save', key: 'studio-work-save', run: () => void savePicture(work.src, 'sp-imagen-studio') },
                 { label: 'Удалить', glyph: 'bin', key: 'studio-work-drop', run: () => askDelete(anchor, { title: 'Удалить картинку?', note: 'Она пропадёт из студии. Что уже перенесено в гардероб и «Места», останется там.', run: () => void dropWork(work.id) }) },
             ]);
@@ -572,16 +839,18 @@ export function createStudio(kit) {
         async function outfitMenu(anchor, work, clothes) {
             await loadLibrary();
             // The tile may have been painted anew meanwhile: its new button holds the menu.
-            if (!anchor.isConnected) anchor = dialog.querySelector('.sps-work[data-id="' + CSS.escape(work.id) + '"] .sps-work-more');
+            if (!anchor.isConnected) anchor = dialog.querySelector('.sps-work[data-id="' + CSS.escape(work.id) + '"] .sps-work-more') || dialog.querySelector('[data-key="studio-take"]');
             if (!anchor || !dialog.isConnected) return;
             openMenu(anchor, 'Чей это наряд', clothes.map((one, index) => {
-                const base = one.card ? people.find(person => person.card === one.card) : null, name = base?.name || one.name || 'Свой герой', key = 'studio-outfit-to-' + index;
-                if (one.outfit) return { label: name, note: 'Этот образ и так из гардероба', glyph: 'check', key, run: () => say('Одежда «' + name + '» и так была из гардероба: там она и лежит.') };
+                const base = one.card ? people.find(person => person.card === one.card) : null, name = base?.name || one.name || 'Свой герой', key = 'studio-outfit-to-' + index, picture = faceOfPerson(base);
+                // A wardrobe outfit with some pieces taken off is another outfit: it may go in as a new one.
+                if (one.outfit && !one.off) return { label: name, note: 'Этот образ и так из гардероба', glyph: 'check', key, picture, run: () => say('Одежда «' + name + '» и так была из гардероба: там она и лежит.') };
+                const less = one.outfit ? ': новым образом, без снятых вещей' : '';
                 if (one.card && !base) return { label: name, note: 'Карточки больше нет в библиотеке', glyph: 'mirror', key, run: () => say('Карточки «' + name + '» больше нет в библиотеке: гардероба у неё нет.', true) };
-                if (!base) return { label: name, note: 'Свой герой без карточки: образ станет общим', glyph: 'hanger', key, run: () => void hang(null, one, work) };
+                if (!base) return { label: name, note: 'Свой герой без карточки: образ станет общим' + (less ? ', без снятых вещей' : ''), glyph: 'hanger', key, run: () => void hang(null, one, work) };
                 const versions = base.versions || [];
-                if (versions.length < 2) return { label: name, note: 'В гардероб «' + name + '»', glyph: 'mirror', key, run: () => void hang(base, one, work) };
-                return { label: name, note: 'Версий: ' + versions.length + '. Выбери, к какой', glyph: 'swap', key, run: () => openMenu(anchor, 'К какой версии «' + name + '»', versions.map(version => ({
+                if (versions.length < 2) return { label: name, note: 'В гардероб «' + name + '»' + less, glyph: 'mirror', key, picture, run: () => void hang(base, one, work) };
+                return { label: name, note: 'Версий: ' + versions.length + '. Выбери, к какой' + (less ? '. Новым образом, без снятых вещей' : ''), glyph: 'swap', key, picture, run: () => openMenu(anchor, 'К какой версии «' + name + '»', versions.map(version => ({
                     label: version.label || 'Основная', note: version.id === one.version ? 'Эта версия на картинке' : '', glyph: version.id === one.version ? 'check' : 'mirror', key: 'studio-outfit-version-' + version.id,
                     run: () => void hang(asVersion(base, version.id), one, work),
                 }))) };
@@ -615,14 +884,43 @@ export function createStudio(kit) {
             } catch (error) { say(String(error?.message || error), true); }
             finally { carrying.delete(lock); }
         }
+        /** Which collection gets the backdrop: a new one, or one of the wardrobe. A backdrop it has already is asked about first. */
+        function backdropMenu(anchor, work, behind) {
+            if (!anchor.isConnected) anchor = dialog.querySelector('.sps-work[data-id="' + CSS.escape(work.id) + '"] .sps-work-more') || dialog.querySelector('[data-key="studio-take"]');
+            if (!anchor || !dialog.isConnected) return;
+            const said = behind.said.trim(), all = closet()?.collections || [];
+            openMenu(anchor, 'В какую коллекцию', [
+                { label: 'Новая коллекция', note: 'Общая, с этим фоном. Наряды в неё добавишь в гардеробе', glyph: 'plus', key: 'studio-backdrop-to-new', run: () => void saveBackdrop(work, behind, '') },
+                ...all.map(item => {
+                    const now = String(item.backdrop || '').trim(), name = item.name || 'Коллекция';
+                    const same = now === said, note = [item.ownerName, same ? 'Этот фон там уже стоит' : now ? 'Заменит фон: ' + now.slice(0, 60) : 'Фона пока нет'].filter(Boolean).join(' · ');
+                    return { label: name, note, glyph: same ? 'check' : 'picture', picture: item.cover || '', key: 'studio-backdrop-to-' + item.id,
+                        run: () => same ? say('У коллекции «' + name + '» этот фон уже стоит.')
+                            : now ? askDelete(anchor, { title: 'Заменить фон «' + name + '»?', note: 'Сейчас там: «' + now + '».', yes: 'Да, заменить', run: () => void saveBackdrop(work, behind, item.id) })
+                            : void saveBackdrop(work, behind, item.id) };
+                }),
+            ]);
+        }
+        function saveBackdrop(work, behind, id) {
+            try {
+                // A new collection is named as the picture, unless the picture has no name of its own.
+                const title = workTitle(work), made = keepBackdrop({ id, text: behind.said || behind.tags, english: behind.tags, name: title === 'Без героев' ? 'Фон из студии' : title });
+                say('Фон теперь у коллекции «' + made.name + '». Наряды этой коллекции будут рисоваться на нём.', false, { label: 'Открыть гардероб', run: () => openWardrobe(made.owner || '') });
+            } catch (error) { say(String(error?.message || error), true); }
+        }
 
         // The first screen: everything drawn, and a card for a new picture.
         function paintHome() {
             home.replaceChildren();
-            const all = works(), draft = d(), open = draftUnfinished(draft, all);
+            const all = works(), draft = d(), open = draftUnfinished(draft, all), stacks = workSeries(all);
+            if (picking) for (const id of picking) if (!all.some(work => work.id === id)) picking.delete(id);
+            const opened = folder && stacks.find(one => one.key === folder);
+            if (opened && opened.list.length > 1) { paintFolder(opened); return; }
+            folder = '';
             const top = el('div', 'sps-home-top', '', home);
             el('h3', '', 'Всё, что нарисовано в студии', top);
             el('small', '', all.length ? 'Картинок: ' + all.length : 'Пока пусто', top);
+            if (all.length) pickBar(home, all.map(work => work.id));
             const grid = el('div', 'sps-home-grid', '', home);
             const fresh = el('button', 'sps-new', '', grid); fresh.type = 'button'; fresh.dataset.key = 'studio-new';
             const mark = el('span', 'sps-new-mark', '', fresh); mark.append(icon('plus'));
@@ -642,15 +940,15 @@ export function createStudio(kit) {
                 });
                 if (!draft.heroes.length) { const face = el('span', 'sps-face', '', faces); face.append(icon('pencil')); }
                 el('strong', '', 'Черновик', card);
-                const words = draft.wish.trim() || draft.heroes.map(nameOf).join(', ') || (draft.refs.length ? 'Референсов: ' + draft.refs.length : 'Место выбрано');
+                const words = draft.title.trim() || draft.wish.trim() || draft.heroes.map(nameOf).join(', ') || (draft.refs.length ? 'Референсов: ' + draft.refs.length : draft.backdrop ? 'Фон выбран' : 'Место выбрано');
                 el('small', '', words, card);
                 el('span', 'sps-draft-go', busy ? busy.label + '…' : 'Продолжить', card);
                 card.addEventListener('click', showRoom);
             }
-            all.forEach(work => workTile(grid, work, 'home'));
+            for (const series of stacks) if (series.list.length > 1) stackTile(grid, series, 'home'); else workTile(grid, series.list[0], 'home');
         }
         function showHome() {
-            view = 'home'; room.hidden = true; home.hidden = false; dialog.classList.add('is-home');
+            view = 'home'; folder = ''; picking = null; room.hidden = true; home.hidden = false; dialog.classList.add('is-home');
             paintHome();
             (home.querySelector('[data-key="studio-draft"]') || home.querySelector('[data-key="studio-new"]'))?.focus({ preventScroll: true });
         }
@@ -669,6 +967,7 @@ export function createStudio(kit) {
         const paintAll = () => {
             if (view === 'home') { paintHome(); return; }
             if (wishArea.value !== d().wish) wishArea.value = d().wish;
+            if (titleLine.value !== d().title) titleLine.value = d().title;
             paintHeroes(); paintPlace(); paintRefs(); paintRatios(); paintView(); paintPrompt(); paintWorks();
         };
         /** Drawing goes on while the pictures are looked at: the card of the draft says so. */

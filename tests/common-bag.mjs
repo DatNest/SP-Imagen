@@ -122,7 +122,7 @@ test('A picture goes with its thing and is deleted only when the thing is nowher
 
 test('Pictures are drawn one by one, and the window keeps its settings', () => {
     const view = readFileSync(new URL('../vanity-bag-view.js', import.meta.url), 'utf8'), index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-    assert.match(view, /while \(queue\.length\)/); assert.doesNotMatch(view, /Promise\.all\(/); assert.match(index, /const \{spImagenMini:mini,\.\.\.rest\}=config/);
+    assert.match(view, /while \(queue\.length\)/); assert.doesNotMatch(view, /Promise\.all\(/); assert.match(index, /const \{spImagenMini:mini,(?:[\w:]+,)*\.\.\.rest\}=config/);
 });
 
 test('What the live check has caught stays fixed', () => {

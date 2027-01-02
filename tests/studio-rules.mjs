@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
     normalizeStudio, blankHero, blankDraft, inTags, splitTags, joinTags, safeTags, youngClothes, assemblePrompt, promptText,
     referenceMessages, referenceTags, directorBrief, parseDirector, mergeDirector, youngHero, YOUNG_NEGATIVE,
-    draftHasContent, draftStamp, draftUnfinished, workClothes, workPlace,
+    draftHasContent, draftStamp, draftUnfinished, draftSignature, workClothes, workPlace, workSeries, workTitle, placeOff, backdropTags, takeBackdrop,
 } from '../studio-rules.js';
 import { jsonCandidates } from '../wardrobe-vision.js';
 import { CODE_PROMPT_DEFAULTS, CODE_PROMPT_LABELS } from '../code-prompts.js';
@@ -137,7 +138,7 @@ test('the studio prompts have their texts', () => {
 
 test('a picture remembers who wore what and where, for the wardrobe and «Места»', () => {
     const [work] = normalizeStudio({ works: [{ src: 'w.png', cast: [{ card: 'c1', version: 'v2', name: 'Tovi', wear: 'red coat' }, { name: 'Own', wear: '' }, null], place: { tags: 'rooftop, night' } }] }).works;
-    assert.deepEqual(workClothes(work), [{ card: 'c1', version: 'v2', name: 'Tovi', wear: 'red coat', outfit: '' }]);
+    assert.deepEqual(workClothes(work), [{ card: 'c1', version: 'v2', name: 'Tovi', wear: 'red coat', outfit: '', off: 0 }]);
     assert.deepEqual(workPlace(work), { id: '', tags: 'rooftop, night' });
     // An older picture: its fields say it, Russian words only through their translation.
     const [old] = normalizeStudio({ works: [{ src: 'o.png', draft: { heroes: [{ name: 'A', wear: 'синее платье', en: { wear: { from: 'синее платье', to: 'blue dress' } } }, { name: 'B', wear: 'свитер' }, { name: 'C', outfit: 'o1' }], place: { text: 'парк' }, en: {} } }] }).works;
@@ -169,4 +170,207 @@ test('the draft is unfinished only when its fields hold something not drawn yet'
     // The same fields after a save and a new load.
     const again = normalizeStudio(JSON.parse(JSON.stringify({ draft: studio.draft, works: [] })));
     assert.equal(draftStamp(again.draft), draftStamp(studio.draft));
+});
+
+test('a whole prompt by hand stays with the draft, and a broken one is dropped', () => {
+    const studio = normalizeStudio({ draft: { prompt: { base: 'a', people: [], exact: { text: 'my words | 1girl', negative: 'lowres' } } } });
+    assert.deepEqual(studio.draft.prompt.exact, { text: 'my words | 1girl', negative: 'lowres' });
+    assert.equal(normalizeStudio({ draft: { prompt: { base: 'a', people: [], exact: { negative: 'x' } } } }).draft.prompt.exact, null);
+    assert.equal(normalizeStudio({ draft: { prompt: { base: 'a', people: [] } } }).draft.prompt.exact, null);
+    // A change of the whole prompt is a new picture to draw, the old one is not «already drawn».
+    const one = normalizeStudio({ draft: { wish: 'x', prompt: { base: 'a', people: [], exact: { text: 'one', negative: '' } } } }).draft;
+    const two = normalizeStudio({ draft: { wish: 'x', prompt: { base: 'a', people: [], exact: { text: 'two', negative: '' } } } }).draft;
+    assert.notEqual(draftStamp(one), draftStamp(two));
+});
+
+test('the Studio shows the whole request and lets the tags of a reference be changed', () => {
+    const source = readFileSync(new URL('../studio-window.js', import.meta.url), 'utf8');
+    assert.match(source, /textarea', 'sps-ref-tags'/);
+    assert.match(source, /editPrompt\('studio_reference'\)/);
+    assert.match(source, /editPrompt\('studio_director'\)/);
+    assert.match(source, /spImagenExact: \{ negative \}/);
+    const client = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(client, /preview:config=>previewRequest\(config\)/);
+    assert.match(client, /editPrompt:key=>openAllCodePrompts\(\{open:key\}\)/);
+});
+
+test('pieces taken off in the studio stay with the hero, and only while an outfit is chosen', () => {
+    const studio = normalizeStudio({ draft: { heroes: [
+        { id: 'a', name: 'A', outfit: 'o1', off: ['p1', 'p1', '', 5, 'p2'] },
+        { id: 'b', name: 'B', outfit: '', off: ['p1'] },
+        { id: 'c', name: 'C', outfit: 'o2', off: 'p1' },
+    ] } });
+    assert.deepEqual(studio.draft.heroes.map(hero => hero.off), [['p1', 'p2'], [], []]);
+    assert.deepEqual(blankHero().off, []);
+    // An older draft without the field is the same draft: its prompt is not made stale by the update.
+    const old = normalizeStudio({ draft: { heroes: [{ id: 'a', name: 'A', outfit: 'o1' }] } }).draft;
+    const none = normalizeStudio({ draft: { heroes: [{ id: 'a', name: 'A', outfit: 'o1', off: [] }] } }).draft;
+    const some = normalizeStudio({ draft: { heroes: [{ id: 'a', name: 'A', outfit: 'o1', off: ['p1'] }] } }).draft;
+    assert.equal(draftStamp(old), draftStamp(none));
+    assert.notEqual(draftStamp(none), draftStamp(some), 'a piece off is a new picture to draw');
+});
+
+test('the studio sends what is left of the outfit and shows every outfit with its picture', () => {
+    const source = readFileSync(new URL('../studio-window.js', import.meta.url), 'utf8');
+    assert.match(source, /outfitWords\(hero\.outfit, signal, \{ off: hero\.off, bare: !youngHero\(hero, entry\?\.base\) \}\)/);
+    assert.match(source, /\.\.\.outfitFace\(item, person\)/);
+    const client = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(client, /outfitWords:async\(id,signal,\{off=\[\],bare=true\}=\{\}\)=>/);
+    assert.match(client, /outfitPieces:id=>/);
+});
+
+test('pictures drawn again from the same fields go in one stack, the newest first', () => {
+    const work = (id, at, more = {}) => ({ id, at, stamp: 's1', prompt: 'p', negative: 'n', ratio: '2:3', names: ['A'], ...more });
+    const series = workSeries([work('c', 3), work('x', 5, { prompt: 'other' }), work('a', 1), work('b', 2), work('old1', 0, { stamp: '' }), work('old2', 0, { stamp: '' }), work('wide', 4, { ratio: '16:9' })]);
+    assert.deepEqual(series.map(one => one.list.map(item => item.id)), [['c', 'b', 'a'], ['x'], ['old1'], ['old2'], ['wide']]);
+    assert.deepEqual(workSeries(null), []);
+    assert.equal(workTitle({ draft: { wish: '  two cats\nat night' }, names: ['A'] }), 'two cats');
+    assert.equal(workTitle({ draft: { wish: ' ' }, names: ['A', 'B'] }), 'A, B');
+    assert.equal(workTitle({ names: [] }), 'Без героев');
+});
+
+test('what the director wrote into an empty field he may write anew; what the player wrote stays hers', () => {
+    const answer = pose => ({ view: '', scene: 'x', place: { pick: '', tags: 'a roof' }, heroes: [{ n: 1, pick: '', name: '', type: '', young: false, looks: 'long hair', outfit: '', wear: 'a dress', pose }] });
+    let draft = normalizeStudio({ draft: { ...blankDraft(), heroes: [{ ...blankHero(), id: 'h1' }] } }).draft;
+    draft = mergeDirector(draft, answer('standing, eyes open'));
+    assert.equal(draft.heroes[0].pose, 'standing, eyes open');
+    assert.equal(draft.place.text, 'a roof');
+    draft = normalizeStudio({ draft }).draft;
+    assert.equal(draft.heroes[0].auto.pose, 'standing, eyes open', 'kept through a reload');
+    draft = mergeDirector(draft, answer('lying, eyes closed'));
+    assert.equal(draft.heroes[0].pose, 'lying, eyes closed');
+    assert.equal(draft.heroes[0].looks, 'long hair');
+    draft.heroes[0].pose = 'sitting';
+    draft = mergeDirector(draft, answer('running'));
+    assert.equal(draft.heroes[0].pose, 'sitting');
+    draft.heroes[0].pose = 'сидит';
+    draft = mergeDirector(draft, answer('sitting down'));
+    assert.equal(draft.heroes[0].pose, 'сидит');
+    assert.deepEqual(draft.heroes[0].en.pose, { from: 'сидит', to: 'sitting down' });
+    assert.equal(draftSignature(normalizeStudio({ draft: { ...blankDraft(), heroes: [{ ...blankHero(), id: 'h', pose: 'p' }] } }).draft),
+        draftSignature(normalizeStudio({ draft: { ...blankDraft(), heroes: [{ ...blankHero(), id: 'h', pose: 'p', auto: { pose: 'p' } }] } }).draft), 'who wrote it does not make a prompt stale');
+});
+
+test('the studio builds the prompt of the fields anew before every picture', () => {
+    const source = readFileSync(new URL('../studio-window.js', import.meta.url), 'utf8');
+    assert.match(source, /const prompt = d\(\)\.prompt\?\.edited \? d\(\)\.prompt : await makePrompt\(signal, step\);/);
+});
+
+test('a backdrop of a collection stands instead of the place, and her words stay with the picture', () => {
+    const chosen = { id: 'c1', name: 'Rain', cover: 'c.png', text: 'дождливая улица', from: 'дождливая улица', english: 'rainy street, night', withPlace: false };
+    let draft = normalizeStudio({ draft: { ...blankDraft(), place: { id: '', text: 'a cafe' }, backdrop: chosen } }).draft;
+    assert.deepEqual(draft.backdrop, chosen);
+    assert.equal(placeOff(draft), true);
+    assert.equal(backdropTags(draft), 'rainy street, night', 'the English of the collection while her words are its own');
+    draft.backdrop.withPlace = true;
+    assert.equal(placeOff(draft), false);
+    // Her own words: the English of the collection no longer fits, they go as tags or through the director.
+    draft.backdrop.text = 'misty harbour';
+    assert.equal(backdropTags(draft), 'misty harbour');
+    draft.backdrop.text = 'туманная гавань';
+    assert.equal(backdropTags(draft), null);
+    draft = mergeDirector(draft, { view: '', scene: '', title: '', backdrop: 'misty harbor', place: { pick: '', tags: '' }, heroes: [] });
+    assert.equal(backdropTags(draft), 'misty harbor');
+    draft.backdrop.text = '  ';
+    assert.equal(backdropTags(draft), '');
+    // Broken or empty ones are none; an old draft has none.
+    assert.equal(normalizeStudio({ draft: { backdrop: 'x' } }).draft.backdrop, null);
+    assert.equal(normalizeStudio({ draft: { backdrop: { id: '', text: ' ' } } }).draft.backdrop, null);
+    assert.equal(normalizeStudio({ draft: {} }).draft.backdrop, null);
+    assert.equal(draftHasContent(normalizeStudio({ draft: { backdrop: chosen } }).draft), true);
+});
+
+test('with a backdrop instead of the place the director leaves the place alone', () => {
+    const answer = { view: '', scene: 'x', title: '', backdrop: '', place: { pick: 'Park', tags: 'a park' }, heroes: [] };
+    const off = mergeDirector(normalizeStudio({ draft: { ...blankDraft(), backdrop: { id: 'c1', text: 'rain', from: 'rain' } } }).draft, answer);
+    assert.equal(off.place.text, '');
+    const both = mergeDirector(normalizeStudio({ draft: { ...blankDraft(), backdrop: { id: 'c1', text: 'rain', from: 'rain', withPlace: true } } }).draft, answer);
+    assert.equal(both.place.text, 'a park');
+    const brief = directorBrief({ wish: 'w', heroes: [], backdrop: { said: 'дождь', english: '' }, placeOff: true });
+    assert.match(brief, /BACKDROP: .*"backdrop"/);
+    assert.match(brief, /PLACE: \(not used/);
+    assert.match(directorBrief({ wish: 'w', heroes: [], backdrop: { said: 'rain', english: 'rain, night' } }), /BACKDROP: .*rain, night/);
+});
+
+test('the signature of an old draft stays, a backdrop makes a new one', () => {
+    const plainDraft = normalizeStudio({ draft: { ...blankDraft(), wish: 'w' } }).draft;
+    const sign = draftSignature(plainDraft);
+    assert.equal(draftSignature({ ...plainDraft, title: 'Name' }), sign, 'a name does not make the prompt stale');
+    const behind = { ...plainDraft, backdrop: { id: 'c', text: 'rain', from: 'rain', english: '', withPlace: false, name: '', cover: '' } };
+    assert.notEqual(draftSignature(behind), sign);
+    assert.notEqual(draftSignature({ ...behind, backdrop: { ...behind.backdrop, withPlace: true } }), draftSignature(behind));
+});
+
+test('the director names the picture, the player may name it herself', () => {
+    const answer = title => ({ view: '', scene: 'x', title, backdrop: '', place: { pick: '', tags: '' }, heroes: [] });
+    let draft = normalizeStudio({ draft: { ...blankDraft(), wish: 'кафе' } }).draft;
+    draft = mergeDirector(draft, answer('Утро в кафе'));
+    assert.equal(draft.title, 'Утро в кафе');
+    draft = normalizeStudio({ draft }).draft;
+    draft = mergeDirector(draft, answer('Вечер в кафе'));
+    assert.equal(draft.title, 'Вечер в кафе', 'his own name he may give anew');
+    draft.title = 'Моё';
+    draft = mergeDirector(draft, answer('Другое'));
+    assert.equal(draft.title, 'Моё');
+    draft = mergeDirector(draft, answer(''));
+    assert.equal(draft.title, 'Моё');
+    assert.equal(parseDirector(['{"title": "  «Утро  в кафе»  ", "heroes": []}']).title, 'Утро в кафе');
+    assert.equal(parseDirector(['{"title": 5, "heroes": []}']).title, '');
+    assert.match(directorBrief({ wish: 'w', heroes: [] }), /TITLE: \(empty/);
+    assert.match(directorBrief({ wish: 'w', title: 'Моё', heroes: [] }), /TITLE: "Моё"/);
+    assert.equal(workTitle({ draft: { title: '  Моё   имя ', wish: 'w' }, names: ['A'] }), 'Моё имя');
+    assert.match(CODE_PROMPT_DEFAULTS.studio_director, /"title": ""/);
+    assert.match(CODE_PROMPT_DEFAULTS.studio_director, /"backdrop": ""/);
+});
+
+test('a backdrop of the studio goes to a collection, or to a new common one', () => {
+    const closet = { collections: [{ id: 'c1', owner: 'p', name: 'Old', backdrop: 'old words', backdropEnglish: 'old', coverBackdrop: true, idea: 'the idea', past: [], place: 'x' }] };
+    const item = takeBackdrop(closet, { id: 'c1', text: 'дождь', english: 'rain, night' });
+    assert.equal(item, closet.collections[0]);
+    assert.equal(item.backdrop, 'дождь');
+    assert.equal(item.backdropEnglish, 'rain, night');
+    assert.equal(item.idea, '');
+    assert.deepEqual(item.past, ['the idea']);
+    assert.equal('place' in item, false);
+    const made = takeBackdrop(closet, { text: 'sea', english: 'морe', name: 'Море' });
+    assert.equal(closet.collections.length, 2);
+    assert.equal(made.owner, '');
+    assert.equal(made.name, 'Море');
+    assert.equal(made.backdropEnglish, '', 'Russian is not English');
+    assert.throws(() => takeBackdrop(closet, { id: 'gone', text: 'x' }), /больше нет/);
+    assert.throws(() => takeBackdrop(closet, { text: ' ' }), /нет слов/);
+    const saved = normalizeStudio({ works: [{ src: 'a.png', backdrop: { id: 'c1', said: 'дождь', tags: 'rain' }, draft: { place: { id: 'pl1', text: '' }, backdrop: { id: 'c1', text: 'дождь', from: 'дождь' } } }] }).works[0];
+    assert.deepEqual(saved.backdrop, { id: 'c1', said: 'дождь', tags: 'rain' });
+    assert.deepEqual(workPlace(saved), { id: '', tags: '' }, 'the place of the fields was not drawn');
+    saved.draft.backdrop.withPlace = true;
+    assert.equal(workPlace(saved).id, 'pl1');
+});
+
+test('the studio window shows faces in its menus and takes a picture apart', () => {
+    const source = readFileSync(new URL('../studio-window.js', import.meta.url), 'utf8');
+    assert.match(source, /key: 'studio-pick-' \+ person\.card, picture: faceOfPerson\(person\)/);
+    assert.match(source, /key: 'studio-place-' \+ item\.id, picture: item\.photo/);
+    assert.match(source, /key: 'studio-take'/);
+    assert.match(source, /dataset.key = 'studio-title'/);
+    assert.match(source, /if \(!placeOff\(draft\)\) \{/);
+});
+
+test('the backdrop follows its collection, unless she changed its words; empty words give the place back', async () => {
+    const { followCollection } = await import('../studio-rules.js');
+    const copy = () => normalizeStudio({ draft: { backdrop: { id: 'c1', name: 'A', cover: 'a.png', text: 'дождь', from: 'дождь', english: 'rain' } } }).draft.backdrop;
+    let behind = copy();
+    assert.equal(followCollection(behind, { backdrop: 'дождь', backdropEnglish: 'rain', name: 'A', cover: 'a.png' }), false);
+    assert.equal(followCollection(behind, { backdrop: 'снег', backdropEnglish: 'snow', name: 'B', cover: 'b.png' }), true);
+    assert.deepEqual([behind.text, behind.from, behind.english, behind.name, behind.cover], ['снег', 'снег', 'snow', 'B', 'b.png']);
+    behind = copy(); behind.text = 'моё';
+    followCollection(behind, { backdrop: 'снег', backdropEnglish: 'snow' });
+    assert.deepEqual([behind.text, behind.from], ['моё', 'снег'], 'her words stay, «Как в коллекции» gives the new ones');
+    behind = copy();
+    assert.equal(followCollection(behind, { backdrop: '' }), false);
+    assert.equal(followCollection(behind, undefined), false);
+    assert.equal(behind.text, 'дождь');
+    const draft = normalizeStudio({ draft: { backdrop: { id: 'c1', text: '  ', from: 'дождь' } } }).draft;
+    assert.equal(placeOff(draft), false);
+    draft.backdrop.text = 'дождь';
+    assert.equal(placeOff(draft), true);
 });

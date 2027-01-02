@@ -4,16 +4,17 @@ import { control, el, icon } from './wardrobe-window.js';
 import { showOnTop } from './top-layer.js';
 
 /**
- * `items`: { label, glyph, note, key, run }; empty ones are skipped.
+ * `items`: { label, glyph, note, key, run, picture, figure }; empty ones are skipped.
+ * `picture` (a file) or `figure` (a drawing, or a function that makes one) give the row a small face instead of the glyph: then every row of the menu has one.
  * Beside the button on a wide screen, a sheet at the bottom on a phone. The focus, Escape and the closing are in top-layer.js.
  */
 export function openMenu(anchor, title, items) {
-    const { box, list, sheet, shut, open } = sheetOf(anchor, title), rows = items.filter(Boolean);
+    const { box, list, sheet, shut, open } = sheetOf(anchor, title), rows = items.filter(Boolean), faced = rows.some(item => item.picture || item.figure);
     if (sheet || title.startsWith('«')) el('strong', 'spw-menu-title', title.replace(/^«(.*)»$/, '$1'), list);
     for (const item of rows) {
-        const row = el('button', 'spw-menu-row', '', list); row.type = 'button';
+        const row = el('button', 'spw-menu-row' + (faced ? ' has-face' : ''), '', list); row.type = 'button';
         if (item.key) row.dataset.key = item.key;
-        row.append(icon(item.glyph));
+        row.append(faced ? faceOf(item) : icon(item.glyph));
         const copy = el('span', '', '', row); el('b', '', item.label, copy);
         if (item.note) el('small', '', item.note, copy);
         row.addEventListener('click', () => { shut(); item.run(); });
@@ -21,6 +22,17 @@ export function openMenu(anchor, title, items) {
     if (sheet) { const no = el('button', 'spw-menu-no', 'Закрыть', list); no.type = 'button'; no.addEventListener('click', shut); }
     open();
     return box;
+}
+/** The face of a row: the picture, else the drawing, else the glyph on the same tile. A lost file falls back the same way. */
+function faceOf({ picture, figure, glyph }) {
+    const face = el('span', 'spw-menu-face', '');
+    const rest = () => { const drawn = typeof figure === 'function' ? figure() : figure; if (drawn) return drawn; face.classList.add('is-empty'); return icon(glyph); };
+    if (picture) {
+        const image = el('img', '', '', face); image.alt = ''; image.loading = 'lazy'; image.decoding = 'async';
+        image.addEventListener('error', () => image.replaceWith(rest()), { once: true });
+        image.src = picture;
+    } else face.append(rest());
+    return face;
 }
 /** What the menu and the question have in common: a sheet at the bottom on a phone, a small window beside the button on a wide screen. */
 function sheetOf(anchor, label) {
@@ -59,12 +71,13 @@ function sheetOf(anchor, label) {
     return { box, list, sheet, shut, open };
 }
 /** The question before something is gone for good. «Нет» has the focus: Enter pressed by habit deletes nothing. */
-export function askDelete(anchor, { title, note = '', tip = '', run }) {
+/** `yes`: the words of the button that does it, when it is not a deletion. */
+export function askDelete(anchor, { title, note = '', tip = '', yes = 'Да, удалить', run }) {
     const { box, list, shut, open } = sheetOf(anchor, title), asked = performance.now();
     box.classList.add('spw-ask'); box.setAttribute('role', 'alertdialog');
     const head = el('strong', 'spw-menu-title', title, list), text = el('p', '', (note ? note + ' ' : '') + 'Вернуть назад будет нельзя.', list), other = tip && el('p', 'spw-ask-tip', tip, list), acts = el('div', 'spw-ask-acts', '', list);
     head.id = 'spw-ask-title'; text.id = 'spw-ask-text'; box.setAttribute('aria-describedby', text.id); if (other) { other.id = 'spw-ask-tip'; box.setAttribute('aria-describedby', text.id + ' ' + other.id); }
-    control(acts, 'Да, удалить', () => { if (performance.now() - asked < 300) return; shut(); run(); }, { className: 'is-gone', key: 'ask-yes' }); // not the second tap of a double one
+    control(acts, yes, () => { if (performance.now() - asked < 300) return; shut(); run(); }, { className: 'is-gone', key: 'ask-yes' }); // not the second tap of a double one
     const no = control(acts, 'Нет', shut, { key: 'ask-no' });
     open(); no.focus({ preventScroll: true });
     return box;

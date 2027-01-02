@@ -399,6 +399,28 @@ export async function novelAIProxyModels({ endpoint, key, signal }) {
     return Object.keys(NOVELAI_MODELS).filter(id => ids.includes(id));
 }
 
+/**
+ * The words NovelAI would get for this picture, without a key and without sending anything:
+ * the style, the mode and the quality tags in the common part, the characters after it, the whole negative.
+ */
+export function previewNovelAI({ settings: input, prompt, style = '', aspectRatio = '2:3', profileId, baseLettering }) {
+    const settings = resolveRequestSettings(input);
+    const combined = applyNovelAIMode([String(style || '').trim(), String(prompt || '').trim()].filter(Boolean).join(', '), settings.mode);
+    const positive = splitCharacterPrompts(combined, baseLettering ?? ['snapshot','comic','story_page','custom_test_snapshot','custom_test_comic','custom_test_story_page'].includes(profileId));
+    const v5 = settings.model.startsWith('nai-diffusion-5-'), medium = settings.model === MEDIUM_MODEL;
+    positive.base = appendBaseQuality(positive.base, [qualityTags(settings), v5 && settings.complexity !== 'none' ? settings.complexity + ' complexity' : '', v5 && settings.transparentBackground ? 'transparent background' : ''].filter(Boolean).join(', '));
+    const negative = splitCharacterPrompts(medium ? '' : [undesiredPresetTags(settings), settings.negativePrompt].filter(Boolean).join(', '));
+    const [width, height] = DIMENSIONS[settings.resolution]?.[aspectRatio] || [];
+    const negativeCharacters = Array.from({ length: Math.max(positive.characters.length, negative.characters.length) }, (_, index) => negative.characters[index] || '');
+    // More heroes than the model takes: the request itself would be refused.
+    return { base: positive.base, characters: positive.characters, negative: negative.base, negativeCharacters, model: NOVELAI_MODELS[settings.model] || settings.model, medium, width, height, limit: v5 ? 22 : 6 };
+}
+
+/** Sends the words as they are: no style, no quality or undesired tags, no complexity and no «fur dataset» of the style. */
+export function exactNovelAISettings(input, negative) {
+    return { ...input, mode: 'anime', qualityPreset: 'none', ucPreset: 'none', complexity: 'none', transparentBackground: false, negativePrompt: String(negative || '').trim() };
+}
+
 export async function generateNovelAI({ settings: input, prompt, style = '', aspectRatio = '2:3', profileId, baseLettering, signal, onStep }) {
     const settings = resolveRequestSettings(input);
     const combined = [String(style || '').trim(), String(prompt || '').trim()].filter(Boolean).join(', ');

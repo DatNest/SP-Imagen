@@ -5983,6 +5983,29 @@ label.spi-import-move[hidden] { display:none; }
 .sps-chip-words { display:grid; flex:1; gap:1px; min-width:0; }
 .sps-chip-words strong { overflow:hidden; font:650 14px/1.3 system-ui,sans-serif; text-overflow:ellipsis; white-space:nowrap; }
 .sps-chip-words small { font-size:12px; color:var(--spw-muted); }
+/* The place and the backdrop of a collection: while the backdrop stands instead, the place rests, dimmed, and says why. */
+.sps-place-part,.sps-backdrop { display:grid; gap:8px; min-width:0; }
+.sps-place-part.is-off > :not(.spw-hint) { opacity:.45; filter:saturate(.4); transition:opacity .2s ease-out, filter .2s ease-out; }
+.sps-place-part.is-off > :not(.spw-hint):is(:hover,:focus-within) { opacity:.8; filter:none; }
+.sps-place-part .spw-hint { margin:0; font-size:12px; line-height:1.45; color:var(--spw-muted); text-wrap:pretty; }
+.sps-backdrop { padding-block-start:10px; border-block-start:1px dashed var(--spw-line); }
+.sps-backdrop > .spw-btn { justify-self:start; }
+.sps-backdrop-row { align-items:center; justify-content:space-between; }
+.sps-backdrop-row .spw-check { align-items:center; min-height:40px; font-size:14px; font-weight:500; }
+.sps-backdrop-row .spw-check input { flex:none; width:20px; height:20px; margin:0; accent-color:var(--spw-accent); }
+.sps-backdrop-row .spw-btn[hidden],.sps-place-part .spw-hint[hidden] { display:none; }
+.sps-title > span { font-size:13px; }
+.spi-wardrobe .sps-chip-face > :is(.spg,.spv-thing) { width:36px; height:42px; }
+/* The pieces of the chosen outfit under its chip: the same ticks as in the wardrobe. */
+.sps-pieces { border-block:0; border-radius:12px; background:color-mix(in srgb,var(--spw-tint) 45%,transparent); }
+.sps-pieces > .spw-pieces { padding:0 4px 6px; }
+/* A menu of outfits shows each of them: its photo, else a drawing. */
+.spi-wardrobe .spw-menu-row.has-face { grid-template-columns:44px minmax(0,1fr); }
+.spw-menu-face { display:grid; place-items:center; width:44px; height:54px; overflow:hidden; border-radius:7px; background:color-mix(in srgb,var(--spw-accent) 15%,var(--spw-soft)); color:var(--spw-muted); }
+.spw-menu-face > img { width:100%; height:100%; object-fit:cover; object-position:50% 30%; }
+.spi-wardrobe .spw-menu-face > :is(.spg,.spv-thing) { width:34px; height:44px; }
+@media (prefers-reduced-motion:no-preference) { .spw-menu-face > img { transition:scale .2s var(--spw-ease); } }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) { .spw-menu-row:hover .spw-menu-face > img { scale:1.06; } }
 /* References: a contact sheet, each frame with its own role */
 .sps-refs { display:flex; flex-wrap:wrap; align-items:flex-start; gap:14px 10px; }
 .sps-ref { display:grid; align-content:start; gap:6px; width:min(136px,calc(50% - 5px)); min-width:0; }
@@ -6005,6 +6028,11 @@ label.spi-import-move[hidden] { display:none; }
 .spi-wardrobe .sps-ref .spw-btn.is-asking { color:var(--spw-accent); }
 .spi-dialog.spi-studio .sps-ref-tags { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; margin:0; overflow:hidden; font-size:12px; line-height:1.4; color:var(--spw-text); overflow-wrap:anywhere; }
 .spi-dialog.spi-studio .sps-ref-tags.is-new { color:var(--spw-muted); }
+/* The tags of the model, open to her pen: quiet until touched, a field when focused. */
+.spi-dialog.spi-studio textarea.sps-ref-tags { display:block; box-sizing:border-box; width:100%; min-height:52px; max-height:9lh; margin:0; padding:5px 7px; overflow:auto; border:1px dashed var(--spw-line)!important; border-radius:8px; background:transparent!important; color:var(--spw-text)!important; font:400 12px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace; field-sizing:content; resize:vertical; transition:border-color .15s var(--spw-ease),background-color .15s var(--spw-ease); }
+@media (hover:hover) { .spi-dialog.spi-studio textarea.sps-ref-tags:hover { border-color:var(--spw-edge)!important; } }
+.spi-dialog.spi-studio textarea.sps-ref-tags:focus-visible { border-style:solid; border-color:var(--spw-accent)!important; background:var(--spw-bg)!important; outline:2px solid var(--spw-accent); outline-offset:1px; }
+.sps-part > .sps-ref-hint { flex:none; max-width:none; }
 .sps-ref-foot { display:flex; justify-content:flex-end; gap:2px; margin-block-start:-4px; }
 .spi-studio.is-drop .sps-ref-add { border-color:var(--spw-accent); background:var(--spw-tint); }
 /* The picture */
@@ -6040,6 +6068,18 @@ label.spi-import-move[hidden] { display:none; }
 .sps-prompt-body { display:grid; gap:10px; padding:4px 6px 14px; }
 .spi-studio .sps-prompt-body textarea { font:400 13px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace; }
 .sps-prompt-body > .sps-row > .spw-btn { justify-self:start; }
+/* What NovelAI gets: a slip for the artist, part by part, the negative in its own colour. */
+.sps-full { display:grid; gap:6px; padding:10px 12px 12px; border-radius:14px; background:var(--spw-bg); box-shadow:inset 0 0 0 1px var(--spw-line); }
+.sps-full-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; padding-block-end:4px; border-block-end:1px dashed var(--spw-line); }
+.sps-full-head strong { font:650 14px/1.3 system-ui,sans-serif; color:var(--spw-text); }
+.sps-full-head small { font-size:12px; line-height:1.4; color:var(--spw-muted); font-variant-numeric:tabular-nums; }
+.sps-full-part { display:grid; grid-template-columns:minmax(86px,max-content) minmax(0,1fr); gap:2px 10px; margin-inline:-6px; padding:6px; border-radius:9px; transition:background-color .15s var(--spw-ease); }
+@media (hover:hover) { .sps-full-part:hover { background:color-mix(in srgb,var(--spw-bg) 55%,transparent); } }
+.sps-full-part > span { padding-block-start:1px; font:600 12px/1.4 system-ui,sans-serif; color:var(--spw-accent); }
+.sps-full-part.is-negative > span { color:var(--ness-danger,#e88b8b); }
+.spi-dialog.spi-studio .sps-full-part > p { margin:0; font:400 12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--spw-text); overflow-wrap:anywhere; white-space:pre-wrap; }
+.spi-dialog.spi-studio .sps-full-part > p.is-empty { font-family:system-ui,sans-serif; color:var(--spw-muted); white-space:normal; }
+.sps-full > .spw-btn { justify-self:start; margin-block-start:4px; }
 /* Every picture of the studio */
 .sps-works { display:grid; gap:10px; min-width:0; }
 .sps-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:8px; }
@@ -6066,6 +6106,9 @@ label.spi-import-move[hidden] { display:none; }
   .sps-frame:has(> .sps-empty) { --tall:34vh; }
   .sps-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .spi-studio :is(.spw-field textarea,.sps-name) { font-size:16px; min-height:44px; }
+  /* 16px: a smaller field makes the phone zoom the whole window on a tap. */
+  .spi-dialog.spi-studio textarea.sps-ref-tags { font-size:16px; line-height:1.35; }
+  .sps-full-part { grid-template-columns:minmax(0,1fr); }
   .spi-wardrobe .sps-ratio { min-height:44px; padding-inline:10px; }
   .spi-wardrobe .sps-ratio > span:last-child { display:none; }
   .spi-wardrobe .sps-ratio { width:44px; justify-content:center; }
@@ -6087,6 +6130,36 @@ label.spi-import-move[hidden] { display:none; }
 .sps-work-words strong { overflow:hidden; font:600 13px/1.35 system-ui,sans-serif; color:var(--spw-text); text-overflow:ellipsis; white-space:nowrap; }
 .sps-work-words small { font-size:12px; line-height:1.35; color:var(--spw-muted); font-variant-numeric:tabular-nums; }
 .sps-work.is-lost .sps-work-face { background:repeating-linear-gradient(135deg,var(--spw-soft) 0 8px,transparent 8px 16px); }
+/* A stack of pictures drawn again: the newest on top, the two before it peeking out from behind it, above. The top one is as big as its neighbours. */
+.sps-stack-pile { position:relative; display:grid; isolation:isolate; }
+.spi-wardrobe .sps-stack-pile > .sps-work-face { position:relative; z-index:3; grid-area:1/1; box-shadow:0 2px 6px rgb(0 0 0 / .35); }
+.sps-stack-sheet { position:relative; z-index:calc(3 - var(--at)); grid-area:1/1; overflow:hidden; border-radius:14px; background:var(--spw-soft); box-shadow:inset 0 0 0 1px rgb(255 255 255 / .16),0 1px 4px rgb(0 0 0 / .3); translate:0 calc(var(--at) * -5px); scale:calc(1 - var(--at) * .07); transform-origin:50% 0; pointer-events:none; }
+/* Beside the fields the rows stand closer: the sheets peek out less. */
+.sps-grid .sps-stack-sheet { border-radius:12px; translate:0 calc(var(--at) * -3px); }
+.sps-stack-sheet > img { display:block; width:100%; height:100%; object-fit:cover; filter:brightness(.78) saturate(.85); }
+/* The first row has room above it for the sheets that peek out. */
+.sps-home-grid:has(.sps-stack) { margin-block-start:6px; }
+.sps-stack-count { position:absolute; inset:auto auto 8px 8px; display:flex; align-items:center; gap:4px; padding:3px 8px 3px 6px; border-radius:999px; background:color-mix(in srgb,var(--spw-bg) 82%,transparent); backdrop-filter:blur(6px); font:650 12px/1.2 system-ui,sans-serif; color:var(--spw-text); font-variant-numeric:tabular-nums; pointer-events:none; }
+.spi-wardrobe .sps-stack-count svg { width:14px; height:14px; }
+.spi-wardrobe .sps-stack > .spw-btn.sps-work-more { z-index:4; }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .sps-stack-sheet { transition:translate .28s var(--spw-ease),rotate .28s var(--spw-ease); transition-delay:calc(var(--at) * 45ms); }
+  .sps-stack:hover .sps-stack-sheet { translate:0 calc(var(--at) * -9px); rotate:calc((var(--at) * 2 - 3) * 1.5deg); }
+  .sps-grid .sps-stack:hover .sps-stack-sheet { translate:0 calc(var(--at) * -4px); }
+}
+/* One stack open, and choosing what to delete */
+.spi-dialog.spi-studio .sps-folder-top { flex-wrap:nowrap; align-items:center; gap:8px; }
+.sps-folder-top > .spw-btn { flex:none; }
+.sps-folder-words { display:grid; gap:2px; min-width:0; }
+.spi-dialog.spi-studio .sps-folder-words h3 { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
+.sps-folder-words small { font-size:12px; color:var(--spw-muted); }
+.sps-pick-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-block:-4px; }
+.spi-wardrobe .sps-pick-mark { position:absolute; inset:8px auto auto 8px; z-index:1; width:26px; height:26px; background:color-mix(in srgb,var(--spw-bg) 82%,transparent); }
+.sps-work.is-picked .sps-pick-mark { background:var(--spw-tint); border-color:var(--spw-accent); }
+.sps-work:not(.is-picked) .sps-pick-mark svg { opacity:0; scale:.6; }
+.spi-wardrobe .sps-work.is-picked .sps-work-face { box-shadow:0 0 0 2px var(--spw-bg),0 0 0 4px var(--spw-accent); }
+.sps-work.is-picking:not(.is-picked) .sps-work-face img { opacity:.55; }
+.sps-work.is-picking .sps-work-face img { transition:opacity .15s var(--spw-ease),scale .5s var(--spw-ease); }
 
 .spi-wardrobe :is(.sps-new,.sps-draft) { position:relative; display:grid; align-content:center; justify-items:center; gap:6px; width:100%; aspect-ratio:4 / 5; margin:0; padding:16px; box-sizing:border-box; border-radius:14px; color:var(--spw-text); font:inherit; text-align:center; cursor:pointer; transition:scale .15s var(--spw-ease),border-color .15s var(--spw-ease),background-color .15s var(--spw-ease); }
 .spi-wardrobe .sps-new { border:1.5px dashed var(--spw-edge); background:transparent; }

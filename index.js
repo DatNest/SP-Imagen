@@ -1,6 +1,7 @@
 import { activeLibraryForChat, readLibraryPins, resolveLibraryForChat, saveLibraryPin } from './library-versions.js';
 import { createPlaces } from './places.js';
 import { createStudio } from './studio-window.js';
+import { takeBackdrop } from './studio-rules.js';
 import { canDescribe, describePlace } from './place-artist.js';
 import { PHONE_DIRECTOR_NAME, phoneDirectorPrompt } from './phone-director.js';
 import { untilStopped } from './operation-timeout.js';
@@ -48,7 +49,7 @@ import { pageTextEnabled } from './page-text-mode.js';
 import { experimentalProfileFor, experimentalDirectorPrompt, scrapbookDirectorPrompt, migrateScrapbookTemplates, SCRAPBOOK_PROFILE_MARKER, hasLoadedDirectorText } from './experimental-director.js';
 import { decidePromptUpdate, DIRECTOR_MECHANICS_REVISION, directorSlots, directorUpdateMode, directorMechanicsWarnings, synchronizeDirectorProfiles, setDirectorUpdateMode, resetDirectorProfile } from './update-policy.js';
 import { NAISTERA_MODELS, NAISTERA_ORIGIN, normalizeNaisteraSettings, validateNaisteraSettings, checkNaisteraConnection, generateNaistera, publicNaisteraSettings } from './naistera.js';
-import { novelAIKey, NOVELAI_MODELS, NOVELAI_MODEL_CHOICES, QUALITY_PRESETS, UC_PRESETS, ASPECT_POLICIES, V5_FULL_MODEL, MEDIUM_MODEL, novelAIModelControls, novelAIModelFromControls, NOVELAI_SAMPLERS, checkNovelAISubscription, defaultNovelAISettings, generateNovelAI, normalizeNovelAISettings, cfgValidationErrors, forgetProxyHabits, novelAIProxyModels } from './novelai.js';
+import { novelAIKey, NOVELAI_MODELS, NOVELAI_MODEL_CHOICES, QUALITY_PRESETS, UC_PRESETS, ASPECT_POLICIES, V5_FULL_MODEL, MEDIUM_MODEL, novelAIModelControls, novelAIModelFromControls, NOVELAI_SAMPLERS, checkNovelAISubscription, defaultNovelAISettings, generateNovelAI, previewNovelAI, exactNovelAISettings, normalizeNovelAISettings, cfgValidationErrors, forgetProxyHabits, novelAIProxyModels } from './novelai.js';
 import { TEXT_SAMPLING_FIELDS, answerWasCut, defaultTextApiSettings, generateTextCompletion, isTokenLimit, isWait, listSillyTavernProfiles, onCutAnswer, normalizeTextApiSettings, reasoningRequestOptions, testSillyTavernProfile, testTextApi } from './text-api.js';
 import { OFFICIAL_NOVELAI_ORIGIN, directTextOrigin, officialNovelAIEndpoint, novelAIProxyBase, isHomeHost, isLocalGalleryImage } from './security-network.js';
 import { normalizeUniversalApiSettings, generateUniversalImage, universalReferences, universalEndpoint, universalProblem, UNIVERSAL_PRESETS } from './universal-api.js';
@@ -58,7 +59,7 @@ import { chatDates, settleAnchors, stripWear } from './wardrobe-story.js';
 import { withoutPictures } from './picture-tags.js';
 import { paintChanges } from './wardrobe-post.js';
 import { paintPlaces } from './place-post.js';
-import { isPaint, paintWords, paintOutfit } from './wardrobe-paint.js';
+import { isPaint, paintWords, paintOutfit, stripped } from './wardrobe-paint.js';
 import { worded } from './paint-note.js';
 import { MAX_OUTFITS, closetId, looksPartial, normalizeOutfit, CLOSET_FOLDER, WORN_KEY, FACE_KEY, ensureCloset, closetPeople as everybody, moveWornToVersions, dressedPeople, englishPieces, avatarLooks, avatarPrompt, needsEnglish, outfitPicture, untranslated, wornText, applyClosetToWardrobe, closetNote, followedBy, ownedClosetPath, withoutWeights } from './wardrobe-closet.js';
 import { characterNameKeys } from './character-identity.js';
@@ -1308,7 +1309,8 @@ function openCustomProfileEditor(existing=null,refresh=()=>{},template=null){
     dialog.append(form,status,actions);
     if(!window.matchMedia?.('(pointer:coarse)').matches)name.focus({preventScroll:true});
 }
-function openAllCodePrompts() {
+/** `open`: the key of one instruction to show unfolded, as the Studio asks for its own. */
+function openAllCodePrompts({open=''}={}) {
     const {dialog,leave,setGuard}=shell('SP Imagen · Все системные промпты','spi-all-code-prompts'),areas=new Map();
     setGuard(()=>[...areas].every(([key,area])=>area.value===resolveCodePrompt(settings().codePrompts,key))||confirm('Текст изменён, но не сохранён.\n\nЗакрыть окно без сохранения?'));
     const intro=document.createElement('p');intro.textContent='Здесь все остальные системные инструкции, кроме профилей Snapshot, Comic и Story Page. Изменения действуют только внутри SP Imagen. Свой текст сохраняется после перезагрузки и обновления, вернуть исходный можно в любой момент.';
@@ -1323,9 +1325,11 @@ function openAllCodePrompts() {
         button('Вернуть исходный',actions,()=>{if(!confirm('Вернуть исходную инструкцию?'))return;delete settings().codePrompts[key];area.value=CODE_PROMPT_DEFAULTS[key];saveSettings();mark();status.textContent='Восстановлено.';});
         button('Сохранить',actions,()=>{if(!area.value.trim()){status.textContent='Пустую инструкцию сохранить нельзя.';return;}if(area.value===CODE_PROMPT_DEFAULTS[key])delete settings().codePrompts[key];else settings().codePrompts[key]=area.value;saveSettings();mark();status.textContent='Сохранено.';},true);
         details.append(area,actions,status);list.append(details);
+        if(key===open)details.open=true;
     }
     const footer=document.createElement('div');footer.className='spi-dialog-actions';button('Закрыть',footer,leave);
     dialog.append(intro,list,footer);
+    if(open)requestAnimationFrame(()=>list.querySelector('details[open]')?.scrollIntoView({block:'start'}));
 }
 
 function formField(parent, labelText, control, note = '') {
@@ -2439,14 +2443,24 @@ const studio=createStudio({
     readLibrary:async()=>{const raw=await libraryStore.refresh();return raw?JSON.parse(raw):{};},
     closet:()=>settings().closet,
     // The words of an outfit as a prompt takes them: with its make-up, translated where it is still Russian.
-    outfitWords:async(id,signal)=>{
-        const find=()=>settings().closet.outfits.find(item=>item.id===id),painted=()=>{const outfit=find();return outfit?paintOutfit(outfit,null,settings().closet.looks):null;};
+    // `off`: the pieces taken off in the studio. Every piece of clothing off is a bare hero, as in the pictures of the chat, unless `bare` is false (a young hero).
+    outfitWords:async(id,signal,{off=[],bare=true}={})=>{
+        const gone=new Set(off),find=()=>settings().closet.outfits.find(item=>item.id===id),whole=()=>{const outfit=find();return outfit?paintOutfit(outfit,null,settings().closet.looks):null;};
+        const painted=()=>{const outfit=whole();return outfit&&{...outfit,pieces:outfit.pieces.filter(piece=>!gone.has(piece.id))};};
         if(!find())return null;
         await translateDressed(()=>[painted()].filter(Boolean),signal);
         const outfit=find();
-        return outfit?wornText(outfit,englishPieces(painted().pieces,settings().closet.words)):null;
+        if(!outfit)return null;
+        const all=whole().pieces,left=painted().pieces,words=englishPieces(left,settings().closet.words),said=wornText({...outfit,partial:false},words);
+        if(bare&&stripped(all,left))return['no clothing',said].filter(Boolean).join(', ');
+        // A half outfit gets a plain other half. Not when the player took a top or a bottom off: that half stays as she left it.
+        return all.some(piece=>gone.has(piece.id)&&['top','bottom','full'].includes(piece.slot))?said:wornText(outfit,words);
     },
+    // The pieces of an outfit the studio shows: its own and the make-up from the dressing table, as the wardrobe shows them.
+    outfitPieces:id=>{const outfit=settings().closet.outfits.find(item=>item.id===id);return outfit?paintOutfit(outfit,null,settings().closet.looks).pieces:[];},
     generate:(config,options)=>generateImage(config,options),
+    preview:config=>previewRequest(config),
+    editPrompt:key=>openAllCodePrompts({open:key}),
     // The clothes of a studio picture become an outfit. The picture goes with it as a copy: deleting one does not take the other.
     hangOutfit:async({owner='',ownerName='',words='',src=''})=>{
         const text=String(words||'').trim();if(!text)return null;
@@ -2469,6 +2483,12 @@ const studio=createStudio({
         return await places.take({name,about,blob:await response.blob()});
     },
     openPlace:id=>void places.open({card:id}),
+    // The backdrop of a studio picture goes to a collection of the wardrobe, or to a new common one.
+    keepBackdrop:({id='',text='',english='',name=''})=>{
+        const item=takeBackdrop(ensureCloset(settings()),{id,text,english,name});
+        saveSettings();refreshCloset();
+        return {id:item.id,name:item.name,owner:item.owner||''};
+    },
 });
 // "Переезд в SP": what other picture extensions of this SillyTavern have saved.
 const importStyle=style=>{
@@ -3320,9 +3340,10 @@ function chooseGenerationRatio(state,kind,legacy,{advance=false}={}){
 
 /** What a proxy could not do as asked is told once, not under every picture. */
 const toldNotices=new Set();
-async function generateImage(config, { reuseSnapshot = false, useActiveStyle = false, signal, pictured = null, onStep } = {}) {
+/** The settings a picture is asked with: the same for drawing and for showing what NovelAI would get. */
+function planRequest(config,{reuseSnapshot=false,useActiveStyle=false}={}){
     // Every kind of miniature may have a style and a model of its own; those of the bag are always square.
-    const {spImagenMini:mini,...rest}=config;config=rest;
+    const {spImagenMini:mini,spImagenExact:exact,...rest}=config;config=rest;
     const state=mini?stateWithPin(settings(),mini):settings(),pinned=isPinned(state,mini),ownWords=mini?.style===OWN_STYLE;
     const {provider,settings:requestSettings,snapshot}=resolveGenerationPreset(state,config,{reuseSnapshot,useActiveStyle});
     if(mini&&provider==='novelai'&&Object.hasOwn(NOVELAI_MODELS,mini.model))requestSettings.model=mini.model;
@@ -3333,6 +3354,29 @@ async function generateImage(config, { reuseSnapshot = false, useActiveStyle = f
         const negative=String(requestSettings.negativePrompt||''),cut=negative.search(/\\?\|/u),common=cut<0?negative:negative.slice(0,cut);
         requestSettings.negativePrompt=[common.trim(),config.spImagenNegative].filter(Boolean).join(', ')+(cut<0?'':' '+negative.slice(cut));
     }
+    const profileId=config?.kind||config?.spImagenKind||context().chatMetadata?.variables?.sp_imagen_active_kind||'snapshot';
+    const profile=profileById(settings(),profileId);
+    const style=resolveImageStyle({activeStyle:activeStyle(state.novelai),snapshotStyle:snapshot?.style,useActiveStyle,allowArtStyle:pinned||profile?.parser?.options?.useArtStyle!==false});
+    const noNegative=!snapshot&&!ownWords&&profile?.parser?.options?.useNegativePrompt===false;
+    // The whole prompt written by the player: it goes out as it is, the style adds nothing (the Studio, «Править целиком»).
+    const exactly=provider==='novelai'&&exact&&typeof exact==='object';
+    return {config,mini,state,pinned,ownWords,provider,requestSettings:exactly?exactNovelAISettings(requestSettings,exact.negative):requestSettings,snapshot,profileId,profile,
+        style:exactly?{id:'',name:'Свой промпт целиком',value:''}:style,noNegative:noNegative&&!exactly,exactly};
+}
+/** Whether «Text:» of the prompt stays in the common part (the profiles of the director) instead of going to a character. */
+function letteringAtBase(config,profileId,reuseSnapshot=false){
+    return config.structuredDirector===true || experimentalProfileFor(profileId)?.id.startsWith('custom_test_') || (!reuseSnapshot && !!experimentalProfileFor(profileId));
+}
+/** What NovelAI would get for this config, with nothing sent. null: the picture does not go to NovelAI. */
+function previewRequest(config){
+    const plan=planRequest(config);
+    if(plan.provider!=='novelai')return null;
+    const request=plan.noNegative?{...plan.requestSettings,negativePrompt:'',ucPreset:'none'}:plan.requestSettings;
+    return {...previewNovelAI({settings:request,prompt:plan.config.prompt,style:plan.style.value,aspectRatio:plan.config.aspect_ratio||request.novelaiAspectRatio||'2:3',profileId:plan.profileId,baseLettering:letteringAtBase(plan.config,plan.profileId)}),style:plan.style.name||'',exactly:plan.exactly};
+}
+async function generateImage(config, { reuseSnapshot = false, useActiveStyle = false, signal, pictured = null, onStep } = {}) {
+    const plan=planRequest(config,{reuseSnapshot,useActiveStyle});
+    const {mini,state,pinned,ownWords,provider,requestSettings,snapshot}=plan;config=plan.config;
     const saved=state.novelai;
     if(provider==='universal'){
         const profileId=config?.kind||config?.spImagenKind||context().chatMetadata?.variables?.sp_imagen_active_kind||'snapshot';
@@ -3358,23 +3402,19 @@ async function generateImage(config, { reuseSnapshot = false, useActiveStyle = f
         const ratio=selectPresetRatio(state,api.utilities.loadGen2Settings().aspectRatio?.[baseKind]||'auto');
         if(['1:1','2:3','3:2','9:16','16:9'].includes(ratio)&&resolveGenerationPreset(state).settings.aspectPolicy!=='rotation')config={...config,aspect_ratio:ratio};
     }
-    const style = resolveImageStyle({
-        activeStyle:activeStyle(saved),
-        snapshotStyle:snapshot?.style,
-        useActiveStyle,
-        allowArtStyle:pinned||profile?.parser?.options?.useArtStyle!==false,
-    });
+    // The same style the preview of the Studio shows: both come from planRequest.
+    const style = plan.style;
     if(provider==='naistera'){
         if(!snapshot&&!ownWords&&profile?.parser?.options?.useNegativePrompt===false)requestSettings.negativePrompt='';
         const result=await generateNaistera({settings:requestSettings,prompt:config.prompt,style:style.value,aspectRatio:config.aspect_ratio||'2:3',signal,onStep});
         return {src:result.src,config:{...config,spImagenDirect:{version:1,provider,style:clone(style),settings:publicNaisteraSettings(result.settings),generatedSeed:result.seed}}};
     }
-    if (!snapshot && !ownWords && profile?.parser?.options?.useNegativePrompt === false){requestSettings.negativePrompt='';requestSettings.ucPreset='none';}
+    if (plan.noNegative){requestSettings.negativePrompt='';requestSettings.ucPreset='none';}
     const result = await generateNovelAI({
         settings: requestSettings,
         prompt: config.prompt,
         profileId,
-        baseLettering: config.structuredDirector===true || experimentalProfileFor(profileId)?.id.startsWith('custom_test_') || (!reuseSnapshot && !!experimentalProfileFor(profileId)),
+        baseLettering: letteringAtBase(config,profileId,reuseSnapshot),
         style: style.value,
         aspectRatio: config.aspect_ratio || requestSettings.novelaiAspectRatio || '2:3',
         signal,
