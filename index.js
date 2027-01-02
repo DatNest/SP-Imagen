@@ -8,7 +8,7 @@ import { BRIDGE_KEY, createPhoneConnect, exposePhoneSettings, configurePhone } f
 import { startQuickGuide, stopQuickGuide, makeGuideSteps, addFieldHelp } from './onboarding.js';
 import { resolveImageStyle, favoritesFirst, isFavorite, toggleFavorite, paintStar, STAR } from './image-style-selection.js';
 import { mountMovablePresetSwitch } from './movable-preset-switch.js';
-import { drawQuickStyleEditor, quickStyleExists } from './quick-style-editor.js';
+import { drawQuickStyleEditor, newQuickStyle } from './quick-style-editor.js';
 import { activeGenerationStyle, normalizeStylePresets, presetFromSettings, setModelForAllStyles, resolveGenerationPreset, publicGenerationSettings, selectPresetRatio, fitsClothesToFrame, namesFrame, peopleLimit } from './generation-presets.js';
 import { PROFILE_KINDS, PROFILE_ASPECT_RATIOS, profileAspectRatio, normalizeProfileAspectRatio, PROFILE_SWITCHES, normalizeProfile, normalizeExtraRule, normalizeProfileStore, profileById, generationFormats, baseKindFor, migrateLegacyProfiles, promoteBuiltInProfiles, primaryProfileId, isStructuredDirectorPrompt, createCustomProfileExport, parseCustomProfileImport } from './profiles.js';
 import { EXTBLOCKS_KEY, fillPromptMacros, readExtBlocks, readTransferText, extBlocksTransfer, profilePeople, personEntry, profileWithLibrary, isYoung } from './prompt-import.js';
@@ -3454,16 +3454,16 @@ function mountStyleSwitch(parent,options={}){
         list.hidden=!open;trigger.setAttribute('aria-expanded',String(open));
         // Themes may be half transparent: over the chat the panel needs solid colours. In a window they are set by the window.
         if(open&&parent===document.body)applyNessTheme(root,loadNessTheme()||activeNessThemeForEditor());
-        if(open){drawn=quickStyleRows();drawQuickStyleList(list,()=>{show(false);trigger.focus();},edit);}
+        if(open){drawn=quickStyleRows();drawQuickStyleList(list,()=>{show(false);trigger.focus();},edit,add);}
         // The name on the button and its place waited for the end of the editing.
         if(edited){if(!open)list.replaceChildren();paint();drag.refresh();}
     };
     const live=()=>context().extensionSettings[EXTENSION_KEY];
     // The style is edited right here, in the same panel.
-    const edit=id=>{
+    const edit=(id,draft=null)=>{
         editing={id,provider:live().imageProvider};root.dataset.editing='';
         const editor=drawQuickStyleEditor(list,id,{
-            state:live,save:()=>{saveSettings();stylesChangedOutside();},back:toList,done:()=>{show(false);trigger.focus();},resized:()=>drag.refresh(),
+            draft,state:live,save:()=>{saveSettings();stylesChangedOutside();},back:toList,done:()=>{show(false);trigger.focus();},resized:()=>drag.refresh(),
             more:style=>{show(false);void openNovelAISettings({back:parent!==document.body,tab:'styles',style});},
             // The panel may be closed before the file is saved: the style gets its picture all the same.
             picture:{...stylePictureFiles,change:(style,path)=>{
@@ -3475,12 +3475,13 @@ function mountStyleSwitch(parent,options={}){
         });
         editing.editor=editor;editor.focus();
     };
+    const add=()=>{const style=newQuickStyle(live());edit(style.id,style);};
     const toList=()=>{
         const id=editing?.id;show(true);
         const pencil=[...list.querySelectorAll('.spi-quick-style-edit')].find(node=>node.dataset.style===id);
         // The style may be gone by now: then the list opens as usual.
         if(pencil)reveal(pencil.parentElement);else openAt();
-        pencil?.focus({preventScroll:true});
+        (pencil||list.querySelector('.spi-quick-style-new'))?.focus({preventScroll:true});
     };
     /** One step back: from the editor to the list, from the list to the button. */
     const back=()=>{if(list.hidden)return false;if(editing)toList();else{show(false);trigger.focus();}return true;};
@@ -3491,7 +3492,7 @@ function mountStyleSwitch(parent,options={}){
         if(row&&!row.querySelector(star)&&list.querySelector(star))list.scrollTop=0;else reveal(row);
     };
     const trigger=button('',root,()=>{show(list.hidden);if(!list.hidden)openAt();}),caption=document.createElement('span');trigger.append(caption);
-    trigger.classList.add('spi-quick-style-trigger');trigger.title='Нажми, чтобы выбрать или поправить пресет, перетащи для перемещения';
+    trigger.classList.add('spi-quick-style-trigger');trigger.title='Нажми, чтобы выбрать, поправить или добавить пресет, перетащи для перемещения';
     const list=document.createElement('div');list.className='spi-quick-style-list';list.tabIndex=-1;show(false);root.append(list);
     // The big picture and the cutting of a photo lie over the panel, and the panel is still there when they are closed.
     const viewed=node=>Boolean(node?.closest?.('[data-ms="image-viewer"],.spi-over-library'));
@@ -3525,8 +3526,8 @@ function mountStyleSwitch(parent,options={}){
             if(editing){
                 // Nothing is redrawn under the typing hand, unless the style itself is gone or another artist draws now.
                 if(!live().quickStyleSwitch)show(false);
-                else if(!quickStyleExists(live(),editing.id))show(true);
-                else if(editing.provider!==live().imageProvider)edit(editing.id);
+                else if(editing.editor&&!editing.editor.alive())show(true);
+                else if(editing.provider!==live().imageProvider)editing.editor?.fresh()?add():edit(editing.id);
                 else editing.editor?.refresh();
                 return;
             }
@@ -3540,7 +3541,7 @@ function mountStyleSwitch(parent,options={}){
     return item;
 }
 const quickStyleRows=()=>{const state=context().extensionSettings[EXTENSION_KEY];return JSON.stringify([state.imageProvider,state.novelai.activeStyleId,state.novelai.styles.map(({id,name,picture,favorite,preset})=>[id,name,picture,favorite,preset?.provider,preset?.settings?.model,preset?.settings?.mode])]);};
-function drawQuickStyleList(list,done,edit){
+function drawQuickStyleList(list,done,edit,add){
     const state=context().extensionSettings[EXTENSION_KEY],top=list.scrollTop;
     list.replaceChildren();
     const faces=state.novelai.styles.some(stylePicture);
@@ -3564,6 +3565,10 @@ function drawQuickStyleList(list,done,edit){
         pencil.title=style.id?'Править стиль':'Править настройки без пресета';pencil.setAttribute('aria-label',pencil.title+(style.id?' «'+style.name+'»':''));
         pencil.innerHTML='<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19zM14.5 6l3.5 3.5"/></svg>';
     }
+    // Always in sight under the list, however long it is.
+    const foot=document.createElement('div');foot.className='spi-quick-style-foot';list.append(foot);
+    const fresh=button('',foot,add);fresh.classList.add('spi-quick-style-new');
+    fresh.innerHTML='<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Новый стиль';
     list.scrollTop=top;
 }
 function settingsPanel() {

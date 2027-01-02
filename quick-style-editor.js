@@ -3,7 +3,7 @@ import {NOVELAI_MODELS,ASPECT_POLICIES,MEDIUM_MODEL,cfgValidationErrors} from '.
 import {NAISTERA_MODELS} from './naistera.js';
 import {presetFromSettings} from './generation-presets.js';
 import {mountStylePictureBox} from './style-pictures.js';
-import {toggleFavorite,paintStar,STAR} from './image-style-selection.js';
+import {toggleFavorite,isFavorite,paintStar,STAR} from './image-style-selection.js';
 
 const NAMES={novelai:'NovelAI',naistera:'NAISTERA',universal:'Универсальный API'};
 const styleOf=(state,id)=>id?state.novelai.styles.find(style=>style.id===id)||null:null;
@@ -56,37 +56,70 @@ export function restoreQuickStyle(state,id,saved){
  return true;
 }
 
+/** A style to begin with: no tags yet, the settings are the ones the next picture would be drawn with. It is not in the list. */
+export function newQuickStyle(state){
+ const styles=state.novelai.styles,taken=new Set(styles.map(style=>style.name));
+ let number=styles.length+1;while(taken.has('Стиль '+number))number++;
+ const {provider,settings}=readQuickStyle(state,state.novelai.activeStyleId);
+ return {id:'spi-style-'+Date.now()+'-'+Math.random().toString(36).slice(2,8),name:'Стиль '+number,value:'',preset:JSON.parse(JSON.stringify({provider,settings}))};
+}
+
+/**
+ * Keeps a new style out of the list while there is nothing in it: a look inside leaves no empty «Стиль 12» behind.
+ * `view()` is the settings with the new style among the others; `settle()` puts it into the real list or takes it back out.
+ */
+export function holdQuickStyle(state,draft){
+ const id=draft.id,own=style=>JSON.stringify(snapshotQuickStyle({novelai:{styles:[style]}},id)),start=own(draft);
+ let added=false;
+ const view=()=>added?state():{...state(),novelai:{...state().novelai,styles:[...state().novelai.styles,draft]}};
+ const empty=()=>{const style=styleOf(view(),id);return Boolean(style)&&!style.picture&&!isFavorite(style)&&own(style)===start;};
+ return {view,empty,added:()=>added,settle(force=false){
+  const {styles,activeStyleId}=state().novelai;
+  if(!added){if(force||!empty()){styles.push(draft);added=true;}}
+  // The settings may hold a copy by now, so that one is taken. A style deleted elsewhere is not brought back.
+  else if(!force&&empty()&&activeStyleId!==id){draft=styles.splice(styles.findIndex(style=>style.id===id),1)[0];added=false;}
+ }};
+}
+
 /**
  * Draws the editor into `host`. `state()` gives the settings of the extension, `save()` keeps them,
  * `back()` returns to the list, `done()` closes the panel, `more(id)` opens the full editor, `resized()` asks to place the panel again.
+ * `draft`: a new style from newQuickStyle(); it gets into the list with the first thing typed, and is turned on by its own button.
  * `picture`: what mountStylePictureBox needs to keep the picture of the style; without it there is no picture here.
  */
-export function drawQuickStyleEditor(host,id,{state,save,back,done,more,resized,picture=null}){
+export function drawQuickStyleEditor(host,id,{state:real,save:keep,back,done,more,resized,picture=null,draft=null}){
  const make=(tag,className='',text='')=>{const node=document.createElement(tag);if(className)node.className=className;if(text)node.textContent=text;return node;};
  const press=(text,className,action)=>{const node=make('button','menu_button '+className,text);node.type='button';node.addEventListener('click',action);return node;};
+ const hold=draft?holdQuickStyle(real,draft):null,state=hold?hold.view:real,save=()=>{hold?.settle();keep();};
  const start=snapshotQuickStyle(state(),id);let repainted=false;
  const head=make('div','spi-quick-edit-head'),body=make('div','spi-quick-edit-body'),foot=make('div','spi-quick-edit-foot');
  // A press on an empty place keeps the keys here: Ctrl+V puts a picture.
  body.tabIndex=-1;
  const status=make('p','spi-quick-edit-status');status.setAttribute('role','status');
  const say=(text,wrong=false)=>{if(status.textContent!==text)status.textContent=text;status.toggleAttribute('data-wrong',wrong);};
- const usual=()=>'Сохраняется само. '+(state().novelai.activeStyleId===id?(id?'Этот стиль сейчас включён.':'Сейчас рисует без пресета.'):(state().novelai.activeStyleId?'Сейчас включён другой стиль.':'Сейчас рисует без пресета.'));
+ const usual=()=>hold&&state().novelai.activeStyleId!==id?(hold.added()?'Сохранён в списке. «Включить» — и следующая картинка будет в этом стиле.':'Впиши теги, и стиль появится в списке сам.'):'Сохраняется само. '+(state().novelai.activeStyleId===id?(id?'Этот стиль сейчас включён.':'Сейчас рисует без пресета.'):(state().novelai.activeStyleId?'Сейчас включён другой стиль.':'Сейчас рисует без пресета.'));
 
  const goBack=press('‹','spi-quick-edit-back',()=>back());goBack.title='К списку стилей';goBack.setAttribute('aria-label',goBack.title);
- const title=make('strong','',id?'Правка стиля':'Без пресета');
+ const title=make('strong','',hold?'Новый стиль':id?'Правка стиля':'Без пресета');
  const undo=press('↺','spi-quick-edit-undo',()=>{
   if(!restoreQuickStyle(state(),id,start))return;
-  save();fill();undo.hidden=true;say(id?(repainted?'Название, теги и настройки снова прежние. Картинка осталась новой.':'Стиль снова такой, каким был до правки.'):'Настройки снова такие, какими были до правки.');goBack.focus({preventScroll:true});
+  save();fill();undo.hidden=true;say(hold&&!hold.added()?'Снова пусто, в списке этого стиля нет.':id?(repainted?'Название, теги и настройки снова прежние. Картинка осталась новой.':'Стиль снова такой, каким был до правки.'):'Настройки снова такие, какими были до правки.');goBack.focus({preventScroll:true});
  });
- undo.title=id?'Вернуть стиль, каким он был до правки':'Вернуть настройки, какими они были до правки';undo.setAttribute('aria-label',undo.title);undo.hidden=true;
+ undo.title=hold?'Очистить новый стиль':id?'Вернуть стиль, каким он был до правки':'Вернуть настройки, какими они были до правки';undo.setAttribute('aria-label',undo.title);undo.hidden=true;
  const star=id?press('','spi-star',()=>{
   const on=toggleFavorite(state().novelai.styles,id);
   if(on===null){say('Этот стиль уже удалён.',true);return;}
-  save();paintStar(star,styleOf(state(),id));say(on?'В избранных: теперь первый во всех списках.':'Убран из избранных, стоит на своём месте.');
+  save();paintStar(star,styleOf(state(),id));say(hold&&!hold.added()?usual():on?'В избранных: теперь первый во всех списках.':'Убран из избранных, стоит на своём месте.');
  }):null;
  if(star){star.innerHTML=STAR;paintStar(star,styleOf(state(),id));}
- head.append(goBack,title,undo,...(star?[star]:[]),press('Готово','spi-quick-edit-done',()=>done()));
+ head.append(goBack,title,undo,...(star?[star]:[]),hold?press('Включить','spi-quick-edit-done',use):press('Готово','spi-quick-edit-done',()=>done()));
 
+ function use(){
+  // Turned on with nothing in it, the style would only take the tags of the previous one away.
+  if(hold.empty()){say('Пока пусто. Впиши теги или название.',true);value.focus();return;}
+  if(!quickStyleExists(state(),id)){say('Этот стиль уже удалён.',true);return;}
+  save();real().novelai.activeStyleId=id;keep();done();
+ }
  const field=(label,control,wide=true)=>{
   const row=make('label','spi-quick-edit-field'+(wide?' spi-quick-edit-wide':''));
   row.append(make('span','',label),control);body.append(row);return control;
@@ -96,7 +129,8 @@ export function drawQuickStyleEditor(host,id,{state,save,back,done,more,resized,
  const line=mode=>{const node=make('input');node.type='text';node.autocomplete='off';if(mode)node.inputMode=mode;return node;};
 
  const face=id&&picture?mountStylePictureBox(document,{zones:[head,body,foot],place:box=>body.append(box)},{...picture,brief:true,sized:()=>resized(),
-  styles:()=>state().novelai.styles,current:()=>styleOf(state(),id),change:(key,path)=>{const kept=picture.change(key,path);if(kept!==false)repainted=true;return kept;}}):null;
+  styles:()=>state().novelai.styles,current:()=>styleOf(state(),id),change:(key,path)=>{if(path)hold?.settle(true);try{const kept=picture.change(key,path);if(kept!==false)repainted=true;return kept;}finally{if(hold){save();say(usual());}}}}):null;
+ const from=hold?state().novelai.styles.find(style=>style.id===state().novelai.activeStyleId&&style.preset?.provider===draft.preset.provider)?.name:'';
  const provider=readQuickStyle(state(),id).provider,drawn=provider!=='universal',note=make('p','spi-quick-edit-note');
  const name=id?field('Название',line()):null;
  const value=id?field('Стиль: теги, художники',area(5,'Например: 0.5::artist:name::, soft warm light')):null;
@@ -117,14 +151,15 @@ export function drawQuickStyleEditor(host,id,{state,save,back,done,more,resized,
   const now=readQuickStyle(state(),id),v=now.settings;
   if(name)name.value=now.name;
   if(value)value.value=now.value;
-  note.hidden=!now.otherProvider;
-  note.textContent=now.otherProvider?'Настройки этого стиля сохранены для '+now.otherProvider+', а рисует '+NAMES[now.provider]+'. Если поменять что-то ниже, стиль запомнит настройки для '+NAMES[now.provider]+'.':'';
+  note.hidden=!now.otherProvider&&!(hold&&drawn);
+  note.textContent=now.otherProvider?'Настройки этого стиля сохранены для '+now.otherProvider+', а рисует '+NAMES[now.provider]+'. Если поменять что-то ниже, стиль запомнит настройки для '+NAMES[now.provider]+'.':hold&&drawn?'Модель, негатив и шаги взяты '+(from?'у стиля «'+from+'»':'из настроек без пресета')+'. Ниже их можно поменять.':'';
   aspect.value=v.aspectPolicy||'legacy';
   if(drawn){negative.value=v.negativePrompt||'';model.value=v.model;steps.value=v.steps??23;cfg.value=v.cfgScale??7;for(const node of [steps,cfg])node.removeAttribute('aria-invalid');}
   lock();resized();
  }
  const kept=()=>{save();undo.hidden=false;say(usual());};
- const text=()=>{if(writeQuickStyleText(state(),id,{name:name.value,value:value.value}))kept();else say('Этот стиль уже удалён.',true);};
+ // A name rubbed out letter by letter would otherwise leave its first letter as the name.
+ const text=()=>{if(writeQuickStyleText(state(),id,{name:name.value.trim()||start.name,value:value.value}))kept();else say('Этот стиль уже удалён.',true);};
  const change=(changes,control)=>{
   const wrong=writeQuickStyleSettings(state(),id,changes);
   if(control)control.toggleAttribute('aria-invalid',false);
@@ -138,7 +173,7 @@ export function drawQuickStyleEditor(host,id,{state,save,back,done,more,resized,
  steps?.addEventListener('input',()=>change({steps:steps.value.trim()===''?NaN:Number(steps.value)},steps));
  cfg?.addEventListener('input',()=>change({cfgScale:cfg.value},cfg));
 
- const all=press('Все настройки','spi-quick-edit-all',()=>more(id));all.title='Открыть этот стиль в окне «Стили»';
+ const all=press('Все настройки','spi-quick-edit-all',()=>{if(hold){hold.settle(true);keep();}more(id);});all.title='Открыть этот стиль в окне «Стили»';
  body.append(all);foot.append(status);
  host.replaceChildren(head,body,foot);
  // The keyboard of a phone takes half of the panel: the field that is typed in stays in sight.
@@ -149,5 +184,8 @@ export function drawQuickStyleEditor(host,id,{state,save,back,done,more,resized,
   else if(own.bottom>box.bottom-10)body.scrollTop+=own.bottom-box.bottom+10;
  }).observe(body);
  say(usual());fill();face?.paint();
- return {focus:()=>goBack.focus({preventScroll:true}),refresh:()=>{face?.paint();if(star)paintStar(star,styleOf(state(),id));}};
+ return {
+  // On a phone the keyboard would cover the panel before it is seen.
+  focus:()=>{if(hold&&!window.matchMedia?.('(pointer:coarse)').matches){name.focus({preventScroll:true});name.select();}else goBack.focus({preventScroll:true});},
+  alive:()=>quickStyleExists(state(),id),fresh:()=>Boolean(hold&&!hold.added()),refresh:()=>{face?.paint();if(star)paintStar(star,styleOf(state(),id));}};
 }

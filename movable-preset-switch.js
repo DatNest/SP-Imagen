@@ -40,7 +40,8 @@ export function mountMovablePresetSwitch(root,trigger,list,{host=window,onClose=
   const menuWidth=Math.min(editing?360:264,Math.max(0,v.width-16));
   const menuX=clamp(root.dataset.menuLeft==='true'?x+rect.width-menuWidth:x,v.x+8,Math.max(v.x+8,v.x+v.width-8-menuWidth));
   list.style.width=menuWidth+'px';list.style.left=(menuX-x)+'px';
-  list.style.maxHeight=(editing?Math.max(0,v.height-16):Math.max(0,Math.min(v.height*.42,Math.max(above,below))))+'px';
+  // 50: the line «Новый стиль» that always stands under the list.
+  list.style.maxHeight=(editing?Math.max(0,v.height-16):Math.max(0,Math.min(v.height*.42+50,Math.max(above,below))))+'px';
   root.toggleAttribute?.('data-short',v.height<480);
   if(editing){
    const height=list.offsetHeight||0,top=clamp(root.dataset.menuAbove==='true'?y-4-height:y+rect.height+4,v.y+8,Math.max(v.y+8,v.y+v.height-8-height));

@@ -5,7 +5,7 @@ import {normalizeNovelAISettings,defaultNovelAISettings,MEDIUM_MODEL,V5_FULL_MOD
 import {normalizeNaisteraSettings} from '../naistera.js';
 import {normalizeUniversalApiSettings} from '../universal-api.js';
 import {normalizeStylePresets,resolveGenerationPreset,presetFromSettings} from '../generation-presets.js';
-import {readQuickStyle,writeQuickStyleText,writeQuickStyleSettings,snapshotQuickStyle,restoreQuickStyle,quickStyleExists} from '../quick-style-editor.js';
+import {readQuickStyle,writeQuickStyleText,writeQuickStyleSettings,snapshotQuickStyle,restoreQuickStyle,quickStyleExists,newQuickStyle,holdQuickStyle} from '../quick-style-editor.js';
 import {mountMovablePresetSwitch} from '../movable-preset-switch.js';
 
 const make=(provider='novelai')=>normalizeStylePresets({
@@ -104,4 +104,42 @@ test('Styles that come from anywhere reach a folded window with styles, Enter pr
  assert.match(part('function saveImageStyle(','function snapshotGenerationConfig'),/saveSettings\(\);stylesChangedOutside\(\);/);
  assert.match(part('function renderUniversalApiConnection(','function renderNovelAIConnection'),/aspectPolicy:settings\(\)\.universalApi\.aspectPolicy/);
  assert.match(part('function mountStyleSwitch(','const quickStyleRows'),/e\.key==='Enter'&&e\.target\.tagName==='BUTTON'\)e\.stopPropagation\(\)/);
+});
+
+test('A new style takes the settings that draw now, has no tags and a name of its own',()=>{
+ const s=make();s.novelai.styles[0].preset=presetFromSettings(s,'novelai',{negativePrompt:'mine',steps:20});
+ const fresh=newQuickStyle(s);
+ assert.deepEqual([fresh.name,fresh.value,fresh.preset.settings.negativePrompt,fresh.preset.settings.steps],['Стиль 3','','mine',20]);
+ assert.equal(s.novelai.styles.length,2,'it is not in the list yet');assert.equal('apiKey' in fresh.preset.settings,false);
+ fresh.preset.settings.steps=1;assert.equal(s.novelai.styles[0].preset.settings.steps,20,'the settings are a copy');
+ s.novelai.styles[1].name='Стиль 3';assert.equal(newQuickStyle(s).name,'Стиль 4');
+ s.novelai.activeStyleId='';assert.equal(newQuickStyle(s).preset.settings.negativePrompt,'base negative');
+ s.novelai.activeStyleId='one';s.imageProvider='naistera';assert.equal(newQuickStyle(s).preset.provider,'naistera','settings of another artist are of no use');
+});
+
+test('A new style gets into the list with the first thing typed and leaves it when nothing is left',()=>{
+ const s=make(),draft=newQuickStyle(s),id=draft.id,hold=holdQuickStyle(()=>s,draft),count=()=>s.novelai.styles.filter(style=>style.id===id).length;
+ hold.settle();assert.equal(count(),0);assert.equal(quickStyleExists(hold.view(),id),true,'the editor sees it all the same');
+ writeQuickStyleText(hold.view(),id,{name:draft.name,value:'  '});hold.settle();assert.equal(count(),0,'spaces are nothing');
+ writeQuickStyleText(hold.view(),id,{value:'ink'});hold.settle();hold.settle();assert.equal(count(),1);
+ // Settings are put in order now and then: the styles are other objects after that.
+ normalizeStylePresets(s);
+ writeQuickStyleText(hold.view(),id,{value:''});hold.settle();assert.equal(count(),0);
+ assert.equal(writeQuickStyleSettings(hold.view(),id,{steps:12}),'');hold.settle();assert.equal(s.novelai.styles.at(-1).preset.settings.steps,12);
+ assert.notEqual(writeQuickStyleSettings(hold.view(),id,{steps:99}),'');assert.equal(s.novelai.styles.at(-1).preset.settings.steps,12);
+ assert.deepEqual(s.novelai.styles.map(style=>style.id),['one','two',id]);assert.equal(s.novelai.activeStyleId,'one','it is turned on only by its button');
+});
+
+test('A new style is kept for its picture, its star or while it draws, and a deleted one does not come back',()=>{
+ const begin=()=>{const s=make(),draft=newQuickStyle(s);return {s,id:draft.id,hold:holdQuickStyle(()=>s,draft),at:()=>s.novelai.styles.find(style=>style.id===draft.id)};};
+ let it=begin();it.hold.settle(true);it.at().picture='user/images/x.png';it.hold.settle();assert.ok(it.at());delete it.at().picture;it.hold.settle();assert.equal(it.at(),undefined);
+ it=begin();it.hold.view().novelai.styles.at(-1).favorite=5;it.hold.settle();assert.ok(it.at());
+ it=begin();it.hold.settle(true);it.s.novelai.activeStyleId=it.id;it.hold.settle();assert.ok(it.at());
+ it=begin();writeQuickStyleText(it.hold.view(),it.id,{value:'ink'});it.hold.settle();it.s.novelai.styles.pop();it.hold.settle();
+ assert.equal(it.at(),undefined);assert.equal(quickStyleExists(it.hold.view(),it.id),false);assert.equal(it.s.novelai.styles.length,2);
+});
+
+test('A name rubbed out letter by letter comes back whole, and the list has room for the line under it',()=>{
+ const quick=readFileSync(new URL('../quick-style-editor.js',import.meta.url),'utf8'),move=readFileSync(new URL('../movable-preset-switch.js',import.meta.url),'utf8');
+ assert.match(quick,/name:name\.value\.trim\(\)\|\|start\.name/);assert.match(move,/v\.height\*\.42\+50,Math\.max\(above,below\)/);
 });
