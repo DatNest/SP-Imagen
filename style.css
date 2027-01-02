@@ -5936,7 +5936,7 @@ label.spi-import-move[hidden] { display:none; }
 @media (prefers-reduced-motion:no-preference) { .spi-wardrobe .spw-flip .spw-btn { transition:scale .15s ease-out; } .spi-wardrobe .spw-flip .spw-btn:active:not(:disabled) { scale:.96; } }
 @media (max-width:380px) { .spi-wardrobe .spw-flip-count { min-width:2.6em; font-size:12px; } .spi-wardrobe .spw-flip .spw-btn { width:30px; min-width:30px; } }
 .spi-overlay.spi-collapsed .spw-flip { display:none; }
-/* The hidden Studio: a picture outside any chat. Its empty frame is a photo studio: a paper backdrop bent into the floor and one softbox. */
+/* The Studio: a picture outside any chat. Its empty frame is a photo studio: a paper backdrop bent into the floor and one softbox. */
 .spi-dialog.spi-studio { width:min(1120px,100%); }
 .sps-room { display:grid; flex:1; grid-template-columns:minmax(0,1fr) minmax(0,1.05fr); gap:24px; min-height:0; }
 .sps-build,.sps-side { display:grid; grid-auto-rows:max-content; align-content:start; gap:16px; min-width:0; min-height:0; margin:-5px; padding:5px; overflow:hidden auto; overscroll-behavior:contain; }
@@ -5991,6 +5991,8 @@ label.spi-import-move[hidden] { display:none; }
 .spi-wardrobe .sps-ref .spw-btn { justify-content:flex-start; min-width:0; }
 .spi-wardrobe .sps-ref .spw-btn > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .spi-wardrobe .sps-ref-role { flex-direction:row-reverse; justify-content:space-between!important; }
+/* «Одежда героя» and «Внешность героя» do not fit a phone column on one line: they wrap instead of losing the word. */
+.spi-wardrobe .sps-ref .sps-ref-role > span { white-space:normal; text-wrap:balance; text-align:start; line-height:1.2; }
 .spi-wardrobe .sps-ref .spw-btn.is-asking { color:var(--spw-accent); }
 .spi-dialog.spi-studio .sps-ref-tags { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; margin:0; overflow:hidden; font-size:12px; line-height:1.4; color:var(--spw-text); overflow-wrap:anywhere; }
 .spi-dialog.spi-studio .sps-ref-tags.is-new { color:var(--spw-muted); }

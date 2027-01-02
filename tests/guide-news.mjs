@@ -11,6 +11,7 @@ test('The guide tells about places, the copies of styles, the cleaning of the ch
     for (const title of ['Образ из своих вещей', 'Нарисовать образ']) assert.ok(by('wardrobe').includes(title), title);
     const step = title => steps.find(item => item.title === title);
     assert.equal(step('Места').selector, '[data-spi-action="places"]'); assert.match(read('index.js'), /hubMenuAction\(main,\{id:'places'/);
+    assert.ok(by('library').includes('Студия')); assert.equal(step('Студия').selector, '[data-spi-action="studio"]'); assert.match(read('index.js'), /hubMenuAction\(main,\{id:'studio'/);
     assert.equal(step('Очистить чат от лишнего').selector, '[data-spi-action="diet"]'); assert.match(read('index.js'), /hubMenuAction\(section,\{id:'diet'/);
     assert.equal(step('Почистить копии').selector, '.spi-copies-line'); assert.match(read('style-copies-window.js'), /'menu_button spi-copies-line'/);
     assert.match(step('Нарисовать образ').selector, /draw-worn/); assert.match(read('wardrobe-window.js'), /key: 'draw-worn'/);

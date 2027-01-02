@@ -1313,8 +1313,7 @@ function openAllCodePrompts() {
     setGuard(()=>[...areas].every(([key,area])=>area.value===resolveCodePrompt(settings().codePrompts,key))||confirm('Текст изменён, но не сохранён.\n\nЗакрыть окно без сохранения?'));
     const intro=document.createElement('p');intro.textContent='Здесь все остальные системные инструкции, кроме профилей Snapshot, Comic и Story Page. Изменения действуют только внутри SP Imagen. Свой текст сохраняется после перезагрузки и обновления, вернуть исходный можно в любой момент.';
     const list=document.createElement('div');list.className='spi-code-prompt-list';
-    // The prompts of the hidden Studio are shown only when it is switched on.
-    for (const [key,label] of Object.entries(CODE_PROMPT_LABELS).filter(([key])=>!key.startsWith('studio_')||settings().studioOn===true)) {
+    for (const [key,label] of Object.entries(CODE_PROMPT_LABELS)) {
         const details=document.createElement('details');details.className='spi-code-prompt';
         const summary=document.createElement('summary');summary.textContent=label;details.append(summary);
         const mark=()=>{const own=settings().codePrompts?.[key];details.dataset.changed=String(typeof own==='string'&&own!==CODE_PROMPT_DEFAULTS[key]);};mark();
@@ -2425,7 +2424,7 @@ const places=createPlaces({
     drawPlace:async(prompt,negative,signal)=>{const state=settings();return (await generateImage({prompt:state.imageProvider==='universal'?withoutWeights(prompt):prompt,aspect_ratio:'3:2',kind:'snapshot',spImagenLooks:[],spImagenMini:{...miniPin(state.closet,'places'),square:true},...(negative?{spImagenNegative:negative}:{})},{signal,pictured:[]})).src;},
     artist:()=>{const state=settings();return {takes:state.imageProvider==='universal'&&Boolean(universalReferences(state.universalApi).kind),name:state.imageProvider==='universal'?state.universalApi.model||'свой сервис':state.imageProvider==='novelai'?'NovelAI':'NAISTERA'};},
 });
-// The hidden Studio: a picture outside any chat. Its pictures lie with the wardrobe and go into its copy.
+// The Studio: a picture outside any chat. Its pictures lie with the wardrobe and go into its copy.
 const storeStudioFile=async source=>{
     let value=String(source||'');
     if(!/^data:/i.test(value)){const response=await fetch(value,{credentials:'same-origin'});if(!response.ok)throw Error('Картинка не сохранилась: HTTP '+response.status);const blob=await response.blob();value=await new Promise((done,fail)=>{const reader=new FileReader();reader.onload=()=>done(String(reader.result));reader.onerror=()=>fail(reader.error);reader.readAsDataURL(blob);});}
@@ -2972,18 +2971,7 @@ function openHub(page = 'home') {
             hubMenuAction(main,{id:'library',title:'Библиотека',description:'Внешность персонажей',icon:'library',featured:true},()=>void openRuntimeChild(openLibrary));
             hubMenuAction(main,{id:'wardrobe',title:'Гардероб',description:'Одежда, мейк, причёски',icon:'wardrobe',featured:true},()=>void openRuntimeChild(()=>wardrobe.open()));
             hubMenuAction(main,{id:'places',title:'Места',description:places.line(),icon:'places',featured:true},()=>void openRuntimeChild(()=>places.open()));
-            // Hidden: three taps on the heading bring «Студия» under «Места», three more take it away.
-            const addStudio=()=>{const node=hubMenuAction(main,{id:'studio',title:'Студия',description:studio.line(),icon:'studio',featured:true},()=>void openRuntimeChild(()=>studio.open()));main.querySelector('[data-spi-action="places"]')?.after(node);return node;};
-            if(settings().studioOn===true)addStudio();
-            let studioTaps=0,studioTap=-1e9;
-            main.querySelector('h3')?.addEventListener('click',event=>{
-                studioTaps=event.timeStamp-studioTap<700?studioTaps+1:1;studioTap=event.timeStamp;
-                if(studioTaps<3)return;
-                studioTaps=0;const state=settings();state.studioOn=state.studioOn!==true;saveSettings();
-                main.querySelector('[data-spi-action="studio"]')?.remove();
-                if(state.studioOn)addStudio().focus();
-                toastr.info(state.studioOn?'Под «Местами» появилась «Студия».':'«Студия» спрятана. Картинки в ней остались.','SP Imagen');
-            });
+            hubMenuAction(main,{id:'studio',title:'Студия',description:studio.line(),icon:'studio',featured:true},()=>void openRuntimeChild(()=>studio.open()));
             const tools=hubMenuGroup(body,'Управление');
             hubMenuAction(tools,{id:'settings',title:'Настройки',description:'Модели и генерация',icon:'settings'},()=>render('settings'));
             hubMenuAction(tools,{id:'all-prompts',title:'Все промпты',description:'Системные инструкции',icon:'prompts'},openAllCodePrompts);

@@ -501,8 +501,9 @@ test('Hub redesign retains real navigation actions, guide anchors and all settin
  run(document,events,dialog,overlay,heading,backButton);
  const walk=n=>[n,...(n.children||[]).flatMap(walk)],find=id=>walk(dialog).find(n=>n.dataset?.spiAction===id);
  assert.deepEqual(['prompts','styles','library','settings','all-prompts','last-prompt'].map(id=>!!find(id)),[true,true,true,true,true,true]);
- // The studio is hidden until three presses on the heading.
- assert.equal(find('studio'),undefined);
+ // «Студия» stands right after «Места».
+ const tiles=walk(dialog).filter(n=>n.dataset?.spiAction).map(n=>n.dataset.spiAction);
+ assert.equal(tiles[tiles.indexOf('places')+1],'studio');
  assert.equal(find('prompts').dataset.spiPrompts,'');
  find('prompts').click();find('all-prompts').click();find('last-prompt').click();find('settings').click();
  assert.deepEqual(['generation','text-api','quick','novelai','move','connect'].map(id=>!!find(id)),[true,true,true,true,true,true]);
