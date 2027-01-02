@@ -421,3 +421,8 @@ test('the bare body of a grown-up hero stands after the clothes; a young one nev
     assert.match(source, /const open = bareCoverage\(wear\);/);
     assert.match(source, /looks, wear, body, pose, young \}/);
 });
+
+test('a work that ends while the pictures are looked at takes its hidden scene of waiting away', () => {
+    const source = readFileSync(new URL('../studio-window.js', import.meta.url), 'utf8');
+    assert.match(source, /if \(view === 'home'\) \{ paintHome\(\); if \(waiting && !busy\) paintFrame\(\); return; \}/);
+});

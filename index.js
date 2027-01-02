@@ -1445,7 +1445,7 @@ function openTextApiSettings({ back = false } = {}) {
     const jailbreakText=document.createElement('textarea');jailbreakText.className='spi-short-area';jailbreakText.value=draft.jailbreakText;
     const jailbreakControl=formField(jailbreakSet,'Текст Jailbreak',jailbreakText,'Включается только галочкой.');
     const jailbreakWardrobe=input('','checkbox');jailbreakWardrobe.checked=draft.jailbreakWardrobe===true;
-    formField(jailbreakSet,'Jailbreak и в гардеробе',jailbreakWardrobe,'Тот же текст уйдёт в запросы гардероба, столика и библиотеки: вещи, мейк и внешность персонажа по фото, мейк по словам, перевод вещей, спина, сцена и фон обложки. Работает только вместе с Jailbreak выше. Выключено: они идут без него. Некоторые модели из-за лишней инструкции хуже описывают фото.');
+    formField(jailbreakSet,'Jailbreak в гардеробе и Студии',jailbreakWardrobe,'Тот же текст уйдёт в запросы гардероба, столика, библиотеки и Студии: вещи, мейк и внешность персонажа по фото, мейк по словам, перевод вещей, спина, сцена и фон обложки, режиссёр Студии и её референсы. Работает только вместе с Jailbreak выше. Выключено: они идут без него. Некоторые модели из-за лишней инструкции хуже описывают фото.');
     jailbreakWardrobe.parentElement.classList.add('is-under');
     const reasoningMode=select({inherit:'Как в профиле / по умолчанию',off:'Отключить (если модель поддерживает)',effort:'Уровень reasoning',budget:'Бюджет reasoning'},draft.reasoningMode);
     formField(tune,'Reasoning',reasoningMode);

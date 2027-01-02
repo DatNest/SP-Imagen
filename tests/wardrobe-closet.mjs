@@ -216,11 +216,14 @@ test('The jailbreak reaches the wardrobe only with its own tick, on every connec
     await describePerson({ imageDataUrl: 'data:image/jpeg;base64,AA', vision: { mode: 'director' }, textApi: { ...director, jailbreakWardrobe: true }, context }).catch(() => null);
     assert.equal(sent.pop()[0].content, 'OWN RULE');
     // The text of the hint names every place the tick reaches.
-    const hint = read('index.js').match(/'Jailbreak и в гардеробе',jailbreakWardrobe,'([^']+)'/)?.[1] || '';
-    for (const word of ['гардероба', 'столика', 'библиотеки', 'внешность персонажа по фото', 'Работает только вместе с Jailbreak'])
+    const hint = read('index.js').match(/'Jailbreak в гардеробе и Студии',jailbreakWardrobe,'([^']+)'/)?.[1] || '';
+    for (const word of ['гардероба', 'столика', 'библиотеки', 'Студии', 'режиссёр Студии и её референсы', 'внешность персонажа по фото', 'Работает только вместе с Jailbreak'])
         assert.ok(hint.includes(word), word);
     // It lies in one card with the jailbreak itself, on a branch under it.
-    assert.match(read('index.js'), /formField\(jailbreakSet,'Jailbreak и в гардеробе'/);
+    assert.match(read('index.js'), /formField\(jailbreakSet,'Jailbreak в гардеробе и Студии'/);
+    // The studio asks its director and its references through the same settings, so the tick reaches them too.
+    assert.match(read('studio-window.js'), /const settings = visionSettings\(null, getState\(\)\.textApi\);/);
+    assert.match(read('studio-window.js'), /askVision\(\{ messages: referenceMessages\(/);
     assert.match(read('index.js'), /jailbreakWardrobe\.parentElement\.classList\.add\('is-under'\)/);
     assert.match(read('style.css'), /\.spi-field-set > \.spi-field\.is-under::before/);
     assert.equal(normalizeTextApiSettings({}).jailbreakWardrobe, false);

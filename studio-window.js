@@ -995,7 +995,8 @@ export function createStudio(kit) {
         };
         // Only the screen in sight: the hidden one is painted when it is opened. Hundreds of pictures stay quick.
         const paintAll = () => {
-            if (view === 'home') { paintHome(); return; }
+            // The work may end while the pictures are looked at: the hidden scene of waiting goes, its clock stops.
+            if (view === 'home') { paintHome(); if (waiting && !busy) paintFrame(); return; }
             if (wishArea.value !== d().wish) wishArea.value = d().wish;
             if (titleLine.value !== d().title) titleLine.value = d().title;
             paintHeroes(); paintPlace(); paintRefs(); paintRatios(); paintView(); paintPrompt(); paintWorks();
